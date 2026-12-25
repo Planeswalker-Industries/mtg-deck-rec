@@ -110,9 +110,7 @@ test("a visitor with no collection can look at an example, which stores nothing 
   await page.getByRole("link", { name: "See an example" }).click();
   await expect(page).toHaveURL(/\/discover\/example$/);
   await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
-  // CI's mock build fills it from the sample cards; a local build needs the catalog and the deck data.
-  if (!process.env.E2E_LOCAL_DATA && !process.env.CI) return;
-  await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+  await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible();
   // The result first, then its cards, then the other commanders.
   const sections = await page.getByRole("heading", { level: 2 }).allInnerTexts();
   expect(sections.slice(0, 3)).toEqual(["The best fit", "The decklist", "Other matches"]);

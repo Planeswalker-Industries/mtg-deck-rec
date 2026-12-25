@@ -3,13 +3,14 @@
 import { useState } from "react";
 import type { Route } from "next";
 import { cn } from "cn";
-import type { BuildResult, CardCategory, CardSummary } from "@mtg/core/contract";
+import type { CardCategory, CardSummary } from "@mtg/core/contract";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/ui/sheet";
 import { SECTION_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
 import { EXAMPLE_DECK_PREVIEW_CARDS, previewCards } from "@/lib/discover-example";
 import { cardCategoryLabel } from "@/lib/labels";
+import type { ExampleBuild } from "@/lib/server/discover-example";
 
 interface Group {
   category: CardCategory;
@@ -24,11 +25,11 @@ const pocket = (card: CardSummary, copies = 1): PocketItem => ({
 });
 
 /** The build's cards by type, its basic lands among the lands. */
-function groupsOf(build: BuildResult): Group[] {
+function groupsOf(build: ExampleBuild): Group[] {
   const groups: Group[] = build.groups.map((group) => ({
     category: group.category,
     count: group.cards.length,
-    items: group.cards.map((c) => pocket(c.card)),
+    items: group.cards.map((card) => pocket(card)),
   }));
   if (build.basics.length === 0) return groups;
   let lands = groups.find((group) => group.category === "land");
@@ -44,7 +45,7 @@ function groupsOf(build: BuildResult): Group[] {
  * The example page's built deck, to look at only: a few cards of each kind, and the whole list by type once asked for.
  * The folded cards aren't mounted, so their images aren't asked for.
  */
-export function ExampleDeck({ build }: { build: BuildResult }) {
+export function ExampleDeck({ build }: { build: ExampleBuild }) {
   const [all, setAll] = useState(false);
   const groups = groupsOf(build);
   const preview = previewCards(

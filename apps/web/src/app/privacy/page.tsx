@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BROWSER_COLLECTION_DAYS, TEXT_LINK, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { BROWSER_COLLECTION_DAYS, TEXT_LINK, PAGE_TITLE, SECTION_TITLE, SUPPORT_URL } from "@/lib/constants";
 import { FEEDBACK_LINK_REL } from "@/lib/feedback";
 import { SAVED_DECK_DAYS } from "@/lib/saved-deck";
 import { Sheet } from "@/components/ui/sheet";
@@ -215,6 +215,13 @@ export default function PrivacyPage() {
           <li>
             Mana Pool and Card Kingdom, to credit purchases made through our links to them. When you follow one, that store handles the
             visit under its own privacy policy.
+          </li>
+          <li>
+            <a href={SUPPORT_URL} target="_blank" rel="noreferrer" className={TEXT_LINK}>
+              Ko-fi
+            </a>
+            , if you choose to support the site. You pay on their site, under their privacy policy, and they pass on what you give them,
+            such as your name and message. Supporting is optional and changes nothing about what you can use or which cards we suggest.
           </li>
         </ul>
       </Section>

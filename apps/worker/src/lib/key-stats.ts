@@ -667,7 +667,25 @@ const CARD_COLUMNS = [
 ];
 
 /** What a merge wrote and removed. */
-export interface MergedKeyStats {
+/** The advisory lock's name: one writer of the commanders' card rows and lists at a time. */
+const KEY_STATS_LOCK = 'commander_key_stats';
+
+/**
+ * Makes the jobs that write commander_card_stats and commander_card_lists take turns, until the transaction ends. Without
+ * it, a job that read a commander's rows before another's commit would write its older list over the newer one. Call it
+ * first in the transaction, before any row is locked, so that two jobs can't wait on each other.
+ */
+export async function lockKeyStats(db: ReservedSql): Promise<void> {
+  await db`select pg_advisory_xact_lock(hashtextextended(${KEY_STATS_LOCK}, 0))`;
+}
+
+export interface MergedCardLists {
+  /** Commanders whose list changed, one row each. */
+  cardListsWritten: number;
+  cardListsRemoved: number;
+}
+
+export interface MergedKeyStats extends MergedCardLists {
   cardRowsWritten: number;
   cardRowsRemoved: number;
   bandRowsWritten: number;
@@ -675,11 +693,50 @@ export interface MergedKeyStats {
 }
 
 /**
+ * commander_card_lists from commander_card_stats, as both stand in this transaction: a commander's row is written only
+ * when its cards or counts changed, and goes with its last card. Without `everyKey`, only for the commanders in
+ * `stg_scope` (`mergeKeyStats` makes it); the nightly baseline passes every one, so a list that fell behind is put right.
+ * Call it in a transaction that began with `lockKeyStats`.
+ */
+export async function mergeCardLists(db: ReservedSql, { everyKey }: { everyKey: boolean }): Promise<MergedCardLists> {
+  // Two texts: `stg_scope` doesn't exist on a connection that never merged key stats.
+  const inScope = everyKey ? db`true` : db`s.commander_key_id in (select id from stg_scope)`;
+  const listInScope = everyKey ? db`true` : db`l.commander_key_id in (select id from stg_scope)`;
+  const [removed] = await db<{ n: number }[]>`
+    with removed as (
+      delete from public.commander_card_lists l
+      where ${listInScope}
+        and not exists (select 1 from public.commander_card_stats s where s.commander_key_id = l.commander_key_id)
+      returning 1
+    )
+    select count(*)::int as n from removed
+  `;
+  const [written] = await db<{ n: number }[]>`
+    with written as (
+      insert into public.commander_card_lists as l (commander_key_id, card_ids, decks_with, eligible_decks)
+      select s.commander_key_id, array_agg(s.card_id order by s.card_id), array_agg(s.decks_with order by s.card_id),
+             array_agg(s.eligible_decks order by s.card_id)
+      from public.commander_card_stats s
+      where ${inScope}
+      group by s.commander_key_id
+      on conflict (commander_key_id) do update set
+        card_ids = excluded.card_ids,
+        decks_with = excluded.decks_with,
+        eligible_decks = excluded.eligible_decks
+      where (l.card_ids, l.decks_with, l.eligible_decks) is distinct from (excluded.card_ids, excluded.decks_with, excluded.eligible_decks)
+      returning 1
+    )
+    select count(*)::int as n from written
+  `;
+  return { cardListsWritten: written?.n ?? 0, cardListsRemoved: removed?.n ?? 0 };
+}
+
+/**
  * Writes staged key stats: new keys get their commander_keys row, then each staged key's commander_stats,
- * commander_band_stats and commander_card_stats rows that changed. With `everyKey`, the stage is the whole corpus, so
+ * commander_band_stats and commander_card_stats rows that changed, and its commander_card_lists row. With `everyKey`, the stage is the whole corpus, so
  * stats of keys missing from it go; otherwise only the staged keys (and the `emptied` ones, commanders whose decks are
- * all gone) are touched. A staged key's bracket group missing from `bandRows` loses its row. Call inside a transaction
- * on the connection that staged.
+ * all gone) are touched. A staged key's bracket group missing from `bandRows` loses its row. Call it first inside a
+ * transaction (it takes `lockKeyStats`), on the connection that staged.
  */
 export async function mergeKeyStats(
   db: ReservedSql,
@@ -688,6 +745,7 @@ export async function mergeKeyStats(
   cardRows: readonly CardStatRow[],
   { everyKey, emptied = [] }: { everyKey: boolean; emptied?: readonly (readonly [number, number])[] },
 ): Promise<MergedKeyStats> {
+  await lockKeyStats(db);
   await db`
     create temp table if not exists stg_keys (
       key text primary key,
@@ -782,6 +840,8 @@ export async function mergeKeyStats(
     union
     select k.id from public.commander_keys k join stg_emptied e on e.commander_1 = k.commander_1 and e.commander_2 = coalesce(k.commander_2, 0)
   `;
+  // Without its size the planner guesses thousands of commanders, and reads all of commander_card_stats for a few.
+  await db`analyze stg_scope`;
 
   await db`
     delete from public.commander_stats cs
@@ -904,7 +964,9 @@ export async function mergeKeyStats(
     )
     select count(*)::int as n from written
   `;
+  const lists = await mergeCardLists(db, { everyKey });
   return {
+    ...lists,
     cardRowsWritten: written?.n ?? 0,
     cardRowsRemoved: removed?.n ?? 0,
     bandRowsWritten: bandsWritten?.n ?? 0,

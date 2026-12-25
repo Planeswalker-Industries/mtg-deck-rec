@@ -1,7 +1,9 @@
 import type { CardId } from "@mtg/core/contract";
 import type { StatLine } from "@mtg/core/journey";
 import { describe, expect, it } from "vitest";
-import { exampleContext, exampleShortLines, previewCards } from "./discover-example";
+import { EXAMPLE_MATCHES_SHOWN, exampleContext, exampleShortLines, previewCards } from "./discover-example";
+import type { DiscoverExample } from "./server/discover-example";
+import snapshot from "./server/discover-example.json";
 
 const line = (key: string, group: StatLine["group"], value: number, target: number): StatLine => ({
   key,
@@ -48,5 +50,25 @@ describe("previewCards", () => {
 
   it("gives all there is when that is fewer", () => {
     expect(previewCards([["a"], []], 5)).toEqual(["a"]);
+  });
+});
+
+describe("the example in the repo", () => {
+  const example = snapshot as unknown as DiscoverExample;
+  const { build } = example;
+
+  it("is a whole deck: its cards and basics fill every slot", () => {
+    const cards = build.groups.reduce((n, group) => n + group.cards.length, 0) + build.basics.reduce((n, basic) => n + basic.quantity, 0);
+    expect(cards).toBe(build.filled);
+    expect(build.filled).toBe(build.slots);
+  });
+
+  it("lists the commanders after the best match, each with cards to show", () => {
+    expect(example.others).toHaveLength(EXAMPLE_MATCHES_SHOWN - 1);
+    for (const match of example.others) {
+      expect(match.commanders.map((c) => c.id)).not.toEqual(example.commanders.map((c) => c.id));
+      expect(match.signature.length).toBeGreaterThan(0);
+      expect(match.popularMissing.length).toBeGreaterThan(0);
+    }
   });
 });

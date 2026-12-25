@@ -8,6 +8,20 @@ grant all on t to service_role;
 create or replace function chk(p_name text, p_ok boolean, p_detail text default '') returns void
 language sql as $$ insert into t values (p_name, coalesce(p_ok, false), p_detail); $$;
 
+-- The lists hold what the rows do.
+select chk('every commander''s list is its rows', not exists (
+  select 1 from (select l.commander_key_id, u.* from public.commander_card_lists l
+                 cross join lateral unnest(l.card_ids, l.decks_with, l.eligible_decks) as u(card_id, decks_with, eligible_decks)) n
+  full join public.commander_card_stats o using (commander_key_id, card_id)
+  where n.card_id is null or o.card_id is null or (n.decks_with, n.eligible_decks) is distinct from (o.decks_with, o.eligible_decks)));
+select chk('synergy worked out when read is within the worker''s tolerance of the stored one', not exists (
+  select 1 from public.commander_card_stats s join public.card_global_stats g on g.card_id = s.card_id
+  join public.commander_stats cs on cs.commander_key_id = s.commander_key_id
+  cross join (select (value ->> 'shrinkAlpha')::float8 as alpha from public.app_config where key = 'corpus') a
+  where abs(s.synergy - ((s.decks_with + a.alpha * g.rate) / (coalesce(s.eligible_decks, cs.deck_count) + a.alpha) - g.rate)) >= 0.001));
+select chk('no visitor reads the lists', not has_table_privilege('anon', 'public.commander_card_lists', 'select')
+  and not has_table_privilege('authenticated', 'public.commander_card_lists', 'select'));
+
 -- A collection: the most-built single commander and pair, and the 40 cards the single one's decks play most.
 select k.id as single_key, k.commander_1 as single from public.commander_keys k join public.commander_stats s on s.commander_key_id = k.id
 where k.commander_2 is null order by s.deck_count desc, k.id limit 1 \gset
@@ -35,9 +49,12 @@ select chk('none is under the minimum deck count', not exists (
 
 -- The sums, counted again the plain way.
 create temp table plain as
-  select sum(greatest(s.synergy, 0)) as signature, sum(greatest(s.synergy, 0)) filter (where s.card_id in (select card_id from owned)) as owned_signature,
+  select sum(greatest(y.synergy, 0)) as signature, sum(greatest(y.synergy, 0)) filter (where s.card_id in (select card_id from owned)) as owned_signature,
          sum(s.decks_with) as plays, sum(s.decks_with) filter (where s.card_id in (select card_id from owned)) as owned_plays
   from public.commander_card_stats s join public.cards c on c.id = s.card_id join public.card_global_stats g on g.card_id = c.id
+  join public.commander_stats cs on cs.commander_key_id = s.commander_key_id
+  cross join (select (value ->> 'shrinkAlpha')::float8 as alpha from public.app_config where key = 'corpus') a
+  cross join lateral (select (s.decks_with + a.alpha * g.rate) / (coalesce(s.eligible_decks, cs.deck_count) + a.alpha) - g.rate as synergy) y
   where s.commander_key_id = :single_key and s.card_id <> :single and c.deleted_at is null and c.legal_commander = 'legal'
     and public.card_category(c.type_line) <> 'land';
 create temp table summed as
@@ -81,6 +98,12 @@ select chk('role counts are cards its colours allow, lands included as role_prof
 select chk('no more commanders than the limit are detailed',
   (select count(*) from jsonb_object_keys(public.serving_commander_matches((select array_agg(id) from (select id from public.commander_keys limit 200) x), :'ids'::integer[])))
     <= (select (value ->> 'matchCommanders')::int from public.app_config where key = 'serving_limits'));
+
+-- A new card, before its first nightly baseline.
+select (d -> 'popular' -> 0 ->> 0)::int as new_card from one \gset
+delete from public.card_global_stats where card_id = :new_card;
+select chk('a card with no baseline yet is still named', (public.serving_commander_matches(array[:single_key], :'ids'::integer[])
+  -> (:single_key)::text -> 'popular' -> 0 ->> 0)::int = :new_card);
 
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;

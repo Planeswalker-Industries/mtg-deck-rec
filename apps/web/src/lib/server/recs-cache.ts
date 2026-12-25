@@ -21,7 +21,6 @@ import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { sharedCollection } from "./account-collection";
 import { loadBracketBasics } from "./brackets";
 import { availabilityFor, loadStandIns } from "./collection-availability";
-import { loadDiscoverExample, mockDiscoverExample, type DiscoverExample } from "./discover-example";
 import {
   DEFAULT_SWAP_LIMIT,
   getSwapSuggestions,
@@ -53,20 +52,6 @@ async function sharedSwapPool(targetCardId: number, commanderIds: number[], incl
     ownedIds: null,
     poolSize: SHARED_SWAP_POOL,
   });
-}
-
-/**
- * The example page's matches and built deck (`loadDiscoverExample`): the same for everyone, so read once and kept. A
- * failed read throws, so nothing is cached and the next view reads again. It changes with the catalog and the corpus.
- * Remote, unlike the others here: the read takes seconds and the page has no rate limit, and an instance's own memory
- * is rarely still there for the next visitor.
- */
-export async function getDiscoverExample(): Promise<DiscoverExample> {
-  "use cache: remote";
-  cacheLife("days");
-  cacheTag("catalog", "corpus", "recs", "discover-example");
-  if (process.env.NEXT_PUBLIC_USE_MOCKS === "1") return mockDiscoverExample();
-  return loadDiscoverExample(createPublicClient());
 }
 
 /** Public card page data. It changes when the catalog, tags or deck corpus are rebuilt. */

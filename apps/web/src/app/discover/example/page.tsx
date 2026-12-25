@@ -1,16 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cn } from "cn";
-import { connection } from "next/server";
 import { TriangleAlert } from "lucide-react";
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { SourceLinks } from "@/components/cards/deck-sources";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { CommanderMatchItem } from "@/components/discover/commander-match";
 import { ExampleDeck } from "@/components/discover/example-deck";
-import { ErrorText } from "@/components/ui/error-text";
-import { PageLoading } from "@/components/ui/page-loading";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
 import { commandersIdentity, displayName } from "@/lib/cards";
@@ -27,10 +24,8 @@ import {
 } from "@/lib/constants";
 import { EXAMPLE_SETS, exampleContext } from "@/lib/discover-example";
 import { formatDeckCount } from "@/lib/labels";
-import { logError } from "@/lib/server/error-log";
-import { NotFoundError } from "@/lib/server/recs";
-import { getDiscoverExample } from "@/lib/server/recs-cache";
 import type { DiscoverExample } from "@/lib/server/discover-example";
+import snapshot from "@/lib/server/discover-example.json";
 import { shareMetadata } from "@/lib/share-metadata";
 
 const TITLE = "Example: Commander decks from one set of cards";
@@ -44,10 +39,13 @@ export const metadata: Metadata = {
   ...shareMetadata({ title: TITLE, description: DESCRIPTION }),
 };
 
-const MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "1";
+/**
+ * A fixed example: the site's own ranking and build, written to the repo by `scripts/build-discover-example.ts`, so the
+ * page reads nothing and can't fail or be slow. Typed here because a JSON import's strings aren't literals.
+ */
+const EXAMPLE = snapshot as unknown as DiscoverExample;
 /** Why the order isn't the count of cards in the example: opened from the heading over the other matches. */
 const HOW_RANKED = "Commanders ranked by the cards in this collection typically found among their decks.";
-const FAILED = "The example can't be shown right now. Try again later, or import your own collection.";
 
 /** The seal once the example has been seen, at its foot; its quiet partner over it (`quiet`). */
 function ImportButton({ quiet = false }: { quiet?: boolean }) {
@@ -60,7 +58,6 @@ function ImportButton({ quiet = false }: { quiet?: boolean }) {
 
 /** What the visitor is looking at, and which cards it used: the sets, each with its list on Scryfall. */
 function ExampleCards() {
-  if (MOCKS) return <p>A handful of sample cards.</p>;
   return (
     <p>
       One copy of every card in{" "}
@@ -80,9 +77,8 @@ function ExampleCards() {
 /** Where the built deck lands against the bracket asked for, when under it: each reading apart, so none is taken for another. */
 function Brackets({ build }: { build: DiscoverExample["build"] }) {
   const { bracket } = exampleContext([], []);
-  const { shortfall, estimatedBracket } = build;
-  if (!shortfall || estimatedBracket >= bracket) return null;
-  const { unrestricted } = shortfall;
+  const { estimatedBracket, unrestrictedBracket: unrestricted } = build;
+  if (estimatedBracket >= bracket) return null;
   const readings = [
     { label: "Target", value: bracket, below: false },
     { label: "Estimated result", value: estimatedBracket, below: true },
@@ -119,9 +115,8 @@ function Fact({ value, label }: { value: ReactNode; label: string }) {
 }
 
 /** The result first: the best-fit commander, what its build came to, and where it falls short. */
-function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "build" | "short" | "topdeck"> & { deckCount: number }) {
-  const { commanders } = build.commanderKey;
-  const { slots, filled, filledByValue, open } = build.feasibility;
+function BestFit({ commanders, build, short, topdeck, deckCount }: Omit<DiscoverExample, "others">) {
+  const { slots, filled, filledByValue, open } = build;
   const nothingToBuy = open === 0 && filledByValue === 0;
   return (
     <Sheet padding="wide" aria-labelledby="best-heading" className="flex flex-col gap-4">
@@ -139,12 +134,8 @@ function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "bu
           </CommanderPlate>
           <p className="text-sm text-muted-foreground">
             From {formatDeckCount(deckCount)}
-            {!MOCKS && (
-              <>
-                {" · "}
-                <SourceLinks topdeck={topdeck} />
-              </>
-            )}
+            {" · "}
+            <SourceLinks topdeck={topdeck} />
           </p>
         </div>
         <div className="flex flex-col gap-4">
@@ -187,34 +178,12 @@ function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "bu
   );
 }
 
-async function Results() {
-  // Read on request, never at build: the database may not have the ranking's functions yet (and the build must pass).
-  await connection();
-  let example: DiscoverExample;
-  try {
-    example = await getDiscoverExample();
-  } catch (error) {
-    logError({
-      area: "discover.example",
-      error,
-      code: "UPSTREAM_UNAVAILABLE",
-      shown: FAILED,
-      // A database without Discover yet is no fault (`getDiscover`).
-      ...(error instanceof NotFoundError ? { level: "warning" as const } : {}),
-    });
-    return (
-      <Sheet padding="wide">
-        <ErrorText>{FAILED}</ErrorText>
-      </Sheet>
-    );
-  }
-  const { matches, build, short, topdeck } = example;
-  // The first match is the one built (`loadDiscoverExample`).
-  const others = matches.slice(1);
+function Results() {
+  const { others, ...best } = EXAMPLE;
   return (
     <>
-      <BestFit build={build} short={short} topdeck={topdeck} deckCount={matches[0]?.deckCount ?? 0} />
-      <ExampleDeck build={build} />
+      <BestFit {...best} />
+      <ExampleDeck build={best.build} />
       {others.length > 0 && (
         <Sheet padding="wide" aria-labelledby="others-heading" className="flex flex-col gap-3">
           <h2 id="others-heading" className={SECTION_TITLE}>
@@ -248,15 +217,7 @@ export default function DiscoverExamplePage() {
         </div>
         <ImportButton quiet />
       </Sheet>
-      <Suspense
-        fallback={
-          <Sheet padding="wide">
-            <PageLoading shape="grid" inSheet label="Building the example" />
-          </Sheet>
-        }
-      >
-        <Results />
-      </Suspense>
+      <Results />
     </div>
   );
 }
