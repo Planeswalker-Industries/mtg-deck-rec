@@ -75,10 +75,10 @@ export const MAX_DISPLAY_NAME_CHARS = 60;
 export const MAX_ADMIN_NOTE_CHARS = 200;
 export const ADMIN_PER_PAGE_MAX = 200;
 
-/** Decks listed on one account's Decks tab, all on one page. Far above any real account; `admin_user_decks` caps here. */
+/** Decks listed on one account's Decks part, all on one page. Far above any real account; `admin_user_decks` caps here. */
 export const MAX_ADMIN_USER_DECKS = 500;
 
-/** One saved deck on an account's Decks tab: public or private, because the admin is there to fix a problem. */
+/** One saved deck on an account's Decks part: public or private, because the admin is there to fix a problem. */
 export interface AdminUserDeck {
   id: string;
   code: string;
@@ -290,7 +290,7 @@ export const ADMIN_SYNC_STATUSES = ["running", "succeeded", "skipped_unchanged",
 export type AdminSyncJob = (typeof ADMIN_SYNC_JOBS)[number];
 export type AdminSyncStatus = (typeof ADMIN_SYNC_STATUSES)[number];
 
-/** A count with how many of it are new: "+N today · +N this week" on the admin home. */
+/** A count with how many of it are new: "+N today · +N this week" on the admin Overview. */
 export interface AdminWindowedCount {
   total: number;
   /** Created in the last 24 hours. */
@@ -299,7 +299,7 @@ export interface AdminWindowedCount {
   last7d: number;
 }
 
-/** The site's numbers on the admin home, counted live on every load (`admin_site_stats`). */
+/** The site's numbers on the admin Overview, counted live on every load (`admin_site_stats`). */
 export interface AdminSiteStats {
   users: AdminWindowedCount;
   decks: AdminWindowedCount & { public: number };
@@ -313,7 +313,7 @@ export interface AdminSiteStats {
 }
 
 /**
- * The crawled deck corpus, for the operations page at /admin/crawls.
+ * The crawled deck corpus, for the Deck sources screen, /admin/crawls.
  *
  * These are third-party decklists. They are aggregate-only everywhere else in the app and reachable here solely by a
  * platform admin, through security-definer functions that check `auth.uid()` themselves — `corpus` stays off
@@ -476,7 +476,7 @@ export interface AdminErrorEvent {
   detail: Record<string, unknown>;
 }
 
-/** The worker's schedule and the asks waiting for it (`admin_worker_schedule`), for the admin home's Run now. */
+/** The worker's schedule and the asks waiting for it (`admin_worker_schedule`), for the admin Overview's Run now. */
 export interface AdminWorkerSchedule extends WorkerScheduleFacts {
   /** Run-now asks the worker hasn't taken yet: a duty, or `crawl:<source>`. */
   waiting: { duty: string; requestedAt: string }[];
@@ -487,7 +487,7 @@ export const ADMIN_CRAWLED_DECK_SOURCES = ["archidekt", "topdeck"] as const;
 export type AdminCrawledDeckSource = (typeof ADMIN_CRAWLED_DECK_SOURCES)[number];
 
 /**
- * The admin home's TopDeck panel (`admin_topdeck_overview`, T113): what the fetch holds, and whether recommendations
+ * The admin Overview's TopDeck panel (`admin_topdeck_overview`, T113): what the fetch holds, and whether recommendations
  * count its decks (`app_config.corpus.countTopdeckDecks`).
  */
 export interface AdminTopdeckOverview {
@@ -594,7 +594,7 @@ export interface AdminDeckPage {
   total: number;
 }
 
-/** The trend windows the admin home offers, in days; the accept-rate page uses its own windows. */
+/** The trend windows the admin Overview offers, in days; the accept-rate page uses its own windows. */
 export const ADMIN_TREND_DAYS = [30, 90] as const;
 /** The longest trend window the server returns. */
 export const ADMIN_TREND_MAX_DAYS = 90;

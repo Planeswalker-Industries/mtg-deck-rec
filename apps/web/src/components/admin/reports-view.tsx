@@ -152,7 +152,7 @@ export function ReportsView() {
                       className={cn(
                         FOCUS_RING,
                         "flex min-h-16 items-start gap-3 px-4 py-2.5 focus-visible:-outline-offset-2",
-                        done && "opacity-60",
+                        done && !here && "opacity-80",
                       )}
                     >
                       {done ? (

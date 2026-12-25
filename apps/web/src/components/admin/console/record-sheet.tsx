@@ -17,13 +17,28 @@ const COLUMNS = {
 
 /**
  * A list on its board with the open record on paper beside it. Below `lg` the record takes the screen and the list
- * waits behind Back, where it was: its scroll position comes back with it.
+ * waits behind Back, where it was: its scroll position comes back with it. Focus moves to a record as it opens and back to
+ * what opened it as it closes, so the keyboard isn't left in a list that has gone.
  */
 export function ListAndSheet({ list, sheet, split = "even" }: { list: ReactNode; sheet: ReactNode; split?: keyof typeof COLUMNS }) {
   const wide = useWide("split");
   const open = Boolean(sheet);
   const listAt = useRef(0);
   const wasOpen = useRef(open);
+  /** What was pressed to open the record: focus goes back to it on close. */
+  const opener = useRef<HTMLElement | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const focusWas = useRef(open);
+
+  useEffect(() => {
+    if (focusWas.current === open) return;
+    focusWas.current = open;
+    if (open) {
+      const active = document.activeElement;
+      opener.current = active instanceof HTMLElement && frame.current?.contains(active) ? active : null;
+      frame.current?.querySelector<HTMLElement>("[data-record]")?.focus({ preventScroll: true });
+    } else if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+  }, [open]);
 
   useEffect(() => {
     if (wide || wasOpen.current === open) {
@@ -38,7 +53,7 @@ export function ListAndSheet({ list, sheet, split = "even" }: { list: ReactNode;
   }, [open, wide]);
 
   return (
-    <div className={cn("grid min-w-0 grid-cols-1 items-start", open && COLUMNS[split])}>
+    <div ref={frame} className={cn("grid min-w-0 grid-cols-1 items-start", open && COLUMNS[split])}>
       <div className={cn("min-w-0", open && "max-lg:hidden")}>{list}</div>
       {sheet}
     </div>
@@ -75,7 +90,15 @@ export function RecordSheet({
 }) {
   const walks = onPrevious !== undefined || onNext !== undefined || place !== undefined;
   return (
-    <Sheet as="article" padding="none" inset aria-label={label} className="paper min-w-0 lg:sticky lg:top-4">
+    <Sheet
+      as="article"
+      padding="none"
+      inset
+      data-record=""
+      tabIndex={-1}
+      aria-label={label}
+      className="paper min-w-0 outline-none lg:sticky lg:top-4"
+    >
       <div className="flex flex-col lg:max-h-[calc(100dvh-2rem)]">
         {/* With nothing but Close in it, the bar floats over the corner, so the record's title starts at the top. */}
         <div

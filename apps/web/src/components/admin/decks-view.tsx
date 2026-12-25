@@ -25,7 +25,9 @@ import { DECKS_QUERY } from "./deck-actions";
 import { ago, day, when } from "./format";
 import { ONE_LOOK } from "./one-look";
 
-const DEFAULTS = { sort: "updated_at", ascending: false, scope: "all" } as const;
+/** Public first: listing private decks is a look at each owner's data, so it is asked for rather than walked into. */
+const DEFAULTS = { sort: "updated_at", ascending: false, scope: "public" } as const;
+const SCOPES: readonly AdminDeckVisibility[] = ["public", "private", "all"];
 const LABEL: Record<AdminDeckVisibility, string> = { all: "All", public: "Public", private: "Private" };
 
 const COLUMNS: readonly Column<AdminDeck, AdminDeckSort>[] = [
@@ -124,7 +126,7 @@ export function DecksView() {
       beside={
         <SegmentedControl
           label="Visibility"
-          options={ADMIN_DECK_VISIBILITIES.map((v) => ({
+          options={SCOPES.map((v) => ({
             value: v,
             label: v === list.scope && decks.data ? `${LABEL[v]} ${decks.data.total.toLocaleString()}` : LABEL[v],
           }))}

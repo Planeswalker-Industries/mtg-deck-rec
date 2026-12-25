@@ -565,7 +565,7 @@ being edited. One sheet a screen, so the eye lands on it. A screen that is all r
 
 - **Brass is pressable on a board**, as on the wood; the open row turns to paper. Charts are brass too, and never beside
   a control they could be taken for. A warning is amber, brighter than brass, always with its icon.
-- Keys work a list: J and K walk it, E resolves (`useKeys`). Each is also a button.
+- Keys work a list: J and K walk it, E resolves (`useKeys`). Each is also a button, and the jump palette switches them off.
 - Filters are `SegmentedControl` for a list's scope and `Choice` (`NATIVE_SELECT`) for the rest.
 - A look at a player's private data says that it was recorded (`Recorded`).
 

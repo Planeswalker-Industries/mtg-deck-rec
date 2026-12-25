@@ -59,6 +59,8 @@ declare
   v_limit integer := least(greatest(coalesce(p_limit, 25), 1), 200);
   v_offset integer := greatest(coalesce(p_offset, 0), 0);
   v_search text := nullif(btrim(coalesce(p_search, '')), '');
+  -- The search as a LIKE pattern, its wildcards taken literally.
+  v_like text := '%' || replace(replace(replace(v_search, '\', '\\'), '%', '\%'), '_', '\_') || '%';
 begin
   perform public.require_platform_admin();
 
@@ -100,8 +102,8 @@ begin
       and (not coalesce(p_banned_only, false) or u.banned_until > now())
       and (
         v_search is null
-        or u.email::text ilike '%' || v_search || '%'
-        or coalesce(p.display_name, '') ilike '%' || v_search || '%'
+        or u.email::text ilike v_like
+        or coalesce(p.display_name, '') ilike v_like
         or u.id::text = v_search
       )
   ),
@@ -272,6 +274,11 @@ begin
             jsonb_build_object('visibility', p_visibility, 'search_chars', char_length(coalesce(v_search, '')),
                                'offset', v_offset, 'user_ids', to_jsonb(v_owners)));
   end if;
+  -- And one row per account whose private decks it showed: the audit log is searched by `user_id`, so without these the
+  -- look would not be found by the account it was at.
+  insert into public.audit_log (actor, action, payload)
+  select v_actor, 'admin.view_user_private_decks', jsonb_build_object('user_id', o.owner)
+  from unnest(v_owners) as o(owner);
 end;
 $$;
 

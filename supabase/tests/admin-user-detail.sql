@@ -146,6 +146,10 @@ select chk('sorting by private decks and by copies puts the most first',
      from public.admin_list_users(p_sort => 'copies_owned', p_limit => 200)) b));
 select count(*) from public.admin_list_decks(p_search => 'detail-player@', p_visibility => 'all') \gset looked_
 select count(*) from public.admin_list_decks(p_search => 'detail-player@') \gset public_
+select chk('an account search takes _ and % literally',
+  (select count(*) = 0 from public.admin_list_users(p_search => 'detail_player@test.invalid'))
+  and (select count(*) = 0 from public.admin_list_users(p_search => 'detail%player'))
+  and (select count(*) = 1 from public.admin_list_users(p_search => 'detail-player@test.invalid')));
 select chk('all visibilities list the private deck, the default does not', :looked_count = 2 and :public_count = 1);
 
 -- The audit log is service-role only, so its rows are checked once the test is out of the authenticated role.
@@ -165,6 +169,10 @@ select chk('a list that can hold private decks writes one audit row naming their
    where action = 'admin.view_private_decks' and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'
      and payload->>'visibility' = 'all' and position('detail-player' in payload::text) = 0
      and payload->'user_ids' = '["bbbbbbbb-0000-4000-8000-0000000000d1"]'::jsonb));
+select chk('and one more for each account whose private decks it showed',
+  (select count(*) = 1 from public.audit_log
+   where action = 'admin.view_user_private_decks' and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1'
+     and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
 select chk('one collection read writes one audit row',
   (select count(*) = 1 from public.audit_log
    where action = 'admin.view_user_collection' and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1'));

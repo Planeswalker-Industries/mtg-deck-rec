@@ -117,6 +117,14 @@ export function Timeline({
               {marks.map((mark) => (
                 <span key={mark.at} className="absolute inset-y-0 border-l border-seam" style={{ left: x(mark.at) }} />
               ))}
+              {lane.knownFrom !== null && (
+                <span
+                  className="absolute inset-y-1 left-0 flex items-center overflow-hidden bg-foreground/8 pl-2 text-xs text-muted-foreground"
+                  style={{ width: x(lane.knownFrom) }}
+                >
+                  Older runs not drawn
+                </span>
+              )}
               {lane.late && (
                 <>
                   <span
@@ -190,7 +198,7 @@ function laneNext(lane: Lane, now: number): string {
 
 function laneInWords(lane: Lane, days: number): string {
   const failed = lane.runs.filter((run) => run.state === "failed").length;
-  return `${plural(lane.runs.length, "run")} in the last ${days === 1 ? `${MS_PER_DAY / MS_PER_HOUR} hours` : `${days} days`}${failed > 0 ? `, ${failed} failed` : ""}.`;
+  return `${plural(lane.runs.length, "run")} in the last ${days === 1 ? `${MS_PER_DAY / MS_PER_HOUR} hours` : `${days} days`}${failed > 0 ? `, ${failed} failed` : ""}${lane.knownFrom === null ? "" : ", older ones not counted"}.`;
 }
 
 /** What the timeline's marks mean. */

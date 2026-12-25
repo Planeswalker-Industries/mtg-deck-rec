@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
+import { usePathname, useSearchParams as useSiteSearch } from "next/navigation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { Frame } from "./console/frame";
 import { Notices } from "./console/notices";
 import { AcceptRatesView } from "./accept-rates-view";
@@ -22,6 +23,8 @@ import { SpeedView } from "./speed-view";
 import { TagsView } from "./tags-view";
 import { TicketsView } from "./tickets-view";
 
+const BASE = "/admin";
+
 /**
  * The admin single-page app: its own router under /admin (real paths, which the catch-all route serves), its own query
  * cache, and the console around every screen. An open record is part of the path, so it can be linked to and Back closes
@@ -31,7 +34,9 @@ export default function AdminApp() {
   const [queries] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={queries}>
-      <BrowserRouter basename="/admin">
+      {/* No transitions: the address and the search box that wrote it must change in one render. */}
+      <BrowserRouter basename={BASE} useTransitions={false}>
+        <FollowSiteLinks />
         <Notices>
           <Frame>
             <Routes>
@@ -52,7 +57,7 @@ export default function AdminApp() {
               <Route path="/settings/:key?" element={<SettingsView />} />
               <Route path="/tickets/:id?" element={<TicketsView />} />
               <Route path="/platform-admins/*" element={<Navigate to="/users?show=admins" replace />} />
-              <Route path="/public-decks" element={<Navigate to="/decks?show=public" replace />} />
+              <Route path="/public-decks" element={<Navigate to="/decks" replace />} />
               <Route path="*" element={<Elsewhere />} />
             </Routes>
           </Frame>
@@ -60,6 +65,26 @@ export default function AdminApp() {
       </BrowserRouter>
     </QueryClientProvider>
   );
+}
+
+/**
+ * Follows the site's own links into the console (the header's Admin, its error and report counts). Next moves those with
+ * `history.pushState`, which this router never hears, so without this the address would change and the screen would not.
+ */
+function FollowSiteLinks() {
+  const site = `${usePathname()}?${useSiteSearch().toString()}`;
+  const here = useLocation();
+  const navigate = useNavigate();
+  // The address bar decides, not Next's own path: that one follows the console's moves a moment late, and answering it
+  // could undo the newer of two quick ones.
+  const follow = useEffectEvent(() => {
+    const { pathname, search } = window.location;
+    if (pathname !== BASE && !pathname.startsWith(`${BASE}/`)) return;
+    const to = pathname.slice(BASE.length) || "/";
+    if (to !== here.pathname || search !== here.search) void navigate({ pathname: to, search }, { replace: true });
+  });
+  useEffect(() => follow(), [site]);
+  return null;
 }
 
 /** A path no screen answers: the overview, rather than an empty console. */

@@ -9,8 +9,10 @@ import { useOpenCounts } from "../open-counts";
 import { AREAS, areaOf, type Area, type AreaCount } from "./areas";
 import { Jump } from "./jump";
 
+/** Four beside More: a fifth would leave each under the 44 px a thumb needs on the narrowest phones. */
+const DOCK_PLACES = 4;
 /** The areas with a place of their own in the phone's bar; the rest are behind More. */
-const DOCKED = AREAS.slice(0, 4);
+const DOCKED = AREAS.slice(0, DOCK_PLACES);
 
 type Counts = Partial<Record<AreaCount, number>>;
 /** What waits in an inbox. Tickets are the project's plan, not something waiting on anybody, so they don't add up here. */
@@ -36,7 +38,8 @@ export function Frame({ children }: { children: ReactNode }) {
     const open = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() !== "k" || !(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      setJumping((was) => !was);
+      // Never over a question that is waiting for its answer: only the palette itself is closed by its own keys.
+      setJumping((was) => (was ? false : document.querySelector("[role=dialog]") === null));
     };
     window.addEventListener("keydown", open);
     return () => window.removeEventListener("keydown", open);

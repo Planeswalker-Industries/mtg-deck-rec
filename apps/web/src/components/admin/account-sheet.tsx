@@ -74,7 +74,14 @@ export function AccountSheet({
             onChange={onTab}
           />
           {tab === "account" && <Account user={user} onEdit={() => onTab("edit")} />}
-          {tab === "edit" && <EditAccount key={JSON.stringify(user)} user={user} onDone={() => onTab("account")} onDeleted={onClose} />}
+          {tab === "edit" && (
+            <EditAccount
+              key={JSON.stringify([user.displayName, user.isAdmin, user.adminNote, user.banned])}
+              user={user}
+              onDone={() => onTab("account")}
+              onDeleted={onClose}
+            />
+          )}
           {tab === "decks" && <AccountDecks userId={user.id} />}
           {tab === "collection" && <AccountCollection userId={user.id} />}
         </div>

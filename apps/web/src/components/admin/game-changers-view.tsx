@@ -86,7 +86,7 @@ export function GameChangersView() {
       {data && searching && <Found name={name} data={data} onChange={setPending} />}
       {data && !searching && (
         <Board flush label="The list">
-          <div role="tablist" aria-label="Category" className="flex overflow-x-auto border-b border-foreground/20">
+          <div role="group" aria-label="Category" className="flex overflow-x-auto border-b border-foreground/20">
             {[
               ...data.categories.map((c) => ({
                 key: c.key,
@@ -100,8 +100,7 @@ export function GameChangersView() {
               <button
                 key={c.key}
                 type="button"
-                role="tab"
-                aria-selected={c.key === current}
+                aria-pressed={c.key === current}
                 onClick={() => setTab(c.key)}
                 className={cn(
                   FOCUS_RING,

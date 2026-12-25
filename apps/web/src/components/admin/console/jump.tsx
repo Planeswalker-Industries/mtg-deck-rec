@@ -4,12 +4,13 @@ import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { CornerDownLeft, Layers, Library, Megaphone, Search, User, type LucideIcon } from "lucide-react";
+import { CornerDownLeft, Keyboard, Layers, Library, Megaphone, Search, User, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { DialogOverlay, DialogPortal } from "@/components/ui/dialog";
 import { adminApi } from "../api";
 import { plural } from "../format";
 import { AREAS } from "./areas";
+import { useListKeysOn } from "./use-keys";
 import { useSettled } from "./use-settled";
 
 /** A name search needs this many letters; one would match nearly every account. */
@@ -23,7 +24,9 @@ interface Place {
   label: string;
   detail?: string;
   icon: LucideIcon;
-  to: string;
+  /** Where it leads; an action without one does its work here. */
+  to?: string;
+  run?: () => void;
 }
 
 const SCREENS: readonly (Place & { words: string })[] = AREAS.flatMap((area) =>
@@ -71,6 +74,7 @@ export function Jump({ open, onClose }: { open: boolean; onClose: () => void }) 
 function Palette({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const listId = useId();
+  const [keysOn, setKeysOn] = useListKeysOn();
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
   const typed = text.trim().toLowerCase();
@@ -83,7 +87,15 @@ function Palette({ onClose }: { onClose: () => void }) {
   });
 
   const places = useMemo(() => {
-    const named = [...SCREENS, ...ACTIONS].filter((p) => typed === "" || typed.split(/\s+/).every((word) => p.words.includes(word)));
+    const keys: Place & { words: string } = {
+      key: "keys",
+      group: "Do",
+      label: keysOn ? "Switch off the J, K and E keys" : "Switch on the J, K and E keys",
+      icon: Keyboard,
+      run: () => setKeysOn(!keysOn),
+      words: "switch turn off on list keys keyboard shortcuts j k e",
+    };
+    const named = [...SCREENS, ...ACTIONS, keys].filter((p) => typed === "" || typed.split(/\s+/).every((word) => p.words.includes(word)));
     const people: Place[] = (wanted && typed !== "" ? (accounts.data?.users ?? []) : []).flatMap((u) => {
       const who = u.email ?? u.displayName ?? u.id;
       const base = `/users/${u.id}/show`;
@@ -101,13 +113,14 @@ function Palette({ onClose }: { onClose: () => void }) {
       ];
     });
     return [...named, ...people];
-  }, [typed, wanted, accounts.data]);
+  }, [typed, wanted, accounts.data, keysOn, setKeysOn]);
   const current = Math.min(at, places.length - 1);
 
   function go(place: Place | undefined) {
     if (!place) return;
     onClose();
-    void navigate(place.to);
+    place.run?.();
+    if (place.to) void navigate(place.to);
   }
 
   function keys(e: KeyboardEvent) {

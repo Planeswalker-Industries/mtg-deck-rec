@@ -383,7 +383,7 @@ html[data-shuffling] [data-under-shroud] * {
   --warning: var(--brass-deep);
   --ground: var(--paper);
   --table-ground: transparent;
-  color-scheme: light;
+  color-scheme: only light; /* "only", as on html: a phone's auto dark mode must not repaint it */
 }
 
 :root {

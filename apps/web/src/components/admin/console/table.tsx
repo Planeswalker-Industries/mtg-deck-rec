@@ -32,7 +32,7 @@ const ROW_OPEN = "paper bg-background hover:bg-background";
 /**
  * A console table: every column that has a sort is sorted from its head, the first column stays put while the rest
  * scroll sideways, and pressing a row opens it (its first cell holds the link the keyboard uses). On a phone each row is
- * the first column over the one it is sorted by, with the sorts in a select, so nothing there needs sideways scrolling.
+ * the first column beside the one it is sorted by, with the sorts in a select; rows that open nothing show every column.
  */
 export function ConsoleTable<Row, S extends string>({
   label,
@@ -84,10 +84,29 @@ export function ConsoleTable<Row, S extends string>({
       <ul aria-label={label} className={cn("divide-y divide-seam transition-opacity", busy && "opacity-60")}>
         {rows.map((row) => {
           const open = openKey === rowKey(row);
+          // With a record to open, the row is a way in; without one it is all there is, so it says everything.
+          if (!onOpen) {
+            return (
+              <li key={rowKey(row)} className="flex flex-col gap-1.5 px-4 py-3">
+                {first!.render(row)}
+                <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm">
+                  {rest.map((column) => {
+                    const cell = column.render(row);
+                    return cell === null || cell === "" ? null : (
+                      <div key={column.key} className="contents">
+                        <dt className="text-muted-foreground">{column.label}</dt>
+                        <dd className="min-w-0">{cell}</dd>
+                      </div>
+                    );
+                  })}
+                </dl>
+              </li>
+            );
+          }
           return (
             <li
               key={rowKey(row)}
-              onClick={() => onOpen?.(row)}
+              onClick={(e) => !pressedInside(e.target) && onOpen(row)}
               className={cn("flex min-h-14 items-center gap-3 px-4 py-2", open && ROW_OPEN)}
             >
               <div className="min-w-0 flex-1">{first!.render(row)}</div>
@@ -97,7 +116,7 @@ export function ConsoleTable<Row, S extends string>({
                   {shown.render(row)}
                 </div>
               )}
-              {onOpen && <ChevronRight aria-hidden className="size-4 shrink-0 text-primary" />}
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-primary" />
             </li>
           );
         })}
@@ -155,7 +174,7 @@ export function ConsoleTable<Row, S extends string>({
             return (
               <tr
                 key={rowKey(row)}
-                aria-selected={onOpen ? open : undefined}
+                aria-current={open ? "true" : undefined}
                 onClick={onOpen ? (e) => !pressedInside(e.target) && onOpen(row) : undefined}
                 className={cn(
                   "*:border-b *:border-seam last:*:border-b-0",

@@ -368,6 +368,8 @@ export function ErrorsView() {
         triage={triage.data}
         onChanged={(triaged) => {
           queries.setQueryData(TRIAGE_QUERY, triaged);
+          // The last one lifted: the window closes, rather than wait to reopen at the next mute.
+          if (triaged.mutes.length === 0) setShowMutes(false);
           void queries.invalidateQueries({ queryKey: TICKETS_QUERY });
           refreshAround();
         }}
@@ -401,7 +403,7 @@ function TicketRow({ ticket, open, picked, onPick }: { ticket: AdminErrorTicket;
         className={cn(
           FOCUS_RING,
           "flex min-h-14 min-w-0 flex-1 items-center gap-3 py-1.5 pr-4 focus-visible:-outline-offset-2",
-          done && "opacity-60",
+          done && !open && "opacity-80",
         )}
       >
         <StatusIcon tone={ticket.level === "error" ? "bad" : "warn"} className="size-4.5" />

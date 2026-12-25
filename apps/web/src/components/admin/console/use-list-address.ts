@@ -5,8 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import type { Sorting } from "./table";
 
 /**
- * A list's search, sorting, scope and page, kept in the address: Back steps through them, a sorted list can be linked
- * to, and a record opened from the list comes back to it as it was. What matches the defaults stays out of the address.
+ * A list's search, sorting, scope and page, kept in the address: a sorted list can be linked to, and a record opened from the list comes back to it as it was. What matches the defaults stays out of the address.
  */
 export function useListAddress<S extends string, Scope extends string>(
   defaults: Sorting<S> & { scope: Scope },

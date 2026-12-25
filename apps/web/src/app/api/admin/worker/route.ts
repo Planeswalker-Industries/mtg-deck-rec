@@ -7,7 +7,7 @@ import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route"
  * GET /api/admin/worker
  *
  * The worker's schedule with each scheduled job's last start and success, the crawl sources, and the run-now asks
- * still waiting: what the admin home needs to say when each duty runs next.
+ * still waiting: what the admin Overview needs to say when each duty runs next.
  */
 export async function GET(request: Request): Promise<Response> {
   const session = await beginAdminRequest(request);

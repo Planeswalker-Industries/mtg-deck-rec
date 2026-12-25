@@ -22,6 +22,7 @@ const ACTION_LABEL: Record<string, string> = {
   "admin.view_user_decks": "Viewed an account's decks",
   "admin.view_deck": "Viewed a saved deck's cards",
   "admin.view_private_decks": "Listed decks, private ones included",
+  "admin.view_user_private_decks": "Saw an account's private decks in the list",
   "admin.view_user_collection": "Viewed an account's collection",
   "admin.search_user_collection": "Read an account's collection",
   "admin.grant": "Granted platform admin",

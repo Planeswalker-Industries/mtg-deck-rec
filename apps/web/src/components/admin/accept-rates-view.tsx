@@ -25,7 +25,8 @@ const PERCENT = 100;
 
 /**
  * How often suggestions are taken: day by day for one list or all of them, then by the place in the list a card was
- * shown at. A build's cards are the app's own picks, logged as shown only, so it has no rate and isn't offered here.
+ * shown at. A build's cards are the app's own picks,
+ * logged as shown only: they are listed with no rate.
  */
 export function AcceptRatesView() {
   const [mode, setMode] = useState<AdminRecMode | "all">("all");
@@ -94,7 +95,7 @@ export function AcceptRatesView() {
         </Board>
       )}
       <div className="grid min-w-0 gap-3 sm:gap-4 lg:grid-cols-[repeat(auto-fit,minmax(22rem,1fr))]">
-        {(one === null ? ANSWERED : [one]).map((m) => (
+        {(one === null ? ADMIN_REC_MODES : [one]).map((m) => (
           <Places key={m} mode={m} rows={places.data?.filter((r) => r.mode === m) ?? null} />
         ))}
       </div>
@@ -104,6 +105,7 @@ export function AcceptRatesView() {
 
 /** One list's rate by place: a bar for the share of the times shown that were taken, on one scale down the table. */
 function Places({ mode, rows }: { mode: AdminRecMode; rows: AdminAcceptRate[] | null }) {
+  const answered = !ADMIN_SHOWN_ONLY_MODES.includes(mode);
   const top = Math.max(...(rows ?? []).map((r) => r.acceptRate ?? 0), 0);
   return (
     <Board flush title={MODE_LABEL[mode]}>
@@ -116,9 +118,13 @@ function Places({ mode, rows }: { mode: AdminRecMode; rows: AdminAcceptRate[] | 
             <tr className="border-b border-foreground/20 text-right *:py-2 *:font-normal">
               <th className="pl-4 text-left sm:pl-5">Place</th>
               <th className="px-3">Shown</th>
-              <th className="px-3">Taken</th>
-              <th className="px-3">Passed on</th>
-              <th className="w-2/5 pr-4 pl-3 text-left sm:pr-5">Taken of shown</th>
+              {answered && (
+                <>
+                  <th className="px-3">Taken</th>
+                  <th className="px-3">Passed on</th>
+                  <th className="w-2/5 pr-4 pl-3 text-left sm:pr-5">Taken of shown</th>
+                </>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-seam">
@@ -126,19 +132,25 @@ function Places({ mode, rows }: { mode: AdminRecMode; rows: AdminAcceptRate[] | 
               <tr key={r.id} className="text-right font-mono *:py-1.5">
                 <td className="pl-4 text-left sm:pl-5">{r.position + 1}</td>
                 <td className="px-3">{r.shown.toLocaleString()}</td>
-                <td className="px-3">{r.accepted.toLocaleString()}</td>
-                <td className="px-3">{r.declined.toLocaleString()}</td>
-                <td className="pr-4 pl-3 sm:pr-5">
-                  <span className="flex items-center gap-3">
-                    <span aria-hidden className="h-2 min-w-0 flex-1 rounded-r-sm bg-foreground/8">
-                      <span
-                        className="block h-full rounded-r-sm bg-primary"
-                        style={{ width: `${top > 0 ? ((r.acceptRate ?? 0) / top) * PERCENT : 0}%` }}
-                      />
-                    </span>
-                    <span className="w-14 text-right">{r.acceptRate === null ? "None" : `${(r.acceptRate * PERCENT).toFixed(1)}%`}</span>
-                  </span>
-                </td>
+                {answered && (
+                  <>
+                    <td className="px-3">{r.accepted.toLocaleString()}</td>
+                    <td className="px-3">{r.declined.toLocaleString()}</td>
+                    <td className="pr-4 pl-3 sm:pr-5">
+                      <span className="flex items-center gap-3">
+                        <span aria-hidden className="h-2 min-w-0 flex-1 rounded-r-sm bg-foreground/8">
+                          <span
+                            className="block h-full rounded-r-sm bg-primary"
+                            style={{ width: `${top > 0 ? ((r.acceptRate ?? 0) / top) * PERCENT : 0}%` }}
+                          />
+                        </span>
+                        <span className="w-14 text-right">
+                          {r.acceptRate === null ? "None" : `${(r.acceptRate * PERCENT).toFixed(1)}%`}
+                        </span>
+                      </span>
+                    </td>
+                  </>
+                )}
               </tr>
             ))}
           </tbody>

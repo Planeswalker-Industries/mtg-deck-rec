@@ -10,11 +10,11 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { TextLimitCount } from "@/components/ui/text-limit";
 import { SiteAlertBar } from "@/components/layout/site-alert-bar";
 import { SITE_ALERT_MAX_CHARS } from "@/lib/constants";
-import { SITE_ALERT_LABEL, SITE_ALERT_LEVELS, type SiteAlert, type SiteAlertLevel } from "@/lib/site-alert";
+import { SITE_ALERT_CHOICE, SITE_ALERT_LABEL, SITE_ALERT_LEVELS, type SiteAlert, type SiteAlertLevel } from "@/lib/site-alert";
 import { adminApi } from "./api";
 import { Confirm } from "./console/confirm";
 import { useNotice } from "./console/notices";
-import { ago } from "./format";
+import { elapsed } from "./format";
 
 const QUERY = ["admin", "site-alert"] as const;
 
@@ -35,7 +35,7 @@ export function SiteAlertControl() {
       {live && (
         <>
           <span className="min-w-0 truncate text-sm text-muted-foreground sm:max-w-64">
-            Alert up since {ago(live.setAt)}: <span className="text-foreground">{live.text}</span>
+            {SITE_ALERT_LABEL[live.level]}, up {elapsed(live.setAt)}: <span className="text-foreground">{live.text}</span>
           </span>
           <Button type="button" variant="ghost" size="lg" onClick={() => setClearing(true)}>
             Clear
@@ -83,7 +83,7 @@ function Write({ live, onClose }: { live: SiteAlert | null; onClose: () => void 
     >
       <SegmentedControl
         label="Kind of alert"
-        options={SITE_ALERT_LEVELS.map((l) => ({ value: l, label: SITE_ALERT_LABEL[l] }))}
+        options={SITE_ALERT_LEVELS.map((l) => ({ value: l, label: SITE_ALERT_CHOICE[l] }))}
         value={level}
         onChange={setLevel}
       />

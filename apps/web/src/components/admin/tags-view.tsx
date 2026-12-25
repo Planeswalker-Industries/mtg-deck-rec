@@ -26,6 +26,7 @@ import { useWide } from "./console/use-wide";
 import { day, when } from "./format";
 
 const TAGS_QUERY = ["admin", "tags"] as const;
+/** About two screens of rows. */
 const PER_PAGE = 50;
 type Scope = "used" | "off" | "all";
 const DEFAULTS = { sort: "card_count", ascending: false, scope: "used" } as const;

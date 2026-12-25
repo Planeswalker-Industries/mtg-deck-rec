@@ -46,6 +46,13 @@ const ADMIN_API = [
   "/api/admin/health",
   "/api/admin/settings",
   "/api/admin/reports/1/errors",
+  "/api/admin/topdeck",
+  "/api/admin/steps",
+  "/api/admin/weekly-builders",
+  "/api/admin/game-changers",
+  "/api/admin/site-alert",
+  "/api/admin/build-explainer",
+  "/api/admin/tickets",
 ] as const;
 
 /** Writes that change something beyond one record, refused signed out before their body is read. */
@@ -94,6 +101,8 @@ test("a signed-in visitor who isn't an admin gets a real 404", async ({ page, re
 /** The first screen after a sign-in warms the whole console. */
 const CONSOLE_MS = 60_000;
 const READ_MS = 30_000;
+/** The site header's refresh after a resolve lands within a few hundred milliseconds. */
+const REFRESH_SETTLES_MS = 1_500;
 /** Everything tracked about an account, a sortable column each. */
 const ACCOUNT_COLUMNS = [
   "Last seen",
@@ -183,6 +192,11 @@ test("a platform admin works through accounts: sorts them, reads one in full, re
   await jump.fill("audit");
   await jump.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible({ timeout: READ_MS });
+  // A link in the site's own header lands on its screen from any other: the console hears Next's navigation.
+  await page.locator("header").getByRole("link", { name: "Admin", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible({ timeout: READ_MS });
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible({ timeout: READ_MS });
   // The looks above were recorded.
   await expect(page.getByText("Viewed an account's collection").first()).toBeVisible({ timeout: READ_MS });
   await page.keyboard.press("Control+k");
@@ -200,8 +214,22 @@ test("the console works on a phone: a list, its record, Back, and every screen b
   const record = page.getByRole("article");
   await expect(record).toBeVisible({ timeout: READ_MS });
   await expect(list).toBeHidden();
+  await expect(record).toBeFocused();
   await record.getByRole("button", { name: "Accounts" }).click();
   await expect(list).toBeVisible();
+  // A link inside a row is its own: the count of decks opens the decks, not the row's account.
+  await page.goto("/admin/users?q=admin@test.local&sort=deck_count&order=desc");
+  const decks = list.getByRole("link", { name: /^\d+ decks$/ });
+  if (
+    await decks
+      .first()
+      .isVisible({ timeout: READ_MS })
+      .catch(() => false)
+  ) {
+    await decks.first().click();
+    await expect(page).toHaveURL(/\/show\/decks/);
+    await page.getByRole("article").getByRole("button", { name: "Accounts" }).click();
+  }
   // Nothing on a console screen may push the page sideways.
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   await page.getByRole("button", { name: "More" }).click();
@@ -258,7 +286,8 @@ test("resolving a ticket keeps the list as it was, and Undo takes it back", asyn
   await page.keyboard.press("e");
   const resolved = page.getByText(`Resolved #${id}.`);
   await expect(resolved).toBeVisible({ timeout: READ_MS });
-  await page.waitForLoadState("networkidle");
+  // Past the refresh that follows, and well inside the notice's own six seconds.
+  await page.waitForTimeout(REFRESH_SETTLES_MS);
   await expect(resolved).toBeVisible();
   await expect(page.getByLabel("Level")).toHaveValue("warning");
   await page.getByRole("button", { name: "Undo" }).click();

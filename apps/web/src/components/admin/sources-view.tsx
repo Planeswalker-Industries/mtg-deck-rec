@@ -310,7 +310,18 @@ function Decks() {
           )}
         </Board>
       }
-      sheet={open && <DeckSheet key={open.id} deck={open} onClose={() => void navigate("/crawls")} />}
+      sheet={
+        open ? (
+          <DeckSheet key={open.id} deck={open} onClose={() => void navigate("/crawls")} />
+        ) : (
+          id &&
+          decks && (
+            <RecordSheet label="Deck" listName="Decks" onClose={() => void navigate("/crawls")}>
+              <p>That deck isn&apos;t among the ones listed. Search for its commander or its id on the site it came from.</p>
+            </RecordSheet>
+          )
+        )
+      }
     />
   );
 }

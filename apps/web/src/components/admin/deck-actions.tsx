@@ -6,7 +6,7 @@ import { EyeOff, Pencil } from "lucide-react";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { AdminDeck } from "@/lib/admin/types";
+import type { AdminDeck, AdminUserDeck } from "@/lib/admin/types";
 import { adminApi } from "./api";
 import { Confirm } from "./console/confirm";
 import { useNotice } from "./console/notices";
@@ -37,7 +37,11 @@ export function DeckActions({ deck }: { deck: Pick<AdminDeck, "id" | "name" | "i
 function useDone(onClose: () => void) {
   const queries = useQueryClient();
   const say = useNotice();
-  return (text: string) => {
+  return (text: string, change: Partial<Pick<AdminUserDeck, "name" | "isPublic" | "path">>, id: string) => {
+    // An account's own list of decks is one recorded look: corrected where it is held, not read again.
+    queries.setQueriesData<AdminUserDeck[]>({ queryKey: ["admin", "user-decks"] }, (decks) =>
+      decks?.map((d) => (d.id === id ? { ...d, ...change } : d)),
+    );
     void queries.invalidateQueries({ queryKey: DECKS_QUERY });
     say({ text });
     onClose();
@@ -49,7 +53,7 @@ function Rename({ deck, onClose }: { deck: Pick<AdminDeck, "id" | "name">; onClo
   const [name, setName] = useState(deck.name);
   const rename = useMutation({
     mutationFn: () => adminApi.renameDeck(deck.id, name),
-    onSuccess: (saved) => done(`Renamed to “${saved.name}”.`),
+    onSuccess: (saved) => done(`Renamed to “${saved.name}”.`, { name: saved.name }, deck.id),
   });
   return (
     <Confirm
@@ -70,7 +74,10 @@ function Rename({ deck, onClose }: { deck: Pick<AdminDeck, "id" | "name">; onClo
 
 function Hide({ deck, onClose }: { deck: Pick<AdminDeck, "id" | "name">; onClose: () => void }) {
   const done = useDone(onClose);
-  const hide = useMutation({ mutationFn: () => adminApi.hideDeck(deck.id), onSuccess: () => done(`“${deck.name}” is private now.`) });
+  const hide = useMutation({
+    mutationFn: () => adminApi.hideDeck(deck.id),
+    onSuccess: () => done(`“${deck.name}” is private now.`, { isPublic: false, path: null }, deck.id),
+  });
   return (
     <Confirm
       open

@@ -36,9 +36,22 @@ const PATH_JOIN = " › ";
 const PERCENT = 100;
 const NO_DRAFTS: Drafts = {};
 
+const DRAFTS_KEY = ["admin", "settings-drafts"] as const;
+
+/** Edits not saved yet, by setting. They are kept while the console is open, so a look at another screen loses none. */
+function useDrafts() {
+  const queries = useQueryClient();
+  const [drafts, setDrafts] = useState(() => queries.getQueryData<Record<string, Drafts>>(DRAFTS_KEY) ?? {});
+  useEffect(() => {
+    queries.setQueryDefaults(DRAFTS_KEY, { gcTime: Infinity });
+    queries.setQueryData(DRAFTS_KEY, drafts);
+  }, [queries, drafts]);
+  return [drafts, setDrafts] as const;
+}
+
 /**
  * The few app_config values an admin may change here: pick one on the board, edit it on paper. Keys and kinds are fixed
- * and values editable. Edits stay while moving between settings, a save shows what moves first, and it is refused if
+ * and values editable. Edits stay while moving around the console, a save shows what moves first, and it is refused if
  * someone else saved since the form was read. The audit log keeps the values before and after.
  */
 export function SettingsView() {
@@ -47,7 +60,7 @@ export function SettingsView() {
   const { key } = useParams();
   const settings = useQuery({ queryKey: QUERY, queryFn: () => adminApi.getSettings() });
   // By setting and when it last changed, so a save (here or elsewhere, after a reload) starts its form afresh.
-  const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
+  const [drafts, setDrafts] = useDrafts();
   const all = settings.data?.toSorted((a, b) => ADMIN_SETTING_KEYS.indexOf(a.key) - ADMIN_SETTING_KEYS.indexOf(b.key)) ?? [];
   const open = all.find((s) => s.key === key) ?? (wide ? all[0] : undefined);
   const draftKey = (s: AdminSetting) => `${s.key}:${s.updatedAt}`;
@@ -57,7 +70,7 @@ export function SettingsView() {
   };
   const unsaved = all.reduce((n, s) => n + changesOf(s), 0);
 
-  // Closing the tab on unsaved edits asks first; moving around the console keeps them only on this screen.
+  // Closing the tab on unsaved edits asks first.
   useEffect(() => {
     if (unsaved === 0) return;
     const ask = (e: BeforeUnloadEvent) => e.preventDefault();

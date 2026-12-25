@@ -32,6 +32,7 @@ import { Timeline, TimelineKey } from "./console/timeline";
 import { ago, capital, elapsed, percent, plural, utcDay, when } from "./format";
 import { DUTY_JOB, dutyLabel, dutyOfJob, JOB_LABEL, lateSince, runTrouble } from "./jobs";
 import { askedAt, crawlStuck, useLanes, usePipeline, type Pipeline } from "./pipeline";
+import { notALook } from "./one-look";
 import { RunNow } from "./run-now";
 import { SiteAlertControl } from "./site-alert-control";
 import { p95InWords } from "./speed";
@@ -70,7 +71,7 @@ export function OverviewView() {
             size="icon-lg"
             aria-label="Read everything again"
             title="Read everything again"
-            onClick={() => void queries.invalidateQueries()}
+            onClick={() => void queries.invalidateQueries({ predicate: notALook })}
           >
             <RefreshCw aria-hidden className={cn(fetching && "animate-spin")} />
           </Button>
@@ -419,7 +420,7 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
   return (
     <Board flush label="Players">
       <div
-        role="tablist"
+        role="group"
         aria-label="Figure to chart"
         className="grid grid-cols-2 border-b border-(--wood-bar-rule) sm:grid-cols-3 xl:grid-cols-[repeat(5,minmax(0,1fr))_auto]"
       >
@@ -427,8 +428,7 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
           <button
             key={f.key}
             type="button"
-            role="tab"
-            aria-selected={f.key === figure}
+            aria-pressed={f.key === figure}
             aria-controls="players-chart"
             onClick={() => setFigure(f.key)}
             className={cn(
@@ -454,7 +454,7 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
         </div>
       </div>
       <div className="grid min-w-0 gap-x-10 gap-y-8 p-4 sm:p-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <div id="players-chart" role="tabpanel" aria-label={chosen.chart} className="flex min-w-0 flex-col gap-3">
+        <div id="players-chart" role="region" aria-live="polite" aria-label={chosen.chart} className="flex min-w-0 flex-col gap-3">
           <h2 className={LABEL_TITLE}>{chosen.chart}</h2>
           {chartError && <ErrorText>{chartError.message}</ErrorText>}
           {points ? <Columns key={figure} label={chosen.chart} points={points} /> : !chartError && <Skeleton className="h-44 w-full" />}

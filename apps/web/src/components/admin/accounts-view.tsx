@@ -20,6 +20,7 @@ import { useWide } from "./console/use-wide";
 import { ago, day, when } from "./format";
 
 export const USERS_QUERY = ["admin", "users"] as const;
+/** About two screens of rows: enough to scan, few enough that each page's counts are quick. */
 const PER_PAGE = 50;
 
 const DEFAULTS = { sort: "last_seen_at", ascending: false, scope: "all" } as const;
@@ -182,7 +183,7 @@ export function AccountsView() {
             value={list.search}
             onSearch={(search) => change({ search })}
           />
-          <SortChoice columns={[...all, NAME_COLUMN]} sorting={list} onSort={change} className={cn(openId === null && "sm:hidden")} />
+          <SortChoice columns={[...all, NAME_COLUMN]} sorting={list} onSort={change} />
         </>
       }
     >

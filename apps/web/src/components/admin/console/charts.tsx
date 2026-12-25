@@ -177,8 +177,12 @@ export interface RatePoint {
   decided: number;
 }
 
+/** The plot's box in viewBox units; it stretches to its column, so only the ratio of the lines' slopes rests on it. */
 const RATE_W = 600;
 const RATE_H = 160;
+/** A line at the spec's 2 px, and a day alone as a dot wide enough to find. */
+const LINE_PX = 2;
+const DOT_PX = 7;
 
 /** A share per day on a fixed 0 to 100% axis. A day with nothing decided leaves a gap rather than a false zero. */
 export function RateLine({ label, points }: { label: string; points: readonly RatePoint[] }) {
@@ -232,7 +236,7 @@ export function RateLine({ label, points }: { label: string; points: readonly Ra
                 points={(run.length === 1 ? [run[0]!, run[0]!] : run).map((i) => `${x(i)},${y(rates[i]!)}`).join(" ")}
                 fill="none"
                 stroke="var(--primary)"
-                strokeWidth={run.length === 1 ? 7 : 2}
+                strokeWidth={run.length === 1 ? DOT_PX : LINE_PX}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"

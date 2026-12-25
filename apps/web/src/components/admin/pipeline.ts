@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { WORKER_DUTIES, nextWorkerRuns, type NextRun } from "@mtg/core/worker";
 import type { AdminCrawlSource, AdminSyncRun, AdminWorkerSchedule } from "@/lib/admin/types";
 import { adminApi } from "./api";
@@ -106,6 +106,8 @@ export interface Lane {
   late: string | null;
   asked: string | null;
   running: boolean;
+  /** Older runs than this were not read (a lane reads its newest 200): what comes before it is unknown, not empty. */
+  knownFrom: number | null;
   /** Switched off by a refusal: nothing to run until a person clears it. */
   off: boolean;
 }
@@ -128,10 +130,17 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
         queryKey: [...LANES_QUERY, duty, last?.id ?? 0, last?.status ?? ""],
         queryFn: () => adminApi.getSyncRuns({ job: DUTY_JOB[duty], status: null, offset: 0, limit: LANE_RUNS }),
         enabled: latest.isSuccess,
+        placeholderData: keepPreviousData,
       };
     }),
   });
-  const crawls = useQuery({ queryKey: [...LANES_QUERY, "crawls", days], queryFn: () => adminApi.getCrawlRuns(days) });
+  // A crawl that starts or ends is a new claim: its lane is read again.
+  const claims = (sources.data ?? []).map((s) => s.runningRunId ?? 0).join();
+  const crawls = useQuery({
+    queryKey: [...LANES_QUERY, "crawls", days, claims],
+    queryFn: () => adminApi.getCrawlRuns(days),
+    placeholderData: keepPreviousData,
+  });
   const error = jobs.find((q) => q.isError)?.error ?? crawls.error;
   if (!schedule.data || !next || !sources.data || jobs.some((q) => !q.data) || !crawls.data) return { lanes: null, error };
 
@@ -145,6 +154,8 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
       state: syncState(run),
       to: `/sync-runs/${run.id}/show`,
     }));
+    const oldest = runs.at(-1);
+    const cut = jobs[i]!.data!.total > runs.length && oldest !== undefined && oldest.start > from;
     const off = duty === "topdeck" && Boolean(schedule.data.topdeck?.disabled);
     return {
       duty,
@@ -154,6 +165,7 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
       late: off ? null : lateSince(next.duties[duty], now),
       asked: askedAt(schedule.data, duty),
       running: runs.some((run) => run.state === "live"),
+      knownFrom: cut ? oldest.start : null,
       off,
     };
   });
@@ -168,7 +180,14 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
           key: `crawl-${run.id}`,
           start: Date.parse(run.startedAt),
           end: open ? null : Date.parse(run.finishedAt ?? run.startedAt),
-          state: open ? "live" : run.state === "succeeded" ? "ran" : "failed",
+          // The crawler leaves a run "queued" until it ends, so only "failed" (or a claim gone stale) is a failure.
+          state: open
+            ? "live"
+            : run.state === "succeeded"
+              ? "ran"
+              : run.state === "failed" || run.id === source.runningRunId
+                ? "failed"
+                : "nothing",
           to: null,
         };
       });
@@ -180,6 +199,7 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
       late: source.disabled ? null : lateSince(next.crawls[source.source], now),
       asked: askedAt(schedule.data, duty),
       running: source.runningRunId !== null && !stuck,
+      knownFrom: null,
       off: source.disabled,
     });
   }
