@@ -52,11 +52,16 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   await expect(visitor.getByRole("link", { name: "Use in the deck tool" })).toHaveCount(0);
   await expect(visitor.getByRole("menuitemcheckbox", { name: /^Public link/ })).toHaveCount(0);
 
-  // A link preview names the copy count. Only known crawlers get dynamic metadata in the head.
+  // A link preview shows the most valuable cards and the value. Only known crawlers get dynamic metadata in the head.
   const crawler = await browser.newContext({ userAgent: CRAWLER_UA });
   const preview = await crawler.newPage();
   await preview.goto(path);
-  expect(await headMeta(preview, "og:title")).toBe("A collection of 3 cards");
+  expect(await headMeta(preview, "og:title")).toBe("View my Magic: The Gathering collection on Spell Chasm!");
+  expect(await headMeta(preview, "og:description")).toMatch(/^3 cards worth \$[\d,.]+ \(\w+ \d+, \d{4}\)$/);
+  const image = `${path}/opengraph-image`;
+  const plate = await stranger.request.get(image);
+  expect(plate.status()).toBe(200);
+  expect(plate.headers()["content-type"]).toBe("image/jpeg");
   await crawler.close();
 
   // Off, the link is a real 404; on again, the same link works.
@@ -69,6 +74,8 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   await expect(share).not.toHaveAttribute("data-disabled");
   await expect(copyLink).toHaveCount(0);
   expect((await stranger.request.get(path)).status()).toBe(404);
+  // The picture goes with it at once, whatever a cache still holds.
+  expect((await stranger.request.get(image)).status()).toBe(404);
 
   await share.click();
   await expect(share).not.toHaveAttribute("data-disabled");
