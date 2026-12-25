@@ -8,6 +8,7 @@ import {
   cardStatRows,
   globalStatRows,
   keyStatRows,
+  lockKeyStats,
   mergeBaseline,
   mergeCardLists,
   mergeKeyStats,
@@ -264,6 +265,7 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
     try {
       await db`begin`;
       try {
+        await lockKeyStats(db);
         await mergeBaseline(db, globalRows, monthsByIdentity, bandsByIdentity);
         const [reshrunk] = await db<{ n: number }[]>`
           with fresh as (
