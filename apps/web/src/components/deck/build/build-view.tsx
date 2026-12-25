@@ -457,6 +457,8 @@ function BracketWarning({
                 ref={fixButton}
                 type="button"
                 size="lg"
+                // Second to the page's seal beside it: Next Steps, or Buy.
+                variant="outline"
                 className={cn(FIX_BUTTON, "aria-disabled:pointer-events-none aria-disabled:opacity-50")}
                 // aria-disabled, not disabled, while it checks: the button stays in the Tab order and says why it waits.
                 aria-disabled={disabled || finding}
@@ -481,8 +483,9 @@ function BracketWarning({
   const frame = cn("overflow-hidden rounded-lg border-2", good ? "border-success" : "border-primary");
   const width = fullPx ?? ALERT_PILL_PX;
   return (
-    // No wider from `lg` than its words and Fix Now need, so the two read as one.
-    <div ref={track} className="w-full lg:max-w-lg">
+    // No wider from `lg` than its words and Fix Now need, so the two read as one: a reason is two or three words, a note
+    // or a request for more budget a sentence.
+    <div ref={track} className={cn("w-full", tournament || askBudget ? "lg:max-w-lg xl:max-w-md" : "lg:max-w-sm")}>
       {approved ? (
         // Held long enough to read, then narrowed to the check and faded: the arrival backwards.
         <motion.div
@@ -978,6 +981,7 @@ export function BuildView({
   const detailCard = detail === null ? null : (builtCards.get(detail) ?? null);
   const fit = fitDiff(request, result);
   const buying = cart.buyLines.length > 0 && (cart.list?.count ?? 0) > 0;
+  const offersImport = !fromCollection && !collectionSetAside;
   // A card bought for a line the player opened says so, with its price; the date is on the cart's line.
   const noteFor = (c: (typeof result.groups)[number]["cards"][number]): { note: string } | Record<string, never> =>
     c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {};
@@ -987,47 +991,68 @@ export function BuildView({
       {header}
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
 
-      {/* From `lg` two parts side by side: how the deck stands, and what to do with it. */}
-      <Sheet as="div" className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)] lg:items-center lg:gap-8">
+      {/* From `lg` two parts side by side: how the deck stands, and what to do with it, level with its first line. */}
+      <Sheet
+        as="div"
+        className={cn(
+          "flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-x-8 lg:gap-y-3",
+          shortRoles.length === 0 && collectionGaps.length === 0 && "xl:items-center",
+          // With cards to buy, Buy and the two after it share one line from `xl`.
+          buying && "xl:grid-cols-[minmax(0,1fr)_auto]",
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-4">
-          {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
-          {(under || state.upgrade) && (
-            <BracketWarning
-              state={state}
-              analysisIds={liftIds}
-              limits={bracketLimits}
-              onInclude={onInclude}
-              onGone={() => nextSteps.current?.focus()}
-              disabled={opening !== null}
-            />
-          )}
-          {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-            <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
-              {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
-              {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-              {ownsEvery ? (
-                // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
-                <Tip
-                  content={OWNS_EVERY_CARD}
-                  aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
-                  className={cn(TIP_TEXT, "rounded-sm")}
-                >
-                  {summary(result, fromCollection, budgetShort)}
-                </Tip>
-              ) : (
-                summary(result, fromCollection, budgetShort)
-              )}
-            </p>
-            {!under && (
-              <BracketEstimate
-                asked={request.bracket}
-                estimated={result.estimatedBracket}
-                broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+          {/* One line from `xl`, the warning, then the count, unless Buy takes the room. */}
+          <div className={cn("flex flex-col gap-4", !buying && "xl:flex-row xl:items-center xl:gap-6")}>
+            {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+            {(under || state.upgrade) && (
+              <BracketWarning
+                state={state}
+                analysisIds={liftIds}
+                limits={bracketLimits}
+                onInclude={onInclude}
+                onGone={() => nextSteps.current?.focus()}
+                disabled={opening !== null}
               />
             )}
-            {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
-            {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
+            <div className="flex min-w-0 flex-col gap-2">
+              {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                <p
+                  className={cn(
+                    "flex items-center gap-2",
+                    request.list && "text-sm text-muted-foreground",
+                    // What Buy pays for leads its line, above all a deck it would leave unfinished.
+                    buying && !request.list && "font-semibold",
+                    budgetShort && "text-lg",
+                  )}
+                >
+                  {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+                  {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
+                  {ownsEvery ? (
+                    // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
+                    <Tip
+                      content={OWNS_EVERY_CARD}
+                      aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
+                      className={cn(TIP_TEXT, "rounded-sm")}
+                    >
+                      {summary(result, fromCollection, budgetShort)}
+                    </Tip>
+                  ) : (
+                    summary(result, fromCollection, budgetShort)
+                  )}
+                </p>
+                {!under && (
+                  <BracketEstimate
+                    asked={request.bracket}
+                    estimated={result.estimatedBracket}
+                    broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+                  />
+                )}
+                {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
+                {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
+              </div>
+            </div>
           </div>
           {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
           {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
@@ -1039,7 +1064,10 @@ export function BuildView({
               </Button>
             </div>
           ) : (
-            <CartTotal cart={cart} />
+            <CartTotal
+              cart={cart}
+              className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
+            />
           )}
           {unanswered && (
             <p role="status" className="text-sm text-muted-foreground">
@@ -1047,7 +1075,7 @@ export function BuildView({
             </p>
           )}
         </div>
-        <div className="flex min-w-0 flex-col gap-4">
+        <div className={cn("min-w-0", under && !buying && "lg:max-xl:pt-3", offersImport && "lg:row-span-2")}>
           {/*
           Buy is the page's seal when there is anything to buy, full width on phones; Next Steps is its partner then, and
           the seal itself when the collection supplies every card. Save for Later is the partner of both.
@@ -1055,7 +1083,7 @@ export function BuildView({
           <PageTour id="build-result" />
           <div
             data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
-            className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
+            className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start xl:flex-row xl:items-start"
           >
             <BuyButtons
               placement="builtPage"
@@ -1063,9 +1091,9 @@ export function BuildView({
               onBuy={() => onBuy(choices)}
               saved={buySaved}
               seal
-              className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
+              className="max-sm:items-stretch lg:items-stretch xl:w-76 lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
             />
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[3fr_2fr] sm:max-lg:w-md">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-[3fr_2fr] sm:max-lg:w-md xl:min-w-76 xl:flex-1">
               <button
                 ref={nextSteps}
                 type="button"
@@ -1087,12 +1115,16 @@ export function BuildView({
               </button>
             </div>
           </div>
-          {!fromCollection && !collectionSetAside && (
-            <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
-              Import your collection
-            </Link>
-          )}
         </div>
+        {/* Under the count and its price from `lg`, which it would change; on a phone, last. */}
+        {offersImport && (
+          <Link
+            href={collectionImportHref}
+            className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start justify-self-start text-sm font-semibold lg:col-start-1")}
+          >
+            Import your collection
+          </Link>
+        )}
       </Sheet>
 
       {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}

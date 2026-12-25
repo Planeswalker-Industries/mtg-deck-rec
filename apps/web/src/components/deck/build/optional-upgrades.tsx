@@ -154,7 +154,6 @@ export function OptionalUpgrades({
                   options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
                   value={budget}
                   onChange={setBudget}
-                  // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
                   className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
                 />
               </div>
@@ -190,32 +189,33 @@ const TILE_PICK = cn(
   // The box's own focus mark, drawn round all it picks.
   "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary",
 );
-/** Below `lg` a control reached by keyboard scrolls clear of the bar at the foot (`PICKED_BAR`). */
-const TILES = "grid gap-3 sm:grid-cols-2 sm:gap-4 lg:contents max-lg:[&_:is(input,button)]:scroll-mb-48";
+/** The swaps' room, whose width their tiles divide: under the bar from `lg`. */
+const SWAPS = "@container min-w-0 lg:col-span-2 lg:border-t lg:border-seam lg:pt-4";
+/**
+ * Two across from `sm`, three from `lg`, a short last row in the middle of the table; four lie two and two (in one
+ * row their names take three lines). Below `lg` a control reached by keyboard scrolls clear of the bar at the foot
+ * (`PICKED_BAR`).
+ */
+const TILES = cn(
+  "mx-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-4 max-lg:[&_:is(input,button)]:scroll-mb-48",
+  "sm:*:w-[calc((100cqw-1rem)/2)] lg:*:w-[calc((100cqw-2rem)/3)] lg:has-[li:nth-child(4):last-child]:max-w-[calc((200cqw-1rem)/3)]",
+);
 /** The foot of a tile: the pick on the left, what the card costs on the right. */
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
-/**
- * From `lg` the swaps lie three across, and the third place of the first row is the till: the budget in a box, which
- * takes in the purchase right under it once something is picked. The two are one box to the eye: `BUDGET` drops its foot,
- * its height is `RECEIPT`'s own margin, and `RECEIPT` draws the rest. With five swaps the table is full. A single swap
- * has the till beside it.
- */
-const TABLE = "group/till flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
-const BUDGET = cn(
-  "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:rounded-lg lg:border lg:border-seam lg:p-4",
-  "lg:group-has-[[data-receipt]>*]/till:h-24 lg:group-has-[[data-receipt]>*]/till:rounded-b-none lg:group-has-[[data-receipt]>*]/till:border-b-0 lg:group-has-[[data-receipt]>*]/till:pb-0",
-);
-const RECEIPT = cn(
-  "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-24 lg:flex lg:flex-col lg:gap-3 lg:self-start",
-  "lg:has-[>*]:rounded-b-lg lg:has-[>*]:border lg:has-[>*]:border-t-0 lg:has-[>*]:border-seam lg:has-[>*]:p-4",
-);
+/** From `lg` one bar over the swaps, as over an inventory: the budget, what is picked against it, and Buy at its end. */
+const TABLE = "flex flex-col gap-4 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[minmax(6rem,auto)_auto] lg:gap-x-8";
+const BUDGET = "flex flex-col gap-1 lg:row-start-1";
+/** Beside the budget, on its controls' line (under its label's height). The bar keeps its height with or without Buy, so a pick moves no swap. */
+const RECEIPT = "max-lg:contents lg:col-start-2 lg:row-start-1 lg:pt-6";
 /**
  * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
  * seen to count. Its height holds through each check.
  */
 const PICKED_BAR = cn(
-  "flex min-h-32 flex-col gap-3 max-lg:sticky max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
+  "flex flex-col gap-3 max-lg:sticky max-lg:min-h-32 max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
   "max-lg:paper-ground max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-lg:-mx-6 sm:max-lg:px-6",
+  // The total and Buy on the budget's line, the note about Buy under it, as under every Buy.
+  "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-x-6 lg:gap-y-1 lg:*:only:col-span-2 lg:*:last:not-first:col-start-2 lg:*:last:not-first:mt-0",
 );
 
 /** What the budget counts, behind its heading. */
@@ -373,36 +373,43 @@ function PlayedUpgrades({
   }
   return (
     <section aria-label="Swaps" className="contents">
-      <ul aria-label="Upgrades" className={TILES}>
-        {upgrades.map((u) => {
-          const picked = ticked.has(u.card.id);
-          const boxId = `upgrade-${u.card.id}`;
-          return (
-            <li key={u.card.id} className="flex">
-              {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
-              <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
-                <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
-                <span className={TILE_FOOT}>
-                  <span className="flex items-center gap-2 font-semibold text-primary">
-                    <input
-                      id={boxId}
-                      type="checkbox"
-                      aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
-                      checked={picked}
-                      onChange={(e) => tick(u.card.id, e.target.checked)}
-                      className="size-5 shrink-0 accent-(--primary) outline-none"
-                    />
-                    {picked ? "Picked" : "Pick this swap"}
+      <div className={SWAPS}>
+        <ul aria-label="Upgrades" className={TILES}>
+          {upgrades.map((u) => {
+            const picked = ticked.has(u.card.id);
+            const boxId = `upgrade-${u.card.id}`;
+            return (
+              <li key={u.card.id} className="flex">
+                {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
+                <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
+                  <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
+                  <span className={TILE_FOOT}>
+                    <span className="flex items-center gap-2 font-semibold text-primary">
+                      <input
+                        id={boxId}
+                        type="checkbox"
+                        aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
+                        checked={picked}
+                        onChange={(e) => tick(u.card.id, e.target.checked)}
+                        className="size-5 shrink-0 accent-(--primary) outline-none"
+                      />
+                      {picked ? "Picked" : "Pick this swap"}
+                    </span>
+                    <PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} className="text-lg" />
                   </span>
-                  <PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} className="text-lg" />
-                </span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
-      <div data-receipt className={RECEIPT}>
-        {cards.length > 0 && (
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <div className={RECEIPT}>
+        {cards.length === 0 ? (
+          <p className="flex h-12 items-center gap-2 text-sm text-muted-foreground max-lg:hidden">
+            <span className="font-mono text-xl text-foreground">{formatUsd(0)}</span>
+            {capped && `of $${totalCapUsd}`}
+          </p>
+        ) : (
           <div className={PICKED_BAR}>
             {!pickedRead ? (
               <p role="status" className="text-sm text-muted-foreground">
@@ -427,7 +434,7 @@ function PlayedUpgrades({
 /** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
 function UpgradesLoading() {
   return (
-    <div role="status" aria-label="Looking for upgrades" className="contents">
+    <div role="status" aria-label="Looking for upgrades" className={SWAPS}>
       <ul aria-hidden className={TILES}>
         {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
           <li key={i} className="flex">
