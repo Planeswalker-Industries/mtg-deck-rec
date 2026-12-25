@@ -29,6 +29,10 @@ const STEPS: Record<PlayerStep, { label: string; splitByDiscovery: boolean }> = 
   build_finished: { label: "Finished a build", splitByDiscovery: true },
   deck_saved: { label: "Saved a deck", splitByDiscovery: true },
   collection_returned: { label: "Came back to a browser collection", splitByDiscovery: false },
+  game_night_dealt: { label: "Dealt a Game Night", splitByDiscovery: false },
+  game_night_saved: { label: "Saved a Game Night", splitByDiscovery: false },
+  game_night_opened: { label: "Guest opened a Game Night", splitByDiscovery: false },
+  seat_picked: { label: "Guest picked a deck", splitByDiscovery: false },
 };
 
 const GROUPS: { group: AdminReturnCohort["group"]; label: string }[] = [

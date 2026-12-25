@@ -12,6 +12,9 @@ import { EXAMPLE_DECK_PREVIEW_CARDS, previewCards } from "@/lib/discover-example
 import { cardCategoryLabel } from "@/lib/labels";
 import type { ExampleBuild } from "@/lib/server/discover-example";
 
+/** The parts of a build its list needs. */
+export type ListedBuild = Pick<ExampleBuild, "groups" | "basics">;
+
 interface Group {
   category: CardCategory;
   count: number;
@@ -25,7 +28,7 @@ const pocket = (card: CardSummary, copies = 1): PocketItem => ({
 });
 
 /** The build's cards by type, its basic lands among the lands. */
-function groupsOf(build: ExampleBuild): Group[] {
+function groupsOf(build: ListedBuild): Group[] {
   const groups: Group[] = build.groups.map((group) => ({
     category: group.category,
     count: group.cards.length,
@@ -42,10 +45,10 @@ function groupsOf(build: ExampleBuild): Group[] {
 }
 
 /**
- * The example page's built deck, to look at only: a few cards of each kind, and the whole list by type once asked for.
+ * A built deck to look at only (the example page's, and Game Night's before it is saved): a few cards of each kind, and the whole list by type once asked for.
  * The folded cards aren't mounted, so their images aren't asked for.
  */
-export function ExampleDeck({ build }: { build: ExampleBuild }) {
+export function ExampleDeck({ build, heading = "The decklist" }: { build: ListedBuild; heading?: string }) {
   const [all, setAll] = useState(false);
   const groups = groupsOf(build);
   const preview = previewCards(
@@ -57,7 +60,7 @@ export function ExampleDeck({ build }: { build: ExampleBuild }) {
       {/* The toggle leads the cards, so opening the list never carries it away. */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 id="deck-heading" className={SECTION_TITLE}>
-          The decklist
+          {heading}
         </h2>
         <Button type="button" size="lg" variant="outline" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? "Show fewer" : "Show the whole deck"}

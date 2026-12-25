@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { ReactNode } from "react";
 import { cacheLife, cacheTag } from "next/cache";
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
@@ -84,11 +85,8 @@ async function fetchArt(url: string): Promise<string> {
   return `data:${type};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
 }
 
-/** The plate as JPEG bytes. */
-async function renderPlate(art: string | null, artist: string | null): Promise<Uint8Array> {
-  // Beside the art, the wordmark fills what's left of the sheet; alone, it sits twice as wide.
-  const besideArt = OG_IMAGE_SIZE.width - 2 * (TABLE_PX + SHEET_PAD_PX) - FRAME_WIDTH_PX - GAP_PX;
-  const logoWidth = art ? Math.min(LOGO_MAX_WIDTH_PX, besideArt) : 2 * LOGO_MAX_WIDTH_PX;
+/** A paper sheet on the walnut table holding `children`, as JPEG bytes. */
+async function renderSheet(children: ReactNode): Promise<Uint8Array> {
   const response = new ImageResponse(
     <div
       style={{
@@ -113,53 +111,110 @@ async function renderPlate(art: string | null, artist: string | null): Promise<U
           boxShadow: `inset 0 0 0 1px ${COLOURS.rim}, inset 0 0 36px 4px ${COLOURS.rimGlow}, 0 12px 26px -10px ${COLOURS.shadow}`,
         }}
       >
-        {art ? (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", marginRight: GAP_PX }}>
-            {/* The gilt: a brass gradient lit from the top left, a shaded line inside it, the art in that. */}
-            <div
-              style={{
-                display: "flex",
-                padding: GILT_PX,
-                backgroundImage: `linear-gradient(135deg, ${COLOURS.brassLight} 0%, ${COLOURS.brass} 35%, ${COLOURS.brassDeep} 55%, ${COLOURS.brass} 75%, ${COLOURS.brassLight} 100%)`,
-                boxShadow: `0 6px 16px -4px ${COLOURS.artShadow}`,
-              }}
-            >
-              <div style={{ display: "flex", padding: GILT_INNER_PX, backgroundColor: COLOURS.brassDeep }}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- Satori draws plain <img> only */}
-                <img
-                  src={art}
-                  alt=""
-                  width={ART_WIDTH_PX}
-                  height={ART_HEIGHT_PX}
-                  style={{ objectFit: "cover", backgroundColor: COLOURS.artGround }}
-                />
-              </div>
-            </div>
-            <div
-              style={{
-                display: "flex",
-                height: CREDIT_PX,
-                marginTop: CREDIT_GAP_PX,
-                fontFamily: "Cormorant Garamond",
-                fontSize: CREDIT_PX,
-                lineHeight: 1,
-                color: COLOURS.brassDeep,
-              }}
-            >
-              {artist ? `Art by ${artist}` : ""}
-            </div>
-          </div>
-        ) : null}
-        <div style={{ display: "flex", flex: 1, justifyContent: "center" }}>
-          {/* eslint-disable-next-line @next/next/no-img-element -- Satori draws plain <img> only */}
-          <img src={await logo} alt="" width={logoWidth} height={Math.round(logoWidth / LOGO_ASPECT)} />
-        </div>
+        {children}
       </div>
     </div>,
     { ...OG_IMAGE_SIZE, fonts: [{ name: "Cormorant Garamond", data: await cormorantBold, weight: 700, style: "normal" }] },
   );
   const png = Buffer.from(await response.arrayBuffer());
   return new Uint8Array(await sharp(png).jpeg({ quality: PLATE_JPEG_QUALITY, mozjpeg: true }).toBuffer());
+}
+
+/** Art in its gilded frame with its credit under it. `width` and `height` are the art's own, the frame outside them. */
+function framedArt({
+  art,
+  artist,
+  width,
+  height,
+  creditPx,
+}: {
+  art: string;
+  artist: string | null;
+  width: number;
+  height: number;
+  creditPx: number;
+}) {
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+      {/* The gilt: a brass gradient lit from the top left, a shaded line inside it, the art in that. */}
+      <div
+        style={{
+          display: "flex",
+          padding: GILT_PX,
+          backgroundImage: `linear-gradient(135deg, ${COLOURS.brassLight} 0%, ${COLOURS.brass} 35%, ${COLOURS.brassDeep} 55%, ${COLOURS.brass} 75%, ${COLOURS.brassLight} 100%)`,
+          boxShadow: `0 6px 16px -4px ${COLOURS.artShadow}`,
+        }}
+      >
+        <div style={{ display: "flex", padding: GILT_INNER_PX, backgroundColor: COLOURS.brassDeep }}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- Satori draws plain <img> only */}
+          <img src={art} alt="" width={width} height={height} style={{ objectFit: "cover", backgroundColor: COLOURS.artGround }} />
+        </div>
+      </div>
+      <div
+        style={{
+          display: "flex",
+          height: creditPx,
+          marginTop: CREDIT_GAP_PX,
+          fontFamily: "Cormorant Garamond",
+          fontSize: creditPx,
+          lineHeight: 1,
+          color: COLOURS.brassDeep,
+        }}
+      >
+        {artist ? `Art by ${artist}` : ""}
+      </div>
+    </div>
+  );
+}
+
+const wordmark = async (width: number) => (
+  // eslint-disable-next-line @next/next/no-img-element -- Satori draws plain <img> only
+  <img src={await logo} alt="" width={width} height={Math.round(width / LOGO_ASPECT)} />
+);
+
+/** The plate as JPEG bytes. */
+async function renderPlate(art: string | null, artist: string | null): Promise<Uint8Array> {
+  // Beside the art, the wordmark fills what's left of the sheet; alone, it sits twice as wide.
+  const besideArt = OG_IMAGE_SIZE.width - 2 * (TABLE_PX + SHEET_PAD_PX) - FRAME_WIDTH_PX - GAP_PX;
+  const logoWidth = art ? Math.min(LOGO_MAX_WIDTH_PX, besideArt) : 2 * LOGO_MAX_WIDTH_PX;
+  return renderSheet(
+    <div style={{ display: "flex", flex: 1, alignItems: "center" }}>
+      {art ? (
+        <div style={{ display: "flex", marginRight: GAP_PX }}>
+          {framedArt({ art, artist, width: ART_WIDTH_PX, height: ART_HEIGHT_PX, creditPx: CREDIT_PX })}
+        </div>
+      ) : null}
+      <div style={{ display: "flex", flex: 1, justifyContent: "center" }}>{await wordmark(logoWidth)}</div>
+    </div>,
+  );
+}
+
+/** Room between a table's frames, in px, and the size of each one's credit. */
+const TABLE_GAP_PX = 20;
+const TABLE_CREDIT_PX = 16;
+/** A table's arts are portraits, so four commanders stand side by side. */
+const TABLE_ART_HEIGHT_PX = 320;
+/** Two decks would otherwise stretch to landscapes half the sheet wide. */
+const TABLE_ART_MAX_WIDTH_PX = 300;
+
+/** A table's commanders side by side over the wordmark. */
+async function renderTablePlate(arts: readonly { art: string; artist: string | null }[]): Promise<Uint8Array> {
+  const room = OG_IMAGE_SIZE.width - 2 * (TABLE_PX + SHEET_PAD_PX) - (arts.length - 1) * TABLE_GAP_PX;
+  const width = Math.min(TABLE_ART_MAX_WIDTH_PX, Math.floor(room / arts.length) - 2 * (GILT_PX + GILT_INNER_PX));
+  return renderSheet(
+    <div
+      style={{ display: "flex", flex: 1, flexDirection: "column", alignItems: "center", justifyContent: "space-between", height: "100%" }}
+    >
+      <div style={{ display: "flex", gap: TABLE_GAP_PX }}>
+        {arts.map(({ art, artist }, i) => (
+          <div key={i} style={{ display: "flex" }}>
+            {framedArt({ art, artist, width, height: TABLE_ART_HEIGHT_PX, creditPx: TABLE_CREDIT_PX })}
+          </div>
+        ))}
+      </div>
+      <div style={{ display: "flex" }}>{await wordmark(LOGO_MAX_WIDTH_PX)}</div>
+    </div>,
+  );
 }
 
 /** One art's plate, cached by its Scryfall URL and artist (tag "catalog"). */
@@ -189,6 +244,33 @@ export async function plateResponse(
       plate = await renderPlate(null, null);
     }
   }
+  return new Response(plate as Uint8Array<ArrayBuffer>, {
+    headers: { "Content-Type": PLATE_CONTENT_TYPE, "Cache-Control": cacheControl },
+  });
+}
+
+export interface TableArt {
+  url: string;
+  artist: string | null;
+}
+
+/** A table's plate, cached by its arts (tag "catalog"). */
+async function cachedTablePlate(arts: TableArt[]): Promise<Uint8Array> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("catalog");
+  return renderTablePlate(await Promise.all(arts.map(async ({ url, artist }) => ({ art: await fetchArt(url), artist }))));
+}
+
+/** A table's plate as a response; the wordmark alone, uncached, when there is no art or Scryfall doesn't answer. */
+export async function tablePlateResponse(arts: TableArt[], cacheControl: string): Promise<Response> {
+  const plate =
+    arts.length === 0
+      ? await renderPlate(null, null)
+      : await cachedTablePlate(arts).catch((err: unknown) => {
+          logError({ area: "sharePlate.renderTable", error: err, level: "warning", context: { arts: arts.length } });
+          return renderPlate(null, null);
+        });
   return new Response(plate as Uint8Array<ArrayBuffer>, {
     headers: { "Content-Type": PLATE_CONTENT_TYPE, "Cache-Control": cacheControl },
   });

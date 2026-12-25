@@ -53,6 +53,8 @@ export const DISCOVER_HREF = "/discover";
 export const DISCOVER_EXAMPLE_HREF = `${DISCOVER_HREF}/example` as Route;
 /** The collection import that comes back to Discover once the cards are in. */
 export const DISCOVER_IMPORT_HREF = `/collection/import?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
+/** Game Night: a table of decks dealt from one collection. A saved table's page is under it, at its decks' codes. */
+export const GAME_NIGHT_HREF = "/game-night" as Route;
 /** The build start's Popular commanders tiles: whole rows at three, four and six across. */
 export const BUILD_POPULAR_TILES = 12;
 

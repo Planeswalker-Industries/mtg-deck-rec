@@ -2,6 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isIndexLetter } from "@/lib/commander-letters";
 import { BUILD_DECK_HREF, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { tableCodes } from "@mtg/core/collection";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
 import { fromIndex } from "@/lib/server/search-index";
@@ -50,6 +51,16 @@ export async function proxy(request: NextRequest) {
       }
     } catch (err) {
       logError({ area: "proxy.deckExists", error: err, level: "warning" }, proxyFacts(request));
+    }
+  }
+
+  // A Game Night table is its decks' codes: one whose every deck is hidden or gone is a 404, for the same reason.
+  if (section === "game-night" && slug && !hasSessionCookie(request)) {
+    try {
+      const codes = tableCodes(slug);
+      if (!codes || !(await publicDeckExists(...codes))) return NextResponse.rewrite(new URL("/_missing", request.url));
+    } catch (err) {
+      logError({ area: "proxy.tableExists", error: err, level: "warning" }, proxyFacts(request));
     }
   }
 
@@ -129,9 +140,9 @@ function legacyDeckToolRedirect(request: NextRequest): NextResponse {
 const SHARE_CODE = /^[A-Za-z0-9]{8,32}$/;
 
 /** Row-level security limits the anon client to public decks, which is exactly the question being asked. */
-async function publicDeckExists(code: string): Promise<boolean> {
-  const { data, error } = await createPublicClient().from("decks").select("id").eq("code", code).limit(1);
-  if (error) throw new Error(`Checking deck page ${code} failed: ${error.message}`);
+async function publicDeckExists(...codes: string[]): Promise<boolean> {
+  const { data, error } = await createPublicClient().from("decks").select("id").in("code", codes).limit(1);
+  if (error) throw new Error(`Checking deck page ${codes.join(", ")} failed: ${error.message}`);
   return data.length > 0;
 }
 

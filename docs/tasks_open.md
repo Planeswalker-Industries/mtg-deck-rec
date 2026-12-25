@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T163. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T164. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,15 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T163: Game Night, keep it or remove it
+
+Product / Growth · 2026-12-25 · A host deals a whole table from one collection and friends pick from a link
+
+- [ ] The migration `20261225000100_game_night_steps.sql` is on hosted before or with the code; until then its four steps aren't counted
+- [ ] A way in from the home page, once #424 is merged
+- [ ] **Removal test, set before launch; don't change it after seeing results:** at 50 saved tables (`game_night_saved`), under 15% as many guest picks (`seat_picked`) takes it off Discover. The counts are sessions, not tables, so a result between 10% and 20% needs a per-table count before deciding
+- [ ] An example table for visitors with no collection
 
 ### T162: Shorter tutorials, kept with the account
 

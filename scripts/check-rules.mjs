@@ -534,7 +534,8 @@ export const MIRRORS = [
     what: "the steps from a collection to a saved deck that are counted",
     places: [
       { file: "packages/core/src/contract/steps.ts", pattern: /^export const PLAYER_STEPS = \[([^\]]*)\] as const;/m, normalize: listOf() },
-      { migration: /\bstep text not null check \(step in \(([^)]*)\)\)/, definition: sqlTable("step_counts"), normalize: listOf() },
+      // The check as last rewritten: a new step drops it and adds it again under the same name.
+      { migration: /\badd constraint step_counts_step_check\s+check \(step in \(([^)]*)\)\)/, normalize: listOf() },
     ],
   },
   {

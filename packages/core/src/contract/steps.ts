@@ -1,6 +1,7 @@
 /**
  * The steps from a collection to a saved deck that the site counts (v59), in the order a player meets them;
- * `collection_returned` is a later visit. Counted as sessions per UTC day, never per player. `step_counts.step`'s
+ * `collection_returned` is a later visit. The last four are Game Night's: a host deals a table and saves it, and a guest
+ * (never the host) opens its link and picks a deck. Counted as sessions per UTC day, never per player. `step_counts.step`'s
  * check holds the same list (the player-steps mirror in scripts/check-rules.mjs).
  */
 export const PLAYER_STEPS = [
@@ -12,6 +13,10 @@ export const PLAYER_STEPS = [
   'build_finished',
   'deck_saved',
   'collection_returned',
+  'game_night_dealt',
+  'game_night_saved',
+  'game_night_opened',
+  'seat_picked',
 ] as const;
 
 export type PlayerStep = (typeof PLAYER_STEPS)[number];

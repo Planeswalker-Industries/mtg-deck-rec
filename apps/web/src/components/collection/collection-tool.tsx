@@ -43,6 +43,7 @@ import { PageHero } from "@/components/ui/page-hero";
 import {
   COLLECTION_MAX_IMPORT_ROWS,
   DISCOVER_HREF,
+  GAME_NIGHT_HREF,
   MAX_COLLECTION_PASTE_CHARS,
   RING_CHECK_GROW,
   SEAL_BUTTON,
@@ -817,7 +818,7 @@ function CollectionSummary({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
         {deckHref && (
           <Link ref={wayOn} href={deckHref} className={`${SEAL_BUTTON} max-sm:w-full`}>
-            Back to your deck
+            {nextPath === GAME_NIGHT_HREF ? "Back to Game Night" : "Back to your deck"}
           </Link>
         )}
         {success && (

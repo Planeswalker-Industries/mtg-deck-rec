@@ -271,5 +271,8 @@
  * Before release (owner's delegate, 2026-12-23): `ActionsApi.recordStep` (POST /api/steps) counts a browser session
  * reaching a step from a collection to a saved deck (PlayerStep, StepCount), with no player, commander or card.
  * Additive.
+ *
+ * v60 (2026-12-25): Game Night's steps. `PlayerStep` gains `game_night_dealt`, `game_night_saved`, `game_night_opened` and
+ * `seat_picked`, counted as the others are. Additive.
  */
-export const CONTRACT_VERSION = 59;
+export const CONTRACT_VERSION = 60;

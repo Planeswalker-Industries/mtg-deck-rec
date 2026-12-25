@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { cn } from "cn";
+import { TABLE_SEATS } from "@mtg/core/collection";
 import type { CommanderMatch, DiscoverResult } from "@mtg/core/contract";
 import { SourceLinks } from "@/components/cards/deck-sources";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
@@ -17,6 +18,7 @@ import { Tip } from "@/components/ui/tip";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import {
   BUILD_DECK_HREF,
+  GAME_NIGHT_HREF,
   DISCOVER_EXAMPLE_HREF,
   DISCOVER_HREF,
   DISCOVER_IMPORT_HREF,
@@ -217,6 +219,19 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
           </p>
         </div>
       </Sheet>
+      {matches.length + built.length >= TABLE_SEATS[0] && (
+        <Sheet padding="wide" aria-labelledby="game-night-heading" className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 id="game-night-heading" className={SECTION_TITLE}>
+              Game Night
+            </h2>
+            <p>Deal a full deck to everyone at the table. No card is in two decks.</p>
+          </div>
+          <Link href={GAME_NIGHT_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
+            Deal a table
+          </Link>
+        </Sheet>
+      )}
       {standouts.length > 0 && (
         <Group heading="Best matches" ranked>
           <Matches label="Best matches" matches={standouts} focusAt={focusAt} />

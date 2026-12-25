@@ -109,6 +109,13 @@ and it reads in three rounds, not one: which commanders to show is known only on
 (`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and
 derives `scoring.discover`'s numbers.
 
+**Game Night** (`/game-night`) deals 2 to 4 complete decks from one collection with no copy in two of them. The browser
+does it (`components/game-night/use-game-night.ts`) with the calls above and no others: Discover's matches fill the seats
+(`seatCommanders`), then `dealFullTable` (`@mtg/core/collection` `game-night.ts`) builds every seat at once, splits the copies
+more than one wants, and builds each again from what is left. A deck with open slots leaves the table and the rest are dealt
+again. An account's copies in built decks are left out (`getFreeCopiesAction`). A saved table is only its decks:
+`/game-night/<code>-<code>…` is made of their public codes and nothing else is stored, so a deck its owner hides leaves it.
+
 `/discover/example` shows the same ranking, and a `build` for its best match, over a fixed collection
 (`lib/discover-example.ts` names the set). It reads a file in the repo (`lib/server/discover-example.json`), no database and
 nothing of the visitor's, so it can't be slow or fail. `scripts/build-discover-example.ts` writes the file from the real
