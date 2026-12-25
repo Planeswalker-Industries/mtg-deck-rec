@@ -110,9 +110,9 @@ and it reads in three rounds, not one: which commanders to show is known only on
 derives `scoring.discover`'s numbers.
 
 `/discover/example` shows the same ranking, and a `build` for its best match, over a fixed collection
-(`lib/discover-example.ts` names the set). No route and no visitor: the page calls `lib/server/discover-example.ts`
-through `getDiscoverExample` (`recs-cache.ts`, cached for days) at request time, and reads and writes nothing of the
-visitor's. With `NEXT_PUBLIC_USE_MOCKS=1` it is filled from the mock catalog.
+(`lib/discover-example.ts` names the set). It reads a file in the repo (`lib/server/discover-example.json`), no database and
+nothing of the visitor's, so it can't be slow or fail. `scripts/build-discover-example.ts` writes the file from the real
+ranking and build; run it by hand when either changes what the page should say.
 
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
