@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
-import type { Bracket, BracketLimits, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
+import type { AffiliateStore, Bracket, BracketLimits, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CEDH_BRACKET, gameChangerLimit, isTournament, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
 import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
@@ -670,6 +670,7 @@ function BuildCards({
   entries: unsorted,
   mark,
   alwaysCount = false,
+  store,
   onSelect,
 }: {
   view: DeckView;
@@ -679,6 +680,8 @@ function BuildCards({
   entries: readonly { card: CardSummary; quantity: number; note?: string }[];
   mark?: "cut" | "add";
   alwaysCount?: boolean;
+  /** The store the deck's Buy opens on, whose prices the plates show. */
+  store?: AffiliateStore;
   /** Opens a card's zoom with its score. */
   onSelect?: (cardId: CardId) => void;
 }) {
@@ -706,6 +709,7 @@ function BuildCards({
                       <PriceTag
                         price={card.price}
                         cardId={card.id}
+                        store={store}
                         lower
                         className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
                       />
@@ -875,9 +879,9 @@ export function BuildView({
     [ready, ownedCopies],
   );
   const cart = useShoppingCart({ ...cartInput, roundIds: NO_ROUND, scopeToggle: false });
-  // The built cards' prices as every card shows them (the visitor's store), for the "Not owned · $1.10" notes.
+  // The built cards' prices where Buy opens, for the "Not owned · $1.10" notes.
   const builtForPrices = useMemo(() => (ready ? ready.result.groups.flatMap((g) => g.cards.map((c) => c.card)) : []), [ready]);
-  const shownPriceOf = useShownPrices(builtForPrices);
+  const shownPriceOf = useShownPrices(builtForPrices, cart.store);
   // The budget left slots open with nothing but the player's money to fill them from.
   const budgetShort = ready !== null && !ready.fromCollection && ready.request.budget !== undefined && ready.result.feasibility.open > 0;
   /** The build result whose shortfall popup was closed: a new build asks again. */
@@ -1227,6 +1231,7 @@ export function BuildView({
                     sort={sort}
                     label={cardCategoryLabel[group.category]}
                     entries={group.cards.map((c) => ({ card: c.card, quantity: 1, ...noteFor(c) }))}
+                    store={cart.store}
                     onSelect={setDetail}
                   />
                 </BuildSection>
@@ -1249,6 +1254,7 @@ export function BuildView({
                     label="Basic Lands"
                     entries={shownBasics.map((b) => ({ card: b.card, quantity: b.quantity }))}
                     alwaysCount
+                    store={cart.store}
                   />
                 </BuildSection>
               )}

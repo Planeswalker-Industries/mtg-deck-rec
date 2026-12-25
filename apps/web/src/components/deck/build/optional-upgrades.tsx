@@ -32,7 +32,7 @@ import { displayName } from "@/lib/cards";
 import { ADDS_PER_TYPE, FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
-import { UpgradeCart } from "../journey/upgrades";
+import { UpgradeCart, useUpgradeCart } from "../journey/upgrades";
 import { upgradeContext } from "./upgrade-context";
 import { buildCards, buildEntries } from "./use-deck-build";
 
@@ -334,6 +334,8 @@ function PlayedUpgrades({
   const [ticked, setTicked] = useState<ReadonlySet<number>>(new Set());
   const picked = useMemo(() => upgrades.filter((u) => ticked.has(u.card.id)), [upgrades, ticked]);
   const cards = useMemo(() => picked.map((u) => u.card), [picked]);
+  // The tiles are priced where the picked cards' Buy opens, as its total is.
+  const { offer } = useUpgradeCart(cards);
   // The whole set holding doesn't say that a part of it does, so what is ticked is checked too before it can be bought.
   // The deck for a mix already checked (the whole set among them) is kept, so ticking back and forth reads nothing twice.
   const pickedKey = picked.map((u) => `${u.target.id}>${u.card.id}`).join();
@@ -406,7 +408,12 @@ function PlayedUpgrades({
                       />
                       {picked ? "Picked" : "Pick this swap"}
                     </span>
-                    <PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} className="text-lg" />
+                    <PriceTag
+                      price={u.card.price}
+                      {...(capped ? {} : { cardId: u.card.id, store: offer.store })}
+                      interactive={false}
+                      className="text-lg"
+                    />
                   </span>
                 </label>
               </li>

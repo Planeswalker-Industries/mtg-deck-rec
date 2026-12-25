@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { useInView } from "motion/react";
 import { ChevronDown } from "lucide-react";
 import type { CommanderMatch, PlayedCard } from "@mtg/core/contract";
+import { collectionMatchPercent } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardImage } from "@/components/cards/card-image";
@@ -13,7 +14,7 @@ import { ZoomableCard } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ColorIdentity } from "@/components/deck/color-identity";
-import { buildCommanderLinkText, commandersIdentity, displayName } from "@/lib/cards";
+import { commandersIdentity, commanderShortName, displayName } from "@/lib/cards";
 import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, PHONE_HIT_AREA, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
@@ -28,14 +29,10 @@ const DEAL_STAGGER_MS = 60;
 /** How a match speaks of the cards: the visitor's own, or the example page's. */
 const VOICE = {
   yours: {
-    averageDeck: "typical nonland cards owned",
-    signature: "Your cards these decks favor",
     holder: "You own",
     missing: (n: string) => `${n} popular cards you don't own`,
   },
   example: {
-    averageDeck: "typical nonland cards in the example",
-    signature: "Cards these decks favor",
     holder: "The example has",
     missing: (n: string) => `${n} popular cards outside the example`,
   },
@@ -43,6 +40,8 @@ const VOICE = {
 type Voice = (typeof VOICE)[keyof typeof VOICE];
 
 const count = (n: number) => n.toLocaleString("en-US");
+const KEY_CARDS = "Key cards owned:";
+const BUILD_NOW = "Build Now";
 const cardHref = (slug: string) => `/card/${slug}` as Route;
 
 /**
@@ -67,10 +66,10 @@ export function CommanderMatchItem({
       tabIndex={ref ? -1 : undefined}
       className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
     >
-      <CommanderPlate as="div" commanders={commanders}>
+      <CommanderPlate as="div" commanders={commanders} bright>
         {/* Room for a name of two lines, so the results beside it stay level. */}
         <div className="flex min-h-32 flex-col justify-between gap-3 p-4">
-          <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-art")}>
+          <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-bright-art")}>
             <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, PHONE_HIT_AREA, "hover:underline")}>
               {commanders.map(displayName).join(" and ")}
             </Link>
@@ -79,19 +78,13 @@ export function CommanderMatchItem({
         </div>
       </CommanderPlate>
       <div className="flex flex-col">
-        {/* The count is what a player compares from one match to the next, so it leads. */}
+        {/* The share is what a player compares from one match to the next, so it leads. */}
         <p className="flex flex-wrap items-baseline gap-x-2">
-          <span className="font-mono text-2xl whitespace-nowrap">
-            {count(averageDeck.owned)}
-            {/* In the body face: mono spaces would push the two counts apart. */}
-            <span className="mx-1 font-sans text-base"> of </span>
-            {count(averageDeck.cards)}
-          </span>{" "}
-          {voice.averageDeck}
+          <span className="font-mono text-2xl whitespace-nowrap">{collectionMatchPercent(averageDeck)}%</span> collection match
         </p>
         <p className="text-sm text-muted-foreground">From {formatDeckCount(match.deckCount)}</p>
       </div>
-      {signature.length > 0 && <SignatureCards cards={signature} heading={voice.signature} />}
+      {signature.length > 0 && <SignatureCards cards={signature} />}
       {shortRoles.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
           {shortRoles.map((role) => (
@@ -112,9 +105,11 @@ export function CommanderMatchItem({
                 { fromDiscovery: true },
               )
             }
+            // A page of these links reads apart by commander.
+            aria-label={`${BUILD_NOW}: ${commanderShortName(commanders)}`}
             className={SEAL_BUTTON}
           >
-            {buildCommanderLinkText(commanders)}
+            {BUILD_NOW}
           </Link>
         )}
         {popularMissing.length > 0 && <PopularMissing cards={popularMissing} voice={voice} />}
@@ -127,13 +122,13 @@ export function CommanderMatchItem({
  * Owned cards this commander's decks play more than other decks do: thumbnails, each enlarging to the whole card. The
  * row lies face down until it is on screen, then is dealt left to right: the wait's shuffle, carried on.
  */
-function SignatureCards({ cards, heading }: { cards: readonly PlayedCard[]; heading: string }) {
+function SignatureCards({ cards }: { cards: readonly PlayedCard[] }) {
   const row = useRef<HTMLUListElement>(null);
   const onScreen = useInView(row, { once: true, amount: "some" });
   const variant = useSignatureVariant();
   return (
     <div className="flex flex-col gap-2">
-      <h4 className={LABEL_TITLE}>{heading}</h4>
+      <h4 className={LABEL_TITLE}>{KEY_CARDS}</h4>
       <ul ref={row} className="grid grid-cols-5 gap-1.5">
         {cards.map(({ card }, i) => (
           <li key={card.id}>

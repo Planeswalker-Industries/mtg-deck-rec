@@ -30,18 +30,13 @@ export interface ShoppingListInput {
   roundIds: readonly CardId[];
   /** Without a collection: only the round's cards, or the whole deck. Ignored with `missing`. */
   scope: 'round' | 'deck';
-  /**
-   * The price each card shows (the visitor's store, owner 2026-12-20), so the total is the sum of the prices on screen;
-   * absent, each card's own estimate. Null for a card no store prices.
-   */
-  priceOf?: (card: CardSummary) => { usd: number; asOf: IsoDateTime } | null;
 }
 
 export interface ShoppingList {
   groups: ShoppingGroup[];
   /** Copies to buy, unpriced ones included. */
   count: number;
-  /** Estimated total of the priced copies. */
+  /** The priced copies' total at the cards' own (TCGplayer) estimates; what the cart costs at Buy's store is `storeTotals`. */
   totalUsd: number;
   /** Copies with no price, left out of the total. */
   unpriced: number;
@@ -64,7 +59,7 @@ export function missingFromCoverage(coverage: DeckCoverage): Map<CardId, number>
  * Basic lands are never listed. Groups follow the Add step's type order; inside a group the round's cards come first,
  * best first, then the rest in deck order.
  */
-export function shoppingList({ entries, missing, roundIds, scope, priceOf }: ShoppingListInput): ShoppingList {
+export function shoppingList({ entries, missing, roundIds, scope }: ShoppingListInput): ShoppingList {
   const round = new Map(roundIds.map((id, i) => [id, i]));
   const lines = entries.flatMap((entry, deckIndex) => {
     if (isBasicLand(entry.card)) return [];
@@ -85,7 +80,7 @@ export function shoppingList({ entries, missing, roundIds, scope, priceOf }: Sho
   let asOf: IsoDateTime | null = null;
   for (const { card, quantity } of lines) {
     count += quantity;
-    const price = priceOf ? priceOf(card) : card.price;
+    const price = card.price;
     if (!price) {
       unpriced += quantity;
       continue;
@@ -105,8 +100,7 @@ export function cartLines(list: ShoppingList): BuyLine[] {
 
 /**
  * What the TCGplayer cart will hold, in dollars: every line of the list, whatever number of carts it splits into, basic
- * lands only where the list lists them (never). The one total every surface of a round shows (the docked Deck stats bar,
- * the Budget line, the list's heading), so they agree with what Buy sends.
+ * lands only where the list lists them (never). A budget is judged against it.
  */
 export function cartTotal(list: ShoppingList): number {
   return list.totalUsd;

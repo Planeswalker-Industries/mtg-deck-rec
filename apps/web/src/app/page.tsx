@@ -34,18 +34,18 @@ export const metadata: Metadata = {
   alternates: { canonical: "/" },
 };
 
-/** The three ways in. The collection path is the wax seal; the commander and decklist paths its brass-edged partners. */
+/** The three ways in. The commander path is the wax seal; the collection and decklist paths its brass-edged partners. */
 const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean }[] = [
-  {
-    label: "Find My Decks",
-    href: DISCOVER_HREF as Route,
-    icon: Library,
-    seal: true,
-  },
   {
     label: "Choose Commander",
     href: BUILD_DECK_HREF as Route,
     icon: Compass,
+    seal: true,
+  },
+  {
+    label: "Discover Decks",
+    href: DISCOVER_HREF as Route,
+    icon: Library,
     seal: false,
   },
   {
@@ -57,14 +57,14 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
 ];
 
 /**
- * The ways in: in the hero and again under the closing line. The collection seal takes a row of its own, the other two
+ * The ways in: in the hero and again under the closing line. The commander seal takes a row of its own, the other two
  * share the next where there is room for both labels on one line: from `md` under the closing line, and from `xl` in the
- * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under the seal, for a
+ * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under Discover Decks, for a
  * visitor not ready to import.
  */
 function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
-    <ul className={cn("grid gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
+    <ul className={cn("grid items-start gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
       {STARTS.map((start) => (
         <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
           <Link
@@ -78,8 +78,8 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
             <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
             <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
-          {/* Close under the seal it belongs to, and clear of the other two ways in. */}
-          {compact && start.seal && (
+          {/* Close under the way in it belongs to. */}
+          {compact && start.href === DISCOVER_HREF && (
             <Link href={DISCOVER_EXAMPLE_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA, "mt-3 mb-2 self-start text-sm")}>
               See an example
             </Link>
@@ -114,9 +114,13 @@ function Hero() {
 
         <div className="relative z-20">
           <h1 id="hero" className={DISPLAY_TITLE}>
-            What can you build <span className="block text-balance text-primary">with the cards you own?</span>
+            Build better decks.
+            <span className="block text-primary">Spend less.</span>
           </h1>
-          <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">Commander (EDH) decks. No account needed.</p>
+          <p className="mt-3 max-w-md text-base text-muted-foreground md:text-lg">
+            Build Magic: The Gathering Commander (EDH) decks around any commander, improve an existing list, and find swaps from your
+            collection.
+          </p>
 
           <StartButtons compact className="mt-6" />
         </div>

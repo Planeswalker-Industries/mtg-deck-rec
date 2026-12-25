@@ -22,6 +22,12 @@ export function CompanionName({ companion, className }: { companion: CardSummary
 /** The art across the top of a book's page: lower in a short window, so the page's actions stay in view. */
 const ART_ON_PAGE = "lg:relative lg:h-[min(15rem,26dvh)] lg:w-full lg:[mask-image:linear-gradient(to_bottom,black_55%,transparent)]";
 
+/** Art that shows sooner and brighter, for a plate with only a name over it (Discover's matches). */
+const BRIGHT_ART = {
+  className: "[mask-image:linear-gradient(to_right,transparent,black_40%)] sm:[mask-image:linear-gradient(to_right,transparent,black_30%)]",
+  artClassName: "brightness-95",
+};
+
 /**
  * A dark plate on the sheet holding the commanders' art, with copy and controls over it: BuildView, the build start
  * (`SelectedCommander`) and the edit page open on it. Framed in brass like `ArtPlate`, but onyx underneath where the art
@@ -37,6 +43,7 @@ export function CommanderPlate({
   as: Tag = "header",
   priority = false,
   onPage = false,
+  bright = false,
   className,
   children,
 }: {
@@ -48,6 +55,8 @@ export function CommanderPlate({
   priority?: boolean;
   /** From `lg`, art over ink on a book's page. */
   onPage?: boolean;
+  /** The art fades in over a shorter stretch and is barely dimmed; copy over it uses `shade-on-bright-art`. */
+  bright?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -63,6 +72,7 @@ export function CommanderPlate({
         commanders={commanders}
         companion={companion}
         priority={priority}
+        {...(bright && BRIGHT_ART)}
         {...(onPage && { className: ART_ON_PAGE, artClassName: "lg:scale-105 lg:object-[center_20%] lg:brightness-100" })}
       />
       <div className="relative">{children}</div>

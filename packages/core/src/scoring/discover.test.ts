@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   averageDeckOwned,
+  collectionMatchPercent,
   cardsCovered,
   chanceOfOwning,
   commandersKey,
@@ -153,6 +154,13 @@ describe('averageDeckOwned', () => {
   it('gives whole cards of an average deck', () => {
     expect(averageDeckOwned(fit(1, 20))).toEqual({ owned: 37, cards: 64 });
     expect(averageDeckOwned({ plays: 0, ownedPlays: 0, deckCount: 0 })).toEqual({ owned: 0, cards: 0 });
+  });
+});
+
+describe('collectionMatchPercent', () => {
+  it('counts every slot but the nonland cards as filled', () => {
+    expect(collectionMatchPercent({ owned: 26, cards: 62 })).toBe(64);
+    expect(collectionMatchPercent({ owned: 62, cards: 62 })).toBe(100);
   });
 });
 

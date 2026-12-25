@@ -12,6 +12,9 @@ export function formatUsd(value: number): string {
   return usd.format(value);
 }
 
+/** A cart's total, or "—" while its store's prices are unknown, as Buy's store list writes it. */
+export const formatTotal = (value: number | null): string => (value === null ? "—" : formatUsd(value));
+
 /** "+$1.20", "−$0.40", "$0.00" */
 export function formatUsdDelta(value: number): string {
   if (value === 0) return usd.format(0);

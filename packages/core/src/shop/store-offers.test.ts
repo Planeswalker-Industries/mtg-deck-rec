@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AffiliateStore, CardId, StorePrices } from '../contract';
-import { pickStore, priceOrder, shownPrice, storeTotals, type BuyLine, type StoreTotal } from './store-offers';
+import { knownTotal, pickStore, priceOrder, shownPrice, storeTotals, type BuyLine, type StoreTotal } from './store-offers';
 
 const ALL: AffiliateStore[] = ['tcgplayer', 'manapool', 'cardkingdom'];
 const lines: BuyLine[] = [
@@ -52,6 +52,16 @@ describe('storeTotals', () => {
 
   it('lists only the stores that are on, in the order given', () => {
     expect(storeTotals(lines, ['cardkingdom', 'tcgplayer'], prices).map((t) => t.store)).toEqual(['cardkingdom', 'tcgplayer']);
+  });
+});
+
+describe('knownTotal', () => {
+  it('is null while the prices are unknown and when the store has none of the cards', () => {
+    const at = { store: 'manapool', asOf: AS_OF } as const;
+    expect(knownTotal(undefined)).toBeNull();
+    expect(knownTotal({ ...at, priced: false, totalUsd: 0, missing: 0 })).toBeNull();
+    expect(knownTotal({ ...at, priced: true, totalUsd: 0, missing: 2 })).toBeNull();
+    expect(knownTotal({ ...at, priced: true, totalUsd: 1.78, missing: 1 })).toBe(1.78);
   });
 });
 
