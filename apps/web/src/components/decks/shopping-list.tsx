@@ -9,6 +9,7 @@ import { Toast, ToastRegion } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
+import { missingText } from "@/lib/cart-store";
 import { displayName } from "@/lib/cards";
 import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
@@ -175,7 +176,7 @@ export function ShoppingList({
 
   const cardsWord = list.count === 1 ? "card" : "cards";
   // The prices' as-of date rides on the total (owner, 2026-11-16); where they come from is on /privacy.
-  const asOf = asOfSuffix(list.asOf);
+  const asOf = asOfSuffix(cart.asOf);
   const emptyText =
     removed.length > 0
       ? "You removed every card."
@@ -262,7 +263,7 @@ export function ShoppingList({
   const partner = folded ? partnerAction : undefined;
   const showBuy = partner || (Boolean(buy) && buyLines.length > 0 && list.count > 0);
   // With no Buy and no note (Finish, everything priced) there is nothing to keep in view: no empty sticky band.
-  const actions = (showBuy || list.unpriced > 0 || (folded && buyLabel && list.asOf)) && (
+  const actions = (showBuy || cart.missing > 0 || (folded && buyLabel && cart.asOf)) && (
     // In Finish's aside (a scroll box from xl) Buy stays in view at its top while the lines scroll under it.
     <div className={cn("flex flex-col gap-3", pinActions && "xl:sticky xl:top-0 xl:z-10 xl:bg-background xl:pt-1 xl:pb-2")}>
       {/*
@@ -280,8 +281,8 @@ export function ShoppingList({
 
       <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         {/* A total shown on the button still carries its prices' date. */}
-        {folded && buyLabel && list.asOf && <p>Prices from {formatAsOf(list.asOf)}.</p>}
-        {list.unpriced > 0 && <p>{list.unpriced} unpriced.</p>}
+        {folded && buyLabel && cart.asOf && <p>Prices from {formatAsOf(cart.asOf)}.</p>}
+        {cart.missing > 0 && <p>{missingText(cart.store, cart.missing)}.</p>}
       </div>
     </div>
   );
@@ -298,7 +299,7 @@ export function ShoppingList({
               ? emptyText
               : summary
                 ? summary(list.count)
-                : `${list.count} ${cardsWord}, about ${formatUsd(list.totalUsd)}${asOf}`}
+                : `${list.count} ${cardsWord}${cart.totalUsd === null ? "" : `, about ${formatUsd(cart.totalUsd)}${asOf}`}`}
           </p>
         </div>
         {/* Nothing to buy: no Buy button at all, so nothing reads as broken; the partner action takes the seal. */}

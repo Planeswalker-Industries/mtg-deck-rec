@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CardSummary, RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
-import { cartLines, shoppingList, type BuyPlacement } from "@mtg/core/shop";
-import { useShownPrices } from "@/lib/shown-prices";
+import { cartLines, shoppingList, type BuyLine, type BuyPlacement } from "@mtg/core/shop";
+import { BuyStore, missingText, useCartStore } from "@/lib/cart-store";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
 import { CardPlate } from "@/components/cards/card-plate";
@@ -16,14 +16,17 @@ import { Tip } from "@/components/ui/tip";
 import { affiliateOn } from "@/lib/affiliate";
 import { AFFILIATE_DISCLOSURE, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 
+/** One copy of each card, as Buy takes a cart. */
+export const buyLinesOf = (cards: readonly CardSummary[]): BuyLine[] =>
+  cards.map((card) => ({ cardId: card.id, name: card.name, quantity: 1, usd: card.price?.usd ?? null }));
+
 /** What the total and Buy leave out, behind the one line under Buy. */
-const totalNote = (capped: boolean) =>
-  `Shipping and tax aren't included. Card prices are ${capped ? "TCGplayer " : ""}estimates, and a store's total can differ.`;
+const TOTAL_NOTE = "Shipping and tax aren't included. Card prices are estimates, and a store's cart can differ.";
 
 /**
- * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With
- * `budgetUsd` (a total the player picked) the total is by TCGplayer's estimates, which is what a budget reads, and says
- * so: the Buy under it carries the visitor's store's own total, a second number.
+ * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs: the total is
+ * Buy's own, at its store. With `budgetUsd` (a total the player picked) it stands against it, and says when that store's
+ * prices take it over: the upgrades are chosen by TCGplayer's estimates.
  */
 export function UpgradeCart({
   cards,
@@ -40,9 +43,7 @@ export function UpgradeCart({
   saved: BuySaveState;
   budgetUsd?: number | undefined;
 }) {
-  // The upgrades as a shopping list, so their total and cart are counted as every other cart is, at the prices shown.
-  const capped = budgetUsd !== undefined;
-  const shownPriceOf = useShownPrices(cards);
+  // The upgrades as a shopping list, so their cart is made as every other cart is.
   const list = useMemo(
     () =>
       shoppingList({
@@ -50,21 +51,22 @@ export function UpgradeCart({
         missing: null,
         roundIds: [],
         scope: "deck",
-        // Without it the list counts each card's own (TCGplayer) estimate.
-        ...(capped ? {} : { priceOf: shownPriceOf }),
       }),
-    [cards, shownPriceOf, capped],
+    [cards],
   );
   const buyLines = useMemo(() => cartLines(list), [list]);
+  const { store, totalUsd, missing, asOf } = useCartStore(buyLines);
+  const over = budgetUsd !== undefined && totalUsd !== null && totalUsd > budgetUsd;
   return (
     <>
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
       <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-        <span className="font-mono text-xl text-foreground">{formatUsd(list.totalUsd)}</span>
+        <span className="font-mono text-xl text-foreground">{totalUsd === null ? "—" : formatUsd(totalUsd)}</span>
         <span>
-          {capped ? `of $${budgetUsd}, TCGplayer estimate` : "estimated"}
-          {asOfSuffix(list.asOf)}
-          {list.unpriced > 0 && ` · ${list.unpriced} unpriced`}
+          {budgetUsd !== undefined ? `of $${budgetUsd}` : "estimated"}
+          {asOfSuffix(asOf ?? list.asOf)}
+          {missing > 0 && ` · ${missingText(store, missing)}`}
+          {over && <span className="text-destructive"> · over budget</span>}
         </span>
       </p>
       <BuyButtons
@@ -79,7 +81,7 @@ export function UpgradeCart({
       />
       <p className="-mt-2 text-xs text-muted-foreground">
         {/* Under its line, clear of Buy; in the docked bar there is no room below, and it opens over it. */}
-        <Tip content={totalNote(capped)} side="bottom" className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+        <Tip content={TOTAL_NOTE} side="bottom" className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
           {affiliateOn() ? AFFILIATE_DISCLOSURE : "Before shipping and tax."}
         </Tip>
       </p>
@@ -124,49 +126,54 @@ export function Upgrades({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const upgradeCards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
+  // The rows are priced where Buy opens for all of them.
+  const lines = useMemo(() => buyLinesOf(upgradeCards), [upgradeCards]);
+  const { store } = useCartStore(lines);
   if (upgrades.length === 0) return null;
 
   return (
-    <section aria-labelledby="review-upgrades" className={cn("flex flex-col gap-3", className)}>
-      <h3 id="review-upgrades" className={`${SECTION_TITLE} w-fit`}>
-        Upgrades worth buying
-      </h3>
-      {isTournament(context.bracket, context.competitive) && <TopDeckCredit />}
-      <UpgradeCart cards={upgradeCards} placement={placement} onBuy={onBuy} saved={saved} />
-      {/*
+    <BuyStore value={store}>
+      <section aria-labelledby="review-upgrades" className={cn("flex flex-col gap-3", className)}>
+        <h3 id="review-upgrades" className={`${SECTION_TITLE} w-fit`}>
+          Upgrades worth buying
+        </h3>
+        {isTournament(context.bracket, context.competitive) && <TopDeckCredit />}
+        <UpgradeCart cards={upgradeCards} placement={placement} onBuy={onBuy} saved={saved} />
+        {/*
         Out beside In, as Changes lays a swap out: the deck card on the left, the card to buy for it on the right. The
         plates are one height, so each pair sits on one row.
       */}
-      <div className="grid grid-cols-2 items-start gap-x-3">
-        <section aria-label="Out" className="flex flex-col gap-1.5">
-          <h4 aria-hidden className="text-xs font-semibold text-cut">
-            Out
-          </h4>
-          <ul className="flex flex-col gap-1.5">
-            {upgrades.map((u) => (
-              <CardPlate key={u.target.id} card={u.target} quantity={1} mark="cut" showCost={false} slim />
-            ))}
-          </ul>
-        </section>
-        <section aria-label="In" className="flex flex-col gap-1.5">
-          <h4 aria-hidden className="text-xs font-semibold text-add">
-            In
-          </h4>
-          <ul aria-label="Upgrades" className="flex flex-col gap-1.5">
-            {upgrades.map((u) => (
-              <CardPlate
-                key={u.card.id}
-                card={u.card}
-                quantity={1}
-                mark="add"
-                showCost={false}
-                slim
-                trailing={<PriceTag price={u.card.price} cardId={u.card.id} className="text-sm" />}
-              />
-            ))}
-          </ul>
-        </section>
-      </div>
-    </section>
+        <div className="grid grid-cols-2 items-start gap-x-3">
+          <section aria-label="Out" className="flex flex-col gap-1.5">
+            <h4 aria-hidden className="text-xs font-semibold text-cut">
+              Out
+            </h4>
+            <ul className="flex flex-col gap-1.5">
+              {upgrades.map((u) => (
+                <CardPlate key={u.target.id} card={u.target} quantity={1} mark="cut" showCost={false} slim />
+              ))}
+            </ul>
+          </section>
+          <section aria-label="In" className="flex flex-col gap-1.5">
+            <h4 aria-hidden className="text-xs font-semibold text-add">
+              In
+            </h4>
+            <ul aria-label="Upgrades" className="flex flex-col gap-1.5">
+              {upgrades.map((u) => (
+                <CardPlate
+                  key={u.card.id}
+                  card={u.card}
+                  quantity={1}
+                  mark="add"
+                  showCost={false}
+                  slim
+                  trailing={<PriceTag price={u.card.price} cardId={u.card.id} className="text-sm" />}
+                />
+              ))}
+            </ul>
+          </section>
+        </div>
+      </section>
+    </BuyStore>
   );
 }

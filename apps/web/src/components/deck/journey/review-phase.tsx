@@ -10,6 +10,7 @@ import { cn } from "cn";
 import { DeckExport } from "@/components/decks/deck-export";
 import { ShoppingList } from "@/components/decks/shopping-list";
 import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy-buttons";
+import { BuyStore } from "@/lib/cart-store";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
 import { Button } from "@/components/ui/button";
@@ -494,7 +495,9 @@ export function ReviewPhase({
       {listed && (
         <aside className="xl:sticky xl:top-[calc(var(--deck-bar-height,0px)+1rem)] xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:max-h-[calc(100dvh-var(--deck-bar-height,0px)-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
           <Sheet as="div" padding="compact" inset>
-            <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} />
+            <BuyStore value={cart.store}>
+              <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} />
+            </BuyStore>
           </Sheet>
         </aside>
       )}

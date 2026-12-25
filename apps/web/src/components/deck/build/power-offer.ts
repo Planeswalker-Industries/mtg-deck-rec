@@ -8,7 +8,8 @@ export interface PowerOffer {
   before: BuildResult;
   improved: BuildResult;
   cards: CardSummary[];
-  usd: number;
+  /** The ones among them the player would buy: none when the collection holds them all. */
+  toBuy: CardSummary[];
   approvedBudget: DeckBudget | null;
 }
 
@@ -117,7 +118,6 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
   }));
   if (!added.length || paid.some((card) => !card.price)) return null;
   const quote = paid.length ? paid : added;
-  const usd = paid.reduce((sum, card) => sum + cents(card), 0) / 100;
   const { spendLeftUsd, cardCapUsd } = context.budget ?? {};
   const total = groups.flatMap((g) => g.cards).reduce((sum, c) => sum + (c.owned ? 0 : cents(c.card)), 0) / 100;
   const overBudget =
@@ -156,5 +156,5 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
     },
     ...(context.ownership ? { fillCost: { cards: fills.length, usd: fills.reduce((sum, c) => sum + cents(c), 0) / 100, asOf } } : {}),
   };
-  return { before, improved, cards: quote, usd, approvedBudget };
+  return { before, improved, cards: quote, toBuy: paid, approvedBudget };
 }

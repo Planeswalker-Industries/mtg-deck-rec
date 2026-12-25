@@ -246,6 +246,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | Public or Private for a deck that isn't saved yet | [`VisibilityChoice`](../apps/web/src/components/decks/deck-visibility.tsx); a saved deck's page has the `DeckVisibility` switch, in the same words | a choice that leaves out that a private deck still counts toward play rates |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
+| A closed section read ahead of being opened (the built page's Upgrades) | `SummaryMark` in [`optional-upgrades.tsx`](../apps/web/src/components/deck/build/optional-upgrades.tsx): a dimmed wheel where the chevron goes, then the score ring closing into its check, then the chevron; it opens only once the chevron is in. A failed read skips the check | a chevron that opens on placeholders |
 | A short row that answers a wait (Discover's signature cards) | `DealtCard` with `turnAfterMs`: face down until the row is on screen, then turned over left to right, 60 ms apart, once. The text and buttons around it are there from the start | a fade or slide on the whole result, a row that deals again |
 | A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in (at once with Card animations off) | a shuffle, a grey block |
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
@@ -525,10 +526,11 @@ around it uses the shared language.
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
-  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
-  (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
-  (`budgetTotalUsd`; `PriceTag` without `cardId`). Where such a total stands over a Buy, it says what it is ("$2.25 of
-  $10, TCGplayer estimate for 2 cards"), since Buy carries the store's own total. No "~" before a price (it reads as a minus in DM
+  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. A cart's total is always
+  the one on its Buy, at the store Buy opens on: every total reads `useCartStore`, Deck stats' money slot, the Budget
+  dialog and the upgrades' "$2.25 of $10" included, and the cards beside it are priced there too (`BuyStore` around
+  them). What that store doesn't list is counted, "2 not in stock"; while Buy has no total, nothing else shows one. The
+  build and every suggestion still choose cards by TCGplayer's estimates, so a store's total can pass a budget: say so. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

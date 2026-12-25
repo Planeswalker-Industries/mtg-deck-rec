@@ -26,6 +26,7 @@ import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckViewToggle, SortMenu, useCardSort, useDeckView, type DeckView } from "@/components/decks/deck-view";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
+import { BuyStore } from "@/lib/cart-store";
 import { useShownPrices } from "@/lib/shown-prices";
 import { preparePowerOffer, type PowerOffer } from "./power-offer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -40,6 +41,7 @@ import { BRACKETS, bracketLabel, cardCategoryLabel } from "@/lib/labels";
 import { cn } from "cn";
 import {
   PHONE_HIT_AREA,
+  CENTS_PER_USD,
   PILL_OFF,
   PILL_ON,
   SEAL_BUTTON,
@@ -326,14 +328,6 @@ function shortfallBlames(
   return blames;
 }
 
-/** The newest price date among the quoted cards, for the fix's total. */
-const quoteAsOf = (cards: readonly CardSummary[]) =>
-  cards
-    .map((c) => c.price?.asOf)
-    .filter((date) => date !== undefined)
-    .sort()
-    .at(-1) ?? null;
-
 /**
  * The Build's Sub Bracket alert (owner, 2026-12-14): the bracket asked and why the build fell short, and Fix Now, which
  * opens the verified power offer. With no offer to make, Dismiss. TopDeck.gg's credit sits under it. It arrives like a
@@ -574,6 +568,15 @@ function FixDialog({
   onFix: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
+  // At the prices its cards show, those of the store the page's Buy opens on.
+  const priceOf = useShownPrices(offer.cards);
+  const quoted = offer.cards.map(priceOf);
+  const costUsd = offer.toBuy.reduce((sum, card) => sum + Math.round((priceOf(card)?.usd ?? 0) * CENTS_PER_USD), 0) / CENTS_PER_USD;
+  const quotedAt =
+    quoted
+      .flatMap((price) => (price ? [price.asOf] : []))
+      .sort()
+      .at(-1) ?? null;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
@@ -603,8 +606,8 @@ function FixDialog({
         <div className="flex flex-col gap-3 text-sm">
           <details open className="group/cards border-t border-seam pt-1">
             <summary className={cn(DISCLOSURE, "min-h-11")}>
-              Add {count(offer.cards.length, "card")} · <span className="font-mono">{formatUsd(offer.usd)}</span>
-              <span className="text-xs font-normal text-muted-foreground">{asOfSuffix(quoteAsOf(offer.cards))}</span>
+              Add {count(offer.cards.length, "card")} · <span className="font-mono">{formatUsd(costUsd)}</span>
+              <span className="text-xs font-normal text-muted-foreground">{asOfSuffix(quotedAt)}</span>
               <ChevronDown aria-hidden className={cn(DISCLOSURE_CHEVRON, "group-open/cards:rotate-180")} />
             </summary>
             <ul aria-label="Cards to add" className="max-h-27.5 divide-y divide-seam overflow-y-auto border-y border-seam sm:max-h-22.5">
@@ -615,8 +618,7 @@ function FixDialog({
                   quantity={1}
                   slim
                   showCost={false}
-                  // The offer is priced against the budget, so its cards show TCGplayer's estimates, as its total does.
-                  trailing={<PriceTag price={card.price} lower />}
+                  trailing={<PriceTag price={card.price} cardId={card.id} lower />}
                 />
               ))}
             </ul>
@@ -875,9 +877,11 @@ export function BuildView({
     [ready, ownedCopies],
   );
   const cart = useShoppingCart({ ...cartInput, roundIds: NO_ROUND, scopeToggle: false });
-  // The built cards' prices as every card shows them (the visitor's store), for the "Not owned · $1.10" notes.
+  // Every price on the page is the store's that Buy opens on; with nothing to buy, the visitor's own pick decides.
+  const buyStore = cart.buyLines.length > 0 ? cart.store : null;
+  // The built cards' prices, for the "Not owned · $1.10" notes.
   const builtForPrices = useMemo(() => (ready ? ready.result.groups.flatMap((g) => g.cards.map((c) => c.card)) : []), [ready]);
-  const shownPriceOf = useShownPrices(builtForPrices);
+  const shownPriceOf = useShownPrices(builtForPrices, buyStore);
   // The budget left slots open with nothing but the player's money to fill them from.
   const budgetShort = ready !== null && !ready.fromCollection && ready.request.budget !== undefined && ready.result.feasibility.open > 0;
   /** The build result whose shortfall popup was closed: a new build asks again. */
@@ -1008,301 +1012,303 @@ export function BuildView({
     c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {};
 
   return (
-    <section aria-label="Your built deck">
-      {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
-      <BookSpread
-        left={
-          <>
-            {header}
-            <Sheet as="div" className="flex flex-col gap-4">
-              <div className="flex min-w-0 flex-col gap-4">
-                {/* The warning, then the count; the count first in the book, under the commander. */}
-                <div className="flex flex-col gap-4 lg:flex-col-reverse">
-                  {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
-                  {(under || state.upgrade) && (
-                    <BracketWarning
-                      state={state}
-                      analysisIds={liftIds}
-                      limits={bracketLimits}
-                      onInclude={onInclude}
-                      onGone={() => nextSteps.current?.focus()}
-                      disabled={opening !== null}
-                    />
-                  )}
-                  <div className="flex min-w-0 flex-col gap-2">
-                    {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                      <p
-                        className={cn(
-                          "flex items-center gap-2",
-                          request.list && "text-sm text-muted-foreground",
-                          // What Buy pays for leads its line, above all a deck it would leave unfinished.
-                          buying && !request.list && "font-semibold",
-                          budgetShort && "text-lg",
-                          // The count is the page's headline; the sentence for a deck from every card isn't.
-                          (fromCollection || budgetShort) && !request.list && BOOK_COUNT_TITLE,
+    <BuyStore value={buyStore}>
+      <section aria-label="Your built deck">
+        {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
+        <BookSpread
+          left={
+            <>
+              {header}
+              <Sheet as="div" className="flex flex-col gap-4">
+                <div className="flex min-w-0 flex-col gap-4">
+                  {/* The warning, then the count; the count first in the book, under the commander. */}
+                  <div className="flex flex-col gap-4 lg:flex-col-reverse">
+                    {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+                    {(under || state.upgrade) && (
+                      <BracketWarning
+                        state={state}
+                        analysisIds={liftIds}
+                        limits={bracketLimits}
+                        onInclude={onInclude}
+                        onGone={() => nextSteps.current?.focus()}
+                        disabled={opening !== null}
+                      />
+                    )}
+                    <div className="flex min-w-0 flex-col gap-2">
+                      {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
+                      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                        <p
+                          className={cn(
+                            "flex items-center gap-2",
+                            request.list && "text-sm text-muted-foreground",
+                            // What Buy pays for leads its line, above all a deck it would leave unfinished.
+                            buying && !request.list && "font-semibold",
+                            budgetShort && "text-lg",
+                            // The count is the page's headline; the sentence for a deck from every card isn't.
+                            (fromCollection || budgetShort) && !request.list && BOOK_COUNT_TITLE,
+                          )}
+                        >
+                          {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+                          {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
+                          {ownsEvery ? (
+                            // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
+                            <Tip
+                              content={OWNS_EVERY_CARD}
+                              aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
+                              className={cn(TIP_TEXT, "rounded-sm")}
+                            >
+                              {summary(result, fromCollection, budgetShort)}
+                            </Tip>
+                          ) : (
+                            summary(result, fromCollection, budgetShort)
+                          )}
+                        </p>
+                        {!under && (
+                          <BracketEstimate
+                            asked={request.bracket}
+                            estimated={result.estimatedBracket}
+                            broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+                          />
                         )}
-                      >
-                        {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
-                        {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-                        {ownsEvery ? (
-                          // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
-                          <Tip
-                            content={OWNS_EVERY_CARD}
-                            aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
-                            className={cn(TIP_TEXT, "rounded-sm")}
-                          >
-                            {summary(result, fromCollection, budgetShort)}
-                          </Tip>
-                        ) : (
-                          summary(result, fromCollection, budgetShort)
-                        )}
-                      </p>
-                      {!under && (
-                        <BracketEstimate
-                          asked={request.bracket}
-                          estimated={result.estimatedBracket}
-                          broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
-                        />
-                      )}
-                      {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
-                      {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
+                        {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
+                        {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
+                      </div>
                     </div>
                   </div>
+                  {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
+                  {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
+                  {onRetryOwnedCopies && ownedCopies === undefined ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <ErrorText>Couldn&apos;t check your collection.</ErrorText>
+                      <Button type="button" variant="outline" onClick={onRetryOwnedCopies}>
+                        Try again
+                      </Button>
+                    </div>
+                  ) : (
+                    <CartTotal
+                      cart={cart}
+                      className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
+                    />
+                  )}
+                  {unanswered && (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      Choose Ignore or Allow buying for each to go on.
+                    </p>
+                  )}
                 </div>
-                {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
-                {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
-                {onRetryOwnedCopies && ownedCopies === undefined ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <ErrorText>Couldn&apos;t check your collection.</ErrorText>
-                    <Button type="button" variant="outline" onClick={onRetryOwnedCopies}>
-                      Try again
-                    </Button>
-                  </div>
-                ) : (
-                  <CartTotal
-                    cart={cart}
-                    className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
-                  />
-                )}
-                {unanswered && (
-                  <p role="status" className="text-sm text-muted-foreground">
-                    Choose Ignore or Allow buying for each to go on.
-                  </p>
-                )}
-              </div>
-              <div className="min-w-0">
-                {/*
+                <div className="min-w-0">
+                  {/*
           Buy is the page's seal when there is anything to buy, full width on phones; Next Steps is its partner then, and
           the seal itself when the collection supplies every card. Save for Later is the partner of both.
         */}
-                <PageTour id="build-result" />
-                <div
-                  data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
-                  className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
-                >
-                  <BuyButtons
-                    placement="builtPage"
-                    lines={cart.buyLines}
-                    onBuy={() => onBuy(choices)}
-                    saved={buySaved}
-                    seal
-                    className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
-                  />
-                  <div className="grid grid-cols-2 gap-2 sm:max-lg:w-md sm:max-lg:grid-cols-[3fr_2fr] lg:grid-cols-1 lg:gap-3">
-                    <button
-                      ref={nextSteps}
-                      type="button"
-                      className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
-                      disabled={opening !== null || unanswered}
-                      aria-busy={opening === "upgrade"}
-                      onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
-                    >
-                      Next Steps
-                    </button>
-                    <button
-                      type="button"
-                      className={cn(SEAL_OUTLINE_BUTTON, "px-2 disabled:pointer-events-none disabled:opacity-50")}
-                      disabled={opening !== null}
-                      aria-busy={opening === "save"}
-                      onClick={() => void openDeck("save", onSave, decklist)}
-                    >
-                      Save for Later
-                    </button>
+                  <PageTour id="build-result" />
+                  <div
+                    data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
+                    className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
+                  >
+                    <BuyButtons
+                      placement="builtPage"
+                      lines={cart.buyLines}
+                      onBuy={() => onBuy(choices)}
+                      saved={buySaved}
+                      seal
+                      className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
+                    />
+                    <div className="grid grid-cols-2 gap-2 sm:max-lg:w-md sm:max-lg:grid-cols-[3fr_2fr] lg:grid-cols-1 lg:gap-3">
+                      <button
+                        ref={nextSteps}
+                        type="button"
+                        className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
+                        disabled={opening !== null || unanswered}
+                        aria-busy={opening === "upgrade"}
+                        onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
+                      >
+                        Next Steps
+                      </button>
+                      <button
+                        type="button"
+                        className={cn(SEAL_OUTLINE_BUTTON, "px-2 disabled:pointer-events-none disabled:opacity-50")}
+                        disabled={opening !== null}
+                        aria-busy={opening === "save"}
+                        onClick={() => void openDeck("save", onSave, decklist)}
+                      >
+                        Save for Later
+                      </button>
+                    </div>
                   </div>
                 </div>
-              </div>
-              {offersImport && (
-                <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
-                  Import your collection
-                </Link>
-              )}
-            </Sheet>
-          </>
-        }
-        right={
-          <>
-            {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
-            {ownsEvery && open === 0 && cart.removed.length === 0 && (
-              <OptionalUpgrades
-                // Another deck (Fix Now's cards, a changed answer) starts closed, with nothing read.
-                key={decklist}
-                context={state.context}
-                result={result}
-                topdeck={topdeck}
-                analysis={analysis}
-                stats={stats}
-                onBuy={() => onBuy(choices)}
-                saved={buySaved}
-              />
-            )}
-
-            {(fromCollection || budgetShort) && open > 0 && (
-              // The buy side is shelved. The slot it will fill stays visible, honestly empty.
-              <Sheet as="aside" aria-labelledby="build-open-slots" padding="bar" className="lg:border-b lg:border-seam">
-                {/* What the slots mean waits behind the (?). */}
-                <div className="flex items-center justify-between gap-2">
-                  <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">
-                    {count(open, "open slot")}
-                  </h2>
-                  <Dialog>
-                    <DialogTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon" className={PHONE_HIT_AREA} aria-label="What open slots mean">
-                        <CircleHelp aria-hidden />
-                      </Button>
-                    </DialogTrigger>
-                    <DialogContent>
-                      <DialogHeader>
-                        <DialogTitle>{count(open, "open slot")}</DialogTitle>
-                        <DialogDescription>{budgetShort ? BUDGET_SHORT_HELP : OPEN_SLOTS_HELP}</DialogDescription>
-                      </DialogHeader>
-                    </DialogContent>
-                  </Dialog>
-                </div>
+                {offersImport && (
+                  <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
+                    Import your collection
+                  </Link>
+                )}
               </Sheet>
-            )}
-            <Sheet as="div" className="flex flex-col gap-3">
-              {/*
+            </>
+          }
+          right={
+            <>
+              {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
+              {ownsEvery && open === 0 && cart.removed.length === 0 && (
+                <OptionalUpgrades
+                  // Another deck (Fix Now's cards, a changed answer) starts closed, with nothing read.
+                  key={decklist}
+                  context={state.context}
+                  result={result}
+                  topdeck={topdeck}
+                  analysis={analysis}
+                  stats={stats}
+                  onBuy={() => onBuy(choices)}
+                  saved={buySaved}
+                />
+              )}
+
+              {(fromCollection || budgetShort) && open > 0 && (
+                // The buy side is shelved. The slot it will fill stays visible, honestly empty.
+                <Sheet as="aside" aria-labelledby="build-open-slots" padding="bar" className="lg:border-b lg:border-seam">
+                  {/* What the slots mean waits behind the (?). */}
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">
+                      {count(open, "open slot")}
+                    </h2>
+                    <Dialog>
+                      <DialogTrigger asChild>
+                        <Button type="button" variant="ghost" size="icon" className={PHONE_HIT_AREA} aria-label="What open slots mean">
+                          <CircleHelp aria-hidden />
+                        </Button>
+                      </DialogTrigger>
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>{count(open, "open slot")}</DialogTitle>
+                          <DialogDescription>{budgetShort ? BUDGET_SHORT_HELP : OPEN_SLOTS_HELP}</DialogDescription>
+                        </DialogHeader>
+                      </DialogContent>
+                    </Dialog>
+                  </div>
+                </Sheet>
+              )}
+              <Sheet as="div" className="flex flex-col gap-3">
+                {/*
           One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
           right. On phones and in a narrow book the two filter buttons take a row of their own under it.
         */}
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
-                <h2 className={cn(FOCAL_TITLE, "mr-auto max-lg:hidden")}>Decklist</h2>
-                <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
-                <FilterWheels
-                  value={filters}
-                  onChange={setFilters}
-                  pips={pips}
-                  className="order-last w-full sm:max-lg:order-none sm:max-lg:w-88 xl:order-none xl:w-60"
-                />
-                <div className="flex items-center gap-1 sm:justify-self-end">
-                  <DeckViewToggle view={view} onChange={setView} className="self-center" />
-                  <SortMenu sort={sort} onChange={setSort} />
-                </div>
-              </div>
-
-              <FitChanges request={request} result={result} view={view} sort={sort} />
-
-              {shownGroups.length === 0 && shownBasics.length === 0 && hasCardFilters(filters) && (
-                <div className="flex flex-col items-start gap-2">
-                  <p>No cards in this build match those filters.</p>
-                  <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
-                    Clear filters
-                  </Button>
-                </div>
-              )}
-              {shownGroups.map((group) => (
-                <BuildSection
-                  key={group.category}
-                  id={`build-${group.category}`}
-                  title={
-                    <>
-                      {cardCategoryLabel[group.category]}{" "}
-                      <span className="font-mono text-base font-normal text-muted-foreground">{group.cards.length}</span>
-                    </>
-                  }
-                >
-                  <BuildCards
-                    view={view}
-                    sort={sort}
-                    label={cardCategoryLabel[group.category]}
-                    entries={group.cards.map((c) => ({ card: c.card, quantity: 1, ...noteFor(c) }))}
-                    onSelect={setDetail}
+                <div className="flex flex-wrap items-center justify-between gap-2 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
+                  <h2 className={cn(FOCAL_TITLE, "mr-auto max-lg:hidden")}>Decklist</h2>
+                  <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
+                  <FilterWheels
+                    value={filters}
+                    onChange={setFilters}
+                    pips={pips}
+                    className="order-last w-full sm:max-lg:order-none sm:max-lg:w-88 xl:order-none xl:w-60"
                   />
-                </BuildSection>
-              ))}
-              {shownBasics.length > 0 && (
-                <BuildSection
-                  id="build-basics"
-                  title={
-                    <>
-                      Basic Lands{" "}
-                      <span className="font-mono text-base font-normal text-muted-foreground">
-                        {shownBasics.reduce((n, b) => n + b.quantity, 0)}
-                      </span>
-                    </>
-                  }
-                >
-                  <BuildCards
-                    view={view}
-                    sort={sort}
-                    label="Basic Lands"
-                    entries={shownBasics.map((b) => ({ card: b.card, quantity: b.quantity }))}
-                    alwaysCount
-                  />
-                </BuildSection>
-              )}
-            </Sheet>
-          </>
-        }
-      />
-      <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <TriangleAlert aria-hidden className="size-5 text-warning" />
-              {BUDGET_SHORT_TITLE}
-            </DialogTitle>
-            <DialogDescription>{collectionSetAside ? BUDGET_SHORT_SET_ASIDE_HELP : BUDGET_SHORT_HELP}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            {!collectionSetAside && (
-              <Button asChild size="lg" variant="outline">
-                <Link href={collectionImportHref}>Upload collection</Link>
-              </Button>
-            )}
-            <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
-              Change budget
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={collectionShort && shortSeen !== shortKey} onOpenChange={(isOpen) => !isOpen && setShortSeen(shortKey)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <TriangleAlert aria-hidden className="size-5 text-warning" />
-              {COLLECTION_SHORT_TITLE}
-            </DialogTitle>
-            <DialogDescription>{COLLECTION_SHORT_HELP}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" size="lg" variant="outline" onClick={() => setShortSeen(shortKey)}>
-              Keep this build
-            </Button>
-            <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
-              Change budget
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      {detailCard && (
-        <CardZoomLayer
-          card={detailCard.card}
-          onClose={() => setDetail(null)}
-          footer={<ScoreExplainer score={detailCard.score} className="mt-0 bg-sleeve" />}
+                  <div className="flex items-center gap-1 sm:justify-self-end">
+                    <DeckViewToggle view={view} onChange={setView} className="self-center" />
+                    <SortMenu sort={sort} onChange={setSort} />
+                  </div>
+                </div>
+
+                <FitChanges request={request} result={result} view={view} sort={sort} />
+
+                {shownGroups.length === 0 && shownBasics.length === 0 && hasCardFilters(filters) && (
+                  <div className="flex flex-col items-start gap-2">
+                    <p>No cards in this build match those filters.</p>
+                    <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
+                      Clear filters
+                    </Button>
+                  </div>
+                )}
+                {shownGroups.map((group) => (
+                  <BuildSection
+                    key={group.category}
+                    id={`build-${group.category}`}
+                    title={
+                      <>
+                        {cardCategoryLabel[group.category]}{" "}
+                        <span className="font-mono text-base font-normal text-muted-foreground">{group.cards.length}</span>
+                      </>
+                    }
+                  >
+                    <BuildCards
+                      view={view}
+                      sort={sort}
+                      label={cardCategoryLabel[group.category]}
+                      entries={group.cards.map((c) => ({ card: c.card, quantity: 1, ...noteFor(c) }))}
+                      onSelect={setDetail}
+                    />
+                  </BuildSection>
+                ))}
+                {shownBasics.length > 0 && (
+                  <BuildSection
+                    id="build-basics"
+                    title={
+                      <>
+                        Basic Lands{" "}
+                        <span className="font-mono text-base font-normal text-muted-foreground">
+                          {shownBasics.reduce((n, b) => n + b.quantity, 0)}
+                        </span>
+                      </>
+                    }
+                  >
+                    <BuildCards
+                      view={view}
+                      sort={sort}
+                      label="Basic Lands"
+                      entries={shownBasics.map((b) => ({ card: b.card, quantity: b.quantity }))}
+                      alwaysCount
+                    />
+                  </BuildSection>
+                )}
+              </Sheet>
+            </>
+          }
         />
-      )}
-    </section>
+        <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <TriangleAlert aria-hidden className="size-5 text-warning" />
+                {BUDGET_SHORT_TITLE}
+              </DialogTitle>
+              <DialogDescription>{collectionSetAside ? BUDGET_SHORT_SET_ASIDE_HELP : BUDGET_SHORT_HELP}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              {!collectionSetAside && (
+                <Button asChild size="lg" variant="outline">
+                  <Link href={collectionImportHref}>Upload collection</Link>
+                </Button>
+              )}
+              <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
+                Change budget
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog open={collectionShort && shortSeen !== shortKey} onOpenChange={(isOpen) => !isOpen && setShortSeen(shortKey)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <TriangleAlert aria-hidden className="size-5 text-warning" />
+                {COLLECTION_SHORT_TITLE}
+              </DialogTitle>
+              <DialogDescription>{COLLECTION_SHORT_HELP}</DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button type="button" size="lg" variant="outline" onClick={() => setShortSeen(shortKey)}>
+                Keep this build
+              </Button>
+              <Button type="button" size="lg" className="lit" onClick={onChangeBudget}>
+                Change budget
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        {detailCard && (
+          <CardZoomLayer
+            card={detailCard.card}
+            onClose={() => setDetail(null)}
+            footer={<ScoreExplainer score={detailCard.score} className="mt-0 bg-sleeve" />}
+          />
+        )}
+      </section>
+    </BuyStore>
   );
 }

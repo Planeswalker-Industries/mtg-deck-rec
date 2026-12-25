@@ -42,14 +42,14 @@ import { useReviewOverview } from "./use-review-overview";
  */
 const CLEAR_OF_BAR = "max-lg:[&_:is(a,button,[role=button])]:scroll-mb-24";
 
-/** The round's money under Review's actions, in the Budget dialog's words and TCGplayer's estimates, with its gear. */
+/** The round's money under Review's actions, in the Budget dialog's words, with its gear. */
 function BudgetRow({ money }: { money: RoundBudget }) {
   const { totalUsd, asOf, budget } = money;
   return (
     <div className="flex items-center justify-between gap-3">
       <div className="flex min-w-0 flex-col gap-1">
         <p className="text-sm">
-          <span className="font-semibold">Budget</span> <span className="font-mono">{formatUsd(totalUsd)}</span>
+          <span className="font-semibold">Budget</span> <span className="font-mono">{totalUsd === null ? "—" : formatUsd(totalUsd)}</span>
           {budget?.spendUsd !== undefined ? (
             <>
               {" "}

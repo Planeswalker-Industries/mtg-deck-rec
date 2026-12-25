@@ -139,6 +139,9 @@ export const REMOVE_ARM_MS = 3000;
 /** A pointer resting on a tip's trigger this long opens it; passing over a row of them opens none. */
 export const TIP_HOVER_DELAY_MS = 200;
 
+/** Totals add whole cents, so a long list doesn't drift by float error. */
+export const CENTS_PER_USD = 100;
+
 /** Seconds to ms, for motion timings given in seconds (motion/react) that a timer has to match. */
 export const MS_PER_S = 1000;
 /** Icon strokes heavier than lucide's default 2, for icons that carry a status inside a ring: bold, then heavier. */

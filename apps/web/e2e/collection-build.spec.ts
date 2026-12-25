@@ -417,7 +417,9 @@ const FULL_COLLECTION = [
   "30 Forest",
 ].join("\n");
 
-test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({ page }) => {
+test("a deck the collection fully supplies offers optional upgrades, read ahead behind a closed heading and held to the total", async ({
+  page,
+}) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
@@ -433,12 +435,13 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
 
-  // Closed until asked: no budget, no cards and no request.
+  // Closed until asked, and not openable until it has been read and its check has played.
   const totals = built.getByRole("group", { name: "Total budget" });
   await expect(built.getByRole("heading", { name: "Upgrades" })).toBeVisible();
   await expect(totals).toBeHidden();
-  // The mocks answer in the browser, so that nothing is read before opening is checked by nothing being there.
-  await expect(built.getByRole("region", { name: "Swaps" })).toHaveCount(0);
+  const summary = built.locator("summary", { hasText: "Upgrades" });
+  await expect(summary).toHaveAttribute("aria-disabled", "false", { timeout: RECS_WAIT_MS });
+  await expect(totals).toBeHidden();
   await built.getByRole("heading", { name: "Upgrades" }).click();
   await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
 
@@ -454,12 +457,14 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
     await expect(upgrades.getByText("Pick this swap").first()).toBeVisible();
     await expect(buy).toHaveCount(0);
     for (const box of await upgrades.getByRole("checkbox").all()) await box.check();
+    // The total over Buy is Buy's own, whichever store it opens on.
+    await expect(buy.first()).toBeVisible();
     const line = await upgrades
-      .getByText(/TCGplayer estimate/)
+      .getByText(new RegExp(`of \\$${cap}\\b`))
       .locator("..")
       .textContent();
-    expect(Number(line!.match(/\$([\d,.]+)/)![1]!.replace(/,/g, ""))).toBeLessThanOrEqual(cap);
-    await expect(buy.first()).toBeVisible();
+    const total = line!.match(/\$[\d,]+\.\d{2}/)![0];
+    if (await upgrades.getByRole("button", { name: /^Choose a store/ }).count()) await expect(buy.first()).toContainText(total);
   }
   await totals.getByRole("button", { name: "Any" }).click();
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });

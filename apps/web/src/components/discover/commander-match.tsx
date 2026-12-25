@@ -14,14 +14,22 @@ import { CommanderPlate } from "@/components/cards/commander-plate";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { buildCommanderLinkText, commandersIdentity, displayName } from "@/lib/cards";
-import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, PHONE_HIT_AREA, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import {
+  buildFromCollectionHref,
+  CENTS_PER_USD,
+  FOCUS_RING,
+  LABEL_TITLE,
+  PHONE_HIT_AREA,
+  SEAL_BUTTON,
+  SECTION_TITLE,
+  TEXT_LINK,
+} from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
 import { useShownPrices } from "@/lib/shown-prices";
 import { countCommanderPick } from "@/lib/steps";
 import { useSignatureVariant } from "./use-signature-variant";
 
-const CENTS_PER_USD = 100;
 /** Each signature card turns over this long after the one on its left: five in a quarter second, a quick deal. */
 const DEAL_STAGGER_MS = 60;
 

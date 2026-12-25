@@ -593,9 +593,9 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
         combosAction,
         after: previewReport,
         money: {
-          // The budget is judged in TCGplayer's estimates, the prices the build and suggestions keep to.
-          totalUsd: cart.budgetTotalUsd,
-          asOf: cart.budgetAsOf,
+          totalUsd: cart.totalUsd,
+          asOf: cart.asOf,
+          store: cart.store,
           lines: cart.lines,
           buy: roundBuy,
           budget: tool.budget,

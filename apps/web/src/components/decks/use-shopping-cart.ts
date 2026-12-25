@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { CardId, IsoDateTime } from "@mtg/core/contract";
-import { cartLines, cartTotal, shoppingList, type BuyLine, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
-import { useShownPrices } from "@/lib/shown-prices";
+import type { AffiliateStore, CardId, IsoDateTime } from "@mtg/core/contract";
+import { cartLines, shoppingList, type BuyLine, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
+import { useCartStore } from "@/lib/cart-store";
 
 export type CartScope = "round" | "deck";
 
@@ -19,17 +19,14 @@ export interface ShoppingCart {
   lines: readonly ShoppingLine[];
   /** The list's lines as Buy takes them; empty when there is nothing to buy. */
   buyLines: BuyLine[];
-  /** The cart total (`cartTotal`) at the prices the lines show: every line of every cart. 0 while the collection is checked. */
-  totalUsd: number;
-  /** The newest price date among the lines. */
+  /** The store Buy opens on for this cart. */
+  store: AffiliateStore;
+  /** The cart's total at that store, the number on Buy; null while Buy shows none. 0 while the collection is checked. */
+  totalUsd: number | null;
+  /** The copies that total leaves out: the store doesn't list them. */
+  missing: number;
+  /** The date of the prices in that total. */
   asOf: IsoDateTime | null;
-  /**
-   * The same cart at TCGplayer's estimates, for the budget (Deck stats' money slot, its Budget line and their warnings):
-   * the build and every suggestion keep to the budget in those prices, so it is judged in them too, whatever store the
-   * visitor picked (CLAUDE.md: store choice never changes what is suggested).
-   */
-  budgetTotalUsd: number;
-  budgetAsOf: IsoDateTime | null;
   /** Whether the lines are the copies a collection doesn't supply. */
   fromCollection: boolean;
   /** Whether the player may pick "This round's cards | Whole deck" (only without a collection). */
@@ -85,23 +82,7 @@ export function useShoppingCart({
   // Until the player picks, the scope follows the round: a round that put nothing in has nothing to buy in round scope.
   const scope: CartScope = picked ?? defaultScope ?? (stableRoundIds.length > 0 ? "round" : "deck");
 
-  // Totals add the prices the cards show (the visitor's store, owner 2026-12-20), so the cart, Deck stats and the
-  // Budget line agree with the lines on screen. Buy's own per-store totals still start from the cards' estimates.
-  const entryCards = useMemo(() => entries.map((e) => e.card), [entries]);
-  const shownPriceOf = useShownPrices(entryCards);
   const list = useMemo(() => {
-    if (missing === undefined) return null;
-    const gone = new Set(removed);
-    return shoppingList({
-      entries: entries.filter((e) => !gone.has(e.card.id)),
-      missing,
-      roundIds: stableRoundIds,
-      scope: scopeToggle ? scope : "deck",
-      priceOf: shownPriceOf,
-    });
-  }, [entries, missing, stableRoundIds, scope, scopeToggle, removed, shownPriceOf]);
-  // The same list at TCGplayer's estimates (no `priceOf`), for the budget.
-  const budgetList = useMemo(() => {
     if (missing === undefined) return null;
     const gone = new Set(removed);
     return shoppingList({
@@ -113,16 +94,19 @@ export function useShoppingCart({
   }, [entries, missing, stableRoundIds, scope, scopeToggle, removed]);
   const lines = useMemo(() => list?.groups.flatMap((g) => g.lines) ?? [], [list]);
   const buyLines = useMemo(() => (list ? cartLines(list) : []), [list]);
+  // The same store and total as Buy shows (owner, 2026-12-25), so no surface can disagree with it.
+  const { store, totalUsd, missing: missingThere, asOf } = useCartStore(buyLines);
   const lastId = removed[removed.length - 1];
 
   return {
     list,
     lines,
     buyLines,
-    totalUsd: list ? cartTotal(list) : 0,
-    asOf: list?.asOf ?? null,
-    budgetTotalUsd: budgetList ? cartTotal(budgetList) : 0,
-    budgetAsOf: budgetList?.asOf ?? null,
+    store,
+    totalUsd,
+    missing: missingThere,
+    // TCGplayer's prices are the cards' own estimates, dated by the list.
+    asOf: asOf ?? list?.asOf ?? null,
     fromCollection: missing !== null && missing !== undefined,
     scopeToggle,
     scope,

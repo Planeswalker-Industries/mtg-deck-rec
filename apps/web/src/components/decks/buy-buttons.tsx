@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AffiliateStore } from "@mtg/core/contract";
-import { pickStore, priceOrder, storeTotals, type BuyLine, type BuyPlacement, type StoreTotal } from "@mtg/core/shop";
+import { priceOrder, type BuyLine, type BuyPlacement, type StoreTotal } from "@mtg/core/shop";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -17,11 +17,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
+import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink } from "@/lib/affiliate";
 import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
-import { setAffiliatePreferred, useAffiliatePreferred } from "@/lib/store-preference";
-import { useStorePrices } from "@/lib/store-prices";
+import { knownTotal, missingText, useBuyStore, useCartStore } from "@/lib/cart-store";
+import { setAffiliatePreferred } from "@/lib/store-preference";
 import type { ShoppingCart } from "./use-shopping-cart";
 
 /** Where the Buy button's deck went when it saved it for a signed-in player (or why it couldn't). */
@@ -169,13 +169,6 @@ function singleCardStore(totals: readonly StoreTotal[], order: readonly Affiliat
 }
 
 /**
- * A store's total, or null when there is none to say: its prices aren't known yet, or it has none of the cart's cards
- * (a single card it doesn't stock would otherwise read "$0.00").
- */
-const knownTotal = (total: StoreTotal | undefined): number | null =>
-  total?.priced && !(total.totalUsd === 0 && total.missing > 0) ? total.totalUsd : null;
-
-/**
  * What a store row says under its name: that its prices are on their way, or the copies it can't supply and the date
  * of its price list ("2 cards not in stock · Dec 20, 2026"). TCGplayer's date is on the cart beside Buy.
  */
@@ -244,15 +237,10 @@ export function BuyButtons({
   align?: "start" | "end";
   className?: string;
 }) {
-  // The stores are fixed for a deploy: their codes are inlined at build time.
-  const stores = useMemo(() => storesOn(), []);
+  const { stores, preferred, prices, loading, totals, store: cartStore } = useCartStore(lines);
   const choosing = stores.length > 1;
-  const cardIds = useMemo(() => lines.map((l) => l.cardId), [lines]);
-  const { prices, loading } = useStorePrices(cardIds, choosing && lines.length > 0);
-  // Only a choice of stores needs the visitor's pick: with TCGplayer alone, Buy asks the server nothing.
-  const preferred = useAffiliatePreferred(choosing);
-  const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
-  const store = single ? singleCardStore(totals, priceOrder(stores, preferred)) : pickStore(totals, preferred);
+  const around = useBuyStore();
+  const store = single ? singleCardStore(totals, priceOrder(stores, around ?? preferred)) : cartStore;
   const carts = useMemo(() => {
     if (store === "tcgplayer") return tcgplayerPage ? [cardLink(tcgplayerPage, placement)] : storeCarts(store, lines, placement);
     const page = single ? prices?.find((p) => p.store === store)?.prices.find((p) => p.cardId === lines[0]?.cardId)?.url : null;
@@ -451,10 +439,15 @@ export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; 
         emptyText
       ) : (
         <>
-          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy,{" "}
-          <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
-          <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
-          {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
+          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
+          {/* No total while Buy has none to show: its store's prices are on their way, or couldn't be read. */}
+          {cart.totalUsd !== null && (
+            <>
+              , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
+              <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
+            </>
+          )}
+          {cart.missing > 0 && <span className="text-muted-foreground"> · {missingText(cart.store, cart.missing)}</span>}
         </>
       )}
     </p>

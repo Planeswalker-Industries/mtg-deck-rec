@@ -5,11 +5,7 @@ import { cardCategory } from '../scoring/add';
 import { ADD_CATEGORIES } from '../scoring/rank';
 import type { BuyLine } from './store-offers';
 
-/** Totals add whole cents, so a long list doesn't drift by float error. */
-const CENTS_PER_USD = 100;
-
-// The shopping list on Finish and the saved deck page (T090): the cards a deck still needs, grouped by type, with an
-// estimated total. Pure, so the web app only renders it.
+// The shopping list on Finish and the saved deck page (T090): the cards a deck still needs, grouped by type. Pure, so the web app only renders it.
 
 export interface ShoppingLine {
   card: CardSummary;
@@ -30,22 +26,13 @@ export interface ShoppingListInput {
   roundIds: readonly CardId[];
   /** Without a collection: only the round's cards, or the whole deck. Ignored with `missing`. */
   scope: 'round' | 'deck';
-  /**
-   * The price each card shows (the visitor's store, owner 2026-12-20), so the total is the sum of the prices on screen;
-   * absent, each card's own estimate. Null for a card no store prices.
-   */
-  priceOf?: (card: CardSummary) => { usd: number; asOf: IsoDateTime } | null;
 }
 
 export interface ShoppingList {
   groups: ShoppingGroup[];
   /** Copies to buy, unpriced ones included. */
   count: number;
-  /** Estimated total of the priced copies. */
-  totalUsd: number;
-  /** Copies with no price, left out of the total. */
-  unpriced: number;
-  /** The newest price date among the lines; null when none has a price. */
+  /** The newest date among the cards' own (TCGplayer) estimates; null when none has one. What the list costs is Buy's to say (`storeTotals`). */
   asOf: IsoDateTime | null;
 }
 
@@ -64,7 +51,7 @@ export function missingFromCoverage(coverage: DeckCoverage): Map<CardId, number>
  * Basic lands are never listed. Groups follow the Add step's type order; inside a group the round's cards come first,
  * best first, then the rest in deck order.
  */
-export function shoppingList({ entries, missing, roundIds, scope, priceOf }: ShoppingListInput): ShoppingList {
+export function shoppingList({ entries, missing, roundIds, scope }: ShoppingListInput): ShoppingList {
   const round = new Map(roundIds.map((id, i) => [id, i]));
   const lines = entries.flatMap((entry, deckIndex) => {
     if (isBasicLand(entry.card)) return [];
@@ -80,20 +67,12 @@ export function shoppingList({ entries, missing, roundIds, scope, priceOf }: Sho
   });
 
   let count = 0;
-  let totalCents = 0;
-  let unpriced = 0;
   let asOf: IsoDateTime | null = null;
   for (const { card, quantity } of lines) {
     count += quantity;
-    const price = priceOf ? priceOf(card) : card.price;
-    if (!price) {
-      unpriced += quantity;
-      continue;
-    }
-    totalCents += Math.round(price.usd * CENTS_PER_USD) * quantity;
-    if (asOf === null || price.asOf > asOf) asOf = price.asOf;
+    if (card.price && (asOf === null || card.price.asOf > asOf)) asOf = card.price.asOf;
   }
-  return { groups, count, totalUsd: totalCents / CENTS_PER_USD, unpriced, asOf };
+  return { groups, count, asOf };
 }
 
 /** The list's lines in list order, as every store's Buy takes them: every Buy for the list sends these. */
@@ -101,13 +80,4 @@ export function cartLines(list: ShoppingList): BuyLine[] {
   return list.groups.flatMap((g) =>
     g.lines.map((l) => ({ cardId: l.card.id, name: l.card.name, quantity: l.quantity, usd: l.card.price?.usd ?? null })),
   );
-}
-
-/**
- * What the TCGplayer cart will hold, in dollars: every line of the list, whatever number of carts it splits into, basic
- * lands only where the list lists them (never). The one total every surface of a round shows (the docked Deck stats bar,
- * the Budget line, the list's heading), so they agree with what Buy sends.
- */
-export function cartTotal(list: ShoppingList): number {
-  return list.totalUsd;
 }
