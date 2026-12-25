@@ -87,6 +87,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | A page's title | `PAGE_TITLE` (Cormorant 2xl, 3xl from sm) | `h1`, one per page |
 | A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
+| The built deck's count on the book's left page | `BOOK_COUNT_TITLE` (Cormorant xl from lg) | `p` |
 | A small label over a list | `LABEL_TITLE` (Alegreya sm bold), muted where secondary | `h3`/`h4` |
 | Review's verdict | `VERDICT_TITLE` (Cormorant 700, 2xl, 3xl from xl) | `h2` |
 | A compared pair's heading (Swap's job, a correction's problem) and "Deck impact" | `FOCAL_TITLE` (Cormorant xl, 2xl from lg) | `h2` |
@@ -180,6 +181,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
 | A page's parents above its title ("Commanders / A") | [`Breadcrumbs`](../apps/web/src/components/ui/breadcrumbs.tsx) (parents only; the title says where you are) | a hand-built row of links |
 | Site chrome | [`SiteHeader`](../apps/web/src/components/layout/site-header.tsx), [`SiteFooter`](../apps/web/src/components/layout/site-footer.tsx), [`SiteAlert`](../apps/web/src/components/layout/site-alert.tsx) | a second bar |
+| A thing on the left, its contents on the right, from `lg` (the built page: the commander, its status and actions; the decklist) | [`BookSpread`](../apps/web/src/components/ui/book-spread.tsx), an open book: its sheets lose their own paper and lie on the page's, separated by `border-seam` rules. The left page stays in view. `CommanderPlate` opens it with `onPage`. Below `lg` it is the plain stack | two sheets side by side, a page inside another sheet |
 | Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
 
 In the deck workspace (a round on screen, `DeckWorkspaceMark`) the site alert's News is hidden, and Heads up and
@@ -202,7 +204,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
-| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
+| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring); on a book's page it has no border and is tinted (`bg-muted/70`) under its ticked box, a hairline between it and the next. A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
@@ -215,7 +217,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
   `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
   (the header and the bars). Check for an existing style before adding a kind of button.
-- **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
+- **Selected state**: an espresso edge, never a fill (the built page's swaps in the book excepted: a tint, a ticked box and "Picked"). `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
   tabs (Add or Cut, Review, Swap, Finish) are slim: icon and word, from the left from `sm`, the current one on a 3 px
   espresso bar, one that can't be opened yet in soft ink; on phones they share the row in equal parts, without icons, and wrap only at very large text.

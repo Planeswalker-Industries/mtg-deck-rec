@@ -129,16 +129,16 @@ export function OptionalUpgrades({
   }
 
   return (
-    <Sheet as="div" padding="bar">
+    <Sheet as="div" padding="bar" className="lg:border-b lg:border-seam">
       <details className="group/upgrades" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
         >
-          <h2 className={SECTION_TITLE}>Upgrades</h2>
+          <h2 className={cn(SECTION_TITLE, "lg:group-open/upgrades:text-2xl")}>Upgrades</h2>
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {opened && (
-          <div className="flex flex-col gap-3 pb-2 sm:pb-4">
+          <div className="flex flex-col gap-3 pb-2 sm:pb-4 lg:@container">
             <p className="text-sm text-muted-foreground">
               Decks: <SourceLinks topdeck={topdeck} />
             </p>
@@ -180,33 +180,44 @@ type Read = { status: "loading" } | { status: "error"; message: string } | { sta
 /** The built deck as the choice reads it: undefined while it is being read, null when that failed. */
 type ReadDeck = { analysis: DeckAnalysis; stats: DeckStatsReport } | null | undefined;
 
-/** A swap's tile: one of a list to pick from, so a bordered box with no fill. All of it is its checkbox's label. */
-const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4";
-/** Picked, it wears the espresso edge every selected thing does. */
+/**
+ * A swap's tile: one of a list to pick from, all of it its checkbox's label. A bordered box with no fill on a phone; in the
+ * book (from `lg`) it lies on the page, ruled off from the one beside it, and is tinted once picked.
+ */
+const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4 lg:border-transparent lg:p-3";
 const TILE_PICK = cn(
-  "group/swap cursor-pointer transition-[border-color,box-shadow] duration-180 ease-table hover:border-primary",
-  "has-checked:border-primary has-checked:ring-2 has-checked:ring-primary has-checked:ring-inset",
+  "group/swap cursor-pointer transition-[background-color,border-color,box-shadow] duration-180 ease-table max-lg:hover:border-primary lg:hover:bg-muted/40",
+  // Picked: the espresso edge every selected thing wears, or in the book the page's recessed paper under the ticked box.
+  "max-lg:has-checked:border-primary max-lg:has-checked:ring-2 max-lg:has-checked:ring-primary max-lg:has-checked:ring-inset lg:has-checked:bg-muted/70",
   // The box's own focus mark, drawn round all it picks.
   "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary",
 );
 /** The swaps' room, whose width their tiles divide: under the bar from `lg`. */
-const SWAPS = "@container min-w-0 lg:col-span-2 lg:border-t lg:border-seam lg:pt-4";
+const SWAPS = "@container min-w-0 lg:col-span-full lg:border-t lg:border-seam lg:pt-4";
 /**
- * Two across from `sm`, three from `lg`, a short last row in the middle of the table; four lie two and two (in one
- * row their names take three lines). Below `lg` a control reached by keyboard scrolls clear of the bar at the foot
- * (`PICKED_BAR`).
+ * Two across from `sm`, a short last row in the middle of the table; in the book three across once its page has the room,
+ * four then two and two (in one row their names take three lines). Below `lg` a control reached by keyboard scrolls
+ * clear of the bar at the foot (`PICKED_BAR`).
  */
 const TILES = cn(
   "mx-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-4 max-lg:[&_:is(input,button)]:scroll-mb-48",
-  "sm:*:w-[calc((100cqw-1rem)/2)] lg:*:w-[calc((100cqw-2rem)/3)] lg:has-[li:nth-child(4):last-child]:max-w-[calc((200cqw-1rem)/3)]",
+  "sm:max-lg:*:w-[calc((100cqw-1rem)/2)] lg:gap-x-0 lg:*:w-[50cqw] lg:*:border-seam lg:*:px-1 lg:@max-[48rem]:*:even:border-l",
+  "lg:@[48rem]:*:w-[calc(100cqw/3)] lg:@[48rem]:*:not-[:nth-child(3n+1)]:border-l",
+  "lg:@[48rem]:has-[li:nth-child(4):last-child]:max-w-[calc(200cqw/3)] lg:@[48rem]:has-[li:nth-child(4):last-child]:*:nth-[3]:border-l-0",
 );
 /** The foot of a tile: the pick on the left, what the card costs on the right. */
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
-/** From `lg` one bar over the swaps, as over an inventory: the budget, what is picked against it, and Buy at its end. */
-const TABLE = "flex flex-col gap-4 lg:grid lg:grid-cols-[18rem_minmax(0,1fr)] lg:grid-rows-[minmax(6rem,auto)_auto] lg:gap-x-8";
-const BUDGET = "flex flex-col gap-1 lg:row-start-1";
-/** Beside the budget, on its controls' line (under its label's height). The bar keeps its height with or without Buy, so a pick moves no swap. */
-const RECEIPT = "max-lg:contents lg:col-start-2 lg:row-start-1 lg:pt-6";
+/**
+ * From `lg` one bar over the swaps, as over an inventory: the budget, what is picked against it, and Buy at its end; on a
+ * narrower page the budget has a line of its own over the other two.
+ */
+const TABLE = cn(
+  "flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)]",
+  "lg:@[48rem]:grid-cols-[14rem_minmax(0,1fr)] lg:@[48rem]:grid-rows-[minmax(6rem,auto)_auto] lg:@[48rem]:gap-x-6",
+);
+const BUDGET = "flex flex-col gap-1";
+/** Beside the budget, on its controls' line (under its label's height). The bar keeps its height with or without Buy. */
+const RECEIPT = "max-lg:contents lg:row-start-2 lg:@[48rem]:col-start-2 lg:@[48rem]:row-start-1 lg:@[48rem]:pt-6";
 /**
  * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
  * seen to count. Its height holds through each check.
@@ -215,7 +226,7 @@ const PICKED_BAR = cn(
   "flex flex-col gap-3 max-lg:sticky max-lg:min-h-32 max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
   "max-lg:paper-ground max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-lg:-mx-6 sm:max-lg:px-6",
   // The total and Buy on the budget's line, the note about Buy under it, as under every Buy.
-  "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center lg:gap-x-6 lg:gap-y-1 lg:*:only:col-span-2 lg:*:last:not-first:col-start-2 lg:*:last:not-first:mt-0",
+  "lg:grid lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:items-center lg:gap-x-4 lg:gap-y-1 lg:*:only:col-span-2 lg:*:last:not-first:col-start-2 lg:*:last:not-first:mt-0",
 );
 
 /** What the budget counts, behind its heading. */

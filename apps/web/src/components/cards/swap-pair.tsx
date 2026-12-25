@@ -34,7 +34,7 @@ function DeckCount({ evidence }: { evidence: CorpusEvidence }) {
   }
   return (
     <>
-      <span className="font-mono text-lg text-foreground">{evidence.decksWith.toLocaleString("en-US")}</span> of{" "}
+      <span className="font-mono text-lg text-foreground lg:text-base">{evidence.decksWith.toLocaleString("en-US")}</span> of{" "}
       {evidence.commanderDeckCount.toLocaleString("en-US")} {evidence.commanderDeckCount === 1 ? "deck" : "decks"}
     </>
   );
@@ -62,11 +62,11 @@ function PairSide({ side, card, evidence }: PairedCard & { side: Side }) {
       <span className={cn(COLUMN[side], "row-start-2 mt-1 flex min-w-0 flex-col items-center gap-0.5 text-center")}>
         <span className={cn("text-xs font-semibold", out ? "text-cut" : "text-add")}>{out ? "Out" : "In"}</span>
         {/* Room for two lines whatever the name where pairs lie side by side, so the counts line up between them. */}
-        <span className="sm:min-h-10 max-w-full text-base leading-tight font-semibold text-balance wrap-break-word">
+        <span className="sm:min-h-10 max-w-full text-base leading-tight lg:text-sm lg:leading-tight font-semibold text-balance wrap-break-word">
           {displayName(card)}
         </span>
       </span>
-      <span className={cn(COLUMN[side], "row-start-3 text-center text-sm text-muted-foreground")}>
+      <span className={cn(COLUMN[side], "row-start-3 text-center text-sm text-muted-foreground lg:text-xs")}>
         <DeckCount evidence={evidence} />
       </span>
     </>

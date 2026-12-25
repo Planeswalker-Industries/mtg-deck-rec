@@ -19,17 +19,24 @@ export function CompanionName({ companion, className }: { companion: CardSummary
   );
 }
 
+/** The art across the top of a book's page: lower in a short window, so the page's actions stay in view. */
+const ART_ON_PAGE = "lg:relative lg:h-[min(15rem,26dvh)] lg:w-full lg:[mask-image:linear-gradient(to_bottom,black_55%,transparent)]";
+
 /**
  * A dark plate on the sheet holding the commanders' art, with copy and controls over it: BuildView, the build start
  * (`SelectedCommander`) and the edit page open on it. Framed in brass like `ArtPlate`, but onyx underneath where the art
  * fades out, and in the `wood` scope, so text and controls on it read light like the header's. Copy over it uses fixed
  * light ink (`--wood-ink`) with `shade-on-art`. No hooks, so a server component can render it. Keep the copy on the left.
+ *
+ * `onPage`: from `lg` it opens the left page of a `BookSpread`: the art across its top, fading into the paper, and the copy
+ * in ink under it. The copy sets both inks (`max-lg:text-(--wood-ink)`).
  */
 export function CommanderPlate({
   commanders,
   companion,
   as: Tag = "header",
   priority = false,
+  onPage = false,
   className,
   children,
 }: {
@@ -39,12 +46,25 @@ export function CommanderPlate({
   as?: "header" | "div";
   /** Eager-load the art (page headers). */
   priority?: boolean;
+  /** From `lg`, art over ink on a book's page. */
+  onPage?: boolean;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <Tag className={cn("wood relative isolate overflow-hidden border-2 border-brass bg-(--wood-bar)", className)}>
-      <CommanderArt commanders={commanders} companion={companion} priority={priority} />
+    <Tag
+      className={cn(
+        "relative isolate overflow-hidden",
+        onPage ? "max-lg:wood max-lg:border-2 max-lg:border-brass max-lg:bg-(--wood-bar)" : "wood border-2 border-brass bg-(--wood-bar)",
+        className,
+      )}
+    >
+      <CommanderArt
+        commanders={commanders}
+        companion={companion}
+        priority={priority}
+        {...(onPage && { className: ART_ON_PAGE, artClassName: "lg:scale-105 lg:object-[center_20%] lg:brightness-100" })}
+      />
       <div className="relative">{children}</div>
     </Tag>
   );
