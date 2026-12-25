@@ -21,11 +21,22 @@ export interface AdminUser {
   banned: boolean;
   bannedUntil: string | null;
   deckCount: number;
+  privateDeckCount: number;
+  /** Collection entries: one per printing, finish, condition and language. */
   collectionCount: number;
+  /** Copies in the collection: each entry times its quantity. */
+  copiesOwned: number;
+  collectionShared: boolean;
+  /** The last import the account confirmed. */
+  lastImportAt: string | null;
   /** Journeys the account started in the deck tool, from a pasted deck or a commander's build. */
   journeyCount: number;
+  journeysPasted: number;
+  journeysBuilt: number;
   /** Suggestions the account took or passed on, one per card (T135); a build's cards are not counted. */
   cardsJudged: number;
+  /** Errors kept with the account signed in: a floor, since old events are dropped. */
+  errorCount: number;
 }
 
 export interface AdminUserPage {
@@ -40,10 +51,18 @@ export const ADMIN_USER_SORTS = [
   "admin_since",
   "email",
   "display_name",
+  "email_confirmed_at",
+  "last_import_at",
   "deck_count",
+  "private_deck_count",
   "collection_count",
+  "copies_owned",
+  "collection_shared",
   "journey_count",
+  "journeys_pasted",
+  "journeys_built",
   "cards_judged",
+  "error_count",
 ] as const;
 
 export type AdminUserSort = (typeof ADMIN_USER_SORTS)[number];
@@ -81,15 +100,14 @@ export interface AdminDeckCard {
   name: string;
   section: "commander" | "main";
   quantity: number;
+  /** Null for a card the catalog has since removed: its name still shows. */
+  card: CardSummary | null;
 }
 
 /** Imports listed on one account's Collection tab, newest first. `admin_user_collection` caps here. */
 export const MAX_ADMIN_USER_IMPORTS = 50;
 
-/** A collection search shorter than this matches nothing: one letter would list nearly the whole collection. */
-export const MIN_COLLECTION_SEARCH_CHARS = 2;
-
-/** Entries on one page of a collection search. `admin_user_collection_items` clamps here. */
+/** Entries on one page of a collection. `admin_user_collection_items` clamps here. */
 export const ADMIN_COLLECTION_PAGE = 50;
 
 /** A collection search is part of a card name; longer than this is no card's name. */
@@ -120,8 +138,15 @@ export interface AdminUserCollection {
   imports: AdminCollectionImport[];
 }
 
+/** What `admin_user_collection_items` will order by. */
+export const ADMIN_COLLECTION_SORTS = ["name", "set", "quantity", "price", "value", "updated"] as const;
+export type AdminCollectionSort = (typeof ADMIN_COLLECTION_SORTS)[number];
+
 export interface AdminCollectionItem {
+  cardId: number;
   cardName: string;
+  /** The card's page: `/card/<slug>`. */
+  slug: string;
   /** Null for an entry matched by name alone, with no printing. */
   setCode: string | null;
   collectorNumber: string | null;
@@ -129,6 +154,9 @@ export interface AdminCollectionItem {
   condition: string;
   lang: string;
   quantity: number;
+  /** One copy at this entry's finish; null for an entry with no printing or no price. */
+  priceUsd: number | null;
+  updatedAt: string;
 }
 
 export interface AdminCollectionItemPage {
@@ -182,7 +210,7 @@ export const ADMIN_ACCEPT_RATE_DAYS = [7, 30, 90] as const;
 
 /** One place in one kind of list: how often it was shown, taken and passed on (`admin_rec_accept_rates`). */
 export interface AdminAcceptRate {
-  /** `<mode>:<position>`, for React Admin. */
+  /** `<mode>:<position>`. */
   id: string;
   mode: AdminRecMode;
   /** 0 first. */
@@ -318,6 +346,25 @@ export interface AdminCrawlSource {
   } | null;
 }
 
+/** The crawl sources the admin area shows and runs. `crawl.state` may hold rows for sources that were given up. */
+export const ADMIN_CRAWL_SOURCES: readonly string[] = ["archidekt"];
+
+/** The worker timeline's windows, in days, and the longest one (`admin_crawl_runs` clamps there). */
+export const ADMIN_TIMELINE_DAYS = [1, 7, 30] as const;
+export const ADMIN_TIMELINE_MAX_DAYS = 30;
+
+/** One crawl run on the worker's timeline (`admin_crawl_runs`). */
+export interface AdminCrawlRun {
+  id: number;
+  source: string;
+  state: string;
+  startedAt: string;
+  finishedAt: string | null;
+  decksWritten: number;
+  commandersVisited: number;
+  error: string | null;
+}
+
 export interface AdminCrawledDeck {
   id: number;
   source: string;
@@ -435,8 +482,8 @@ export interface AdminWorkerSchedule extends WorkerScheduleFacts {
   waiting: { duty: string; requestedAt: string }[];
 }
 
-/** The sources of the crawled decks (the `crawl.decks` view): the two crawlers and TopDeck's tournament decks. */
-export const ADMIN_CRAWLED_DECK_SOURCES = ["archidekt", "moxfield", "topdeck"] as const;
+/** The sources of the crawled decks (the `crawl.decks` view): the crawler and TopDeck's tournament decks. */
+export const ADMIN_CRAWLED_DECK_SOURCES = ["archidekt", "topdeck"] as const;
 export type AdminCrawledDeckSource = (typeof ADMIN_CRAWLED_DECK_SOURCES)[number];
 
 /**
@@ -513,10 +560,17 @@ export interface AdminAuditPage {
   nextBefore: number | null;
 }
 
-/** Public decks per "More" on the Decks screen, the same as the inboxes'. */
-export const ADMIN_DECK_PAGE = 25;
+/** Decks per page on the Decks screen. */
+export const ADMIN_DECK_PAGE = 50;
 
-/** One public deck on the Decks screen, with its owner. */
+/** Which decks the Decks screen lists. A page that can hold private decks is an audited look. */
+export const ADMIN_DECK_VISIBILITIES = ["all", "public", "private"] as const;
+export type AdminDeckVisibility = (typeof ADMIN_DECK_VISIBILITIES)[number];
+/** What `admin_list_decks` will order by. */
+export const ADMIN_DECK_SORTS = ["updated_at", "created_at", "name", "owner_email", "card_count", "bracket", "is_built"] as const;
+export type AdminDeckSort = (typeof ADMIN_DECK_SORTS)[number];
+
+/** One saved deck on the Decks screen, with its owner. */
 export interface AdminDeck {
   id: string;
   code: string;
@@ -526,17 +580,18 @@ export interface AdminDeck {
   ownerName: string | null;
   commanderNames: string[];
   cardCount: number;
+  bracket: number | null;
+  isPublic: boolean;
   isBuilt: boolean;
   createdAt: string;
   updatedAt: string;
-  /** The deck's public page. */
-  path: string;
+  /** The deck's public page. Null for a private deck: its page answers 404 to everyone but its owner. */
+  path: string | null;
 }
 
-/** A page of public decks, newest edit first; `nextBefore` asks for the page after it, null at the end. */
 export interface AdminDeckPage {
   decks: AdminDeck[];
-  nextBefore: { updatedAt: string; id: string } | null;
+  total: number;
 }
 
 /** The trend windows the admin home offers, in days; the accept-rate page uses its own windows. */
@@ -554,8 +609,6 @@ export interface AdminTrendDay {
   accepted: number;
   declined: number;
   decksSaved: number;
-  /** Error tickets first seen that day: new kinds of failure, not every occurrence. */
-  newErrors: number;
 }
 
 /** The daily series over a window, oldest first, and a funnel over the same window (each step counted on its own). */

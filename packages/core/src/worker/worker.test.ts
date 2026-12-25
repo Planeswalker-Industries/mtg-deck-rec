@@ -67,12 +67,12 @@ describe('nextWorkerRuns', () => {
       {
         schedule: { crawlHourUtc: 14 },
         jobs: {},
-        crawls: { archidekt: { disabled: false, lastStartedAt: null }, moxfield: { disabled: false, lastStartedAt: null } },
+        crawls: { archidekt: { disabled: false, lastStartedAt: null }, elsewhere: { disabled: false, lastStartedAt: null } },
       },
       NOW,
     );
     expect(runs.crawls.archidekt).toEqual({ kind: 'at', at: '2026-11-25T14:00:00.000Z' });
-    expect(runs.crawls.moxfield).toEqual({ kind: 'off' });
+    expect(runs.crawls.elsewhere).toEqual({ kind: 'off' });
     expect(runs.duties.collate).toEqual({ kind: 'every', minutes: 30 });
     expect(runs.duties.scores).toEqual({ kind: 'onChange' });
     expect(runs.duties.edhrec).toEqual({ kind: 'due', since: null });

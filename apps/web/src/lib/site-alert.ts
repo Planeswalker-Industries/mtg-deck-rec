@@ -13,13 +13,6 @@ export interface SiteAlert {
   setAt: string;
 }
 
-/** What the admin's dropdown offers for each level, as the owner asked for it. */
-export const SITE_ALERT_CHOICE: Record<SiteAlertLevel, string> = {
-  ok: "✅ Good news",
-  warning: "⚠️ Warning",
-  error: "❌ Problem",
-};
-
 /** The word beside the icon on the bar: a status colour always comes with a label. */
 export const SITE_ALERT_LABEL: Record<SiteAlertLevel, string> = {
   ok: "News",

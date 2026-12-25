@@ -486,7 +486,6 @@ export function listOf({ sorted = false, spreadsFrom = [] } = {}) {
 }
 
 const GLOBALS_CSS = "apps/web/src/app/globals.css";
-const ADMIN_THEME = "apps/web/src/components/admin/theme.ts";
 const SHARE_PLATE = "apps/web/src/lib/server/share-plate.tsx";
 /** A quoted hex value, for `colourEntry`. */
 const HEX_VALUE = String.raw`"(#[0-9A-Fa-f]+)"`;
@@ -598,7 +597,6 @@ export const MIRRORS = [
       { file: "packages/core/src/formats/commander/validate.ts", pattern: /^export const COMMANDER_DECK_SIZE = ([\d_]+);/m },
       // The crawl's adapters: a list of any other size is not a Commander deck and is skipped.
       { file: "services/search-api/internal/archidekt/deck.go", pattern: /^const deckSize = (\d+)$/m },
-      { file: "services/search-api/internal/moxfield/deck.go", pattern: /^const deckSize = (\d+)$/m },
       // home_showcase lists only complete decks among the latest.
       { migration: /\bc_deck_cards constant integer := (\d+);/, definition: sqlFunction("home_showcase") },
     ],
@@ -903,21 +901,12 @@ export const MIRRORS = [
       { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^const SWEEPER_TAG_ID = '([0-9a-f-]{36})';/m },
     ],
   },
-  // Colour tokens that code outside CSS writes out: Material UI does colour maths on its palette (admin/theme.ts),
-  // Satori reads no CSS variables (the share plate), and the browser's theme-color is a meta tag (layout.tsx). The
+  // Colour tokens that code outside CSS writes out: Satori reads no CSS variables (the share plate), and
+  // the browser's theme-color is a meta tag (layout.tsx). The
   // share plate's `vignette` (the body's edge darkening, a literal in globals.css's body background) and `shadow` (plain
   // black) copy no token, so no row checks them.
-  colourRow("paper", "the sheet", [colourEntry(ADMIN_THEME, "PALETTE", "paper"), colourEntry(SHARE_PLATE, "COLOURS", "paper")]),
-  colourRow("paper-raised", "tiles, inputs and popovers on a sheet", [colourEntry(ADMIN_THEME, "PALETTE", "paperRaised")]),
-  colourRow("paper-recessed", "muted fills on a sheet", [colourEntry(ADMIN_THEME, "PALETTE", "paperRecessed")]),
-  colourRow("ink", "the text", [colourEntry(ADMIN_THEME, "PALETTE", "ink")]),
-  colourRow("ink-soft", "secondary text", [colourEntry(ADMIN_THEME, "PALETTE", "inkSoft")]),
-  colourRow("espresso", "the one interactive colour on paper", [colourEntry(ADMIN_THEME, "PALETTE", "espresso")]),
-  colourRow("cut", "the cut and error red", [colourEntry(ADMIN_THEME, "PALETTE", "cut")]),
-  colourRow("add", "the add and success green", [colourEntry(ADMIN_THEME, "PALETTE", "add")]),
-  colourRow("replace", "the swap slate", [colourEntry(ADMIN_THEME, "PALETTE", "replace")]),
+  colourRow("paper", "the sheet", [colourEntry(SHARE_PLATE, "COLOURS", "paper")]),
   colourRow("brass-deep", "a sheet's aged rim and the amber of warnings", [
-    colourEntry(ADMIN_THEME, "PALETTE", "warning"),
     colourEntry(SHARE_PLATE, "COLOURS", "brassDeep"),
     colourEntry(SHARE_PLATE, "COLOURS", "rim", RGBA_CHANNELS),
   ]),

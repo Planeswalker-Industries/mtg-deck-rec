@@ -1,329 +1,418 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Title, useDataProvider } from "react-admin";
-import { Link as RouterLink } from "react-router-dom";
-import { CircleCheck, TriangleAlert } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { cn } from "cn";
 import {
   ADMIN_SETTING_HINTS,
   ADMIN_SETTING_KEYS,
   ADMIN_SETTINGS,
-  isPlainObject,
   settingChanges,
   settingProblems,
   type AdminSetting,
   type AdminSettingKey,
   type Json,
 } from "@/lib/admin/settings";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
-import { ago } from "./format";
-import type { AdminDataProvider } from "./data-provider";
+import { FOCAL_TITLE, FOCUS_RING, LABEL_TITLE } from "@/lib/constants";
+import { adminApi } from "./api";
+import { Board } from "./console/board";
+import { Confirm } from "./console/confirm";
+import { useNotice } from "./console/notices";
+import { ConsolePage } from "./console/page";
+import { ListAndSheet, RecordSheet } from "./console/record-sheet";
+import { useWide } from "./console/use-wide";
+import { ago, capital, plural } from "./format";
+import { buildValue, draftOf, gridOf, leavesOf, pathKey, shown, type Drafts, type Leaf, type LeafGrid } from "./setting-leaves";
 
-const SECTION = "flex min-w-0 flex-col gap-3 border-t border-seam pt-4 first:border-t-0 first:pt-0";
-/** Placeholder blocks while the settings load: one per setting. */
-const SKELETON_SECTIONS = 3;
-const QUERY_KEY = ["admin", "settings"] as const;
+const QUERY = ["admin", "settings"] as const;
 /** Where a path's parts are joined, in labels and in the review. */
 const PATH_JOIN = " › ";
-/** A list of names is edited as one line, its entries split on commas. */
-const LIST_SEPARATOR = ",";
-
-/** One editable value inside a setting: where it is, and what kind of input edits it. */
-interface Leaf {
-  path: string[];
-  kind: "number" | "boolean" | "text" | "list";
-  stored: Json;
-}
-
-/** Every value a setting holds, in its stored order. Lists are leaves: they are edited whole. */
-function leavesOf(value: Json, path: string[] = []): Leaf[] {
-  if (isPlainObject(value)) return Object.entries(value).flatMap(([k, v]) => leavesOf(v, [...path, k]));
-  const kind = typeof value === "boolean" ? "boolean" : Array.isArray(value) ? "list" : typeof value === "string" ? "text" : "number";
-  return [{ path, kind, stored: value }];
-}
-
-const pathKey = (path: string[]) => path.join(".");
-
-/** What the input shows for a stored value. */
-function draftOf(leaf: Leaf): string | boolean {
-  if (leaf.kind === "boolean") return leaf.stored === true;
-  if (leaf.kind === "list") return (leaf.stored as Json[]).map(String).join(`${LIST_SEPARATOR} `);
-  return leaf.stored === null ? "" : String(leaf.stored);
-}
-
-/** The value an input's text stands for: a number where one was, NaN where the text isn't one (the schema says so). */
-function valueOf(leaf: Leaf, draft: string | boolean): Json {
-  if (leaf.kind === "boolean") return draft === true;
-  const text = String(draft).trim();
-  if (leaf.kind === "text") return text;
-  if (leaf.kind === "list") {
-    const entries = text
-      .split(LIST_SEPARATOR)
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const numeric = (leaf.stored as Json[]).every((v) => typeof v === "number") && (leaf.stored as Json[]).length > 0;
-    return numeric ? entries.map(Number) : entries;
-  }
-  if (text === "" && leaf.stored === null) return null;
-  return text === "" ? Number.NaN : Number(text);
-}
-
-/** The stored value with each leaf replaced by its input's value. */
-function buildValue(stored: Json, leaves: Leaf[], drafts: Record<string, string | boolean>): Json {
-  const next = structuredClone(stored);
-  for (const leaf of leaves) {
-    let at = next as { [key: string]: Json };
-    for (const part of leaf.path.slice(0, -1)) at = at[part] as { [key: string]: Json };
-    at[leaf.path.at(-1)!] = valueOf(leaf, drafts[pathKey(leaf.path)] ?? draftOf(leaf));
-  }
-  return next;
-}
-
-const shown = (v: Json) =>
-  typeof v === "boolean" ? (v ? "on" : "off") : typeof v === "number" && Number.isNaN(v) ? "—" : JSON.stringify(v);
+const PERCENT = 100;
+const NO_DRAFTS: Drafts = {};
 
 /**
- * Settings: the few app_config values an admin may change here, each as a form built from its stored value (keys and
- * kinds fixed, values editable). A save shows what moves first, and is refused if someone else saved since the form
- * was read. Every save is recorded in the audit log with the values before and after.
+ * The few app_config values an admin may change here: pick one on the board, edit it on paper. Keys and kinds are fixed
+ * and values editable. Edits stay while moving between settings, a save shows what moves first, and it is refused if
+ * someone else saved since the form was read. The audit log keeps the values before and after.
  */
 export function SettingsView() {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const settings = useQuery({ queryKey: QUERY_KEY, queryFn: () => dataProvider.getSettings() });
-  const [saved, setSaved] = useState<AdminSettingKey | null>(null);
+  const navigate = useNavigate();
+  const wide = useWide("split");
+  const { key } = useParams();
+  const settings = useQuery({ queryKey: QUERY, queryFn: () => adminApi.getSettings() });
+  // By setting and when it last changed, so a save (here or elsewhere, after a reload) starts its form afresh.
+  const [drafts, setDrafts] = useState<Record<string, Drafts>>({});
+  const all = settings.data?.toSorted((a, b) => ADMIN_SETTING_KEYS.indexOf(a.key) - ADMIN_SETTING_KEYS.indexOf(b.key)) ?? [];
+  const open = all.find((s) => s.key === key) ?? (wide ? all[0] : undefined);
+  const draftKey = (s: AdminSetting) => `${s.key}:${s.updatedAt}`;
+  const changesOf = (s: AdminSetting) => {
+    const own = drafts[draftKey(s)];
+    return own ? settingChanges(s.value, buildValue(s.value, leavesOf(s.value), own)).length : 0;
+  };
+  const unsaved = all.reduce((n, s) => n + changesOf(s), 0);
+
+  // Closing the tab on unsaved edits asks first; moving around the console keeps them only on this screen.
+  useEffect(() => {
+    if (unsaved === 0) return;
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [unsaved]);
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Title title="Settings" />
-      <p className="max-w-prose text-sm text-muted-foreground">
-        Every save is recorded in the{" "}
-        <RouterLink to="/audit-log?action=admin.settings" className={TEXT_LINK}>
-          audit log
-        </RouterLink>{" "}
-        with the values before and after. Anything not here is changed by a migration.
-      </p>
-      {settings.isError && <ErrorText>{settings.error.message}</ErrorText>}
-      {settings.isPending && (
-        <div className="flex flex-col gap-4" role="status" aria-label="Loading settings">
-          {Array.from({ length: SKELETON_SECTIONS }, (_, i) => (
-            <Skeleton key={i} className="h-32 w-full" />
-          ))}
-        </div>
+    <ConsolePage
+      title="Settings"
+      record={Boolean(key)}
+      tools={
+        <Link to="/audit-log?action=admin.settings" className={buttonVariants({ variant: "ghost", size: "lg" })}>
+          Past changes
+        </Link>
+      }
+    >
+      {settings.isError && (
+        <Board>
+          <ErrorText>{settings.error.message}</ErrorText>
+        </Board>
       )}
-      {settings.data
-        ?.toSorted((a, b) => ADMIN_SETTING_KEYS.indexOf(a.key) - ADMIN_SETTING_KEYS.indexOf(b.key))
-        .map((setting) => (
-          // Keyed by when it last changed, so a save (here or elsewhere, after a reload) starts the form afresh.
-          <SettingEditor
-            key={`${setting.key}:${setting.updatedAt}`}
-            setting={setting}
-            saved={saved === setting.key}
-            onSaved={() => setSaved(setting.key)}
-            onEdit={() => setSaved(null)}
-          />
+      {settings.isPending && <Skeleton className="h-96 w-full" role="status" aria-label="Loading settings" />}
+      {all.length > 0 && (
+        <ListAndSheet
+          split="form"
+          list={
+            <Board flush label="Settings">
+              <ul>
+                {all.map((s) => {
+                  const here = s.key === open?.key;
+                  const n = changesOf(s);
+                  return (
+                    <li
+                      key={s.key}
+                      className={cn(
+                        "border-b border-seam last:border-b-0",
+                        here ? "paper bg-background shadow-[inset_4px_0_0_var(--primary)]" : "hover:bg-accent/60",
+                      )}
+                    >
+                      <Link
+                        to={`/settings/${s.key}`}
+                        replace
+                        aria-current={here ? "true" : undefined}
+                        className={cn(FOCUS_RING, "flex min-h-16 flex-col justify-center px-4 py-2 focus-visible:-outline-offset-2")}
+                      >
+                        <span className={cn("font-semibold", !here && "text-primary")}>{ADMIN_SETTINGS[s.key].label}</span>
+                        <span className={cn("text-sm", n > 0 ? "font-semibold" : "text-muted-foreground")}>
+                          {n > 0 ? plural(n, "unsaved change") : `Changed ${ago(s.updatedAt)}`}
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </Board>
+          }
+          sheet={
+            open && (
+              <SettingSheet
+                key={draftKey(open)}
+                setting={open}
+                drafts={drafts[draftKey(open)] ?? NO_DRAFTS}
+                onDrafts={(next) => setDrafts((was) => ({ ...was, [draftKey(open)]: next }))}
+                onClose={() => void navigate("/settings", { replace: true })}
+              />
+            )
+          }
+        />
+      )}
+    </ConsolePage>
+  );
+}
+
+function SettingSheet({
+  setting,
+  drafts,
+  onDrafts,
+  onClose,
+}: {
+  setting: AdminSetting;
+  drafts: Drafts;
+  onDrafts: (next: Drafts) => void;
+  onClose: () => void;
+}) {
+  const queries = useQueryClient();
+  const say = useNotice();
+  const [reviewing, setReviewing] = useState(false);
+  const meta = ADMIN_SETTINGS[setting.key];
+  const leaves = useMemo(() => leavesOf(setting.value), [setting.value]);
+  const grid = useMemo(() => gridOf(leaves), [leaves]);
+  const next = useMemo(() => buildValue(setting.value, leaves, drafts), [setting.value, leaves, drafts]);
+  const changes = useMemo(() => settingChanges(setting.value, next), [setting.value, next]);
+  const problems = useMemo(() => (changes.length > 0 ? settingProblems(setting.key, setting.value, next) : []), [changes, setting, next]);
+  const save = useMutation({
+    mutationFn: () => adminApi.saveSetting({ key: setting.key, value: next as AdminSetting["value"], expected: setting.value }),
+    onSuccess: () => {
+      setReviewing(false);
+      say({ text: `Saved ${meta.label.toLowerCase()}.` });
+      void queries.invalidateQueries({ queryKey: QUERY });
+    },
+  });
+  const fields: Fields = {
+    settingKey: setting.key,
+    drafts,
+    was: new Map(changes.map((c) => [pathKey(c.path), c.from])),
+    set: (leaf, value) => onDrafts({ ...drafts, [pathKey(leaf.path)]: value }),
+  };
+
+  return (
+    <RecordSheet
+      label={meta.label}
+      listName="Settings"
+      closable={false}
+      onClose={onClose}
+      foot={
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <span className={cn(changes.length === 0 && "text-muted-foreground")}>
+            {changes.length === 0 ? "No changes" : plural(changes.length, "change")}
+          </span>
+          <div className="ml-auto flex gap-2">
+            {changes.length > 0 && (
+              <Button type="button" variant="outline" size="lg" onClick={() => onDrafts(NO_DRAFTS)}>
+                Undo edits
+              </Button>
+            )}
+            <Button type="button" size="lg" disabled={changes.length === 0 || problems.length > 0} onClick={() => setReviewing(true)}>
+              Review changes
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 className={FOCAL_TITLE}>{meta.label}</h2>
+          <p className="max-w-prose">{meta.about}</p>
+        </div>
+        {setting.key === "scoring.weights" && (
+          <Alert variant="warning">
+            <AlertDescription>
+              <span className="font-semibold">This skips the gate.</span> Use it for an urgent correction, then put the change through{" "}
+              <code className="font-mono">cli eval:holdout</code>.
+            </AlertDescription>
+          </Alert>
+        )}
+        {problems.map((p) => (
+          <ErrorText key={p}>{p}</ErrorText>
         ))}
+        {grid ? <Grid grid={grid} fields={fields} /> : <Form leaves={leaves} fields={fields} />}
+      </div>
+      <Confirm
+        open={reviewing}
+        onClose={() => {
+          save.reset();
+          setReviewing(false);
+        }}
+        className="sm:max-w-lg"
+        title={`Save ${meta.label.toLowerCase()}?`}
+        description={`${changes.length === 1 ? "This value changes" : `These ${changes.length} values change`}. The audit log keeps the old ones.`}
+        action="Save"
+        cancel="Keep editing"
+        pending={save.isPending}
+        error={save.error?.message}
+        onConfirm={() => save.mutate()}
+      >
+        <table className="w-full text-left text-sm">
+          <caption className="sr-only">What changes</caption>
+          <thead className="text-muted-foreground">
+            <tr className="*:py-1 *:pr-3 *:font-normal">
+              <th>Value</th>
+              <th>Now</th>
+              <th>After</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-seam">
+            {changes.map((c) => (
+              <tr key={pathKey(c.path)} className="font-mono *:py-1.5 *:pr-3 *:break-all">
+                <td>{c.path.join(PATH_JOIN)}</td>
+                <td className="text-muted-foreground">{shown(c.from)}</td>
+                <td>{shown(c.to)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Confirm>
+    </RecordSheet>
+  );
+}
+
+interface Fields {
+  settingKey: AdminSettingKey;
+  drafts: Drafts;
+  /** What each changed value was, by path. */
+  was: ReadonlyMap<string, Json>;
+  set: (leaf: Leaf, value: string | boolean) => void;
+}
+
+const CHANGED = "border-primary ring-1 ring-primary";
+
+/** A list's key in words: "collection_aware" reads as "collection aware". */
+const words = (part: string) =>
+  part.replaceAll("_", " ").replace(/([a-z])([A-Z])/g, (_, a: string, b: string) => `${a} ${b.toLowerCase()}`);
+
+/** The setting as one table: a column per group, a row per field, each cell its number over a bar of its size. */
+function Grid({ grid, fields }: { grid: LeafGrid; fields: Fields }) {
+  const draft = (leaf: Leaf) => String(fields.drafts[pathKey(leaf.path)] ?? draftOf(leaf));
+  const top = Math.max(1, ...grid.columns.flatMap((c) => grid.rows.map((r) => Number(grid.at(r, c.key)?.stored ?? 0))));
+  return (
+    <div className="-mx-4 min-w-0 overflow-x-auto sm:-mx-6">
+      <table className="w-full text-left text-sm">
+        <caption className="sr-only">{ADMIN_SETTINGS[fields.settingKey].label}</caption>
+        <thead>
+          <tr className="border-b-2 border-foreground">
+            <th className="max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-background py-2 pr-3 pl-4 sm:pl-6">
+              <span className="sr-only">Input</span>
+            </th>
+            {grid.columns.map((c) => (
+              <th key={c.key} scope="col" className="min-w-28 px-2 py-2 align-bottom font-semibold last:pr-4 sm:last:pr-6">
+                {capital(c.path.map(words).join(", "))}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-seam">
+          {grid.rows.map((row) => (
+            <tr key={row}>
+              <th
+                scope="row"
+                className="max-lg:sticky max-lg:left-0 max-lg:z-10 max-lg:bg-background py-1.5 pr-3 pl-4 font-mono font-normal sm:pl-6"
+              >
+                {row}
+              </th>
+              {grid.columns.map((c) => {
+                const leaf = grid.at(row, c.key);
+                if (!leaf) return <td key={c.key} />;
+                const value = draft(leaf);
+                const size = Math.max(0, Math.min(1, Number(value) / top || 0));
+                const was = fields.was.get(pathKey(leaf.path));
+                return (
+                  <td key={c.key} className="px-2 py-1.5 last:pr-4 sm:last:pr-6">
+                    <span className="flex items-center gap-2">
+                      <Input
+                        aria-label={`${row}, ${c.path.map(words).join(", ")}`}
+                        value={value}
+                        inputMode="decimal"
+                        onChange={(e) => fields.set(leaf, e.target.value)}
+                        className={cn(
+                          "w-18 shrink-0 font-mono sm:h-8",
+                          was !== undefined && CHANGED,
+                          value === "0" && "text-muted-foreground",
+                        )}
+                      />
+                      <span aria-hidden className="h-2 w-full max-w-24 min-w-6 rounded-r-sm bg-foreground/10">
+                        <span
+                          className={cn(
+                            "block h-full rounded-r-sm transition-[width] duration-500 ease-table",
+                            was === undefined ? "bg-foreground" : "bg-primary",
+                          )}
+                          style={{ width: `${size * PERCENT}%` }}
+                        />
+                      </span>
+                    </span>
+                    {was !== undefined && <span className="block pt-0.5 text-xs text-muted-foreground">was {shown(was)}</span>}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
 
-function SettingEditor({
-  setting,
-  saved,
-  onSaved,
-  onEdit,
-}: {
-  setting: AdminSetting;
-  /** Whether this setting's last save happened here: the form remounts with the saved value, so its parent remembers. */
-  saved: boolean;
-  onSaved: () => void;
-  onEdit: () => void;
-}) {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const queryClient = useQueryClient();
-  const meta = ADMIN_SETTINGS[setting.key];
-  const hints = ADMIN_SETTING_HINTS[setting.key] ?? {};
-  const leaves = useMemo(() => leavesOf(setting.value), [setting.value]);
-  const [drafts, setDrafts] = useState<Record<string, string | boolean>>({});
-  const [reviewing, setReviewing] = useState(false);
-
-  const next = useMemo(() => buildValue(setting.value, leaves, drafts), [setting.value, leaves, drafts]);
-  const changes = useMemo(() => settingChanges(setting.value, next), [setting.value, next]);
-  const problems = useMemo(() => (changes.length > 0 ? settingProblems(setting.key, setting.value, next) : []), [changes, setting, next]);
-
-  const save = useMutation({
-    mutationFn: () => dataProvider.saveSetting({ key: setting.key, value: next as AdminSetting["value"], expected: setting.value }),
-    onSuccess: () => {
-      setReviewing(false);
-      onSaved();
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-    },
-  });
-
-  // Leaves grouped under their parent object, so `rate_limits › recs` reads as one block of its two numbers.
-  const groups = useMemo(() => {
-    const byParent = new Map<string, Leaf[]>();
-    for (const leaf of leaves) {
-      const parent = leaf.path.slice(0, -1).join(PATH_JOIN);
-      byParent.set(parent, [...(byParent.get(parent) ?? []), leaf]);
-    }
-    return [...byParent.entries()];
-  }, [leaves]);
-
-  const headingId = `setting-${setting.key}`;
+/** The setting as a form: its values under the group they sit in, each with what it means where its name doesn't say. */
+function Form({ leaves, fields }: { leaves: readonly Leaf[]; fields: Fields }) {
+  const hints = ADMIN_SETTING_HINTS[fields.settingKey] ?? {};
+  const groups = new Map<string, Leaf[]>();
+  for (const leaf of leaves) {
+    const parent = leaf.path.slice(0, -1).map(words).join(PATH_JOIN);
+    groups.set(parent, [...(groups.get(parent) ?? []), leaf]);
+  }
   return (
-    <section aria-labelledby={headingId} className={SECTION}>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 id={headingId} className={SUBSECTION_TITLE}>
-          {meta.label}
-        </h2>
-        <span className="text-xs text-muted-foreground">
-          <span className="font-mono">{setting.key}</span> · row changed {ago(setting.updatedAt)}
-        </span>
-      </div>
-      <p className="max-w-prose text-sm text-muted-foreground">{meta.about}</p>
-      {setting.key === "scoring.weights" && (
-        <p className="flex max-w-prose items-start gap-1.5 text-sm">
-          <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
-          <span>
-            <span className="font-semibold text-warning">This skips the gate.</span> A planned scoring change goes through{" "}
-            <code className="font-mono">cli eval:holdout</code> and its gate. A change saved here is logged and live within a minute: use it
-            for an urgent correction, then put it through the gate.
-          </span>
-        </p>
-      )}
-
-      <div className="flex flex-col gap-3">
-        {groups.map(([parent, group]) => (
-          <Fragment key={parent || "_"}>
-            {parent && <h3 className="font-mono text-sm">{parent}</h3>}
-            <div className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
-              {group.map((leaf) => {
-                const id = `${headingId}-${pathKey(leaf.path)}`;
-                const name = leaf.path.at(-1)!;
-                const draft = drafts[pathKey(leaf.path)] ?? draftOf(leaf);
-                const changed = changes.some((c) => pathKey(c.path) === pathKey(leaf.path));
-                const hint = hints[pathKey(leaf.path)];
-                const set = (value: string | boolean) => {
-                  onEdit();
-                  setDrafts((d) => ({ ...d, [pathKey(leaf.path)]: value }));
-                };
-                return leaf.kind === "boolean" ? (
-                  <label key={id} htmlFor={id} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
-                    <input
-                      id={id}
-                      type="checkbox"
-                      checked={draft === true}
-                      onChange={(e) => set(e.target.checked)}
-                      className="size-5 accent-primary"
-                    />
-                    <span className={cn("font-mono", changed && "font-semibold")}>{name}</span>
-                    {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-                  </label>
-                ) : (
-                  <div key={id} className="flex min-w-0 flex-col gap-1">
-                    <label htmlFor={id} className={cn("font-mono text-sm", changed && "font-semibold")}>
-                      {name}
-                      {changed && <span className="font-sans text-xs font-normal text-muted-foreground"> (changed)</span>}
-                    </label>
-                    <Input
-                      id={id}
-                      value={String(draft)}
-                      inputMode={leaf.kind === "number" ? "decimal" : "text"}
-                      aria-describedby={hint ? `${id}-hint` : undefined}
-                      onChange={(e) => set(e.target.value)}
-                      className="font-mono text-base sm:text-sm"
-                    />
-                    {hint && (
-                      <span id={`${id}-hint`} className="text-xs text-muted-foreground">
-                        {hint}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+    <div className={cn("grid gap-x-6 gap-y-5", groups.size > 1 && "sm:grid-cols-2 xl:grid-cols-3")}>
+      {[...groups.entries()].map(([parent, group]) => {
+        const field = (leaf: Leaf) => <Field key={pathKey(leaf.path)} leaf={leaf} hint={hints[pathKey(leaf.path)]} fields={fields} />;
+        if (!parent) {
+          return (
+            <div key="_" className="col-span-full grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+              {group.map(field)}
             </div>
-          </Fragment>
-        ))}
-      </div>
-
-      {problems.length > 0 && (
-        <div className="flex flex-col gap-1">
-          {problems.map((p) => (
-            <ErrorText key={p}>{p}</ErrorText>
-          ))}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" disabled={changes.length === 0 || problems.length > 0} onClick={() => setReviewing(true)}>
-          Review {changes.length > 0 ? `${changes.length} ${changes.length === 1 ? "change" : "changes"}` : "changes"}
-        </Button>
-        {changes.length > 0 && (
-          <Button type="button" variant="outline" onClick={() => setDrafts({})}>
-            Undo edits
-          </Button>
-        )}
-        {saved && changes.length === 0 && (
-          <span role="status" className="flex items-center gap-1 text-sm font-semibold text-success">
-            <CircleCheck aria-hidden className="size-4" />
-            Saved
-          </span>
-        )}
-      </div>
-
-      <Dialog
-        open={reviewing}
-        onOpenChange={(open) => {
-          if (open) return;
-          save.reset();
-          setReviewing(false);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Save {meta.label.toLowerCase()}?</DialogTitle>
-            <DialogDescription>
-              {changes.length === 1 ? "This value changes" : `These ${changes.length} values change`}. The audit log keeps the old ones.
-            </DialogDescription>
-          </DialogHeader>
-          <table className="w-full text-left text-sm">
-            <caption className="sr-only">What changes</caption>
-            <thead className="text-xs text-muted-foreground">
-              <tr>
-                <th className="py-1 font-normal">Value</th>
-                <th className="py-1 pl-3 font-normal">Now</th>
-                <th className="py-1 pl-3 font-normal">After</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-seam">
-              {changes.map((c) => (
-                <tr key={pathKey(c.path)}>
-                  <td className="py-1.5 font-mono break-all">{c.path.join(PATH_JOIN)}</td>
-                  <td className="py-1.5 pl-3 font-mono break-all text-muted-foreground">{shown(c.from)}</td>
-                  <td className="py-1.5 pl-3 font-mono break-all">{shown(c.to)}</td>
-                </tr>
+          );
+        }
+        return (
+          <fieldset key={parent} className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
+            <legend className="contents">
+              <span className={LABEL_TITLE}>{parent}</span>
+            </legend>
+            <div className="grid grid-cols-2 gap-3">
+              {group.map((leaf) => (
+                <Fragment key={pathKey(leaf.path)}>{field(leaf)}</Fragment>
               ))}
-            </tbody>
-          </table>
-          {save.isError && <ErrorText>{save.error.message}</ErrorText>}
-          <DialogFooter>
-            <DialogClose asChild>
-              <Button type="button" variant="outline">
-                Keep editing
-              </Button>
-            </DialogClose>
-            <Button type="button" disabled={save.isPending} onClick={() => save.mutate()}>
-              Save
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </section>
+            </div>
+          </fieldset>
+        );
+      })}
+    </div>
+  );
+}
+
+function Field({ leaf, hint, fields }: { leaf: Leaf; hint: string | undefined; fields: Fields }) {
+  const key = pathKey(leaf.path);
+  const id = `setting-${key}`;
+  const name = leaf.path.at(-1)!;
+  const draft = fields.drafts[key] ?? draftOf(leaf);
+  const was = fields.was.get(key);
+  const note = (
+    <span id={`${id}-note`} className="text-sm text-muted-foreground">
+      {was !== undefined && <span className="block">was {shown(was)}</span>}
+      {hint}
+    </span>
+  );
+  if (leaf.kind === "boolean") {
+    return (
+      <div className="flex min-w-0 flex-col gap-1">
+        <label htmlFor={id} className="flex min-h-11 items-center gap-2 font-mono text-sm sm:min-h-9">
+          <input
+            id={id}
+            type="checkbox"
+            checked={draft === true}
+            onChange={(e) => fields.set(leaf, e.target.checked)}
+            aria-describedby={`${id}-note`}
+            className="size-5 accent-primary"
+          />
+          {name}
+        </label>
+        {note}
+      </div>
+    );
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <label htmlFor={id} className="font-mono text-sm break-words">
+        {name}
+      </label>
+      <Input
+        id={id}
+        value={String(draft)}
+        inputMode={leaf.kind === "number" ? "decimal" : "text"}
+        aria-describedby={`${id}-note`}
+        onChange={(e) => fields.set(leaf, e.target.value)}
+        className={cn("font-mono sm:h-9", was !== undefined && CHANGED)}
+      />
+      {note}
+    </div>
   );
 }

@@ -326,6 +326,9 @@ html[data-shuffling] [data-under-shroud] * {
   --wood-link: var(--brass-light);
   --wood-raised: #211212; /* espresso 900: a panel or control on the bar */
   --wood-recessed: #37322f; /* onyx 800: muted fills and hovers on the bar */
+  --wood-cut: #f29a88; /* brick, lightened: errors on a console board */
+  --wood-add: #9cc596; /* green, lightened: healthy on a console board */
+  --wood-warning: #f7a23b; /* amber, brighter than the brass beside it so a warning never reads as a link */
   --wood-accent-ink: #ddba88; /* champagne mist 300: text on a hovered item on the bar */
   /* The bar itself: onyx 950, thicker at the top edge, so the walnut shows through it. */
   --wood-bar-fill: linear-gradient(
@@ -374,6 +377,13 @@ html[data-shuffling] [data-under-shroud] * {
 
 .paper {
   color: var(--foreground);
+  /* A sheet on the admin console takes back the status colours `console` lightens for its dark boards. */
+  --destructive: var(--cut);
+  --success: var(--add);
+  --warning: var(--brass-deep);
+  --ground: var(--paper);
+  --table-ground: transparent;
+  color-scheme: light;
 }
 
 :root {
@@ -721,6 +731,33 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   --seam: color-mix(in oklch, var(--wood-ink) 10%, transparent);
   --border: var(--ink-soft);
   --input: var(--ink-soft);
+}
+
+/*
+ * The admin console, on top of `wood` (whose roles it keeps): status colours light enough for text on a dark board
+ * (8:1 or better), a field edge that shows there, and lining figures, since the console is read down columns.
+ */
+@utility console {
+  --destructive: var(--wood-cut);
+  --success: var(--wood-add);
+  --warning: var(--wood-warning);
+  --input: color-mix(in oklch, var(--wood-ink) 45%, transparent);
+  --ground: var(--wood-bar); /* the solid colour under a table's fixed column, and under the rest of that table */
+  --table-ground: var(--ground);
+  color-scheme: dark; /* native checkboxes, selects and scrollbars */
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/*
+ * A board: the console's dark panel, laid into the walnut with a brass edge. Boards hold what is live or listed; paper
+ * (`sheet` with `paper`) is only ever the record in hand.
+ */
+@utility board {
+  background-color: color-mix(in oklch, var(--wood-bar) 86%, transparent);
+  border: 1px solid color-mix(in oklch, var(--brass) 38%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--wood-ink) 6%, transparent),
+    0 18px 34px -18px var(--wood-bar);
 }
 
 /* Faded cartography laid into a sheet, under its content. */

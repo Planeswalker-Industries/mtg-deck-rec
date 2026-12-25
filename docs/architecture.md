@@ -32,7 +32,7 @@ things are. When it and the code disagree, the code wins and this file is fixed 
                                                      sync:typesense ─▶ Typesense (search index)
 ```
 
-- **Raw schemas** (`archidekt`, `topdeck`, `edhrec`, `spellbook`; `moxfield`, switched off) hold one source each, written only by that source's
+- **Raw schemas** (`archidekt`, `topdeck`, `edhrec`, `spellbook`; `moxfield`, empty and written by nothing) hold one source each, written only by that source's
   sync or crawl. `crawl` holds the Go crawl's runs, queue and state.
 - **`corpus`** is the merged, deduplicated view of the decklists and combos, written only by `cli collate`. It marks
   the commanders whose numbers changed in `corpus.dirty_commanders`.
@@ -63,7 +63,7 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   keyed on `auth.uid()`.
 - **Step counts** (`step_counts`) are daily session counts of the way from a collection to a saved deck, with no player
   in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
-  `admin_step_counts` for the admin home. The home's weekly returning deck builders are worked out from `rec_events` and
+  `admin_step_counts` for the admin Overview. Its weekly returning deck builders are worked out from `rec_events` and
   `decks` when read (`admin_weekly_builders`): nothing is stored for them.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
@@ -143,6 +143,15 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
 | `crawl/`, `worker/` | The crawl and worker schedules |
 | `errors/`, `tickets/` | Error codes; the parser behind `/admin/tickets` for the two task files |
+
+## The admin console
+
+`/admin` is a client-side app of its own (`components/admin/admin-app.tsx`: react-router under `/admin`, TanStack Query),
+held by the area's layout (so a refresh keeps its state) over one catch-all route, and drawn with the site's primitives plus the console's (`components/admin/console/`). It
+talks only to `/api/admin/*` (`components/admin/api.ts`), whose handlers call `lib/server/admin.ts` and through it the
+`admin_*` security-definer functions, each of which refuses anybody but a platform admin. A read of a player's private
+decks or collection writes an audit row in the same function, so the console reads it once per look (`one-look.ts`).
+`pipeline.ts` holds the worker's and the crawls' queries, shared by the Overview, Jobs and Deck sources.
 
 ## `apps/web`
 

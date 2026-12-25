@@ -5,26 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Title, useDataProvider } from "react-admin";
-import { Link as RouterLink, useSearchParams } from "react-router-dom";
-import {
-  BellOff,
-  Check,
-  ChevronDown,
-  CircleAlert,
-  CircleCheck,
-  ClipboardCopy,
-  Inbox,
-  MonitorSmartphone,
-  RotateCcw,
-  Server,
-  TriangleAlert,
-} from "lucide-react";
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { BellOff, Check, ClipboardCopy, MonitorSmartphone, RotateCcw, Server } from "lucide-react";
 import { cn } from "cn";
 import {
   MAX_ERROR_AREA_CHARS,
   type AdminErrorEvent,
-  type AdminErrorMute,
   type AdminErrorMuted,
   type AdminErrorSort,
   type AdminErrorTicket,
@@ -32,24 +18,31 @@ import {
   type AdminErrorTriage,
 } from "@/lib/admin/types";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ErrorText } from "@/components/ui/error-text";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK, LABEL_TITLE, NATIVE_SELECT } from "@/lib/constants";
-import type { AdminDataProvider, AdminErrorFilter } from "./data-provider";
+import { FOCAL_TITLE, FOCUS_RING, LABEL_TITLE, TEXT_LINK } from "@/lib/constants";
+import { adminApi, type AdminErrorFilter } from "./api";
+import { Board, Nothing } from "./console/board";
+import { Confirm } from "./console/confirm";
+import { Choice } from "./console/fields";
+import { useNotice } from "./console/notices";
+import { ConsolePage } from "./console/page";
+import { Facts, ListAndSheet, RecordSheet } from "./console/record-sheet";
+import { Status, StatusIcon } from "./console/status";
+import { useKeys } from "./console/use-keys";
+import { useWide } from "./console/use-wide";
+import { elapsed, plural, when } from "./format";
 import { OPEN_COUNTS_QUERY } from "./open-counts";
 import { useEditPages, useOffsetPages } from "./paged";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 
-/** Rows drawn while the first page loads: enough to fill a phone screen. */
-const SKELETON_ROWS = 3;
-
+/** Rows drawn while the first page loads. */
+const LOADING_ROWS = 8;
 /** How long the copy button shows its check before it reads as a clipboard again. */
 const COPIED_NOTICE_MS = 2000;
 /** Indent for the copied JSON: readable when pasted into a chat or an issue. */
 const COPY_JSON_INDENT = 2;
-
-const WHEN = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
 
 /** The list as it opens: open tickets, muted ones left out, most recently seen first. */
 const DEFAULT_FILTER: AdminErrorFilter = { openOnly: true, level: null, source: null, area: null, muted: "hide", sort: "last_seen" };
@@ -69,689 +62,554 @@ function filterFromAddress(params: URLSearchParams): AdminErrorFilter {
   };
 }
 
-const ticketsKey = (filter: AdminErrorFilter) => ["admin", "error-tickets", filter] as const;
+const TICKETS_QUERY = ["admin", "error-tickets"] as const;
 const TRIAGE_QUERY = ["admin", "error-triage"] as const;
 
 /**
- * Error tickets for platform admins. A ticket is one kind of failure; Details opens every kept time it happened, with
- * the stack, what the visitor saw, the request and the deployment. Filters narrow by level, source and area, and sort
- * by last seen or by occurrences. Tickets can be resolved one at a time or picked and resolved together. Resolving
- * keeps a ticket in place, marked, until the list reloads, so a slip can be undone where it happened.
- *
- * A mute (an area, or one code in it) is for a failure that is known and accepted: its tickets keep recording, but
- * don't alert or count in the badge, and the list hides them unless asked.
+ * Error tickets, one per kind of failure: the list on its board and the open ticket on paper beside it. J and K walk
+ * the list and E resolves, which moves on to the next open one; the notice that says so takes it back. Several can be
+ * picked and resolved together. A muted area, or one code in it, keeps recording but doesn't alert or count.
  */
 export function ErrorsView() {
   const router = useRouter();
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const queries = useQueryClient();
+  const say = useNotice();
+  const wide = useWide("split");
+  const { id } = useParams();
   const [params] = useSearchParams();
   const [filter, setFilter] = useState<AdminErrorFilter>(() => filterFromAddress(params));
-  const key = ticketsKey(filter);
+  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
+  const [showMutes, setShowMutes] = useState(false);
+  const key = [...TICKETS_QUERY, filter] as const;
   const {
     query,
     rows: tickets,
     total,
   } = useOffsetPages(
     key,
-    (offset) => dataProvider.getErrorTickets(filter, offset),
+    (offset) => adminApi.getErrorTickets(filter, offset),
     (page: AdminErrorTicketPage) => page.tickets,
     filter.openOnly ? (t) => t.resolvedAt === null : undefined,
   );
-  const triage = useQuery({ queryKey: TRIAGE_QUERY, queryFn: () => dataProvider.getErrorTriage() });
+  const triage = useQuery({ queryKey: TRIAGE_QUERY, queryFn: () => adminApi.getErrorTriage() });
   const edit = useEditPages<AdminErrorTicketPage>(key);
-  const [saving, setSaving] = useState<number | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const [picked, setPicked] = useState<ReadonlySet<number>>(new Set());
-  const [bulkSaving, setBulkSaving] = useState(false);
 
-  /** A new filter is a new list: nothing picked on the old one carries over. */
-  function applyFilter(next: AdminErrorFilter) {
-    setFilter(next);
+  /** A new filter is a new list: nothing picked or open on the old one carries over. */
+  function update(change: Partial<AdminErrorFilter>) {
+    setFilter({ ...filter, ...change });
     setPicked(new Set());
+    if (id) void navigate("/errors", { replace: true });
   }
-  const update = (change: Partial<AdminErrorFilter>) => applyFilter({ ...filter, ...change });
 
-  /** After a resolve or a mute: the badge, the server-rendered header and the filter's counts read again. */
+  /** After a resolve or a mute: the navigation's count, the site header's and the filter's areas read again. */
   function refreshAround() {
-    void queryClient.invalidateQueries({ queryKey: OPEN_COUNTS_QUERY });
-    void queryClient.invalidateQueries({ queryKey: TRIAGE_QUERY });
+    void queries.invalidateQueries({ queryKey: OPEN_COUNTS_QUERY });
+    void queries.invalidateQueries({ queryKey: TRIAGE_QUERY });
     router.refresh();
   }
 
-  async function setResolved(ticket: AdminErrorTicket, resolved: boolean) {
-    setSaving(ticket.id);
-    try {
-      await dataProvider.setErrorResolved(ticket.id, resolved);
-      setProblem(null);
-      if (resolved) unpick([ticket.id]);
-      const resolvedAt = resolved ? new Date().toISOString() : null;
-      edit((page) => ({
-        tickets: page.tickets.map((t) => (t.id === ticket.id ? { ...t, resolvedAt } : t)),
-        // The Open count follows the change at once; All counts every ticket either way.
-        total: filter.openOnly ? page.total + (resolved ? -1 : 1) : page.total,
-      }));
-      refreshAround();
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : "That didn't work.");
-    } finally {
-      setSaving(null);
-    }
+  /** Marks tickets where they stand, so a slip can be taken back, and moves the count of the open list with them. */
+  function mark(ids: readonly number[], resolvedAt: string | null, changed: number) {
+    const done = new Set(ids);
+    edit((page) => ({
+      tickets: page.tickets.map((t) => (done.has(t.id) ? { ...t, resolvedAt } : t)),
+      total: filter.openOnly ? page.total + (resolvedAt ? -changed : changed) : page.total,
+    }));
+    setPicked((was) => new Set([...was].filter((n) => !done.has(n))));
+    refreshAround();
   }
 
-  async function resolvePicked() {
-    const ids = pickedOpen;
-    setBulkSaving(true);
-    try {
-      const { resolved } = await dataProvider.resolveErrors(ids);
-      setProblem(null);
-      const resolvedAt = new Date().toISOString();
-      const done = new Set(ids);
-      edit((page) => ({
-        tickets: page.tickets.map((t) => (done.has(t.id) && t.resolvedAt === null ? { ...t, resolvedAt } : t)),
-        total: filter.openOnly ? page.total - resolved : page.total,
-      }));
-      unpick(ids);
-      refreshAround();
-    } catch (error) {
-      setProblem(error instanceof Error ? error.message : "That didn't work.");
-    } finally {
-      setBulkSaving(false);
-    }
-  }
+  const failed = (error: Error) => say({ text: error.message, error: true });
+  const setResolved = useMutation({
+    mutationFn: ({ ticket, resolved }: { ticket: AdminErrorTicket; resolved: boolean }) => adminApi.setErrorResolved(ticket.id, resolved),
+    onSuccess: (_, { ticket, resolved }) => {
+      mark([ticket.id], resolved ? new Date().toISOString() : null, 1);
+      say({
+        text: `${resolved ? "Resolved" : "Reopened"} #${ticket.id}.`,
+        ...(resolved ? { undo: () => setResolved.mutate({ ticket, resolved: false }) } : {}),
+      });
+    },
+    onError: failed,
+  });
+  const resolveMany = useMutation({
+    mutationFn: (ids: number[]) => adminApi.resolveErrors(ids),
+    onSuccess: ({ resolved }, ids) => {
+      mark(ids, new Date().toISOString(), resolved);
+      say({ text: `Resolved ${plural(resolved, "ticket")}.` });
+    },
+    onError: failed,
+  });
 
-  const pickable = (tickets ?? []).filter((t) => t.resolvedAt === null).map((t) => t.id);
-  const allPicked = pickable.length > 0 && pickable.every((id) => picked.has(id));
+  const openTickets = (tickets ?? []).filter((t) => t.resolvedAt === null);
+  const allPicked = openTickets.length > 0 && openTickets.every((t) => picked.has(t.id));
   // Only what can still be resolved here counts: a ticket resolved on its own or hidden by a mute keeps no tick.
-  const pickedOpen = pickable.filter((id) => picked.has(id));
-  function unpick(ids: readonly number[]) {
-    setPicked((was) => new Set([...was].filter((id) => !ids.includes(id))));
-  }
-  function togglePick(id: number) {
-    setPicked((was) => {
-      const next = new Set(was);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
+  const pickedOpen = openTickets.filter((t) => picked.has(t.id)).map((t) => t.id);
 
-  const shownProblem = problem ?? (query.isError ? query.error.message : triage.isError ? triage.error.message : null);
+  // Beside the list there is always a ticket to read: the one in the address, else the first.
+  const index = tickets ? (id ? tickets.findIndex((t) => t.id === Number(id)) : wide && tickets.length > 0 ? 0 : -1) : -1;
+  const open = tickets?.[index] ?? null;
+  const show = (ticket: AdminErrorTicket | undefined) => ticket && void navigate(`/errors/${ticket.id}`, { replace: Boolean(id) });
+  const previous = index > 0 ? () => show(tickets![index - 1]) : undefined;
+  const next = tickets && index >= 0 && index < tickets.length - 1 ? () => show(tickets[index + 1]) : undefined;
+
+  function resolveOpen() {
+    if (!open || setResolved.isPending) return;
+    const resolved = open.resolvedAt === null;
+    setResolved.mutate({ ticket: open, resolved });
+    if (resolved) show(tickets!.slice(index + 1).find((t) => t.resolvedAt === null) ?? openTickets.find((t) => t.id !== open.id));
+  }
+  useKeys({ j: next, k: previous, e: open ? resolveOpen : undefined });
+
+  const mutes = triage.data?.mutes ?? [];
   const filtered = filter.level !== null || filter.source !== null || filter.area !== null || filter.muted !== "hide";
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Title title="Error tickets" />
-      <p className="max-w-prose text-sm text-muted-foreground">
-        Every failure the site hit, on the server or in a visitor&apos;s browser, one ticket per kind. Accounts show by id, never by email.
-        A browser&apos;s report says what that browser claimed: treat it as a lead, not proof.
-      </p>
-
-      <div className="flex flex-wrap items-center gap-2">
+    <ConsolePage
+      title="Error tickets"
+      record={Boolean(id)}
+      beside={
         <SegmentedControl
           label="Show"
           options={[
-            { value: true, label: "Open" },
-            { value: false, label: "All" },
+            { value: true, label: filter.openOnly && total !== null ? `Open ${total.toLocaleString()}` : "Open" },
+            { value: false, label: !filter.openOnly && total !== null ? `All ${total.toLocaleString()}` : "All" },
           ]}
           value={filter.openOnly}
           onChange={(openOnly) => update({ openOnly })}
         />
-        <select
-          aria-label="Level"
-          value={filter.level ?? ""}
-          onChange={(e) => update({ level: (e.target.value || null) as AdminErrorFilter["level"] })}
-          className={NATIVE_SELECT}
-        >
-          <option value="">Errors and warnings</option>
-          <option value="error">Errors</option>
-          <option value="warning">Warnings</option>
-        </select>
-        <select
-          aria-label="Where"
-          value={filter.source ?? ""}
-          onChange={(e) => update({ source: (e.target.value || null) as AdminErrorFilter["source"] })}
-          className={NATIVE_SELECT}
-        >
-          <option value="">Server and browser</option>
-          <option value="server">Server</option>
-          <option value="client">Browser</option>
-        </select>
-        <select
-          aria-label="Area"
-          value={filter.area ?? ""}
-          onChange={(e) => update({ area: e.target.value || null })}
-          className={cn(NATIVE_SELECT, "max-w-full")}
-        >
-          <option value="">Every area</option>
-          {filter.area !== null && !triage.data?.areas.some((a) => a.area === filter.area) && (
-            <option value={filter.area}>{filter.area}</option>
+      }
+      tools={
+        // One line that scrolls on a phone, where four filters would push the list off the screen.
+        <div className="flex min-w-0 items-center gap-2 *:shrink-0 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 sm:flex-wrap sm:justify-end">
+          <Choice
+            label="Level"
+            value={filter.level ?? ""}
+            options={[
+              { value: "", label: "Errors and warnings" },
+              { value: "error", label: "Errors" },
+              { value: "warning", label: "Warnings" },
+            ]}
+            onChange={(level) => update({ level: level || null })}
+          />
+          <Choice
+            label="Where"
+            value={filter.source ?? ""}
+            options={[
+              { value: "", label: "Server and browser" },
+              { value: "server", label: "Server" },
+              { value: "client", label: "Browser" },
+            ]}
+            onChange={(source) => update({ source: source || null })}
+          />
+          <Choice
+            label="Area"
+            className="sm:max-w-52"
+            value={filter.area ?? ""}
+            options={[
+              { value: "", label: "Every area" },
+              ...(filter.area !== null && !triage.data?.areas.some((a) => a.area === filter.area)
+                ? [{ value: filter.area, label: filter.area }]
+                : []),
+              ...(triage.data?.areas ?? []).map((a) => ({ value: a.area, label: `${a.area} (${a.openCount}${a.muted ? ", muted" : ""})` })),
+            ]}
+            onChange={(area) => update({ area: area || null })}
+          />
+          <Choice<AdminErrorMuted>
+            label="Muted tickets"
+            value={filter.muted}
+            options={[
+              { value: "hide", label: "Muted hidden" },
+              { value: "only", label: "Only muted" },
+              { value: "all", label: "Muted shown" },
+            ]}
+            onChange={(muted) => update({ muted })}
+          />
+          {mutes.length > 0 && (
+            <Button type="button" variant="ghost" size="lg" onClick={() => setShowMutes(true)}>
+              <BellOff aria-hidden />
+              {plural(mutes.length, "mute")}
+            </Button>
           )}
-          {triage.data?.areas.map((a) => (
-            <option key={a.area} value={a.area}>
-              {`${a.area} (${a.openCount} open${a.muted ? ", muted" : ""})`}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Muted tickets"
-          value={filter.muted}
-          onChange={(e) => update({ muted: e.target.value as AdminErrorMuted })}
-          className={NATIVE_SELECT}
-        >
-          <option value="hide">Hide muted</option>
-          <option value="only">Only muted</option>
-          <option value="all">Muted and not</option>
-        </select>
-        <select
-          aria-label="Sort"
-          value={filter.sort}
-          onChange={(e) => update({ sort: e.target.value as AdminErrorSort })}
-          className={NATIVE_SELECT}
-        >
-          <option value="last_seen">Last seen first</option>
-          <option value="occurrences">Most occurrences first</option>
-        </select>
-        {filtered && (
-          <Button
-            type="button"
-            variant="ghost"
-            className="h-11 px-3 sm:h-9"
-            onClick={() => applyFilter({ ...DEFAULT_FILTER, openOnly: filter.openOnly })}
-          >
-            Clear filters
-          </Button>
-        )}
-        {total !== null && (
-          <p aria-live="polite" className="text-xs text-muted-foreground tabular-nums">
-            {total.toLocaleString()} {filter.openOnly ? "open" : "in all"}
-            {filtered && " that match"}
-          </p>
-        )}
-      </div>
-
-      {triage.data && triage.data.mutes.length > 0 && (
-        <MutesPanel mutes={triage.data.mutes} onChanged={(next) => queryClient.setQueryData(TRIAGE_QUERY, next)} onAfter={refreshAround} />
+        </div>
+      }
+    >
+      {(query.isError || triage.isError) && (
+        <Board>
+          <ErrorText>{(query.error ?? triage.error)!.message}</ErrorText>
+        </Board>
       )}
-
-      {shownProblem && <ErrorText>{shownProblem}</ErrorText>}
-
-      <div className="flex min-w-0 flex-col gap-4 border-t border-seam pt-4">
-        {pickable.length > 0 && (
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
-              <input
-                type="checkbox"
-                checked={allPicked}
-                onChange={() => setPicked(allPicked ? new Set() : new Set(pickable))}
-                className="size-4 accent-(--primary)"
+      <ListAndSheet
+        list={
+          <Board flush label="Tickets">
+            <div className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b border-(--wood-bar-rule) px-4 py-1 text-sm">
+              <label className="flex min-h-11 items-center gap-3 text-muted-foreground sm:min-h-9">
+                <input
+                  type="checkbox"
+                  checked={allPicked}
+                  disabled={openTickets.length === 0}
+                  onChange={() => setPicked(allPicked ? new Set() : new Set(openTickets.map((t) => t.id)))}
+                  className="size-4 accent-(--primary)"
+                />
+                Pick all shown
+              </label>
+              {pickedOpen.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  className="ml-auto"
+                  disabled={resolveMany.isPending}
+                  onClick={() => resolveMany.mutate(pickedOpen)}
+                >
+                  <Check aria-hidden />
+                  Resolve {pickedOpen.length}
+                </Button>
+              ) : (
+                <Choice<AdminErrorSort>
+                  label="Sort by"
+                  className="ml-auto border-transparent bg-transparent"
+                  value={filter.sort}
+                  options={[
+                    { value: "last_seen", label: "Last seen first" },
+                    { value: "occurrences", label: "Most often first" },
+                  ]}
+                  onChange={(sort) => update({ sort })}
+                />
+              )}
+            </div>
+            {tickets === null && !query.isError && (
+              <div role="status" aria-label="Loading tickets" className="flex flex-col gap-3 p-4">
+                {Array.from({ length: LOADING_ROWS }, (_, i) => (
+                  <Skeleton key={i} className="h-11 w-full" />
+                ))}
+              </div>
+            )}
+            {tickets?.length === 0 && (
+              <Nothing>{filtered ? "No ticket matches these filters." : filter.openOnly ? "No open tickets." : "No tickets yet."}</Nothing>
+            )}
+            {tickets && tickets.length > 0 && (
+              <ul aria-label="Tickets" className={cn("transition-opacity", query.isFetching && !query.isFetchingNextPage && "opacity-70")}>
+                {tickets.map((ticket) => (
+                  <TicketRow
+                    key={ticket.id}
+                    ticket={ticket}
+                    open={ticket.id === open?.id}
+                    picked={picked.has(ticket.id)}
+                    onPick={() =>
+                      setPicked((was) => {
+                        const now = new Set(was);
+                        if (!now.delete(ticket.id)) now.add(ticket.id);
+                        return now;
+                      })
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+            {query.hasNextPage && (
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-12 rounded-none"
+                disabled={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+              >
+                More tickets
+              </Button>
+            )}
+          </Board>
+        }
+        sheet={
+          open ? (
+            <RecordSheet
+              key={open.id}
+              label={`Ticket ${open.id}`}
+              listName="Errors"
+              closable={false}
+              place={`${index + 1} of ${(filter.openOnly ? Math.max(total ?? 0, tickets!.length) : (total ?? 0)).toLocaleString()}`}
+              onPrevious={previous}
+              onNext={next}
+              onClose={() => void navigate("/errors")}
+            >
+              <Ticket
+                ticket={open}
+                saving={setResolved.isPending}
+                onResolve={resolveOpen}
+                onMuted={(triaged) => {
+                  queries.setQueryData(TRIAGE_QUERY, triaged);
+                  // Hidden by default from now on: the list reads again under the same filter.
+                  void queries.invalidateQueries({ queryKey: TICKETS_QUERY });
+                  refreshAround();
+                  void navigate("/errors", { replace: true });
+                  say({ text: "Muted. It keeps recording without alerting." });
+                }}
               />
-              Pick every open ticket shown
-            </label>
-            {pickedOpen.length > 0 && (
+            </RecordSheet>
+          ) : id && tickets !== null ? (
+            <RecordSheet label="Ticket" listName="Errors" onClose={() => void navigate("/errors")}>
+              <p>Ticket #{id} isn&apos;t in this list. It may be resolved, muted or further down.</p>
               <Button
                 type="button"
                 variant="outline"
-                className="h-11 px-4 sm:h-9"
-                disabled={bulkSaving}
-                onClick={() => void resolvePicked()}
+                size="lg"
+                className="mt-3"
+                onClick={() => setFilter({ ...DEFAULT_FILTER, openOnly: false, muted: "all" })}
               >
-                Resolve {pickedOpen.length} {pickedOpen.length === 1 ? "ticket" : "tickets"}
+                Look in every ticket
               </Button>
-            )}
-          </div>
-        )}
-
-        {tickets === null && !query.isError && (
-          <ul className="flex flex-col gap-4">
-            {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-              <li key={i}>
-                <Skeleton className="h-28 w-full" />
-              </li>
-            ))}
-          </ul>
-        )}
-
-        {tickets !== null && tickets.length === 0 && (
-          <p className="flex items-center gap-2 py-2 text-sm text-muted-foreground">
-            <Inbox aria-hidden className="size-4" />
-            {filtered ? "No ticket matches." : filter.openOnly ? "No open tickets." : "No tickets yet."}
-          </p>
-        )}
-
-        {tickets !== null && tickets.length > 0 && (
-          <ul
-            aria-label="Tickets"
-            className={cn("flex flex-col divide-y divide-seam transition-opacity", query.isFetching && "opacity-60")}
-          >
-            {tickets.map((ticket) => (
-              <TicketRow
-                key={ticket.id}
-                ticket={ticket}
-                saving={saving === ticket.id || bulkSaving}
-                picked={picked.has(ticket.id)}
-                onPick={() => togglePick(ticket.id)}
-                onResolve={(resolved) => void setResolved(ticket, resolved)}
-                onMuted={(next) => {
-                  queryClient.setQueryData(TRIAGE_QUERY, next);
-                  // Hidden by default from now on: the list reads again under the same filter.
-                  void queryClient.invalidateQueries({ queryKey: ["admin", "error-tickets"] });
-                  refreshAround();
-                }}
-              />
-            ))}
-          </ul>
-        )}
-
-        {query.hasNextPage && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={query.isFetchingNextPage}
-            className="self-start"
-            onClick={() => void query.fetchNextPage()}
-          >
-            More tickets
-          </Button>
-        )}
-      </div>
-    </div>
+            </RecordSheet>
+          ) : null
+        }
+      />
+      <Mutes
+        open={showMutes}
+        onClose={() => setShowMutes(false)}
+        triage={triage.data}
+        onChanged={(triaged) => {
+          queries.setQueryData(TRIAGE_QUERY, triaged);
+          void queries.invalidateQueries({ queryKey: TICKETS_QUERY });
+          refreshAround();
+        }}
+      />
+    </ConsolePage>
   );
 }
 
-/** The mutes in force, each with what it covers now and an Unmute. */
-function MutesPanel({
-  mutes,
-  onChanged,
-  onAfter,
-}: {
-  mutes: AdminErrorMute[];
-  onChanged: (next: AdminErrorTriage) => void;
-  onAfter: () => void;
-}) {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const queryClient = useQueryClient();
-  const unmute = useMutation({
-    mutationFn: (id: number) => dataProvider.unmuteErrors(id),
-    onSuccess: (next) => {
-      onChanged(next);
-      void queryClient.invalidateQueries({ queryKey: ["admin", "error-tickets"] });
-      onAfter();
-    },
-  });
-
+function TicketRow({ ticket, open, picked, onPick }: { ticket: AdminErrorTicket; open: boolean; picked: boolean; onPick: () => void }) {
+  const done = ticket.resolvedAt !== null;
   return (
-    <section aria-labelledby="error-mutes" className="flex min-w-0 flex-col gap-2 border-t border-seam pt-3">
-      <h2 id="error-mutes" className={`${LABEL_TITLE} flex items-center gap-1.5`}>
-        <BellOff aria-hidden className="size-4" />
-        Muted
-      </h2>
-      <ul className="flex flex-col gap-1">
-        {mutes.map((mute) => (
-          <li key={mute.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
-            <span className="min-w-0 break-all">
-              <span className="font-semibold">{mute.area}</span>
-              {mute.code ? (
-                <span className="text-muted-foreground"> · {mute.code}</span>
-              ) : (
-                <span className="text-muted-foreground"> · every code</span>
-              )}
-              <span className="text-xs text-muted-foreground">
-                {" "}
-                · {mute.openCount.toLocaleString()} open · by {mute.createdByEmail ?? "a removed admin"}
-              </span>
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              className="h-11 px-3 sm:h-8"
-              disabled={unmute.isPending}
-              onClick={() => unmute.mutate(mute.id)}
-            >
-              Unmute
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {unmute.isError && <ErrorText className="text-xs">{unmute.error.message}</ErrorText>}
-    </section>
-  );
-}
-
-/** Mutes a ticket's area, or only its code there, after asking which. */
-function MuteDialog({
-  ticket,
-  open,
-  onClose,
-  onMuted,
-}: {
-  ticket: AdminErrorTicket;
-  open: boolean;
-  onClose: () => void;
-  onMuted: (next: AdminErrorTriage) => void;
-}) {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const [scope, setScope] = useState<"code" | "area">(ticket.code ? "code" : "area");
-  const mute = useMutation({
-    mutationFn: () => dataProvider.muteErrors(ticket.area, scope === "code" ? ticket.code : null),
-    onSuccess: (next) => {
-      onMuted(next);
-      onClose();
-    },
-  });
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        if (next) return;
-        mute.reset();
-        onClose();
-      }}
+    <li
+      className={cn(
+        "relative flex items-stretch border-b border-seam last:border-b-0",
+        open ? "paper bg-background shadow-[inset_4px_0_0_var(--primary)]" : "hover:bg-accent/60",
+      )}
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Mute this failure?</DialogTitle>
-          <DialogDescription>
-            Its tickets keep recording every time it happens, but stop alerting, leave the header&apos;s count and the digest, and are
-            hidden here unless you show muted ones. Unmute it from the Muted list above the tickets.
-          </DialogDescription>
-        </DialogHeader>
-        <fieldset className="flex flex-col gap-1 text-sm">
-          <legend className="sr-only">What to mute</legend>
-          {ticket.code && (
-            <label className="flex min-h-11 items-center gap-2">
-              <input
-                type="radio"
-                name={`mute-${ticket.id}`}
-                checked={scope === "code"}
-                onChange={() => setScope("code")}
-                className="accent-(--primary)"
-              />
-              <span className="break-all">
-                {ticket.area} · {ticket.code} only
-              </span>
-            </label>
-          )}
-          <label className="flex min-h-11 items-center gap-2">
-            <input
-              type="radio"
-              name={`mute-${ticket.id}`}
-              checked={scope === "area"}
-              onChange={() => setScope("area")}
-              className="accent-(--primary)"
-            />
-            <span className="break-all">Everything in {ticket.area}</span>
-          </label>
-        </fieldset>
-        {mute.isError && <ErrorText>{mute.error.message}</ErrorText>}
-        <DialogFooter>
-          <DialogClose asChild>
-            <Button type="button" variant="outline">
-              Cancel
-            </Button>
-          </DialogClose>
-          <Button type="button" disabled={mute.isPending} onClick={() => mute.mutate()}>
-            Mute
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-type CopyState = "idle" | "copied" | "failed";
-
-/**
- * Copies the ticket and every kept event, in full, as JSON: one paste hands the whole failure to whoever fixes it.
- * Fetches the events first when Details hasn't been opened.
- */
-function CopyTicketButton({ ticket, loadEvents }: { ticket: AdminErrorTicket; loadEvents: () => Promise<AdminErrorEvent[] | null> }) {
-  const [copy, setCopy] = useState<CopyState>("idle");
-
-  useEffect(() => {
-    if (copy === "idle") return;
-    const timer = setTimeout(() => setCopy("idle"), COPIED_NOTICE_MS);
-    return () => clearTimeout(timer);
-  }, [copy]);
-
-  async function copyTicket() {
-    const events = await loadEvents();
-    if (events === null) return setCopy("failed");
-    try {
-      await navigator.clipboard.writeText(JSON.stringify({ ticket, events }, null, COPY_JSON_INDENT));
-      setCopy("copied");
-    } catch {
-      // Clipboard access can be refused (an insecure origin, a denied permission).
-      setCopy("failed");
-    }
-  }
-
-  return (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        className="size-11"
-        onClick={() => void copyTicket()}
-        aria-label={`Copy ticket #${ticket.id} with its events`}
-        title="Copy ticket with its events"
+      <label className="flex w-11 shrink-0 items-center justify-center pl-1">
+        {done ? (
+          <Check aria-label="Resolved" className="size-4 text-success" />
+        ) : (
+          <>
+            <input type="checkbox" checked={picked} onChange={onPick} className="size-4 accent-(--primary)" />
+            <span className="sr-only">Pick ticket #{ticket.id}</span>
+          </>
+        )}
+      </label>
+      <RouterLink
+        to={`/errors/${ticket.id}`}
+        aria-current={open ? "true" : undefined}
+        className={cn(
+          FOCUS_RING,
+          "flex min-h-14 min-w-0 flex-1 items-center gap-3 py-1.5 pr-4 focus-visible:-outline-offset-2",
+          done && "opacity-60",
+        )}
       >
-        {copy === "copied" ? <Check aria-hidden /> : <ClipboardCopy aria-hidden />}
-      </Button>
-      {copy === "failed" && <ErrorText className="text-xs">Copy failed.</ErrorText>}
-      <span role="status" aria-live="polite" className="sr-only">
-        {copy === "copied" ? `Ticket #${ticket.id} copied to the clipboard` : ""}
-      </span>
-    </>
+        <StatusIcon tone={ticket.level === "error" ? "bad" : "warn"} className="size-4.5" />
+        <span className="min-w-0 flex-1">
+          <span className={cn("block truncate font-semibold", !open && "text-primary")}>{ticket.area}</span>
+          <span className="block truncate text-sm text-muted-foreground">{ticket.message}</span>
+        </span>
+        <span className="shrink-0 text-right text-sm">
+          <span className="block font-mono">{ticket.occurrences.toLocaleString()}×</span>
+          <span className="block text-muted-foreground">
+            {elapsed(ticket.lastSeenAt)}
+            <span className="sr-only"> ago</span>
+          </span>
+        </span>
+      </RouterLink>
+    </li>
   );
 }
 
-function LevelLabel({ level }: { level: AdminErrorTicket["level"] }) {
-  return level === "error" ? (
-    <span className="flex items-center gap-1 font-semibold text-destructive">
-      <CircleAlert aria-hidden className="size-3.5" />
-      Error
-    </span>
-  ) : (
-    <span className="flex items-center gap-1 font-semibold text-warning">
-      <TriangleAlert aria-hidden className="size-3.5" />
-      Warning
-    </span>
-  );
-}
+const eventsQuery = (id: number) => ({
+  queryKey: ["admin", "error-events", id],
+  queryFn: () => adminApi.getErrorEvents(id),
+  staleTime: Infinity,
+});
 
-function SourceLabel({ source }: { source: AdminErrorTicket["source"] }) {
-  const Icon = source === "server" ? Server : MonitorSmartphone;
-  return (
-    <span className="flex items-center gap-1">
-      <Icon aria-hidden className="size-3.5" />
-      {source === "server" ? "Server" : "Browser"}
-    </span>
-  );
-}
-
-function TicketRow({
+function Ticket({
   ticket,
   saving,
-  picked,
-  onPick,
   onResolve,
   onMuted,
 }: {
   ticket: AdminErrorTicket;
   saving: boolean;
-  picked: boolean;
-  onPick: () => void;
-  onResolve: (resolved: boolean) => void;
+  onResolve: () => void;
   onMuted: (next: AdminErrorTriage) => void;
 }) {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
   const [muting, setMuting] = useState(false);
-  const detailsId = `ticket-${ticket.id}-events`;
-  const eventsKey = ["admin", "error-events", ticket.id] as const;
-  // Fetched on the first open (or Copy) and kept: shared by Details and Copy.
-  const eventsQuery = useQuery({
-    queryKey: eventsKey,
-    queryFn: () => dataProvider.getErrorEvents(ticket.id),
-    enabled: open,
-    staleTime: Infinity,
-  });
-  const events = eventsQuery.data ?? null;
-  const problem = eventsQuery.isError ? eventsQuery.error.message : null;
-
-  /** The kept events for Copy, fetched now when Details hasn't been opened. */
-  async function loadEvents(): Promise<AdminErrorEvent[] | null> {
-    try {
-      return await queryClient.fetchQuery({
-        queryKey: eventsKey,
-        queryFn: () => dataProvider.getErrorEvents(ticket.id),
-        staleTime: Infinity,
-      });
-    } catch {
-      return null;
-    }
-  }
-
-  function toggle() {
-    setOpen((was) => !was);
-  }
+  const events = useQuery(eventsQuery(ticket.id));
+  const SourceIcon = ticket.source === "server" ? Server : MonitorSmartphone;
+  const isDone = ticket.resolvedAt !== null;
 
   return (
-    <li className="flex min-w-0 flex-col gap-3 py-4 first:pt-0 last:pb-0">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        {ticket.resolvedAt === null && (
-          <label className="-my-3 flex min-h-11 items-center pr-1 sm:my-0 sm:min-h-0">
-            <input type="checkbox" checked={picked} onChange={onPick} className="size-4 accent-(--primary)" />
-            <span className="sr-only">Pick ticket #{ticket.id}</span>
-          </label>
-        )}
-        <LevelLabel level={ticket.level} />
-        <SourceLabel source={ticket.source} />
-        <span className="font-mono">#{ticket.id}</span>
-        {ticket.resolvedAt && (
-          <span className="flex items-center gap-1 font-semibold text-success">
-            <CircleCheck aria-hidden className="size-3.5" />
-            Resolved
+    <div className="flex min-w-0 flex-col gap-4">
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
+          <Status tone={ticket.level === "error" ? "bad" : "warn"}>{ticket.level === "error" ? "Error" : "Warning"}</Status>
+          <span className="flex items-center gap-1.5">
+            <SourceIcon aria-hidden className="size-4" />
+            {ticket.source === "server" ? "Server" : "Browser"}
           </span>
-        )}
-        {ticket.recurrenceOf !== null && (
-          <span className="flex items-center gap-1 font-semibold text-warning">
-            <RotateCcw aria-hidden className="size-3.5" />
-            Back after #{ticket.recurrenceOf} was resolved
-          </span>
-        )}
-        {ticket.muted && (
-          <span className="flex items-center gap-1 font-semibold">
-            <BellOff aria-hidden className="size-3.5" />
-            Muted
-          </span>
-        )}
-      </div>
-
-      <div className="flex min-w-0 flex-col gap-1">
-        <p className="text-sm font-semibold break-all">
-          {ticket.area}
-          {ticket.code && <span className="text-muted-foreground"> · {ticket.code}</span>}
-        </p>
-        <p className="text-sm break-words whitespace-pre-wrap">{ticket.message}</p>
-      </div>
-
-      {/* One line of facts rather than a four-row table: how often, when first and last, and where. */}
-      <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span>
-          <span className="font-mono text-foreground">{ticket.occurrences.toLocaleString()}</span>{" "}
-          {ticket.occurrences === 1 ? "time" : "times"}
-          {ticket.accounts > 0 && (
-            <>
-              , by at least <span className="font-mono text-foreground">{ticket.accounts}</span> signed-in{" "}
-              {ticket.accounts === 1 ? "account" : "accounts"}
-            </>
-          )}
-        </span>
-        <span>
-          First{" "}
-          <time dateTime={ticket.firstSeenAt} className="text-foreground">
-            {WHEN.format(new Date(ticket.firstSeenAt))}
-          </time>
-        </span>
-        <span>
-          Last{" "}
-          <time dateTime={ticket.lastSeenAt} className="text-foreground">
-            {WHEN.format(new Date(ticket.lastSeenAt))}
-          </time>
-        </span>
-        {ticket.pagePath && (
-          <span className="min-w-0">
-            On{" "}
-            <Link href={ticket.pagePath as Route} className={cn(TEXT_LINK, "break-all")}>
-              {ticket.pagePath}
-            </Link>
-          </span>
-        )}
-      </p>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1">
-          <Button type="button" variant="ghost" className="h-11 px-3" aria-expanded={open} aria-controls={detailsId} onClick={toggle}>
-            <ChevronDown aria-hidden className={cn("size-4 transition-transform", open && "rotate-180")} />
-            Details
-          </Button>
-          <CopyTicketButton ticket={ticket} loadEvents={loadEvents} />
-          {!ticket.muted && (
-            <Button type="button" variant="ghost" className="h-11 px-3" onClick={() => setMuting(true)}>
+          <span className="font-mono">#{ticket.id}</span>
+          {isDone && <Status tone="ok">Resolved</Status>}
+          {ticket.muted && (
+            <span className="flex items-center gap-1.5">
               <BellOff aria-hidden className="size-4" />
-              Mute
-            </Button>
+              Muted
+            </span>
+          )}
+          {ticket.recurrenceOf !== null && (
+            <Status tone="warn" icon={RotateCcw}>
+              Back after #{ticket.recurrenceOf} was resolved
+            </Status>
           )}
         </div>
+        <h2 className={cn(FOCAL_TITLE, "break-all")}>
+          {ticket.area} {ticket.code && <span className="font-mono text-sm font-normal text-muted-foreground">{ticket.code}</span>}
+        </h2>
+        <p className="max-w-prose break-words whitespace-pre-wrap">{ticket.message}</p>
+        {ticket.source === "client" && (
+          <p className="text-sm text-muted-foreground">Reported by a browser, which the server can&apos;t vouch for: a lead, not proof.</p>
+        )}
+      </div>
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
-          variant="outline"
-          className="h-11 px-4"
+          variant={isDone ? "outline" : "default"}
+          size="lg"
+          className="max-sm:flex-1"
+          title={isDone ? undefined : "Resolve (E)"}
           disabled={saving}
-          onClick={() => onResolve(ticket.resolvedAt === null)}
+          onClick={onResolve}
         >
-          {ticket.resolvedAt === null ? "Resolve" : "Reopen"}
+          {isDone ? <RotateCcw aria-hidden /> : <Check aria-hidden />}
+          {isDone ? "Reopen" : "Resolve"}
         </Button>
+        <CopyTicket ticket={ticket} />
+        {!ticket.muted && (
+          <Button type="button" variant="outline" size="lg" onClick={() => setMuting(true)}>
+            <BellOff aria-hidden />
+            Mute
+          </Button>
+        )}
       </div>
-
-      {muting && <MuteDialog ticket={ticket} open={muting} onClose={() => setMuting(false)} onMuted={onMuted} />}
-
-      {open && (
-        <div id={detailsId} className="flex min-w-0 flex-col gap-4 border-t border-seam pt-3">
-          {problem && <ErrorText>{problem}</ErrorText>}
-          {events === null && !problem && <Skeleton className="h-24 w-full" />}
-          {events?.length === 0 && <p className="text-sm text-muted-foreground">No events kept.</p>}
-          {events && events.length > 0 && (
-            <ol aria-label={`Times ticket ${ticket.id} happened, newest first`} className="flex flex-col divide-y divide-seam">
-              {events.map((event) => (
-                <EventDetail key={event.id} event={event} />
-              ))}
-            </ol>
-          )}
-        </div>
-      )}
-    </li>
+      <Facts
+        facts={[
+          ["Happened", plural(ticket.occurrences, "time")],
+          ["Accounts", ticket.accounts > 0 ? `At least ${ticket.accounts.toLocaleString()}` : "None signed in"],
+          ["First seen", when(ticket.firstSeenAt)],
+          ["Last seen", when(ticket.lastSeenAt)],
+          ticket.pagePath !== null && [
+            "Page",
+            <Link key="page" href={ticket.pagePath as Route} className={cn(TEXT_LINK, "break-all")}>
+              {ticket.pagePath}
+            </Link>,
+          ],
+        ]}
+      />
+      {events.isError && <ErrorText>{events.error.message}</ErrorText>}
+      {events.isPending && <Skeleton className="h-48 w-full" role="status" aria-label="Loading each time it happened" />}
+      {events.data && <Events events={events.data} ticket={ticket} />}
+      {muting && <MuteTicket ticket={ticket} onClose={() => setMuting(false)} onMuted={onMuted} />}
+    </div>
   );
 }
 
-/** Scalar facts as a two-column list. Objects and arrays print as JSON, so nothing in the detail is ever hidden. */
-function Facts({ label, facts }: { label: string; facts: unknown }) {
+/** Every kept time the failure happened: the times on the left, the one picked in full on the right. */
+function Events({ events, ticket }: { events: AdminErrorEvent[]; ticket: AdminErrorTicket }) {
+  const [at, setAt] = useState(0);
+  const event = events[at];
+  if (!event) return <p className="text-sm text-muted-foreground">No times kept.</p>;
+  return (
+    <section aria-labelledby="ticket-events" className="flex min-w-0 flex-col gap-2">
+      <h3 id="ticket-events" className={LABEL_TITLE}>
+        Each time it happened
+        {events.length < ticket.occurrences && <span className="font-normal text-muted-foreground"> newest {events.length} kept</span>}
+      </h3>
+      <div className="grid min-w-0 gap-x-5 gap-y-3 sm:grid-cols-[auto_minmax(0,1fr)]">
+        <ol className="flex max-sm:overflow-x-auto sm:max-h-96 sm:flex-col sm:overflow-y-auto">
+          {events.map((e, i) => (
+            <li key={e.id} className="shrink-0">
+              <button
+                type="button"
+                aria-pressed={i === at}
+                onClick={() => setAt(i)}
+                className={cn(
+                  FOCUS_RING,
+                  "flex min-h-11 w-full items-center px-3 text-left text-sm whitespace-nowrap text-primary focus-visible:-outline-offset-2 max-sm:border-b-3 sm:min-h-8 sm:border-l-3",
+                  i === at ? "border-primary bg-muted/60 font-semibold" : "border-primary/20 hover:bg-primary/10",
+                )}
+              >
+                <time dateTime={e.occurredAt}>{when(e.occurredAt, true)}</time>
+              </button>
+            </li>
+          ))}
+        </ol>
+        <EventDetail key={event.id} event={event} repeats={ticket.message} />
+      </div>
+    </section>
+  );
+}
+
+function EventDetail({ event, repeats }: { event: AdminErrorEvent; repeats: string }) {
+  const { error, shown, context, request, deployment, ...rest } = event.detail;
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm lg:grid-cols-2">
+        <div className="min-w-0">
+          <dt className="text-muted-foreground">Account</dt>
+          <dd className="break-all">
+            {event.userId ? (
+              <RouterLink to={`/users/${event.userId}/show`} className={TEXT_LINK}>
+                {event.userId}
+              </RouterLink>
+            ) : (
+              "Signed out"
+            )}
+          </dd>
+        </div>
+        {typeof shown === "string" && (
+          <div className="min-w-0">
+            <dt className="text-muted-foreground">They saw</dt>
+            <dd>{shown}</dd>
+          </div>
+        )}
+        {event.pagePath && (
+          <div className="min-w-0">
+            <dt className="text-muted-foreground">Page</dt>
+            <dd className="break-all">
+              <Link href={event.pagePath as Route} className={TEXT_LINK}>
+                {event.pagePath}
+              </Link>
+            </dd>
+          </div>
+        )}
+      </dl>
+      {event.message !== repeats && <p className="text-sm break-words whitespace-pre-wrap">{event.message}</p>}
+      {typeof error === "object" && error !== null && <ErrorBlock error={error as ErrorShape} label="Error" repeats={event.message} />}
+      <Details label="What the code was doing" facts={context} />
+      <Details label="Request" facts={request} />
+      <Details label="Deployment" facts={deployment} />
+      <Details label="Other" facts={rest} />
+    </div>
+  );
+}
+
+/** Facts as they were recorded. Objects and arrays print as JSON, so nothing in the detail is ever hidden. */
+function Details({ label, facts }: { label: string; facts: unknown }) {
   if (typeof facts !== "object" || facts === null) return null;
   const entries = Object.entries(facts as Record<string, unknown>).filter(([, v]) => v !== undefined);
   if (entries.length === 0) return null;
   return (
     <section className="flex min-w-0 flex-col gap-1">
-      <h3 className="text-xs font-semibold">{label}</h3>
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+      <h4 className={LABEL_TITLE}>{label}</h4>
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-sm">
         {entries.map(([key, value]) => (
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{key}</dt>
-            <dd className="min-w-0 break-all">{typeof value === "string" ? value : JSON.stringify(value)}</dd>
+            <dd className="break-all">{typeof value === "string" ? value : JSON.stringify(value)}</dd>
           </div>
         ))}
       </dl>
@@ -773,14 +631,11 @@ interface ErrorShape {
 /** An error and its causes. `repeats` is the message already shown above it, left out here so it reads once. */
 function ErrorBlock({ error, label, repeats }: { error: ErrorShape; label: string; repeats?: string }) {
   const { stack, causes, message, ...rest } = error;
-  const facts = message === repeats ? rest : { ...rest, message };
   return (
-    <section className="flex min-w-0 flex-col gap-1">
-      <Facts label={label} facts={facts} />
-      {stack && (
-        // The stack scrolls inside its own box, so a long frame never widens the page.
-        <pre className="max-h-64 overflow-auto border border-seam p-2 font-mono text-xs whitespace-pre">{stack}</pre>
-      )}
+    <section className="flex min-w-0 flex-col gap-2">
+      <Details label={label} facts={message === repeats ? rest : { ...rest, message }} />
+      {/* The stack scrolls inside its own box, so a long frame never widens the page. */}
+      {stack && <pre className="max-h-72 overflow-auto border border-seam p-3 font-mono text-xs whitespace-pre">{stack}</pre>}
       {causes?.map((cause, i) => (
         <ErrorBlock key={i} error={cause} label={`Caused by (${i + 1})`} />
       ))}
@@ -788,48 +643,119 @@ function ErrorBlock({ error, label, repeats }: { error: ErrorShape; label: strin
   );
 }
 
-function EventDetail({ event }: { event: AdminErrorEvent }) {
-  const { error, shown, context, request, deployment, ...rest } = event.detail;
+/** Copies the ticket and every kept event, in full, as JSON: one paste hands the whole failure to whoever fixes it. */
+function CopyTicket({ ticket }: { ticket: AdminErrorTicket }) {
+  const queries = useQueryClient();
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const timer = setTimeout(() => setState("idle"), COPIED_NOTICE_MS);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  async function copy() {
+    try {
+      const events = await queries.fetchQuery(eventsQuery(ticket.id));
+      await navigator.clipboard.writeText(JSON.stringify({ ticket, events }, null, COPY_JSON_INDENT));
+      setState("copied");
+    } catch {
+      // The events didn't load, or clipboard access was refused (an insecure origin, a denied permission).
+      setState("failed");
+    }
+  }
+
   return (
-    <li className="flex min-w-0 flex-col gap-3 py-3 first:pt-0 last:pb-0">
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-        <dt className="text-muted-foreground">When</dt>
-        <dd>
-          <time dateTime={event.occurredAt}>{WHEN.format(new Date(event.occurredAt))}</time>
-        </dd>
-        <dt className="text-muted-foreground">Account</dt>
-        <dd className="min-w-0 break-all">
-          {event.userId ? (
-            <RouterLink to={`/users/${event.userId}/show`} className={TEXT_LINK}>
-              {event.userId}
-            </RouterLink>
-          ) : (
-            "signed out"
-          )}
-        </dd>
-        {event.pagePath && (
-          <>
-            <dt className="text-muted-foreground">Page</dt>
-            <dd className="min-w-0">
-              <Link href={event.pagePath as Route} className={cn(TEXT_LINK, "break-all")}>
-                {event.pagePath}
-              </Link>
-            </dd>
-          </>
-        )}
-        {typeof shown === "string" && (
-          <>
-            <dt className="text-muted-foreground">They saw</dt>
-            <dd>{shown}</dd>
-          </>
-        )}
-      </dl>
-      <p className="text-sm break-words whitespace-pre-wrap">{event.message}</p>
-      {typeof error === "object" && error !== null && <ErrorBlock error={error as ErrorShape} label="Error" repeats={event.message} />}
-      <Facts label="What the code was doing" facts={context} />
-      <Facts label="Request" facts={request} />
-      <Facts label="Deployment" facts={deployment} />
-      <Facts label="Other" facts={rest} />
-    </li>
+    <Button type="button" variant="outline" size="lg" onClick={() => void copy()} title="The ticket and every time it happened, as JSON">
+      {state === "copied" ? <Check aria-hidden /> : <ClipboardCopy aria-hidden />}
+      <span aria-live="polite">{state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : "Copy for a fix"}</span>
+    </Button>
+  );
+}
+
+/** Mutes a ticket's area, or only its code there, after asking which. */
+function MuteTicket({
+  ticket,
+  onClose,
+  onMuted,
+}: {
+  ticket: AdminErrorTicket;
+  onClose: () => void;
+  onMuted: (next: AdminErrorTriage) => void;
+}) {
+  const [scope, setScope] = useState<"code" | "area">(ticket.code ? "code" : "area");
+  const mute = useMutation({
+    mutationFn: () => adminApi.muteErrors(ticket.area, scope === "code" ? ticket.code : null),
+    onSuccess: (next) => {
+      onClose();
+      onMuted(next);
+    },
+  });
+  const option = (value: "code" | "area", label: string) => (
+    <label className="flex min-h-11 items-center gap-2">
+      <input type="radio" name="mute" checked={scope === value} onChange={() => setScope(value)} className="size-4 accent-(--primary)" />
+      <span className="break-all">{label}</span>
+    </label>
+  );
+  return (
+    <Confirm
+      open
+      onClose={onClose}
+      title="Mute this failure?"
+      description="It keeps recording every time it happens, but stops alerting and leaves the counts and the digest. Unmute it from the mutes above the list."
+      action="Mute"
+      pending={mute.isPending}
+      error={mute.error?.message}
+      onConfirm={() => mute.mutate()}
+    >
+      <fieldset className="flex flex-col">
+        <legend className="sr-only">What to mute</legend>
+        {ticket.code && option("code", `Only ${ticket.code} in ${ticket.area}`)}
+        {option("area", `Everything in ${ticket.area}`)}
+      </fieldset>
+    </Confirm>
+  );
+}
+
+/** The mutes in force, each with what it covers now and an Unmute. */
+function Mutes({
+  open,
+  onClose,
+  triage,
+  onChanged,
+}: {
+  open: boolean;
+  onClose: () => void;
+  triage: AdminErrorTriage | undefined;
+  onChanged: (next: AdminErrorTriage) => void;
+}) {
+  const unmute = useMutation({ mutationFn: (id: number) => adminApi.unmuteErrors(id), onSuccess: onChanged });
+  return (
+    <Dialog open={open && (triage?.mutes.length ?? 0) > 0} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Muted failures</DialogTitle>
+          <DialogDescription>Recorded, but not alerted or counted.</DialogDescription>
+        </DialogHeader>
+        {unmute.isError && <ErrorText>{unmute.error.message}</ErrorText>}
+        <ul className="divide-y divide-seam border-y border-seam">
+          {triage?.mutes.map((mute) => (
+            <li key={mute.id} className="flex items-center justify-between gap-3 py-1.5">
+              <span className="min-w-0">
+                <span className="block font-semibold break-all">
+                  {mute.area}
+                  {mute.code && ` ${mute.code}`}
+                </span>
+                <span className="block text-muted-foreground">
+                  {mute.openCount.toLocaleString()} open, muted by {mute.createdByEmail ?? "a removed admin"}
+                </span>
+              </span>
+              <Button type="button" variant="ghost" size="lg" disabled={unmute.isPending} onClick={() => unmute.mutate(mute.id)}>
+                Unmute
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -103,6 +103,8 @@ export const TEXT_LINK = `text-primary underline decoration-primary/50 underline
  * over a list the label step, in the body face.
  */
 export const PAGE_TITLE = "font-heading text-2xl leading-tight font-semibold tracking-tight sm:text-3xl";
+/** An admin console screen's `h1`: one step under `PAGE_TITLE`, so the screen's own findings lead. */
+export const CONSOLE_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight sm:text-2xl";
 export const SECTION_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight";
 export const SUBSECTION_TITLE = "font-heading text-lg leading-tight font-semibold";
 export const LABEL_TITLE = "text-sm font-semibold";

@@ -27,6 +27,7 @@ const ADMIN_API = [
   "/api/admin/crawls",
   "/api/admin/crawls/decks?deckId=1",
   "/api/admin/crawls/sources",
+  "/api/admin/crawls/runs",
   "/api/admin/worker",
   "/api/admin/reports",
   "/api/admin/errors",
@@ -34,11 +35,12 @@ const ADMIN_API = [
   `/api/admin/users/${ZERO_UUID}/decks`,
   `/api/admin/decks/${ZERO_UUID}/cards`,
   `/api/admin/users/${ZERO_UUID}/collection`,
-  `/api/admin/users/${ZERO_UUID}/collection/items?search=sol`,
+  `/api/admin/users/${ZERO_UUID}/collection/items`,
   "/api/admin/home",
   "/api/admin/open-counts",
   "/api/admin/audit-log",
   "/api/admin/decks",
+  "/api/admin/decks?visibility=all",
   "/api/admin/trends",
   "/api/admin/errors/mutes",
   "/api/admin/health",
@@ -89,104 +91,176 @@ test("a signed-in visitor who isn't an admin gets a real 404", async ({ page, re
   }
 });
 
-test("a platform admin sees the user list and can rename someone", async ({ page, request }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
-  test.setTimeout(120_000);
-  // React Admin's datagrid is a desktop tool; the rest of the suite runs at phone width.
-  await page.setViewportSize({ width: 1280, height: 900 });
+/** The first screen after a sign-in warms the whole console. */
+const CONSOLE_MS = 60_000;
+const READ_MS = 30_000;
+/** Everything tracked about an account, a sortable column each. */
+const ACCOUNT_COLUMNS = [
+  "Last seen",
+  "Decks",
+  "Private",
+  "Cards owned",
+  "Entries",
+  "Shared",
+  "Last import",
+  "Journeys",
+  "Pasted",
+  "Built",
+  "Cards judged",
+  "Errors hit",
+  "Joined",
+  "Email confirmed",
+] as const;
 
-  // /admin opens on the home page; the user list is one menu item away.
+test("a platform admin works through accounts: sorts them, reads one in full, renames it", async ({ page, request }) => {
+  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.setTimeout(150_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await signIn(page, request, "admin@test.local", "/decks");
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { level: 2, name: "Site", exact: true })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("menuitem", { name: "Home" })).toBeVisible();
-  await page.getByRole("menuitem", { name: "Users" }).click();
-  await expect(page).toHaveURL(/\/admin\/users$/, { timeout: 60_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible({ timeout: CONSOLE_MS });
+  await expect(page.getByRole("heading", { level: 2, name: /needs? you$/ })).toBeVisible({ timeout: READ_MS });
 
-  const users = page.getByRole("table");
-  await expect(users).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByRole("menuitem", { name: "Users" })).toBeVisible();
-  await expect(page.getByRole("menuitem", { name: "Platform admins" })).toBeVisible();
-  // Searched rather than read off the first page. The list is sorted newest first, and both the demo cast and every
-  // e2e run add accounts, so which rows page one happens to hold is not something this test should rest on.
-  const search = page.getByPlaceholder("Email, name or id");
-  await search.fill("@test.local");
-  await expect(users.getByText("admin@test.local")).toBeVisible({ timeout: 30_000 });
-  await expect(users.getByText("anon@test.local")).toBeVisible();
-  await search.fill("");
+  await page
+    .getByRole("navigation", { name: "Admin", exact: true })
+    .getByRole("link", { name: "Players" })
+    .filter({ visible: true })
+    .click();
+  await expect(page).toHaveURL(/\/admin\/users$/);
+  const accounts = page.getByRole("table", { name: "Accounts" });
+  await expect(accounts).toBeVisible({ timeout: READ_MS });
+  for (const column of ACCOUNT_COLUMNS) await expect(accounts.getByRole("button", { name: column, exact: true })).toBeAttached();
+  await accounts.getByRole("button", { name: "Decks", exact: true }).click();
+  await expect(page).toHaveURL(/sort=deck_count&order=desc/);
+  await expect(accounts.getByRole("columnheader", { name: "Decks", exact: true })).toHaveAttribute("aria-sort", "descending");
 
-  // The admins-only view is the same list with the filter pinned on.
-  await page.getByRole("menuitem", { name: "Platform admins" }).click();
-  await expect(page.getByRole("table").getByText("admin@test.local")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole("table").getByText("anon@test.local")).toHaveCount(0);
+  // Searched rather than read off the first page: every e2e run adds accounts.
+  await page.getByPlaceholder("Email, name or id").fill("@test.local");
+  await expect(accounts.getByRole("link", { name: "admin@test.local" })).toBeVisible({ timeout: READ_MS });
+  await accounts.getByRole("link", { name: "anon@test.local" }).click();
+  const record = page.getByRole("article", { name: "anon@test.local" });
+  await expect(record.getByText("Journeys started")).toBeVisible({ timeout: READ_MS });
 
-  // Renaming someone goes through the API and comes back on the record.
+  // Its decks and its collection are one press away, whoever else may see them.
+  await record.getByRole("button", { name: /^Decks / }).click();
+  await expect(page).toHaveURL(/\/show\/decks/);
+  await record.getByRole("button", { name: /^Cards / }).click();
+  await expect(page).toHaveURL(/\/show\/collection/);
+  await expect(record.getByText(/^(No collection\.|Different cards)$/)).toBeVisible({ timeout: READ_MS });
+
+  // Renaming goes through the API and comes back on the record.
   const name = `Renamed ${Date.now()}`;
-  const anon = await page.request.get("/api/admin/users?q=anon@test.local");
-  const anonId = (await anon.json()).data.users[0].id as string;
-  await page.goto(`/admin/users/${anonId}`);
-  const displayName = page.getByLabel("Display name");
-  await expect(displayName).toBeVisible({ timeout: 30_000 });
-  await displayName.fill(name);
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByText(name).first()).toBeVisible({ timeout: 30_000 });
+  await record.getByRole("button", { name: "Account", exact: true }).click();
+  await record.getByRole("button", { name: "Edit" }).click();
+  await record.getByLabel("Display name").fill(name);
+  await record.getByRole("button", { name: "Save" }).click();
+  await expect(record.getByRole("heading", { name })).toBeVisible({ timeout: READ_MS });
 
   // Put it back, so a rerun starts where this one did.
+  const anon = await page.request.get("/api/admin/users?q=anon@test.local");
+  const anonId = (await anon.json()).data.users[0].id as string;
   const restore = await page.request.patch(`/api/admin/users/${anonId}`, { data: { displayName: "Test anon" } });
   expect(restore.ok()).toBe(true);
 
+  // The address the admins' list had before the console still leads to it.
+  await page.goto("/admin/platform-admins");
+  await expect(page).toHaveURL(/\/admin\/users\?show=admins$/, { timeout: CONSOLE_MS });
+  await expect(accounts.getByRole("link", { name: "admin@test.local" })).toBeVisible({ timeout: READ_MS });
+  await expect(accounts.getByRole("link", { name: "anon@test.local" })).toHaveCount(0);
+
   // The guard that matters most: nobody can lock themselves out of the area they administer. Asserted in the same
   // test as the rest because every sign-in spends one of the local email budget the whole suite shares.
-  const me = await page.request.get("/api/admin/users?adminsOnly=1");
+  const me = await page.request.get("/api/admin/users?adminsOnly=1&q=admin@test.local");
   const myId = (await me.json()).data.users[0].id as string;
   const selfRevoke = await page.request.patch(`/api/admin/users/${myId}`, { data: { isAdmin: false } });
   expect(selfRevoke.status()).toBe(400);
   expect((await selfRevoke.json()).error.message).toContain("your own platform admin access");
+
+  // The jump palette reaches a screen by name from anywhere, and an account's collection by its email.
+  await page.keyboard.press("Control+k");
+  const jump = page.getByRole("combobox", { name: "Jump to a screen or an account" });
+  await jump.fill("audit");
+  await jump.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Audit log" })).toBeVisible({ timeout: READ_MS });
+  // The looks above were recorded.
+  await expect(page.getByText("Viewed an account's collection").first()).toBeVisible({ timeout: READ_MS });
+  await page.keyboard.press("Control+k");
+  await jump.fill("anon@test.local");
+  await expect(page.getByRole("option", { name: /anon@test\.local.*cards?$/ })).toBeVisible({ timeout: READ_MS });
+});
+
+test("the console works on a phone: a list, its record, Back, and every screen behind More", async ({ page, request }) => {
+  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.setTimeout(120_000);
+  await signIn(page, request, "admin@test.local", "/decks");
+  await page.goto("/admin/users");
+  const list = page.getByRole("list", { name: "Accounts" });
+  await list.getByRole("link").first().click({ timeout: CONSOLE_MS });
+  const record = page.getByRole("article");
+  await expect(record).toBeVisible({ timeout: READ_MS });
+  await expect(list).toBeHidden();
+  await record.getByRole("button", { name: "Accounts" }).click();
+  await expect(list).toBeVisible();
+  // Nothing on a console screen may push the page sideways.
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole("button", { name: "More" }).click();
+  await page.getByRole("option", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible({ timeout: READ_MS });
 });
 
 test("a platform admin switches a tag off and back on, and reads the sync history", async ({ page, request }) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.skip(!process.env.E2E_LOCAL_DATA, "needs the local catalog's tags (E2E_LOCAL_DATA)");
   test.setTimeout(120_000);
-  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await signIn(page, request, "admin@test.local", "/decks");
-  await page.goto("/admin/tags");
-  const tags = page.getByRole("table");
-  await expect(tags).toBeVisible({ timeout: 60_000 });
-
   // A trivia tag nothing on the site reads, so switching it cannot disturb other tests.
-  await page.getByPlaceholder("Tag name, slug or id").fill("alliteration");
-  const row = tags.getByRole("row").filter({ has: page.getByRole("cell", { name: "alliteration", exact: true }) });
-  await row.click({ timeout: 30_000 });
+  await page.goto("/admin/tags?show=all&q=alliteration");
+  await page.getByRole("table", { name: "Tags" }).getByRole("link", { name: "alliteration", exact: true }).click({ timeout: CONSOLE_MS });
+  const record = page.getByRole("article", { name: "alliteration" });
 
-  await page.getByLabel("Switched off", { exact: true }).check();
-  await page.getByLabel("Why").fill("e2e: trivia, not a job");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/admin\/tags/);
-
-  // Reopened, it says who threw the switch and why.
-  await page.goto("/admin/tags");
-  await page.getByPlaceholder("Tag name, slug or id").fill("alliteration");
-  await expect(row.getByText("Switched off")).toBeVisible({ timeout: 30_000 });
-  await row.click();
-  await expect(page.getByText(/Switched off by admin@test\.local/)).toBeVisible();
-  await expect(page.getByLabel("Why")).toHaveValue("e2e: trivia, not a job");
+  await record.getByRole("switch", { name: "Switched off" }).click({ timeout: READ_MS });
+  await record.getByLabel("Why").fill("e2e: trivia, not a job");
+  await record.getByRole("button", { name: "Save" }).click();
+  // It says who threw the switch, and keeps why.
+  await expect(record.getByText(/Switched off by admin@test\.local/)).toBeVisible({ timeout: READ_MS });
+  await expect(record.getByLabel("Why")).toHaveValue("e2e: trivia, not a job");
 
   // And back on, which clears all of it.
-  await page.getByLabel("Switched off", { exact: true }).uncheck();
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page).toHaveURL(/\/admin\/tags/);
-  await page.getByPlaceholder("Tag name, slug or id").fill("alliteration");
-  await expect(row).toBeVisible({ timeout: 30_000 });
-  await expect(row.getByText("Switched off")).toHaveCount(0);
+  await record.getByRole("switch", { name: "Switched off" }).click();
+  await record.getByRole("button", { name: "Save" }).click();
+  await expect(record.getByText(/Switched off by/)).toHaveCount(0, { timeout: READ_MS });
 
-  // The sync history lists runs, and a run opens with its metrics.
+  // The history lists runs, and a run opens beside it with what it counted.
   await page.goto("/admin/sync-runs");
-  await expect(page.getByRole("heading", { name: "Latest run of each job" })).toBeVisible({ timeout: 60_000 });
-  const runs = page.getByRole("table");
-  await expect(runs.getByRole("row").nth(1)).toBeVisible({ timeout: 30_000 });
-  await runs.getByRole("row").nth(1).click();
-  await expect(page.getByText("Rows changed")).toBeVisible();
-  await expect(page.getByText("Metrics")).toBeVisible();
+  await page.getByRole("table", { name: "Runs" }).getByRole("row").nth(1).getByRole("link").click({ timeout: CONSOLE_MS });
+  await expect(page.getByRole("article", { name: "Run" }).getByText("Rows changed")).toBeVisible({ timeout: READ_MS });
+});
+
+test("resolving a ticket keeps the list as it was, and Undo takes it back", async ({ page, request }) => {
+  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!process.env.E2E_LOCAL_DATA, "needs a local database with error tickets (E2E_LOCAL_DATA)");
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, request, "admin@test.local", "/decks");
+  // Reached from another screen: the address then differs from the one the server rendered, which is when a refresh
+  // of the page would mount the console afresh.
+  await page.goto("/admin/tickets");
+  await expect(page.getByRole("heading", { level: 1, name: "Tickets" })).toBeVisible({ timeout: CONSOLE_MS });
+  await page.getByRole("navigation", { name: "Admin", exact: true }).getByRole("link", { name: "Inbox" }).filter({ visible: true }).click();
+  await page.getByLabel("Level").selectOption("warning");
+  const open = page.getByRole("article");
+  await expect(open).toBeVisible({ timeout: READ_MS });
+  const id = (await open.getAttribute("aria-label"))!.replace("Ticket ", "");
+
+  await page.keyboard.press("e");
+  const resolved = page.getByText(`Resolved #${id}.`);
+  await expect(resolved).toBeVisible({ timeout: READ_MS });
+  await page.waitForLoadState("networkidle");
+  await expect(resolved).toBeVisible();
+  await expect(page.getByLabel("Level")).toHaveValue("warning");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText(`Reopened #${id}.`)).toBeVisible({ timeout: READ_MS });
 });
