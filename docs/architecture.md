@@ -61,7 +61,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   keyed on `auth.uid()`.
 - **Step counts** (`step_counts`) are daily session counts of the way from a collection to a saved deck, with no player
   in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
-  `admin_step_counts` for the admin home.
+  `admin_step_counts` for the admin home. The home's weekly returning deck builders are worked out from `rec_events` and
+  `decks` when read (`admin_weekly_builders`): nothing is stored for them.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.

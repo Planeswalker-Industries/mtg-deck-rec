@@ -602,6 +602,14 @@ export interface AdminStepCounts {
   };
 }
 
+/** One UTC week of `admin_weekly_builders`: accounts that worked on a deck, and those who had on an earlier day. */
+export interface AdminBuilderWeek {
+  /** The week's Monday, YYYY-MM-DD. */
+  week: string;
+  builders: number;
+  returning: number;
+}
+
 /** How the error list orders tickets: the most recently seen, or the most occurrences. */
 export const ADMIN_ERROR_SORTS = ["last_seen", "occurrences"] as const;
 export type AdminErrorSort = (typeof ADMIN_ERROR_SORTS)[number];

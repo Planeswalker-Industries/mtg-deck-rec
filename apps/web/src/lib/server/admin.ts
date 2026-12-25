@@ -27,6 +27,7 @@ import type {
   AdminAuditPage,
   AdminDeckPage,
   AdminTrends,
+  AdminBuilderWeek,
   AdminStepCounts,
   AdminErrorTriage,
   AdminReportErrorTicket,
@@ -831,6 +832,13 @@ export async function getAdminStepCounts(db: AuthedClient, input: GetAdminStepsI
   const { data, error } = await db.rpc("admin_step_counts", { p_days: input.days });
   if (error) throw asAdminError(error);
   return data as unknown as AdminStepCounts;
+}
+
+/** Deck builders and returning ones per week, oldest first, the running week last. */
+export async function getAdminWeeklyBuilders(db: AuthedClient): Promise<AdminBuilderWeek[]> {
+  const { data, error } = await db.rpc("admin_weekly_builders");
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminBuilderWeek[];
 }
 
 // ---------------------------------------------------------------------------
