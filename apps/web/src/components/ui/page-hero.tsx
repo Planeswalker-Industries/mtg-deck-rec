@@ -36,7 +36,10 @@ export function PageHero({
   vista?: Vista;
   /** A thinner banner on phones, for a screen whose form must fit above the fold (the build start, T102). */
   slimArt?: boolean;
-  /** From `lg` a landscape plate, not a square: for a short screen, whose sheet the art would otherwise stretch. */
+  /**
+   * For a short screen, whose sheet a square would stretch past its copy: from `lg` the plate is as tall as the copy, and
+   * never under a landscape's height, the copy then centered beside it.
+   */
   landscapeArt?: boolean;
 }) {
   return (
@@ -50,10 +53,10 @@ export function PageHero({
         className={cn(
           "aspect-[16/7] lg:order-last lg:aspect-square lg:self-start",
           slimArt && "max-sm:aspect-[16/4]",
-          landscapeArt && "lg:aspect-[16/11]",
+          landscapeArt && "lg:aspect-auto lg:max-h-[34rem] lg:min-h-72 lg:self-stretch",
         )}
       />
-      <div className="flex min-w-0 flex-col gap-6">
+      <div className={cn("flex min-w-0 flex-col gap-6", landscapeArt && "lg:self-center")}>
         <div className="flex flex-col gap-4">
           <h1 id={id} className={PAGE_TITLE}>
             {heading}

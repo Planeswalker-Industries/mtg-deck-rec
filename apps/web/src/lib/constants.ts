@@ -106,6 +106,8 @@ export const PAGE_TITLE = "font-heading text-2xl leading-tight font-semibold tra
 export const SECTION_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight";
 export const SUBSECTION_TITLE = "font-heading text-lg leading-tight font-semibold";
 export const LABEL_TITLE = "text-sm font-semibold";
+/** The built deck's count ("99 matches") on the book's left page, as large as a section's title; plain text below `lg`. */
+export const BOOK_COUNT_TITLE = "lg:font-heading lg:text-xl lg:leading-tight lg:font-semibold lg:tracking-tight";
 /** The homepage hero's headline, the site's one display heading. */
 export const DISPLAY_TITLE = "font-heading text-3xl font-semibold tracking-tight xl:text-4xl";
 /** A seal's label in the heading face, for a seal-shaped link that lays out its own label and the line under it. */

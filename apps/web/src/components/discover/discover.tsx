@@ -22,6 +22,7 @@ import {
   DISCOVER_IMPORT_HREF,
   PAGE_TITLE,
   SEAL_BUTTON,
+  SEAL_OUTLINE_BUTTON,
   PHONE_HIT_AREA,
   SECTION_TITLE,
   TEXT_LINK,
@@ -65,7 +66,7 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
   const client = useIsClient();
   const waiting = state.status === "loading" || state.status === "moving";
   return (
-    <PageHero id="discover-heading" heading={HEADING} vista={COLLECTION_VISTA} slimArt>
+    <PageHero id="discover-heading" heading={HEADING} vista={COLLECTION_VISTA} slimArt landscapeArt>
       {waiting && (
         <>
           <Skeleton className="h-11 w-full sm:w-56" />
@@ -80,11 +81,11 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
       )}
       {state.status === "none" && (
         <div className="flex flex-col items-start gap-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 max-sm:self-stretch">
+          <div className="flex flex-wrap items-center gap-3 max-sm:self-stretch">
             <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>
               Import your collection
             </Link>
-            <Link href={DISCOVER_EXAMPLE_HREF} className={buttonVariants({ size: "lg", variant: "outline", className: "max-sm:w-full" })}>
+            <Link href={DISCOVER_EXAMPLE_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
               See an example
             </Link>
           </div>
@@ -118,11 +119,11 @@ function NothingToShow() {
     <div className="flex flex-col gap-3">
       <h2 className={SECTION_TITLE}>No commanders to compare yet</h2>
       <p className="text-muted-foreground">None of the commanders in your collection has enough decks to compare.</p>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-3">
         <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>
           Import more cards
         </Link>
-        <Link href={BUILD_DECK_HREF} className={buttonVariants({ size: "lg", variant: "outline", className: "max-sm:w-full" })}>
+        <Link href={BUILD_DECK_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
           Search commanders
         </Link>
       </div>
@@ -159,7 +160,7 @@ function Matches({ label, matches, focusAt }: { label: string; matches: readonly
   // "Show more" goes away once pressed: focus moves on to the first result it added.
   const focusAdded = useCallback((item: HTMLLIElement | null) => item?.focus({ preventScroll: true }), []);
   return (
-    <ul aria-label={label} className="grid items-start gap-x-8 gap-y-3 lg:grid-cols-2">
+    <ul aria-label={label} className="grid items-start gap-x-8 gap-y-3 md:grid-cols-2">
       {matches.map((match) => (
         <CommanderMatchItem key={match.slug} match={match} {...(match.slug === focusAt ? { ref: focusAdded } : {})} />
       ))}
@@ -194,22 +195,24 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
   const standouts = shown.filter((m) => m.standsOut);
   const closest = shown.filter((m) => !m.standsOut);
   const more = matches.length > shown.length && (
-    <Button type="button" size="lg" variant="outline" className="self-center max-sm:self-stretch" onClick={() => setAll(true)}>
+    <button type="button" className={cn(SEAL_OUTLINE_BUTTON, "self-center max-sm:self-stretch sm:min-w-56")} onClick={() => setAll(true)}>
       Show more
-    </Button>
+    </button>
   );
   return (
     <div className={SHEET_STACK}>
       <Sheet padding="wide" aria-labelledby="discover-heading" className="flex flex-col gap-2">
-        <h1 id="discover-heading" className={PAGE_TITLE}>
-          {HEADING}
-        </h1>
-        <CollectionNote source={source} />
-        <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <Link href={DISCOVER_IMPORT_HREF} className={cn(TEXT_LINK, PHONE_HIT_AREA)}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h1 id="discover-heading" className={PAGE_TITLE}>
+            {HEADING}
+          </h1>
+          <Link href={DISCOVER_IMPORT_HREF} className={buttonVariants({ size: "lg", variant: "outline" })}>
             Add cards
           </Link>
-          <p className="text-xs text-muted-foreground">
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <CollectionNote source={source} />
+          <p className="text-sm text-muted-foreground">
             Decks: <SourceLinks topdeck={topdeck} />
           </p>
         </div>

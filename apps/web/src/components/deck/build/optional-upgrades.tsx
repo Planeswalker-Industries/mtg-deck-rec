@@ -129,46 +129,45 @@ export function OptionalUpgrades({
   }
 
   return (
-    <Sheet as="div">
+    <Sheet as="div" padding="bar" className="lg:border-b lg:border-seam">
       <details className="group/upgrades" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
         >
-          <h2 className={SECTION_TITLE}>Upgrades</h2>
+          <h2 className={cn(SECTION_TITLE, "lg:group-open/upgrades:text-2xl")}>Upgrades</h2>
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {opened && (
-          <div className={cn("mt-4", TABLE)}>
-            <div className={BUDGET}>
-              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <div className="flex flex-col gap-3 pb-2 sm:pb-4 lg:@container">
+            <p className="text-sm text-muted-foreground">
+              Decks: <SourceLinks topdeck={topdeck} />
+            </p>
+            <div className={TABLE}>
+              <div className={BUDGET}>
                 <p className="text-sm font-semibold">
                   <Tip content={budgetNote(capUsd !== undefined, cardCapUsd)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
                     Total budget
                   </Tip>
                 </p>
-                <p className="text-xs text-muted-foreground">
-                  Decks: <SourceLinks topdeck={topdeck} />
-                </p>
+                <SegmentedControl
+                  label="Total budget"
+                  options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
+                  value={budget}
+                  onChange={setBudget}
+                  className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
+                />
               </div>
-              <SegmentedControl
-                label="Total budget"
-                options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
-                value={budget}
-                onChange={setBudget}
-                // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
-                className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
+              <PlayedUpgrades
+                key={`${budget}-${attempt}`}
+                load={load}
+                problemOf={problemOf}
+                onRetry={() => setAttempt((n) => n + 1)}
+                deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
+                totalCapUsd={capUsd}
+                onBuy={onBuy}
+                saved={saved}
               />
             </div>
-            <PlayedUpgrades
-              key={`${budget}-${attempt}`}
-              load={load}
-              problemOf={problemOf}
-              onRetry={() => setAttempt((n) => n + 1)}
-              deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
-              totalCapUsd={capUsd}
-              onBuy={onBuy}
-              saved={saved}
-            />
           </div>
         )}
       </details>
@@ -181,33 +180,53 @@ type Read = { status: "loading" } | { status: "error"; message: string } | { sta
 /** The built deck as the choice reads it: undefined while it is being read, null when that failed. */
 type ReadDeck = { analysis: DeckAnalysis; stats: DeckStatsReport } | null | undefined;
 
-/** A swap's tile: one of a list to pick from, so a bordered box with no fill. All of it is its checkbox's label. */
-const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4";
-/** Picked, it wears the espresso edge every selected thing does. */
+/**
+ * A swap's tile: one of a list to pick from, all of it its checkbox's label. A bordered box with no fill on a phone; in the
+ * book (from `lg`) it lies on the page, ruled off from the one beside it, and is tinted once picked.
+ */
+const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4 lg:border-transparent lg:p-3";
 const TILE_PICK = cn(
-  "group/swap cursor-pointer transition-[border-color,box-shadow] duration-180 ease-table hover:border-primary",
-  "has-checked:border-primary has-checked:ring-2 has-checked:ring-primary has-checked:ring-inset",
+  "group/swap cursor-pointer transition-[background-color,border-color,box-shadow] duration-180 ease-table max-lg:hover:border-primary lg:hover:bg-muted/40",
+  // Picked: the espresso edge every selected thing wears, or in the book the page's recessed paper under the ticked box.
+  "max-lg:has-checked:border-primary max-lg:has-checked:ring-2 max-lg:has-checked:ring-primary max-lg:has-checked:ring-inset lg:has-checked:bg-muted/70",
   // The box's own focus mark, drawn round all it picks.
   "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary",
 );
-/** Below `lg` a control reached by keyboard scrolls clear of the bar at the foot (`PICKED_BAR`). */
-const TILES = "grid gap-3 sm:grid-cols-2 sm:gap-4 lg:contents max-lg:[&_:is(input,button)]:scroll-mb-48";
+/** The swaps' room, whose width their tiles divide: under the bar from `lg`. */
+const SWAPS = "@container min-w-0 lg:col-span-full lg:border-t lg:border-seam lg:pt-4";
+/**
+ * Two across from `sm`, a short last row in the middle of the table; in the book three across once its page has the room,
+ * four then two and two (in one row their names take three lines). Below `lg` a control reached by keyboard scrolls
+ * clear of the bar at the foot (`PICKED_BAR`).
+ */
+const TILES = cn(
+  "mx-auto flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:justify-center sm:gap-4 max-lg:[&_:is(input,button)]:scroll-mb-48",
+  "sm:max-lg:*:w-[calc((100cqw-1rem)/2)] lg:gap-x-0 lg:*:w-[50cqw] lg:*:border-seam lg:*:px-1 lg:@max-[48rem]:*:even:border-l",
+  "lg:@[48rem]:*:w-[calc(100cqw/3)] lg:@[48rem]:*:not-[:nth-child(3n+1)]:border-l",
+  "lg:@[48rem]:has-[li:nth-child(4):last-child]:max-w-[calc(200cqw/3)] lg:@[48rem]:has-[li:nth-child(4):last-child]:*:nth-[3]:border-l-0",
+);
 /** The foot of a tile: the pick on the left, what the card costs on the right. */
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
 /**
- * From `lg` the swaps lie three across, and the third place of the first row holds the budget and, under it, the
- * purchase (`RECEIPT` leaves the budget its room): with five swaps the table is full. A single swap has them beside it.
+ * From `lg` one bar over the swaps, as over an inventory: the budget, what is picked against it, and Buy at its end; on a
+ * narrower page the budget has a line of its own over the other two.
  */
-const TABLE = "flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
-const BUDGET = "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:pl-4";
-const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-24 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
+const TABLE = cn(
+  "flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,1fr)]",
+  "lg:@[48rem]:grid-cols-[14rem_minmax(0,1fr)] lg:@[48rem]:grid-rows-[minmax(6rem,auto)_auto] lg:@[48rem]:gap-x-6",
+);
+const BUDGET = "flex flex-col gap-1";
+/** Beside the budget, on its controls' line (under its label's height). The bar keeps its height with or without Buy. */
+const RECEIPT = "max-lg:contents lg:row-start-2 lg:@[48rem]:col-start-2 lg:@[48rem]:row-start-1 lg:@[48rem]:pt-6";
 /**
  * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
  * seen to count. Its height holds through each check.
  */
 const PICKED_BAR = cn(
-  "flex min-h-32 flex-col gap-3 max-lg:sticky max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
+  "flex flex-col gap-3 max-lg:sticky max-lg:min-h-32 max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
   "max-lg:paper-ground max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-lg:-mx-6 sm:max-lg:px-6",
+  // The total and Buy on the budget's line, the note about Buy under it, as under every Buy.
+  "lg:grid lg:grid-cols-[minmax(0,1fr)_17.5rem] lg:items-center lg:gap-x-4 lg:gap-y-1 lg:*:only:col-span-2 lg:*:last:not-first:col-start-2 lg:*:last:not-first:mt-0",
 );
 
 /** What the budget counts, behind its heading. */
@@ -365,36 +384,43 @@ function PlayedUpgrades({
   }
   return (
     <section aria-label="Swaps" className="contents">
-      <ul aria-label="Upgrades" className={TILES}>
-        {upgrades.map((u) => {
-          const picked = ticked.has(u.card.id);
-          const boxId = `upgrade-${u.card.id}`;
-          return (
-            <li key={u.card.id} className="flex">
-              {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
-              <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
-                <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
-                <span className={TILE_FOOT}>
-                  <span className="flex items-center gap-2 font-semibold text-primary">
-                    <input
-                      id={boxId}
-                      type="checkbox"
-                      aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
-                      checked={picked}
-                      onChange={(e) => tick(u.card.id, e.target.checked)}
-                      className="size-5 shrink-0 accent-(--primary) outline-none"
-                    />
-                    {picked ? "Picked" : "Pick this swap"}
+      <div className={SWAPS}>
+        <ul aria-label="Upgrades" className={TILES}>
+          {upgrades.map((u) => {
+            const picked = ticked.has(u.card.id);
+            const boxId = `upgrade-${u.card.id}`;
+            return (
+              <li key={u.card.id} className="flex">
+                {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
+                <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
+                  <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
+                  <span className={TILE_FOOT}>
+                    <span className="flex items-center gap-2 font-semibold text-primary">
+                      <input
+                        id={boxId}
+                        type="checkbox"
+                        aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
+                        checked={picked}
+                        onChange={(e) => tick(u.card.id, e.target.checked)}
+                        className="size-5 shrink-0 accent-(--primary) outline-none"
+                      />
+                      {picked ? "Picked" : "Pick this swap"}
+                    </span>
+                    <PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} className="text-lg" />
                   </span>
-                  <PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} className="text-lg" />
-                </span>
-              </label>
-            </li>
-          );
-        })}
-      </ul>
+                </label>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
       <div className={RECEIPT}>
-        {cards.length > 0 && (
+        {cards.length === 0 ? (
+          <p className="flex h-12 items-center gap-2 text-sm text-muted-foreground max-lg:hidden">
+            <span className="font-mono text-xl text-foreground">{formatUsd(0)}</span>
+            {capped && `of $${totalCapUsd}`}
+          </p>
+        ) : (
           <div className={PICKED_BAR}>
             {!pickedRead ? (
               <p role="status" className="text-sm text-muted-foreground">
@@ -419,7 +445,7 @@ function PlayedUpgrades({
 /** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
 function UpgradesLoading() {
   return (
-    <div role="status" aria-label="Looking for upgrades" className="contents">
+    <div role="status" aria-label="Looking for upgrades" className={SWAPS}>
       <ul aria-hidden className={TILES}>
         {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
           <li key={i} className="flex">

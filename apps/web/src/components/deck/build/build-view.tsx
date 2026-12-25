@@ -46,7 +46,9 @@ import {
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
   TIP_TEXT,
+  BOOK_COUNT_TITLE,
   PAGE_TITLE,
+  FOCAL_TITLE,
   SECTION_TITLE,
   FOCUS_RING,
   PLATE_COLUMNS,
@@ -54,6 +56,8 @@ import {
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import type { ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
+import { ColorIdentity } from "../color-identity";
+import { commandersIdentity } from "@/lib/cards";
 import { ScoreExplainer } from "../score-explainer";
 import {
   buildCart,
@@ -66,6 +70,7 @@ import {
 } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
 import { OptionalUpgrades } from "./optional-upgrades";
+import { BookSpread } from "@/components/ui/book-spread";
 import { Sheet } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
 
@@ -114,7 +119,7 @@ const ALERT_LEAVE_S = 2;
 /** Hold, narrow, fade, as shares of `ALERT_LEAVE_S`: about a second held, half a second each to narrow and to fade. */
 const ALERT_LEAVE_TIMES = [0, 0.5, 0.75, 1];
 /** Fix Now and Dismiss share one width, in the alert and its modal, never the row's (owner, 2026-12-14). */
-const FIX_BUTTON = "w-32";
+const FIX_BUTTON = "w-32 lg:w-24";
 
 /** A disclosure's summary in the modal: espresso text with a chevron, the app's own marker, not the browser's. */
 const DISCLOSURE =
@@ -420,9 +425,9 @@ function BracketWarning({
       aria-labelledby={titleId}
       icon={
         good ? (
-          <CircleCheck aria-hidden className="size-10 self-center text-success" strokeWidth={1.75} />
+          <CircleCheck aria-hidden className="size-10 self-center lg:size-8 text-success" strokeWidth={1.75} />
         ) : (
-          <TriangleAlert aria-hidden className="size-10 self-center" strokeWidth={1.75} />
+          <TriangleAlert aria-hidden className="size-10 self-center lg:size-8" strokeWidth={1.75} />
         )
       }
       // While it grows or shrinks the text keeps its full width, so the box uncovers it instead of rewrapping it.
@@ -433,7 +438,8 @@ function BracketWarning({
       )}
     >
       {/* One bar, like a notification pill: what happened on the left, the action at the end. */}
-      <div className="flex items-center justify-between gap-3">
+      {/* A sentence has no room beside its button on a book's left page: the button goes under it. */}
+      <div className={cn("flex items-center justify-between gap-3", (tournament || askBudget) && "lg:flex-col lg:items-start")}>
         <div className="flex min-w-0 flex-col gap-0.5">
           {tournament ? (
             <AlertDescription id={titleId} className="leading-5 text-foreground">
@@ -441,7 +447,10 @@ function BracketWarning({
             </AlertDescription>
           ) : (
             <>
-              <AlertTitle id={titleId} className={cn("text-base leading-5 font-bold", approved ? "text-success" : "text-primary")}>
+              <AlertTitle
+                id={titleId}
+                className={cn("text-base leading-5 font-bold whitespace-nowrap", approved ? "text-success" : "text-primary")}
+              >
                 {approved ? "Cards added" : `Sub Bracket ${context.bracket}`}
               </AlertTitle>
               <AlertDescription className="leading-5 text-foreground">
@@ -457,6 +466,8 @@ function BracketWarning({
                 ref={fixButton}
                 type="button"
                 size="lg"
+                // Second to the page's seal beside it: Next Steps, or Buy.
+                variant="outline"
                 className={cn(FIX_BUTTON, "aria-disabled:pointer-events-none aria-disabled:opacity-50")}
                 // aria-disabled, not disabled, while it checks: the button stays in the Tab order and says why it waits.
                 aria-disabled={disabled || finding}
@@ -675,7 +686,7 @@ function BuildCards({
   if (view === "plates") {
     return (
       <PlateScope>
-        <ul aria-label={label} className={PLATE_COLUMNS}>
+        <ul aria-label={label} className={cn(PLATE_COLUMNS, "lg:grid-cols-2 2xl:grid-cols-3")}>
           {entries.map(({ card, quantity, note }) => (
             <CardPlate
               key={card.id}
@@ -909,16 +920,19 @@ export function BuildView({
   const fitting = request.list !== undefined;
   const commanderName = request.commanders.map((c) => c.name).join(" and ");
   const header = (
-    <CommanderPlate commanders={request.commanders}>
-      <div className="flex min-h-32 flex-col justify-between gap-4 p-4 sm:min-h-40 sm:p-6">
-        <h1 className={`${PAGE_TITLE} max-w-xl text-(--wood-ink) text-on-art`}>{commanderName}</h1>
-        <div className="flex flex-wrap items-center gap-2">
+    <CommanderPlate commanders={request.commanders} onPage>
+      <div className="flex min-h-32 flex-col justify-between gap-4 p-4 sm:min-h-40 sm:max-lg:p-6 lg:-mt-6 lg:min-h-0 lg:gap-3 lg:px-6 lg:py-0">
+        <h1 className={`${PAGE_TITLE} max-w-xl max-lg:text-(--wood-ink) max-lg:shade-on-art lg:text-2xl lg:text-balance`}>
+          {commanderName}
+        </h1>
+        <ColorIdentity identity={commandersIdentity(request.commanders)} className="max-lg:hidden" />
+        <div className="flex flex-wrap items-center gap-2 lg:border-t lg:border-seam lg:pt-4">
           <Select
             value={String(request.bracket)}
             onValueChange={(value) => onBracket(Number(value) as Bracket)}
             disabled={state.status === "loading"}
           >
-            <SelectTrigger aria-label="Bracket" size="sm">
+            <SelectTrigger aria-label="Bracket" size="sm" className="lg:w-full lg:data-[size=sm]:h-9">
               <SelectValue>Bracket {request.bracket}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -930,7 +944,13 @@ export function BuildView({
             </SelectContent>
           </Select>
           {request.bracket === CEDH_BRACKET && <TournamentSwitch on={request.competitive ?? false} onChange={onCompetitive} compact />}
-          <Button type="button" size="sm" variant="outline" className="bg-background/70" onClick={onPickAnother}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="max-lg:bg-background/70 lg:border-transparent lg:px-0 lg:underline lg:decoration-primary/50 lg:underline-offset-2 lg:hover:bg-transparent"
+            onClick={onPickAnother}
+          >
             {fitting ? "Back to the list" : "Change commander"}
           </Button>
         </div>
@@ -940,22 +960,27 @@ export function BuildView({
 
   if (state.status === "loading") {
     return (
-      <section aria-label="Building your deck" className="flex flex-col gap-6">
-        {header}
+      <section aria-label="Building your deck">
+        {/* The right page lies blank while the cards are looked for. */}
+        <BookSpread left={header} right={<div className="max-lg:hidden lg:min-h-[36rem]" />} />
         <ShuffleDeck label="Building your deck" />
       </section>
     );
   }
   if (state.status === "error") {
     return (
-      <section aria-label="Building your deck" className="flex flex-col gap-6">
-        {header}
-        <Sheet as="div" role="alert" className="flex flex-col items-start gap-3">
-          <p>{state.message}</p>
-          <Button type="button" variant="outline" onClick={() => onBracket(request.bracket)}>
-            Try again
-          </Button>
-        </Sheet>
+      <section aria-label="Building your deck">
+        <BookSpread
+          left={header}
+          right={
+            <Sheet as="div" role="alert" className="flex flex-col items-start gap-3 lg:min-h-[36rem]">
+              <p>{state.message}</p>
+              <Button type="button" variant="outline" onClick={() => onBracket(request.bracket)}>
+                Try again
+              </Button>
+            </Sheet>
+          }
+        />
       </section>
     );
   }
@@ -977,136 +1002,260 @@ export function BuildView({
   const detailCard = detail === null ? null : (builtCards.get(detail) ?? null);
   const fit = fitDiff(request, result);
   const buying = cart.buyLines.length > 0 && (cart.list?.count ?? 0) > 0;
+  const offersImport = !fromCollection && !collectionSetAside;
   // A card bought for a line the player opened says so, with its price; the date is on the cart's line.
   const noteFor = (c: (typeof result.groups)[number]["cards"][number]): { note: string } | Record<string, never> =>
     c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {};
 
   return (
-    <section aria-label="Your built deck" className="flex flex-col gap-6">
-      {header}
+    <section aria-label="Your built deck">
       {opening !== null && <ShuffleDeck {...OPENING_COPY[opening]} loader />}
-
-      <Sheet as="div" className="flex flex-col gap-4">
-        {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
-        {(under || state.upgrade) && (
-          <BracketWarning
-            state={state}
-            analysisIds={liftIds}
-            limits={bracketLimits}
-            onInclude={onInclude}
-            onGone={() => nextSteps.current?.focus()}
-            disabled={opening !== null}
-          />
-        )}
-        {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-          <p className={cn("flex items-center gap-2", request.list && "text-sm text-muted-foreground")}>
-            {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
-            {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-            {ownsEvery ? (
-              // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
-              <Tip
-                content={OWNS_EVERY_CARD}
-                aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
-                className={cn(TIP_TEXT, "rounded-sm")}
-              >
-                {summary(result, fromCollection, budgetShort)}
-              </Tip>
-            ) : (
-              summary(result, fromCollection, budgetShort)
-            )}
-          </p>
-          {!under && (
-            <BracketEstimate
-              asked={request.bracket}
-              estimated={result.estimatedBracket}
-              broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
-            />
-          )}
-          {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
-          {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
-        </div>
-        {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
-        {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
-        {onRetryOwnedCopies && ownedCopies === undefined ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <ErrorText>Couldn&apos;t check your collection.</ErrorText>
-            <Button type="button" variant="outline" onClick={onRetryOwnedCopies}>
-              Try again
-            </Button>
-          </div>
-        ) : (
-          <CartTotal cart={cart} />
-        )}
-        {unanswered && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Choose Ignore or Allow buying for each to go on.
-          </p>
-        )}
-        {/*
+      <BookSpread
+        left={
+          <>
+            {header}
+            <Sheet as="div" className="flex flex-col gap-4">
+              <div className="flex min-w-0 flex-col gap-4">
+                {/* The warning, then the count; the count first in the book, under the commander. */}
+                <div className="flex flex-col gap-4 lg:flex-col-reverse">
+                  {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+                  {(under || state.upgrade) && (
+                    <BracketWarning
+                      state={state}
+                      analysisIds={liftIds}
+                      limits={bracketLimits}
+                      onInclude={onInclude}
+                      onGone={() => nextSteps.current?.focus()}
+                      disabled={opening !== null}
+                    />
+                  )}
+                  <div className="flex min-w-0 flex-col gap-2">
+                    {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
+                    <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+                      <p
+                        className={cn(
+                          "flex items-center gap-2",
+                          request.list && "text-sm text-muted-foreground",
+                          // What Buy pays for leads its line, above all a deck it would leave unfinished.
+                          buying && !request.list && "font-semibold",
+                          budgetShort && "text-lg",
+                          // The count is the page's headline; the sentence for a deck from every card isn't.
+                          (fromCollection || budgetShort) && !request.list && BOOK_COUNT_TITLE,
+                        )}
+                      >
+                        {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+                        {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
+                        {ownsEvery ? (
+                          // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
+                          <Tip
+                            content={OWNS_EVERY_CARD}
+                            aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
+                            className={cn(TIP_TEXT, "rounded-sm")}
+                          >
+                            {summary(result, fromCollection, budgetShort)}
+                          </Tip>
+                        ) : (
+                          summary(result, fromCollection, budgetShort)
+                        )}
+                      </p>
+                      {!under && (
+                        <BracketEstimate
+                          asked={request.bracket}
+                          estimated={result.estimatedBracket}
+                          broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+                        />
+                      )}
+                      {/* The alert's power reading and tournament play's cards come from TopDeck.gg's tournament decks: its credit. */}
+                      {(under || isTournament(request.bracket, request.competitive)) && <TopDeckLink />}
+                    </div>
+                  </div>
+                </div>
+                {shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
+                {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening !== null} />}
+                {onRetryOwnedCopies && ownedCopies === undefined ? (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <ErrorText>Couldn&apos;t check your collection.</ErrorText>
+                    <Button type="button" variant="outline" onClick={onRetryOwnedCopies}>
+                      Try again
+                    </Button>
+                  </div>
+                ) : (
+                  <CartTotal
+                    cart={cart}
+                    className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
+                  />
+                )}
+                {unanswered && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Choose Ignore or Allow buying for each to go on.
+                  </p>
+                )}
+              </div>
+              <div className="min-w-0">
+                {/*
           Buy is the page's seal when there is anything to buy, full width on phones; Next Steps is its partner then, and
-          the seal itself when the collection supplies every card. Next Steps takes two parts of its row to Save for
-          Later's one.
+          the seal itself when the collection supplies every card. Save for Later is the partner of both.
         */}
-        <PageTour id="build-result" />
-        <div
-          data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
-          className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start"
-        >
-          <BuyButtons
-            placement="builtPage"
-            lines={cart.buyLines}
-            onBuy={() => onBuy(choices)}
-            saved={buySaved}
-            seal
-            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
-          />
-          <div className="grid grid-cols-[2fr_1fr] gap-2 sm:w-md">
-            <button
-              ref={nextSteps}
-              type="button"
-              className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
-              disabled={opening !== null || unanswered}
-              aria-busy={opening === "upgrade"}
-              onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
-            >
-              Next Steps
-            </button>
-            <Button
-              type="button"
-              size="lg"
-              variant="outline"
-              className="h-auto px-2"
-              disabled={opening !== null}
-              aria-busy={opening === "save"}
-              onClick={() => void openDeck("save", onSave, decklist)}
-            >
-              Save for Later
-            </Button>
-          </div>
-        </div>
-        {!fromCollection && !collectionSetAside && (
-          <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
-            Import your collection
-          </Link>
-        )}
-      </Sheet>
+                <PageTour id="build-result" />
+                <div
+                  data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
+                  className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
+                >
+                  <BuyButtons
+                    placement="builtPage"
+                    lines={cart.buyLines}
+                    onBuy={() => onBuy(choices)}
+                    saved={buySaved}
+                    seal
+                    className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
+                  />
+                  <div className="grid grid-cols-2 gap-2 sm:max-lg:w-md sm:max-lg:grid-cols-[3fr_2fr] lg:grid-cols-1 lg:gap-3">
+                    <button
+                      ref={nextSteps}
+                      type="button"
+                      className={cn(buying ? SEAL_OUTLINE_BUTTON : SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
+                      disabled={opening !== null || unanswered}
+                      aria-busy={opening === "upgrade"}
+                      onClick={() => void openDeck("upgrade", onUpgrade, decklist)}
+                    >
+                      Next Steps
+                    </button>
+                    <button
+                      type="button"
+                      className={cn(SEAL_OUTLINE_BUTTON, "px-2 disabled:pointer-events-none disabled:opacity-50")}
+                      disabled={opening !== null}
+                      aria-busy={opening === "save"}
+                      onClick={() => void openDeck("save", onSave, decklist)}
+                    >
+                      Save for Later
+                    </button>
+                  </div>
+                </div>
+              </div>
+              {offersImport && (
+                <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
+                  Import your collection
+                </Link>
+              )}
+            </Sheet>
+          </>
+        }
+        right={
+          <>
+            {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
+            {ownsEvery && open === 0 && cart.removed.length === 0 && (
+              <OptionalUpgrades
+                // Another deck (Fix Now's cards, a changed answer) starts closed, with nothing read.
+                key={decklist}
+                context={state.context}
+                result={result}
+                topdeck={topdeck}
+                analysis={analysis}
+                stats={stats}
+                onBuy={() => onBuy(choices)}
+                saved={buySaved}
+              />
+            )}
 
-      {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
-      {ownsEvery && open === 0 && cart.removed.length === 0 && (
-        <OptionalUpgrades
-          // Another deck (Fix Now's cards, a changed answer) starts closed, with nothing read.
-          key={decklist}
-          context={state.context}
-          result={result}
-          topdeck={topdeck}
-          analysis={analysis}
-          stats={stats}
-          onBuy={() => onBuy(choices)}
-          saved={buySaved}
-        />
-      )}
+            {(fromCollection || budgetShort) && open > 0 && (
+              // The buy side is shelved. The slot it will fill stays visible, honestly empty.
+              <Sheet as="aside" aria-labelledby="build-open-slots" padding="bar" className="lg:border-b lg:border-seam">
+                {/* What the slots mean waits behind the (?). */}
+                <div className="flex items-center justify-between gap-2">
+                  <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">
+                    {count(open, "open slot")}
+                  </h2>
+                  <Dialog>
+                    <DialogTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon" className={PHONE_HIT_AREA} aria-label="What open slots mean">
+                        <CircleHelp aria-hidden />
+                      </Button>
+                    </DialogTrigger>
+                    <DialogContent>
+                      <DialogHeader>
+                        <DialogTitle>{count(open, "open slot")}</DialogTitle>
+                        <DialogDescription>{budgetShort ? BUDGET_SHORT_HELP : OPEN_SLOTS_HELP}</DialogDescription>
+                      </DialogHeader>
+                    </DialogContent>
+                  </Dialog>
+                </div>
+              </Sheet>
+            )}
+            <Sheet as="div" className="flex flex-col gap-3">
+              {/*
+          One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
+          right. On phones and in a narrow book the two filter buttons take a row of their own under it.
+        */}
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
+                <h2 className={cn(FOCAL_TITLE, "mr-auto max-lg:hidden")}>Decklist</h2>
+                <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
+                <FilterWheels
+                  value={filters}
+                  onChange={setFilters}
+                  pips={pips}
+                  className="order-last w-full sm:max-lg:order-none sm:max-lg:w-88 xl:order-none xl:w-60"
+                />
+                <div className="flex items-center gap-1 sm:justify-self-end">
+                  <DeckViewToggle view={view} onChange={setView} className="self-center" />
+                  <SortMenu sort={sort} onChange={setSort} />
+                </div>
+              </div>
 
+              <FitChanges request={request} result={result} view={view} sort={sort} />
+
+              {shownGroups.length === 0 && shownBasics.length === 0 && hasCardFilters(filters) && (
+                <div className="flex flex-col items-start gap-2">
+                  <p>No cards in this build match those filters.</p>
+                  <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
+                    Clear filters
+                  </Button>
+                </div>
+              )}
+              {shownGroups.map((group) => (
+                <BuildSection
+                  key={group.category}
+                  id={`build-${group.category}`}
+                  title={
+                    <>
+                      {cardCategoryLabel[group.category]}{" "}
+                      <span className="font-mono text-base font-normal text-muted-foreground">{group.cards.length}</span>
+                    </>
+                  }
+                >
+                  <BuildCards
+                    view={view}
+                    sort={sort}
+                    label={cardCategoryLabel[group.category]}
+                    entries={group.cards.map((c) => ({ card: c.card, quantity: 1, ...noteFor(c) }))}
+                    onSelect={setDetail}
+                  />
+                </BuildSection>
+              ))}
+              {shownBasics.length > 0 && (
+                <BuildSection
+                  id="build-basics"
+                  title={
+                    <>
+                      Basic Lands{" "}
+                      <span className="font-mono text-base font-normal text-muted-foreground">
+                        {shownBasics.reduce((n, b) => n + b.quantity, 0)}
+                      </span>
+                    </>
+                  }
+                >
+                  <BuildCards
+                    view={view}
+                    sort={sort}
+                    label="Basic Lands"
+                    entries={shownBasics.map((b) => ({ card: b.card, quantity: b.quantity }))}
+                    alwaysCount
+                  />
+                </BuildSection>
+              )}
+            </Sheet>
+          </>
+        }
+      />
       <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
         <DialogContent>
           <DialogHeader>
@@ -1147,96 +1296,6 @@ export function BuildView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {(fromCollection || budgetShort) && open > 0 && (
-        // The buy side is shelved. The slot it will fill stays visible, honestly empty.
-        <Sheet as="aside" aria-labelledby="build-open-slots" padding="phoneBar">
-          {/* What the slots mean waits behind the (?). */}
-          <div className="flex items-center justify-between gap-2">
-            <h2 id="build-open-slots" className="font-semibold max-sm:text-sm">
-              {count(open, "open slot")}
-            </h2>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button type="button" variant="ghost" size="icon" className={PHONE_HIT_AREA} aria-label="What open slots mean">
-                  <CircleHelp aria-hidden />
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>{count(open, "open slot")}</DialogTitle>
-                  <DialogDescription>{budgetShort ? BUDGET_SHORT_HELP : OPEN_SLOTS_HELP}</DialogDescription>
-                </DialogHeader>
-              </DialogContent>
-            </Dialog>
-          </div>
-        </Sheet>
-      )}
-      <Sheet as="div" className="flex flex-col gap-3">
-        {/*
-          One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
-          right. On phones the two filter buttons take a row of their own under it.
-        */}
-        <div className="flex flex-wrap items-center justify-between gap-2 sm:grid sm:grid-cols-[1fr_auto_1fr]">
-          <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
-          <FilterWheels value={filters} onChange={setFilters} pips={pips} className="order-last w-full sm:order-none sm:w-88" />
-          <div className="flex items-center gap-1 sm:justify-self-end">
-            <DeckViewToggle view={view} onChange={setView} className="self-center" />
-            <SortMenu sort={sort} onChange={setSort} />
-          </div>
-        </div>
-
-        <FitChanges request={request} result={result} view={view} sort={sort} />
-
-        {shownGroups.length === 0 && shownBasics.length === 0 && hasCardFilters(filters) && (
-          <div className="flex flex-col items-start gap-2">
-            <p>No cards in this build match those filters.</p>
-            <Button type="button" variant="outline" onClick={() => setFilters(EMPTY_CARD_FILTERS)}>
-              Clear filters
-            </Button>
-          </div>
-        )}
-        {shownGroups.map((group) => (
-          <BuildSection
-            key={group.category}
-            id={`build-${group.category}`}
-            title={
-              <>
-                {cardCategoryLabel[group.category]}{" "}
-                <span className="font-mono text-base font-normal text-muted-foreground">{group.cards.length}</span>
-              </>
-            }
-          >
-            <BuildCards
-              view={view}
-              sort={sort}
-              label={cardCategoryLabel[group.category]}
-              entries={group.cards.map((c) => ({ card: c.card, quantity: 1, ...noteFor(c) }))}
-              onSelect={setDetail}
-            />
-          </BuildSection>
-        ))}
-        {shownBasics.length > 0 && (
-          <BuildSection
-            id="build-basics"
-            title={
-              <>
-                Basic Lands{" "}
-                <span className="font-mono text-base font-normal text-muted-foreground">
-                  {shownBasics.reduce((n, b) => n + b.quantity, 0)}
-                </span>
-              </>
-            }
-          >
-            <BuildCards
-              view={view}
-              sort={sort}
-              label="Basic Lands"
-              entries={shownBasics.map((b) => ({ card: b.card, quantity: b.quantity }))}
-              alwaysCount
-            />
-          </BuildSection>
-        )}
-      </Sheet>
       {detailCard && (
         <CardZoomLayer
           card={detailCard.card}

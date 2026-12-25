@@ -61,7 +61,7 @@ function DeckName({ name, onRename }: { name: string; onRename: (name: string) =
 
   if (draft === null) {
     return (
-      <h2 className={`${DECK_NAME_TITLE} min-w-0 truncate text-(--wood-ink) text-on-art`}>
+      <h2 className={`${DECK_NAME_TITLE} min-w-0 truncate text-(--wood-ink) shade-on-art`}>
         <button
           type="button"
           title="Rename deck"
@@ -214,7 +214,7 @@ export function DeckBar({
           {openDeck && <OpenDeckMenu deck={openDeck.deck} onClose={openDeck.onClose} />}
           {building && pips}
         </div>
-        {companion && <CompanionName companion={companion} className="block truncate text-xs text-(--wood-ink)/85 text-on-art" />}
+        {companion && <CompanionName companion={companion} className="block truncate text-xs text-(--wood-ink)/85 shade-on-art" />}
       </div>
       {/* At bracket 5 the Tournament switch shares the Bracket's place, so the bar keeps its height. */}
       <div className="flex items-center gap-3 justify-self-end lg:col-start-3 lg:row-start-1">
@@ -234,7 +234,7 @@ export function DeckBar({
           </SelectContent>
         </Select>
       </div>
-      <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) text-on-art lg:col-start-2 lg:row-span-2 lg:row-start-1">
+      <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) shade-on-art lg:col-start-2 lg:row-span-2 lg:row-start-1">
         {!building && (
           <>
             {pips}

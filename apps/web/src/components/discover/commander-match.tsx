@@ -14,19 +14,12 @@ import { CommanderPlate } from "@/components/cards/commander-plate";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { buildCommanderLinkText, commandersIdentity, displayName } from "@/lib/cards";
-import {
-  buildFromCollectionHref,
-  FOCUS_RING,
-  LABEL_TITLE,
-  PHONE_HIT_AREA,
-  SEAL_BUTTON,
-  SUBSECTION_TITLE,
-  TEXT_LINK,
-} from "@/lib/constants";
+import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, PHONE_HIT_AREA, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
 import { useShownPrices } from "@/lib/shown-prices";
 import { countCommanderPick } from "@/lib/steps";
+import { useSignatureVariant } from "./use-signature-variant";
 
 const CENTS_PER_USD = 100;
 /** Each signature card turns over this long after the one on its left: five in a quarter second, a quick deal. */
@@ -75,8 +68,9 @@ export function CommanderMatchItem({
       className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
     >
       <CommanderPlate as="div" commanders={commanders}>
-        <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
-          <h3 className={cn(SUBSECTION_TITLE, "max-w-[75%] text-(--wood-ink) text-on-art")}>
+        {/* Room for a name of two lines, so the results beside it stay level. */}
+        <div className="flex min-h-32 flex-col justify-between gap-3 p-4">
+          <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-art")}>
             <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, PHONE_HIT_AREA, "hover:underline")}>
               {commanders.map(displayName).join(" and ")}
             </Link>
@@ -84,7 +78,7 @@ export function CommanderMatchItem({
           <ColorIdentity identity={commandersIdentity(commanders)} />
         </div>
       </CommanderPlate>
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col">
         {/* The count is what a player compares from one match to the next, so it leads. */}
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-mono text-2xl whitespace-nowrap">
@@ -118,8 +112,7 @@ export function CommanderMatchItem({
                 { fromDiscovery: true },
               )
             }
-            // As wide as the cards over it, which stop at `max-w-sm`.
-            className={cn(SEAL_BUTTON, "sm:w-full sm:max-w-sm")}
+            className={SEAL_BUTTON}
           >
             {buildCommanderLinkText(commanders)}
           </Link>
@@ -137,18 +130,18 @@ export function CommanderMatchItem({
 function SignatureCards({ cards, heading }: { cards: readonly PlayedCard[]; heading: string }) {
   const row = useRef<HTMLUListElement>(null);
   const onScreen = useInView(row, { once: true, amount: "some" });
+  const variant = useSignatureVariant();
   return (
     <div className="flex flex-col gap-2">
       <h4 className={LABEL_TITLE}>{heading}</h4>
-      {/* Capped so a thumbnail stays within 73 px, where Scryfall's small image is still sharp. */}
-      <ul ref={row} className="grid max-w-sm grid-cols-5 gap-1.5">
+      <ul ref={row} className="grid grid-cols-5 gap-1.5">
         {cards.map(({ card }, i) => (
           <li key={card.id}>
             <ZoomableCard card={card} href={cardHref(card.slug)} className="rounded-md">
               <DealtCard
                 card={card}
-                variant="small"
-                sizes="72px"
+                variant={variant}
+                sizes="(min-width: 768px) 104px, 72px"
                 alt={displayName(card)}
                 turnAfterMs={onScreen ? i * DEAL_STAGGER_MS : null}
               />
