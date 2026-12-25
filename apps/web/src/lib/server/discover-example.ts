@@ -1,6 +1,5 @@
 import type { CollectionCopies } from "@mtg/core/collection";
-import type { BuildResult, CardId, CommanderMatch } from "@mtg/core/contract";
-import { createMockApis, mockCards } from "@mtg/core/mocks";
+import type { BuildResult, CardCategory, CardId, CardSummary, CommanderMatch } from "@mtg/core/contract";
 import { tallyCache, targetsAtBracket, toTallyCard } from "@mtg/core/journey";
 import { EXAMPLE_MATCHES_SHOWN, EXAMPLE_SETS, exampleContext, exampleShortLines, type ExampleShortLine } from "../discover-example";
 import { analyzeDeckById } from "./deck";
@@ -14,15 +13,30 @@ const PRINTINGS_PAGE_ROWS = 1_000;
 
 /** What /discover/example shows: the matches for its collection, and the deck built for the best of them. */
 export interface DiscoverExample {
-  /** Different cards in the example collection. */
-  cardCount: number;
-  /** Commanders in it that were compared with real decks. */
-  considered: number;
-  matches: CommanderMatch[];
-  build: BuildResult;
+  /** The best match, which `build` is for. */
+  commanders: CardSummary[];
+  /** Its decks, which the numbers come from. */
+  deckCount: number;
+  build: ExampleBuild;
   short: ExampleShortLine[];
+  /** The matches after it. */
+  others: CommanderMatch[];
   /** TopDeck.gg's decks count in the numbers, so it is credited. */
   topdeck: boolean;
+}
+
+/** The parts of a `BuildResult` the page shows. */
+export interface ExampleBuild {
+  groups: { category: CardCategory; cards: CardSummary[] }[];
+  basics: { card: CardSummary; quantity: number }[];
+  slots: number;
+  filled: number;
+  /** Slots filled with cards from outside the collection, and slots left open. */
+  filledByValue: number;
+  open: number;
+  estimatedBracket: number;
+  /** The bracket a build from every card reaches, when this one falls short of the one asked for. */
+  unrestrictedBracket: number | null;
 }
 
 /** One copy of every card printed in the example's sets. */
@@ -66,14 +80,17 @@ async function shortLines(db: PublicClient, build: BuildResult): Promise<Example
   return exampleShortLines(build.feasibility.collectionGaps, report.stats, targets);
 }
 
-/** The build's commanders: the best match's, or a throw when the cards suit none (never cached). */
+/** The build's commanders: the best match's, or a throw when the cards suit none. */
 function bestMatch(matches: readonly CommanderMatch[]): CommanderMatch {
   const [best] = matches;
   if (!best) throw new Error("The example collection matched no commander.");
   return best;
 }
 
-/** The real ranking and the real build over the example's cards. It reads and writes nothing of the visitor's. */
+/**
+ * The real ranking and the real build over the example's cards. Only `scripts/build-discover-example.ts` runs it, to
+ * write the file the page shows (`discover-example.json`).
+ */
 export async function loadDiscoverExample(db: PublicClient): Promise<DiscoverExample> {
   const ids = await exampleCardIds(db);
   if (ids.length === 0) throw new Error("The example's sets hold no cards in this catalog.");
@@ -85,38 +102,30 @@ export async function loadDiscoverExample(db: PublicClient): Promise<DiscoverExa
     ids,
   );
   const build = await getBuild(db, { context, collection, fill: "none" });
+  const { slots, filled, filledByValue, open } = build.feasibility;
   return {
-    cardCount: ids.length,
-    considered: found.considered,
-    matches: found.matches.slice(0, EXAMPLE_MATCHES_SHOWN),
-    build,
+    commanders: best.commanders.map(unpriced),
+    deckCount: best.deckCount,
+    build: {
+      groups: build.groups.map((group) => ({ category: group.category, cards: group.cards.map((c) => unpriced(c.card)) })),
+      basics: build.basics.map((basic) => ({ card: unpriced(basic.card), quantity: basic.quantity })),
+      slots,
+      filled,
+      filledByValue,
+      open,
+      estimatedBracket: build.estimatedBracket,
+      unrestrictedBracket: build.shortfall?.unrestricted ?? null,
+    },
     short: await shortLines(db, build),
+    // The first match is the one built.
+    others: found.matches.slice(1, EXAMPLE_MATCHES_SHOWN).map((match) => ({
+      ...match,
+      commanders: match.commanders.map(unpriced),
+      signature: match.signature.map((played) => ({ ...played, card: unpriced(played.card) })),
+    })),
     topdeck,
   };
 }
 
-/** Mock mode (CI's e2e, with no catalog): the same page from the mock catalog's sample cards. */
-export async function mockDiscoverExample(): Promise<DiscoverExample> {
-  const { recs } = createMockApis({ latencyMs: 0 });
-  const ids = mockCards.map((c) => c.id);
-  const context = exampleContext([], ids);
-  const found = await recs.discover({ ownership: context.ownership! });
-  if (!found.ok) throw new Error(found.error.message);
-  const best = bestMatch(found.data.matches);
-  const built = await recs.build({
-    context: exampleContext(
-      best.commanders.map((c) => c.id),
-      ids,
-    ),
-    fill: "none",
-  });
-  if (!built.ok) throw new Error(built.error.message);
-  return {
-    cardCount: ids.length,
-    considered: found.data.considered,
-    matches: found.data.matches.slice(0, EXAMPLE_MATCHES_SHOWN),
-    build: built.data,
-    short: exampleShortLines(built.data.feasibility.collectionGaps, [], null),
-    topdeck: false,
-  };
-}
+/** Without its price: only the cards outside the example show one, and a price left in the file would go stale unseen. */
+const unpriced = (card: CardSummary): CardSummary => ({ ...card, price: null });
