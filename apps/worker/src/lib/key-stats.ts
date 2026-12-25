@@ -840,6 +840,8 @@ export async function mergeKeyStats(
     union
     select k.id from public.commander_keys k join stg_emptied e on e.commander_1 = k.commander_1 and e.commander_2 = coalesce(k.commander_2, 0)
   `;
+  // Without its size the planner guesses thousands of commanders, and reads all of commander_card_stats for a few.
+  await db`analyze stg_scope`;
 
   await db`
     delete from public.commander_stats cs

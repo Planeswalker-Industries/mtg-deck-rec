@@ -139,9 +139,10 @@ as $$
     join public.commander_card_lists l on l.commander_key_id = k.id
     cross join lateral unnest(l.card_ids, l.decks_with, l.eligible_decks) as s(card_id, decks_with, eligible_decks)
     join public.cards c on c.id = s.card_id
-    join public.card_global_stats g on g.card_id = s.card_id
+    -- A card has no baseline until the night after its first deck: its rate is 0 until then, as the worker reads it.
+    left join public.card_global_stats g on g.card_id = s.card_id
     cross join lateral (
-      select ((s.decks_with + x.alpha * g.rate) / (coalesce(s.eligible_decks, k.deck_count) + x.alpha) - g.rate)::real as synergy
+      select ((s.decks_with + x.alpha * coalesce(g.rate, 0)) / (coalesce(s.eligible_decks, k.deck_count) + x.alpha) - coalesce(g.rate, 0))::real as synergy
     ) y
     left join owned o on o.card_id = s.card_id
     where s.card_id <> k.commander_1 and s.card_id is distinct from k.commander_2

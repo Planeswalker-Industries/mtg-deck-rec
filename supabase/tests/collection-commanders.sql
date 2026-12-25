@@ -99,6 +99,12 @@ select chk('no more commanders than the limit are detailed',
   (select count(*) from jsonb_object_keys(public.serving_commander_matches((select array_agg(id) from (select id from public.commander_keys limit 200) x), :'ids'::integer[])))
     <= (select (value ->> 'matchCommanders')::int from public.app_config where key = 'serving_limits'));
 
+-- A new card, before its first nightly baseline.
+select (d -> 'popular' -> 0 ->> 0)::int as new_card from one \gset
+delete from public.card_global_stats where card_id = :new_card;
+select chk('a card with no baseline yet is still named', (public.serving_commander_matches(array[:single_key], :'ids'::integer[])
+  -> (:single_key)::text -> 'popular' -> 0 ->> 0)::int = :new_card);
+
 select name, case when ok then 'PASS' else 'FAIL' end as result, detail from t order by ctid;
 select count(*) filter (where not ok) as failures, count(*) as total from t;
 
