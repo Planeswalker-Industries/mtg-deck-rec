@@ -5,6 +5,7 @@ import type { Route } from "next";
 import { cn } from "cn";
 import type { CardSummary } from "@mtg/core/contract";
 import { ZoomableCard } from "@/components/cards/card-zoom";
+import { RulesText } from "@/components/cards/rules-text";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { CardBack } from "@/components/deck/card-back";
 import { ColorIdentity } from "@/components/deck/color-identity";
@@ -16,8 +17,8 @@ import type { Seat } from "@/lib/game-night";
 const SEAT_STAGGER_MS = 180;
 /** Four across a desktop's page, two across a phone. */
 const SEAT_SIZES = "(min-width: 1024px) 240px, 45vw";
-/** Seats in reading order: two by two on a phone, so the whole table is on screen, and a row from `lg`. */
-const SEAT_GRID = "grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-6";
+/** Seats in reading order: two by two on a phone, so the whole table is on screen, and a centered row from `lg`. */
+const SEAT_GRID = "grid grid-cols-2 gap-3 lg:flex lg:justify-center lg:gap-6";
 const SEAT_WIDTH = "mx-auto w-full max-w-60";
 
 /** A seat's commander; a pair lies as two cards, the second showing behind the first. */
@@ -96,8 +97,14 @@ export function SeatDetails({ seat, children }: { seat: Seat; children?: ReactNo
         </h2>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
           <ColorIdentity identity={commandersIdentity(seat.commanders)} />
-          {seat.bracket !== null && <span>Bracket {seat.bracket}</span>}
+          {seat.bracket !== null && <span>{seat.bracket}</span>}
         </p>
+        {seat.rules?.map(({ name, text }) => (
+          <p key={name} className="max-w-prose whitespace-pre-line">
+            {seat.commanders.length > 1 && <span className="font-semibold">{name}: </span>}
+            <RulesText text={text} />
+          </p>
+        ))}
         {children}
       </div>
       {seat.keyCards.length > 0 && (

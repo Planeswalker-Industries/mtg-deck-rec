@@ -1,5 +1,7 @@
-import type { CardId, CardSummary } from "@mtg/core/contract";
+import type { CardId, CardRules, CardSummary } from "@mtg/core/contract";
 import type { Seat } from "@/lib/game-night";
+import { displayName } from "@/lib/cards";
+import { fetchCardRules } from "./card-rules";
 import { loadDeckPage, type DeckPageData } from "./deck-page";
 import { logError } from "./error-log";
 import type { PublicClient } from "./supabase";
@@ -11,6 +13,8 @@ const KEY_CARDS = 5;
 export interface SavedSeat extends Seat {
   code: string;
   deckPath: string;
+  /** Only the host can see a deck of theirs that isn't: it is left out of the link they send. */
+  isPublic: boolean;
   artists: Record<number, string | null>;
 }
 
@@ -53,17 +57,37 @@ async function keyCards(db: PublicClient, deck: DeckPageData): Promise<CardSumma
   return [...new Set([...found, ...fallback()])].slice(0, KEY_CARDS);
 }
 
+/** A card's rules text, both faces of a double-faced one. */
+const rulesOf = ({ oracleText, faces }: CardRules): string =>
+  oracleText || (faces ?? []).flatMap((face) => face.oracleText || []).join("\n");
+
 /** The decks of a table's address the viewer may see, in its order; null when there are none. */
 export async function loadTable(db: PublicClient, codes: readonly string[], viewerId: string | null): Promise<SavedTable | null> {
   const decks = (await Promise.all(codes.map((code) => loadDeckPage(db, code, viewerId)))).filter((deck) => deck !== null);
   if (decks.length === 0) return null;
+  // The table opens without rules text, as it does without key cards, rather than not at all.
+  const rules = await fetchCardRules(
+    db,
+    decks.flatMap((deck) => deck.commanders.map((card) => card.id)),
+  ).then(
+    (cards) => new Map(cards.map((card) => [card.cardId, rulesOf(card)])),
+    (error: unknown) => {
+      logError({ area: "gameNight.rules", error, level: "warning" });
+      return new Map<CardId, string>();
+    },
+  );
   const seats = await Promise.all(
     decks.map(async (deck): Promise<SavedSeat> => ({
       key: deck.code,
       code: deck.code,
       name: deck.name,
       commanders: deck.commanders,
-      bracket: deck.bracket,
+      bracket: deck.bracket === null ? null : `Built for bracket ${deck.bracket}`,
+      isPublic: deck.isPublic,
+      rules: deck.commanders.flatMap((card) => {
+        const text = rules.get(card.id);
+        return text ? [{ name: displayName(card), text }] : [];
+      }),
       deckPath: `/decks/${deck.commanderSlug}/${deck.code}`,
       artists: deck.artists,
       // The table opens without its key cards rather than not at all.

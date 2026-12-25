@@ -17,7 +17,8 @@ Product / Growth · 2026-12-25 · A host deals a whole table from one collection
 
 - [ ] The migration `20261225000100_game_night_steps.sql` is on hosted before or with the code; until then its four steps aren't counted
 - [ ] A way in from the home page, once #424 is merged
-- [ ] **Removal test, set before launch; don't change it after seeing results:** at 50 saved tables (`game_night_saved`), under 15% as many guest picks (`seat_picked`) takes it off Discover. The counts are sessions, not tables, so a result between 10% and 20% needs a per-table count before deciding
+- [ ] **Removal test, set before launch; don't change it after seeing results:** at 50 saved tables (`game_night_saved`), under 15% as many guest picks (`seat_picked`) takes it off Discover. A pick counts once it is sent or copied. The counts are sessions, not tables, and a host who opens their own link signed out counts as a guest, so treat it as a direction: between 10% and 20% needs a per-table count before deciding
+- [ ] Before the release: time a deal against hosted (8 builds, at most 20), and try the share button on a real phone
 - [ ] An example table for visitors with no collection
 
 ### T162: Shorter tutorials, kept with the account

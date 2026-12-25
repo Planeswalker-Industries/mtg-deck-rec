@@ -225,7 +225,7 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
             <h2 id="game-night-heading" className={SECTION_TITLE}>
               Game Night
             </h2>
-            <p>Deal a full deck to everyone at the table. No card is in two decks.</p>
+            <p>A full deck for everyone at the table, all from the cards you own.</p>
           </div>
           <Link href={GAME_NIGHT_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
             Deal a table

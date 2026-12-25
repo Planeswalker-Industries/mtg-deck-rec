@@ -1,7 +1,8 @@
 import type { ColorIdentity } from '../contract';
 
 /**
- * Game Night: several complete decks from one collection, no copy of a card in two of them.
+ * Game Night: several complete decks from one collection, no copy of a card in two of them. A card owned twice may be in
+ * two decks.
  *
  * Built one after another, the first deck takes the best of what they share and the last is left short. So the table is
  * dealt in two passes: every seat first builds from the whole collection, the copies that more seats want than the
@@ -154,7 +155,7 @@ export async function dealTable<T extends SeatCandidate, B>(
 export interface FullTable<T, B> {
   seats: T[];
   dealt: DealtSeat<B>[];
-  /** Cards the deck of the first seat left out was short of; null when every seat asked for was filled. */
+  /** Cards one more deck would be short of (the last to leave the table); null when every seat asked for was filled. */
   shortBy: number | null;
 }
 

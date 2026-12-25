@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
-import { CircleCheck } from "lucide-react";
+import { CircleCheck, Share2 } from "lucide-react";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
@@ -18,6 +18,8 @@ import { SeatDetails, SeatPicker } from "./seat-picker";
 export interface TableSeat extends Seat {
   code: string;
   deckPath: string;
+  /** False only for the host, who still sees a deck they have made private. */
+  isPublic: boolean;
 }
 
 type Sent = "shared" | "copied" | "failed";
@@ -55,18 +57,22 @@ export function GuestTable({ seats, isHost, missing }: { seats: readonly TableSe
     if (!isHost) countStep("game_night_opened");
   }, [isHost]);
 
+  const open = seats.filter((seat) => seat.isPublic);
+  const hidden = seats.filter((seat) => !seat.isPublic);
   const shown = seats.find((seat) => seat.key === picked) ?? null;
   const voice = isHost ? "host" : "guest";
   const url = (path: string) => `${window.location.origin}${path}`;
 
   async function shareTable() {
-    const how = await send("Pick your deck for game night:", url(tableHref(seats.map((seat) => seat.code))));
+    const how = await send("Pick your deck for game night:", url(tableHref(open.map((seat) => seat.code))));
     if (how) setSent({ key: null, how });
   }
   async function claim(seat: TableSeat) {
-    countStep("seat_picked");
     const how = await send(`I'm playing ${seat.name}.`, url(seat.deckPath));
-    if (how) setSent({ key: seat.key, how });
+    if (!how) return;
+    // Counted once the group has been told, or could be: a share sheet closed again is no pick.
+    if (how !== "failed") countStep("seat_picked");
+    setSent({ key: seat.key, how });
   }
   const result = sent && (isHost ? sent.key === null : sent.key === shown?.key) ? sent.how : null;
   const status = result && (
@@ -89,13 +95,19 @@ export function GuestTable({ seats, isHost, missing }: { seats: readonly TableSe
           <h1 id="table-heading" className={PAGE_TITLE}>
             {isHost ? "Your table is set" : "Pick your deck for game night"}
           </h1>
-          {isHost && (
+          {isHost && open.length > 0 && (
             <button type="button" onClick={() => void shareTable()} className={cn(SEAL_BUTTON, "max-sm:w-full")}>
               Send the link to your friends
             </button>
           )}
         </div>
         {isHost && status}
+        {hidden.length > 0 && (
+          <p>
+            Your friends won&apos;t see {hidden.map((seat) => seat.name).join(", ")}:{" "}
+            {hidden.length === 1 ? "that deck is" : "those decks are"} private.
+          </p>
+        )}
         {missing > 0 && (
           <p className="text-sm text-muted-foreground">{missing === 1 ? "One deck is" : `${missing} decks are`} no longer shared.</p>
         )}
@@ -115,6 +127,7 @@ export function GuestTable({ seats, isHost, missing }: { seats: readonly TableSe
               <div className="flex flex-wrap items-center gap-3 max-sm:w-full">
                 {!isHost && (
                   <button type="button" onClick={() => void claim(shown)} className={cn(SEAL_BUTTON, "max-sm:w-full")}>
+                    <Share2 aria-hidden className="mr-2 inline size-4 shrink-0" />
                     I&apos;m playing {commanderShortName(shown.commanders) || "this"}
                   </button>
                 )}

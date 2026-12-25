@@ -22,6 +22,8 @@ export interface TableDeck {
   name: string;
   deck: DeckInput;
   bracket: Bracket;
+  /** Set once it is saved, so a table finished after sign-in doesn't save it again. */
+  code?: string;
 }
 
 /** A dealt deck's save: public, for its link to open, and every card the app's, so none counts toward play rates. */
@@ -66,8 +68,10 @@ export interface Seat {
   key: string;
   name: string;
   commanders: CardSummary[];
-  /** The bracket the deck is estimated at while it is dealt, and the one it was saved at after. */
-  bracket: Bracket | null;
+  /** What the deck's bracket line says: its estimate while it is dealt, the bracket it was built for once saved. */
+  bracket: string | null;
   /** The cards that make the deck what it is, best first. */
   keyCards: CardSummary[];
+  /** The commanders' rules text, for the guests' page: a card two across a phone is too small to read. */
+  rules?: { name: string; text: string }[];
 }

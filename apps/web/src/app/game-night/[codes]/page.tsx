@@ -50,7 +50,7 @@ async function SavedTablePage({ params }: Pick<PageProps<"/game-night/[codes]">,
       <GuestTable
         isHost={table.isHost}
         missing={table.missing}
-        seats={table.seats.map(({ key, code, name, commanders, bracket, keyCards, deckPath }) => ({
+        seats={table.seats.map(({ key, code, name, commanders, bracket, keyCards, deckPath, isPublic, rules }) => ({
           key,
           code,
           name,
@@ -58,6 +58,8 @@ async function SavedTablePage({ params }: Pick<PageProps<"/game-night/[codes]">,
           bracket,
           keyCards,
           deckPath,
+          isPublic,
+          ...(rules ? { rules } : {}),
         }))}
       />
       <Sheet as="p" padding="note" className="text-sm text-muted-foreground">

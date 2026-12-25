@@ -5,7 +5,7 @@ import { shareMetadata } from "@/lib/share-metadata";
 
 const TITLE = "Game Night: Commander decks for the whole table";
 const DESCRIPTION =
-  "Deal two to four full Commander (EDH) decks from your own Magic: The Gathering collection, with no card in two decks, and let your friends pick.";
+  "Deal two to four full Commander (EDH) decks from your own Magic: The Gathering collection, all built at the same time, and let your friends pick.";
 
 export const metadata: Metadata = {
   title: TITLE,

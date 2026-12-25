@@ -1,11 +1,13 @@
 import { expect, test, type Page } from "./fixtures";
+import { clearInbox, latestSignInCode, mailpit } from "./mailpit";
 
 /** Matching an import's cards, then reading them against every commander, on a cold server. */
 const READ_WAIT_MS = 30_000;
 /** Eight builds or more, on a cold server. */
 const DEAL_WAIT_MS = 90_000;
 const TABLE_TEST_MS = 180_000;
-const PRECON_SETS_CARDS = process.env.E2E_COLLECTION_FILE;
+/** A collection export with 500 or more different cards; the seeded one isn't in the repo. */
+const COLLECTION_FILE = process.env.E2E_COLLECTION_FILE;
 
 async function importCollection(page: Page, text: string) {
   await page.getByLabel("Collection import", { exact: true }).fill(text);
@@ -33,13 +35,13 @@ test("a table address that could never be one is a real 404", async ({ request }
     expect((await request.get(path)).status(), path).toBe(404);
 });
 
-test("a signed-out host deals a table and is asked to sign in only to save it", async ({ page }) => {
-  test.skip(!process.env.E2E_LOCAL_DATA || !PRECON_SETS_CARDS, "needs the real catalog and a collection file (E2E_COLLECTION_FILE)");
+test("a signed-out host deals a table, signs in with the emailed code to save it, and gets the link", async ({ page, request }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA || !COLLECTION_FILE, "needs the real catalog and a collection file (E2E_COLLECTION_FILE)");
   await page.goto("/collection/import?next=%2Fgame-night");
   await page
     .locator('input[type="file"]')
     .first()
-    .setInputFiles(PRECON_SETS_CARDS ?? "");
+    .setInputFiles(COLLECTION_FILE ?? "");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await page.getByRole("link", { name: "Back to Game Night" }).click({ timeout: DEAL_WAIT_MS });
 
@@ -57,4 +59,31 @@ test("a signed-out host deals a table and is asked to sign in only to save it", 
 
   await page.getByRole("button", { name: /^Save \d public decks and get the link$/ }).click();
   await expect(page).toHaveURL(/\/sign-in\?next=%2Fgame-night%3Fresume%3Dsave$/, { timeout: READ_WAIT_MS });
+  if (!mailpit) return;
+
+  // The code brings the player back to the same page, still mounted, which has to notice it is to finish the save.
+  const email = `e2e-table-${Date.now()}@example.com`;
+  await clearInbox(request, email);
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await page.getByLabel("Code").fill(await latestSignInCode(request, email));
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Your table is set" })).toBeVisible({ timeout: DEAL_WAIT_MS });
+  const codes = new URL(page.url()).pathname.split("/").at(-1)?.split("-") ?? [];
+  expect(codes).toHaveLength(second.length);
+
+  // Back is a page to use again, not one still saving.
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Deal the decks" })).toBeEnabled({ timeout: DEAL_WAIT_MS });
+  await page.goForward();
+
+  // A guest without an account sees the same decks and can say which is theirs.
+  await page.context().clearCookies();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.goto(`/game-night/${codes.join("-")}`);
+  await expect(page.getByRole("heading", { level: 1, name: "Pick your deck for game night" })).toBeVisible();
+  await table.getByRole("button").nth(1).click();
+  await page.getByRole("button", { name: /^I'm playing / }).click();
+  await expect(page.getByRole("status").getByText("Copied. Paste it in your group chat.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`^I'm playing .+/decks/[^/]+/${codes[1]}$`));
 });

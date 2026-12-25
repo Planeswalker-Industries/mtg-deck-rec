@@ -34,7 +34,16 @@ export type TableState =
   | { status: "idle" }
   | { status: "dealing" }
   /** `shortBy`: the cards a deck left off the table was short of, when fewer came out than were asked for. */
-  | { status: "ready"; decks: DealtDeck[]; asked: number; shortBy: number | null }
+  | {
+      status: "ready";
+      decks: DealtDeck[];
+      asked: number;
+      shortBy: number | null;
+      /** The commanders with a free copy, any of which could take a seat. */
+      options: Candidate[];
+      /** Why the deal after this one failed; its table stays. */
+      message?: string;
+    }
   | { status: "error"; message: string };
 
 class BuildFailed extends Error {
@@ -82,13 +91,14 @@ export function useGameNight(source: CollectionSource, matches: readonly Command
 
   async function run(seats: number, bracket: Bracket, pick: (open: Candidate[]) => Candidate[]) {
     const id = ++latest.current;
+    const before = state.status === "ready" && state.decks.length > 0 ? state : null;
     setState({ status: "dealing" });
     try {
       if (free.current?.source !== source) free.current = { source, copies: await loadFree(source) };
       const { copies } = free.current;
       if (id !== latest.current) return;
-      const table = pick(candidates.filter((c) => c.commanders.every((card) => (copies.get(card) ?? 0) > 0)));
-      for (const seat of table) seen.current.add(seat.slug);
+      const options = candidates.filter((c) => c.commanders.every((card) => (copies.get(card) ?? 0) > 0));
+      const table = pick(options);
       const {
         seats: seated,
         dealt,
@@ -131,7 +141,7 @@ export function useGameNight(source: CollectionSource, matches: readonly Command
             key: candidate.slug,
             name,
             commanders,
-            bracket: result.estimatedBracket,
+            bracket: `Estimated bracket ${result.estimatedBracket}`,
             keyCards: keyCards(candidate, result),
             save: { name, deck, bracket },
             candidate,
@@ -139,12 +149,15 @@ export function useGameNight(source: CollectionSource, matches: readonly Command
           },
         ];
       });
+      for (const seat of table) seen.current.add(seat.slug);
       if (decks.length > 0) countStep("game_night_dealt");
-      setState({ status: "ready", decks, asked: seats, shortBy });
+      setState({ status: "ready", decks, asked: seats, shortBy, options });
     } catch (error) {
       // The server files a failed build itself; anything else is this page's own.
       if (!(error instanceof BuildFailed)) reportClientError("gameNight.deal", error, { context: { seats } });
-      if (id === latest.current) setState({ status: "error", message: error instanceof BuildFailed ? error.message : DEAL_FAILED });
+      if (id !== latest.current) return;
+      const message = error instanceof BuildFailed ? error.message : DEAL_FAILED;
+      setState(before ? { ...before, message } : { status: "error", message });
     }
   }
 
@@ -163,5 +176,5 @@ export function useGameNight(source: CollectionSource, matches: readonly Command
       return decks.map((deck) => (deck.key === key && next ? next : deck.candidate));
     });
 
-  return { state, deal, replace, candidates };
+  return { state, deal, replace };
 }

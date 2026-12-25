@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import Link from "next/link";
@@ -35,10 +35,10 @@ import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
 import { SeatDetails, SeatPicker, SeatsWaiting } from "./seat-picker";
-import { useGameNight, type DealtDeck } from "./use-game-night";
+import { useGameNight, type Candidate, type DealtDeck } from "./use-game-night";
 
 const HEADING = "Game Night";
-const PROMISE = "A full Commander deck for everyone at the table, dealt from your collection. No card is in two decks.";
+const PROMISE = "A full Commander deck for everyone at the table, dealt from the cards you own. Every deck can be built at once.";
 const IMPORT_HREF = `/collection/import?next=${encodeURIComponent(GAME_NIGHT_HREF)}` as Route;
 const MOST_SEATS: TableSeats = 4;
 const FEWEST_SEATS = TABLE_SEATS[0];
@@ -46,57 +46,72 @@ const SEAT_OPTIONS = TABLE_SEATS.map((value) => ({ value, label: String(value) }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** Saves a table's decks one by one; a second try skips those already saved. Null while something is still unsaved. */
+/**
+ * Saves a table's decks one by one; a second try, or the return from sign-in, skips those already saved. A page left by
+ * the router is hidden, not unmounted, and its effects are cleaned up then: that is when a save that is over lets go of
+ * the page, so Back finds it usable and nothing flashes before the next page shows.
+ */
 function useSaveTable() {
   const router = useRouter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const codes = useRef(new Map<TableDeck, string>());
+  const codeOf = (deck: TableDeck) => codes.current.get(deck) ?? deck.code;
+  useEffect(() => () => setSaving(false), []);
+
+  const signIn = (decks: readonly TableDeck[]) =>
+    router.push(
+      signInToSaveTable(
+        decks.map((deck) => {
+          const code = codeOf(deck);
+          return code ? { ...deck, code } : deck;
+        }),
+      ),
+    );
 
   async function save(decks: readonly TableDeck[], signedIn = true) {
     // Asked before the first save: the database refuses a signed-out one without saying why.
-    if (!signedIn) {
-      router.push(signInToSaveTable(decks));
-      return;
-    }
+    if (!signedIn) return signIn(decks);
     setSaving(true);
     setError(null);
-    for (const deck of decks) {
-      if (codes.current.has(deck)) continue;
+    for (const [at, deck] of decks.entries()) {
+      if (codeOf(deck)) continue;
       const result = await getApis().actions.saveDeck(tableDeckSave(deck));
       if (result.ok) codes.current.set(deck, result.data.code);
-      else if (result.error.code === "UNAUTHENTICATED") {
-        router.push(signInToSaveTable(decks));
-        return;
-      } else {
-        setError(result.error.message);
+      else if (result.error.code === "UNAUTHENTICATED") return signIn(decks);
+      else {
+        // Those saved are in My decks already, whatever the player does next.
+        setError(at > 0 ? `${at} of ${decks.length} decks saved. ${result.error.message}` : result.error.message);
         setSaving(false);
         return;
       }
     }
     countStep("game_night_saved");
-    router.push(tableHref(decks.flatMap((deck) => codes.current.get(deck) ?? [])));
+    router.push(tableHref(decks.flatMap((deck) => codeOf(deck) ?? [])));
   }
   return { save, saving, error };
 }
 
-/** Finishes the save a signed-out host asked for, once they come back signed in (`?resume=save`). */
+/**
+ * Finishes the save a signed-out host asked for, once they come back signed in (`?resume=save`). Looked for each time the
+ * page is shown, not once: signing in with the emailed code comes back to this same page, still mounted.
+ */
 function useResumedTable(save: (decks: readonly TableDeck[]) => Promise<void>) {
   const [pending, setPending] = useState<TableDeck[] | null>(null);
-  const started = useRef(false);
+  const resume = useEffectEvent((table: TableDeck[]) => {
+    setPending(table);
+    void save(table);
+  });
   useEffect(() => {
-    if (started.current) return;
-    started.current = true;
     const params = new URLSearchParams(window.location.search);
-    if (params.get(RESUME_TABLE_PARAM) !== RESUME_TABLE_VALUE) return;
-    window.history.replaceState(null, "", GAME_NIGHT_HREF);
-    const table = takePendingTable();
-    if (!table) return;
-    void Promise.resolve().then(() => {
-      setPending(table);
-      return save(table);
-    });
-  }, [save]);
+    if (params.get(RESUME_TABLE_PARAM) === RESUME_TABLE_VALUE) {
+      window.history.replaceState(null, "", GAME_NIGHT_HREF);
+      // Cleared as it is read, so an effect that runs twice saves once.
+      const table = takePendingTable();
+      if (table) void Promise.resolve().then(() => resume(table));
+    }
+    return () => setPending(null);
+  }, []);
   return pending;
 }
 
@@ -165,11 +180,16 @@ function Table({
   table: ReturnType<typeof useSaveTable>;
 }) {
   const id = useId();
-  const { state, deal, replace, candidates } = useGameNight(source, matches);
+  const { state, deal, replace } = useGameNight(source, matches);
   const [seats, setSeats] = useState<TableSeats>(MOST_SEATS);
   const [bracket, setBracket] = useState<Bracket>(GAME_NIGHT_BRACKET);
   const [picked, setPicked] = useState<string | null>(null);
   const dealing = state.status === "dealing";
+  // Changing a commander takes its own control off the page while the table is dealt again: focus comes back to the table.
+  const tableRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (state.status === "ready" && document.activeElement === document.body) tableRef.current?.focus({ preventScroll: true });
+  }, [state]);
   const decks = state.status === "ready" ? state.decks : [];
   const shown = decks.find((deck) => deck.key === picked) ?? decks[0];
   const dealt = decks.length > 0;
@@ -214,7 +234,7 @@ function Table({
             {dealt ? "Deal again" : "Deal the decks"}
           </button>
         </div>
-        {state.status === "error" && <ErrorText>{state.message}</ErrorText>}
+        {(state.status === "error" || state.status === "ready") && state.message && <ErrorText>{state.message}</ErrorText>}
       </Sheet>
       {(dealing || state.status === "idle") && (
         <Sheet padding="wide" className="flex flex-col gap-4">
@@ -235,43 +255,45 @@ function Table({
       )}
       {state.status === "ready" && shown && (
         <>
-          <Sheet padding="wide" className="flex flex-col gap-4">
-            {decks.length < state.asked && (
-              <p role="status">
-                Your collection fills {plural(decks.length, "deck")}
-                {state.shortBy ? `. Another would be ${plural(state.shortBy, "card")} short` : ""}.
-              </p>
-            )}
-            <SeatPicker label="Decks at the table" seats={decks} picked={shown.key} onPick={setPicked} />
-            <div className="flex flex-col gap-2 sm:items-center">
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() =>
-                  void table.save(
-                    decks.map((deck) => deck.save),
-                    source.kind === "account" || (source.kind === "browser" && source.signedIn),
-                  )
-                }
-                className={cn(SEAL_BUTTON, "max-sm:w-full disabled:opacity-50 disabled:shadow-none")}
-              >
-                {table.saving ? "Saving…" : `Save ${plural(decks.length, "public deck")} and get the link`}
-              </button>
-              {table.error && <ErrorText>{table.error}</ErrorText>}
-              <BasicsNote decks={decks} />
+          <Sheet padding="wide">
+            <div ref={tableRef} tabIndex={-1} role="group" aria-label="The table" className="flex flex-col gap-4 focus:outline-none">
+              {decks.length < state.asked && (
+                <p role="status">
+                  Your collection fills {plural(decks.length, "deck")}
+                  {state.shortBy ? `. Another would be ${plural(state.shortBy, "card")} short` : ""}.
+                </p>
+              )}
+              <SeatPicker label="Decks at the table" seats={decks} picked={shown.key} onPick={setPicked} />
+              <div className="flex flex-col gap-2 sm:items-center">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void table.save(
+                      decks.map((deck) => deck.save),
+                      source.kind === "account" || (source.kind === "browser" && source.signedIn),
+                    )
+                  }
+                  className={cn(SEAL_BUTTON, "max-sm:w-full disabled:opacity-50 disabled:shadow-none")}
+                >
+                  {table.saving ? "Saving…" : `Save ${plural(decks.length, "public deck")} and get the link`}
+                </button>
+                {table.error && <ErrorText>{table.error}</ErrorText>}
+                <BasicsNote decks={decks} />
+              </div>
+              <SeatDetails seat={shown}>
+                <ChangeCommander
+                  decks={decks}
+                  seat={shown}
+                  options={state.options}
+                  disabled={busy}
+                  onChange={(slug) => {
+                    setPicked(slug);
+                    void replace(decks, shown.key, slug, bracket);
+                  }}
+                />
+              </SeatDetails>
             </div>
-            <SeatDetails seat={shown}>
-              <ChangeCommander
-                decks={decks}
-                seat={shown}
-                options={candidates}
-                disabled={busy}
-                onChange={(slug) => {
-                  setPicked(slug);
-                  void replace(decks, shown.key, slug, bracket);
-                }}
-              />
-            </SeatDetails>
           </Sheet>
           <ExampleDeck
             key={shown.key}
@@ -306,7 +328,7 @@ function ChangeCommander({
 }: {
   decks: readonly DealtDeck[];
   seat: DealtDeck;
-  options: ReturnType<typeof useGameNight>["candidates"];
+  options: readonly Candidate[];
   disabled: boolean;
   onChange: (slug: string) => void;
 }) {

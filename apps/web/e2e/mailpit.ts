@@ -21,26 +21,36 @@ function supabaseEnv(): { url: string; key: string } {
   }
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) throw new Error("Signing in needs NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (apps/web/.env.local).");
-  if (!url.includes("127.0.0.1") && !url.includes("localhost")) throw new Error(`Refusing to sign in against ${url}: not a local database.`);
+  if (!url || !key)
+    throw new Error("Signing in needs NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (apps/web/.env.local).");
+  if (!url.includes("127.0.0.1") && !url.includes("localhost"))
+    throw new Error(`Refusing to sign in against ${url}: not a local database.`);
   return { url, key };
 }
 
-/** The token hash in the link of the newest sign-in email sent to `email`. */
-export async function latestSignInTokenHash(request: APIRequestContext, email: string): Promise<string> {
+/** What `pattern` captures in the newest sign-in email sent to `email`. */
+async function fromLatestEmail(request: APIRequestContext, email: string, pattern: RegExp): Promise<string> {
   for (let attempt = 0; attempt < MAIL_TRIES; attempt++) {
     const search = await request.get(`${mailpit}/api/v1/search?query=${encodeURIComponent(`to:${email}`)}&limit=1`);
     const id = (await search.json()).messages?.[0]?.ID as string | undefined;
     if (id) {
       const message = await (await request.get(`${mailpit}/api/v1/message/${id}`)).json();
-      // The app's form signs in with PKCE, whose hashes start "pkce_"; a direct /otp call's are plain hex.
-      const hash = String(message.HTML ?? message.Text ?? "").match(/token_hash=([\w-]+)/)?.[1];
-      if (hash) return hash;
+      const found = String(message.HTML ?? message.Text ?? "").match(pattern)?.[1];
+      if (found) return found;
     }
     await new Promise((resolve) => setTimeout(resolve, MAIL_WAIT_MS));
   }
   throw new Error(`No sign-in email arrived for ${email}`);
 }
+
+/**
+ * The token hash in the link of the newest sign-in email sent to `email`. The app's form signs in with PKCE, whose hashes
+ * start "pkce_"; a direct /otp call's are plain hex.
+ */
+export const latestSignInTokenHash = (request: APIRequestContext, email: string) => fromLatestEmail(request, email, /token_hash=([\w-]+)/);
+
+/** The 6-digit code in the newest sign-in email sent to `email`: digits alone between tags or spaces, never a color. */
+export const latestSignInCode = (request: APIRequestContext, email: string) => fromLatestEmail(request, email, /[>\s](\d{6})[<\s]/);
 
 /**
  * Throws away everything Mailpit is holding for `email`.
