@@ -37,11 +37,11 @@ import { useDiscover, type DiscoverState } from "./use-discover";
 /** Results before "Show more": three rows of two on a desktop, and a phone's first few screens. */
 const FIRST_MATCHES = 6;
 
-const HEADING = "What can you build?";
+const HEADING = "Build Discovery Queue";
 const SIGN_IN_HREF = `/sign-in?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 
 /** Why the order isn't the count of cards owned: opened from the heading over the matches. */
-const HOW_RANKED = "Ranked by how many of the cards their decks favor you own, measured against chance.";
+const HOW_RANKED = "Commanders ranked by the cards in your collection typically found among their decks.";
 
 /**
  * Discover: the commanders the visitor's collection suits. Until there are results, the page's opening sheet says what

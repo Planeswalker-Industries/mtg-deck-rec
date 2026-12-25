@@ -46,7 +46,7 @@ export const metadata: Metadata = {
 
 const MOCKS = process.env.NEXT_PUBLIC_USE_MOCKS === "1";
 /** Why the order isn't the count of cards in the example: opened from the heading over the other matches. */
-const HOW_RANKED = "Ranked by how many of the cards their decks favor are in the example, measured against chance.";
+const HOW_RANKED = "Commanders ranked by the cards in this collection typically found among their decks.";
 const FAILED = "The example can't be shown right now. Try again later, or import your own collection.";
 
 /** The seal once the example has been seen, at its foot; its quiet partner over it (`quiet`). */

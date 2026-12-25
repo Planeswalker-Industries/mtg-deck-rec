@@ -55,6 +55,13 @@ export function storeTotals(
 }
 
 /**
+ * A store's total, or null when there is none to say: its prices aren't known yet, or it has none of the cart's cards
+ * (a single card it doesn't stock would otherwise read "$0.00").
+ */
+export const knownTotal = (total: StoreTotal | undefined): number | null =>
+  total?.priced && !(total.totalUsd === 0 && total.missing > 0) ? total.totalUsd : null;
+
+/**
  * The store Buy opens on. The visitor's own pick wins while that store is on. Without one, the lowest total among the
  * stores that have every copy in the cart (ties go to the earlier store); when none has them all, TCGplayer.
  */

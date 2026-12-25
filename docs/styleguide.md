@@ -525,10 +525,13 @@ around it uses the shared language.
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
-  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
-  (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
-  (`budgetTotalUsd`; `PriceTag` without `cardId`). Where such a total stands over a Buy, it says what it is ("$2.25 of
-  $10, TCGplayer estimate for 2 cards"), since Buy carries the store's own total. No "~" before a price (it reads as a minus in DM
+  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer.
+- **One total per cart.** A total shown with a Buy is the one Buy shows, at the store Buy opens on, and so are the lines'
+  prices (`useListOffer`; `PriceTag` with `store`): never one store's total over another store's Buy. Anything weighed
+  against a budget (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's
+  estimates (`budgetTotalUsd`; `PriceTag` without `cardId`) and says so ("$2.25 of $10, TCGplayer estimate"); the Buy
+  beside it names its store with no total (`showTotal={false}`), and Finish leaves it out. Only Buy's store list compares
+  stores. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

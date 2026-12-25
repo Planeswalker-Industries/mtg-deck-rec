@@ -44,7 +44,7 @@ test("a new visitor goes from home through an import and a match to a built deck
     .getByRole("link", { name: /^Find My Decks/ })
     .first()
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: "What can you build?" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Build Discovery Queue" })).toBeVisible();
   await page.getByRole("link", { name: "Import your collection" }).click();
   await importCollection(page, COLLECTION);
 
@@ -55,9 +55,9 @@ test("a new visitor goes from home through an import and a match to a built deck
 
   const match = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Chulane, Teller of Tales", exact: true }) });
   await expect(match).toBeVisible({ timeout: READ_WAIT_MS });
-  await expect(match.getByText(/^\d+ of \d+ typical nonland cards owned$/)).toBeVisible();
+  await expect(match.getByText(/^\d+% collection match$/)).toBeVisible();
 
-  await match.getByRole("link", { name: "Build a Chulane deck" }).click();
+  await match.getByRole("link", { name: "Build Now: Chulane" }).click();
   await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on$/);
   // The linked commander is looked up in the database, which holds no cards in CI: there the picker opens empty.
   if (!process.env.E2E_LOCAL_DATA) return;
