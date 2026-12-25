@@ -1007,9 +1007,11 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
 
   // One Buy split by a seam: the cart's link and the chevron that opens the stores.
   await expect(ready.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
-  // Until a pick, every line's price is TCGplayer's estimate.
+  // The total over Buy is Buy's own, whichever store it opened on (no pick: the lowest total).
   const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
-  await expect(line).toContainText("estimated price");
+  const sameTotal = async (buying: Locator) =>
+    expect(async () => expect(firstUsd(await finishTotal(page).innerText())).toBe(firstUsd(await buying.innerText()))).toPass();
+  await sameTotal(ready.getByRole("link", { name: BUY_ON_A_STORE }));
 
   await chevron.click();
   const stores = page.getByRole("menuitemradio");
@@ -1023,6 +1025,7 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   const buy = ready.getByRole("link", { name: /^Buy on Card Kingdom/ });
   await expect(buy).toHaveAttribute("href", /^https:\/\/www\.cardkingdom\.com\/builder\?partner=[\w-]+&/);
   await expect(line).toContainText("Card Kingdom price");
+  await sameTotal(buy);
 
   // The browser remembers the pick: after a reload, the next Buy opens on Card Kingdom.
   expect(await page.evaluate(() => localStorage.getItem("mtg-deck-rec:pref-store"))).toBe("cardkingdom");
@@ -1061,6 +1064,8 @@ async function cartTotals(page: Page): Promise<{ heading: number; bar: number; b
 }
 
 test("Finish's totals follow the shopping list", async ({ page }) => {
+  // A picked store, so removing a line can't move Buy to another one with the lowest total.
+  await page.addInitScript(() => localStorage.setItem("mtg-deck-rec:pref-store", "cardkingdom"));
   const list = await finishAt100(page);
   const before = await cartTotals(page);
   expect(before.bar).toBe(before.heading);

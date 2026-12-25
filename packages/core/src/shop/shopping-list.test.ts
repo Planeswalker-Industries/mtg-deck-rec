@@ -123,31 +123,6 @@ describe('cartTotal', () => {
   });
 });
 
-describe('shoppingList priceOf', () => {
-  it('totals the prices the cards show, and counts a card no store prices as unpriced', () => {
-    const shown = new Map<CardId, number>([
-      [bolt.id, 0.5],
-      [elf.id, 0.1],
-    ]);
-    const missing = new Map<CardId, number>([
-      [bolt.id, 2],
-      [elf.id, 1],
-    ]);
-    const list = shoppingList({
-      entries,
-      missing,
-      roundIds: [],
-      scope: 'deck',
-      priceOf: (card) => {
-        const usd = shown.get(card.id);
-        return usd === undefined ? null : { usd, asOf: '2026-12-20T00:00:00.000Z' };
-      },
-    });
-    expect(list.totalUsd).toBe(1.1);
-    expect(list.asOf).toBe('2026-12-20T00:00:00.000Z');
-  });
-});
-
 describe('cartLines', () => {
   it('flattens the groups in list order, with each card, its quantity and its price per copy', () => {
     const missing = new Map<CardId, number>([

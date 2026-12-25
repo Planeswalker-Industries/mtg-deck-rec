@@ -45,7 +45,7 @@ export const metadata: Metadata = {
  */
 const EXAMPLE = snapshot as unknown as DiscoverExample;
 /** Why the order isn't the count of cards in the example: opened from the heading over the other matches. */
-const HOW_RANKED = "Ranked by how many of the cards their decks favor are in the example, measured against chance.";
+const HOW_RANKED = "Commanders ranked by the cards in this collection typically found among their decks.";
 
 /** The seal once the example has been seen, at its foot; its quiet partner over it (`quiet`). */
 function ImportButton({ quiet = false }: { quiet?: boolean }) {
@@ -126,9 +126,9 @@ function BestFit({ commanders, build, short, topdeck, deckCount }: Omit<Discover
       {/* The facts beside the plate from `lg`, where the sheet has the width; under it before. */}
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-2">
-          <CommanderPlate as="div" commanders={commanders}>
+          <CommanderPlate as="div" commanders={commanders} bright>
             <div className="flex min-h-28 flex-col justify-between gap-3 p-4 lg:min-h-36">
-              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-art`}>{commanders.map(displayName).join(" and ")}</h3>
+              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-bright-art`}>{commanders.map(displayName).join(" and ")}</h3>
               <ColorIdentity identity={commandersIdentity(commanders)} />
             </div>
           </CommanderPlate>

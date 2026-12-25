@@ -3,15 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import type { CardSummary, RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
-import { cartLines, shoppingList, type BuyPlacement } from "@mtg/core/shop";
-import { useShownPrices } from "@/lib/shown-prices";
+import { shoppingList, type BuyPlacement } from "@mtg/core/shop";
+import { useListOffer } from "@/lib/cart-offer";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PriceTag } from "@/components/cards/buy-price";
 import { getApis } from "@/lib/api/client";
 import { TopDeckCredit } from "../topdeck-credit";
-import { asOfSuffix, formatUsd } from "@/lib/format";
+import { asOfSuffix, formatTotal } from "@/lib/format";
 import { Tip } from "@/components/ui/tip";
 import { affiliateOn } from "@/lib/affiliate";
 import { AFFILIATE_DISCLOSURE, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
@@ -20,10 +20,19 @@ import { AFFILIATE_DISCLOSURE, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@
 const totalNote = (capped: boolean) =>
   `Shipping and tax aren't included. Card prices are ${capped ? "TCGplayer " : ""}estimates, and a store's total can differ.`;
 
+/** Upgrades as a shopping list, counted as every other cart is, and what it costs where its Buy opens. */
+export function useUpgradeCart(cards: CardSummary[]) {
+  const list = useMemo(
+    () => shoppingList({ entries: cards.map((card) => ({ card, quantity: 1 })), missing: null, roundIds: [], scope: "deck" }),
+    [cards],
+  );
+  return { list, offer: useListOffer(list) };
+}
+
 /**
  * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With
  * `budgetUsd` (a total the player picked) the total is by TCGplayer's estimates, which is what a budget reads, and says
- * so: the Buy under it carries the visitor's store's own total, a second number.
+ * so; Buy then names its store without a second total.
  */
 export function UpgradeCart({
   cards,
@@ -40,36 +49,24 @@ export function UpgradeCart({
   saved: BuySaveState;
   budgetUsd?: number | undefined;
 }) {
-  // The upgrades as a shopping list, so their total and cart are counted as every other cart is, at the prices shown.
   const capped = budgetUsd !== undefined;
-  const shownPriceOf = useShownPrices(cards);
-  const list = useMemo(
-    () =>
-      shoppingList({
-        entries: cards.map((card) => ({ card, quantity: 1 })),
-        missing: null,
-        roundIds: [],
-        scope: "deck",
-        // Without it the list counts each card's own (TCGplayer) estimate.
-        ...(capped ? {} : { priceOf: shownPriceOf }),
-      }),
-    [cards, shownPriceOf, capped],
-  );
-  const buyLines = useMemo(() => cartLines(list), [list]);
+  const { list, offer } = useUpgradeCart(cards);
+  const lacking = capped ? (list.unpriced > 0 ? `${list.unpriced} unpriced` : null) : offer.lacking;
   return (
     <>
       {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
       <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-        <span className="font-mono text-xl text-foreground">{formatUsd(list.totalUsd)}</span>
+        <span className="font-mono text-xl text-foreground">{formatTotal(capped ? list.totalUsd : offer.totalUsd)}</span>
         <span>
           {capped ? `of $${budgetUsd}, TCGplayer estimate` : "estimated"}
-          {asOfSuffix(list.asOf)}
-          {list.unpriced > 0 && ` · ${list.unpriced} unpriced`}
+          {asOfSuffix(capped ? list.asOf : offer.asOf)}
+          {lacking && ` · ${lacking}`}
         </span>
       </p>
       <BuyButtons
         placement={placement}
-        lines={buyLines}
+        lines={offer.buyLines}
+        showTotal={!capped}
         onBuy={onBuy}
         saved={saved}
         seal
@@ -124,6 +121,7 @@ export function Upgrades({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const upgradeCards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
+  const { offer } = useUpgradeCart(upgradeCards);
   if (upgrades.length === 0) return null;
 
   return (
@@ -161,7 +159,7 @@ export function Upgrades({
                 mark="add"
                 showCost={false}
                 slim
-                trailing={<PriceTag price={u.card.price} cardId={u.card.id} className="text-sm" />}
+                trailing={<PriceTag price={u.card.price} cardId={u.card.id} store={offer.store} className="text-sm" />}
               />
             ))}
           </ul>

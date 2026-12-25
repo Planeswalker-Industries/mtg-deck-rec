@@ -10,6 +10,8 @@
  * The score is internal: it orders commanders and helps say when one stands out. It is never shown.
  */
 
+import { COMMANDER_DECK_SIZE } from '../formats/commander/validate';
+
 /** Per band of play rate over all decks, one number: the bands `serving_collection_commanders` counts in. */
 export type ByBand = readonly number[];
 
@@ -162,6 +164,12 @@ export function averageDeckOwned(fit: Pick<CollectionFit, 'plays' | 'ownedPlays'
   if (fit.deckCount <= 0) return { owned: 0, cards: 0 };
   return { owned: Math.round(fit.ownedPlays / fit.deckCount), cards: Math.round(fit.plays / fit.deckCount) };
 }
+
+/**
+ * How much of a whole deck the collection holds, 0 to 100: the nonland cards of the average deck the player owns, with
+ * every other slot (the lands) taken as filled. 26 of 62 nonland cards is 64%.
+ */
+export const collectionMatchPercent = ({ owned, cards }: { owned: number; cards: number }): number => COMMANDER_DECK_SIZE - cards + owned;
 
 /**
  * The cards a collection can fill, with rules-identical twins standing in for each other: every owned card, and for each

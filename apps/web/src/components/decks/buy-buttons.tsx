@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import type { AffiliateStore } from "@mtg/core/contract";
-import { pickStore, priceOrder, storeTotals, type BuyLine, type BuyPlacement, type StoreTotal } from "@mtg/core/shop";
+import { knownTotal, type BuyLine, type BuyPlacement, type StoreTotal } from "@mtg/core/shop";
 import { cn } from "cn";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -17,11 +17,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
+import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink } from "@/lib/affiliate";
+import { useCartOffer } from "@/lib/cart-offer";
 import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
-import { setAffiliatePreferred, useAffiliatePreferred } from "@/lib/store-preference";
-import { useStorePrices } from "@/lib/store-prices";
+import { setAffiliatePreferred } from "@/lib/store-preference";
 import type { ShoppingCart } from "./use-shopping-cart";
 
 /** Where the Buy button's deck went when it saved it for a signed-in player (or why it couldn't). */
@@ -162,19 +162,6 @@ const COMPACT_LOOK = {
   icon: "size-3.5",
 };
 
-/** The store a single card's Buy opens on: the first in `order` that prices it, else the first (it shows "—"). */
-function singleCardStore(totals: readonly StoreTotal[], order: readonly AffiliateStore[]): AffiliateStore {
-  const pricing = order.find((store) => knownTotal(totals.find((t) => t.store === store)) !== null);
-  return pricing ?? order[0] ?? "tcgplayer";
-}
-
-/**
- * A store's total, or null when there is none to say: its prices aren't known yet, or it has none of the cart's cards
- * (a single card it doesn't stock would otherwise read "$0.00").
- */
-const knownTotal = (total: StoreTotal | undefined): number | null =>
-  total?.priced && !(total.totalUsd === 0 && total.missing > 0) ? total.totalUsd : null;
-
 /**
  * What a store row says under its name: that its prices are on their way, or the copies it can't supply and the date
  * of its price list ("2 cards not in stock · Dec 20, 2026"). TCGplayer's date is on the cart beside Buy.
@@ -208,6 +195,7 @@ export function BuyButtons({
   seal = false,
   compact = false,
   single = false,
+  showTotal = true,
   label,
   linkName,
   tcgplayerPage,
@@ -230,6 +218,11 @@ export function BuyButtons({
    */
   single?: boolean;
   /**
+   * False beside a total weighed against a budget, which is TCGplayer's estimate: Buy then names its store alone, so
+   * two totals never stand side by side (owner, 2026-12-25). The store list still has each store's.
+   */
+  showTotal?: boolean;
+  /**
    * One cart's words (a split cart's buttons each say which cart they are). By default "Buy on <store> · <total>" when
    * there is a choice of stores, and "Buy on TCGplayer" when there isn't (the total sits beside it).
    */
@@ -244,15 +237,7 @@ export function BuyButtons({
   align?: "start" | "end";
   className?: string;
 }) {
-  // The stores are fixed for a deploy: their codes are inlined at build time.
-  const stores = useMemo(() => storesOn(), []);
-  const choosing = stores.length > 1;
-  const cardIds = useMemo(() => lines.map((l) => l.cardId), [lines]);
-  const { prices, loading } = useStorePrices(cardIds, choosing && lines.length > 0);
-  // Only a choice of stores needs the visitor's pick: with TCGplayer alone, Buy asks the server nothing.
-  const preferred = useAffiliatePreferred(choosing);
-  const totals = useMemo(() => storeTotals(lines, stores, prices), [lines, stores, prices]);
-  const store = single ? singleCardStore(totals, priceOrder(stores, preferred)) : pickStore(totals, preferred);
+  const { choosing, store, totals, totalUsd, prices, loading } = useCartOffer(lines, single);
   const carts = useMemo(() => {
     if (store === "tcgplayer") return tcgplayerPage ? [cardLink(tcgplayerPage, placement)] : storeCarts(store, lines, placement);
     const page = single ? prices?.find((p) => p.store === store)?.prices.find((p) => p.cardId === lines[0]?.cardId)?.url : null;
@@ -262,7 +247,7 @@ export function BuyButtons({
   if (lines.length === 0 || carts.length === 0) return null;
 
   const name = STORE_NAMES[store];
-  const total = knownTotal(totals.find((t) => t.store === store));
+  const total = showTotal ? totalUsd : null;
   const shape = seal
     ? SEAL_BUTTON
     : compact
@@ -442,7 +427,7 @@ function StoreMenu({
  * collection is checked.
  */
 export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; emptyText?: string; className?: string }) {
-  const list = cart.list;
+  const { list, lacking } = cart;
   // Without `emptyText` an empty cart says nothing here: the caller says it elsewhere.
   if (!list || (list.count === 0 && emptyText === undefined)) return null;
   return (
@@ -451,10 +436,14 @@ export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; 
         emptyText
       ) : (
         <>
-          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy,{" "}
-          <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
+          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
+          {cart.totalUsd !== null && (
+            <>
+              , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
+            </>
+          )}
           <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
-          {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
+          {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
         </>
       )}
     </p>

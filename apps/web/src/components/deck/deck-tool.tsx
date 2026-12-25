@@ -65,6 +65,7 @@ import { PageTour } from "@/components/tour/page-tour";
 import { SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
 import { updateSavedDeck } from "@/lib/saved-deck";
+import { isBudgeted } from "./deck-stats/budget-row";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
 import type { BuildPopular } from "@/lib/server/commander-index";
@@ -583,6 +584,10 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
   /** Buy from Deck stats: Finish's cart, once the round is under way and the collection is checked. */
   const roundBuy: RoundBuy | null =
     journey.state && cart.list !== null ? { lines: cart.buyLines, onBuy: () => void saveForBuy(), saved: buySaveState() } : null;
+  // Under a budget the round's money is in TCGplayer's estimates, the prices the build and suggestions keep to; without
+  // one it is what Buy shows. Finish leads with Buy's own total, so a budget's estimate isn't shown there beside it.
+  const budgeted = isBudgeted(tool.budget);
+  const showsMoney = !(budgeted && journey.state?.phase === "review");
   const statsPanel = deckStats
     ? {
         report: deckStats,
@@ -592,17 +597,19 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
         bracketAction,
         combosAction,
         after: previewReport,
-        money: {
-          // The budget is judged in TCGplayer's estimates, the prices the build and suggestions keep to.
-          totalUsd: cart.budgetTotalUsd,
-          asOf: cart.budgetAsOf,
-          lines: cart.lines,
-          buy: roundBuy,
-          budget: tool.budget,
-          unpricedSkipped: journey.add.state.status === "ready" ? journey.add.state.data.unpricedSkipped : undefined,
-          onBudget: tool.changeBudget,
-          importHref: tool.collectionMode === null ? collectionImportHref : null,
-        },
+        money: showsMoney
+          ? {
+              totalUsd: budgeted ? cart.budgetTotalUsd : cart.totalUsd,
+              asOf: budgeted ? cart.budgetAsOf : cart.asOf,
+              store: cart.store,
+              lines: cart.lines,
+              buy: roundBuy,
+              budget: tool.budget,
+              unpricedSkipped: journey.add.state.status === "ready" ? journey.add.state.data.unpricedSkipped : undefined,
+              onBudget: tool.changeBudget,
+              importHref: tool.collectionMode === null ? collectionImportHref : null,
+            }
+          : null,
       }
     : null;
 

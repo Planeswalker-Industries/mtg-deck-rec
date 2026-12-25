@@ -541,6 +541,14 @@ html[data-shuffling] [data-under-shroud] * {
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
 }
 
+@utility shade-on-bright-art {
+  /* The same over art that is barely dimmed (`CommanderPlate` with `bright`): a dark halo stands in for the dimming. */
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 1),
+    0 0 6px rgb(0 0 0 / 0.9),
+    0 0 16px rgb(0 0 0 / 0.8);
+}
+
 @utility lit {
   /* A filled button's worn edges: a pale highlight along the top and the espresso 800 lip along the foot, like the
      seal's. No drop shadow: only cards in hand cast one. */
