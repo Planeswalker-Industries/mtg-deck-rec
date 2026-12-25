@@ -202,13 +202,15 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
-| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`, `FOCUS_RING`) inside a `label` that is the whole row | a `Switch`, a row that ticks only at its box |
+| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
 - **The round's Save** is one seal at the right of the tab row on every step (`RoundSaveButton`); on an open deck it
   offers Save changes and Save as copy. No step draws a Save of its own, and Finish is a plain tab. A step's own main
   action is a seal too (Review's "Explore swaps", with "Finish deck" outlined).
+- **A press is felt at once.** The seal stands on a 3 px lip and sinks onto it (2 px, foot still); a `Button` and
+  `seal-outline` give 1 px. No easing on the way down or up, no movement with reduced motion, and none on a menu's trigger.
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
   button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
   `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
@@ -242,12 +244,17 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | Public or Private for a deck that isn't saved yet | [`VisibilityChoice`](../apps/web/src/components/decks/deck-visibility.tsx); a saved deck's page has the `DeckVisibility` switch, in the same words | a choice that leaves out that a private deck still counts toward play rates |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
+| A short row that answers a wait (Discover's signature cards) | `DealtCard` with `turnAfterMs`: face down until the row is on screen, then turned over left to right, 60 ms apart, once. The text and buttons around it are there from the start | a fade or slide on the whole result, a row that deals again |
 | A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in (at once with Card animations off) | a shuffle, a grey block |
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
 | Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
+
+When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
+is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined
+button ("Add another export"); what didn't match, and any choice still open, stay on screen.
 
 Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
 what the result means and offers the next action when there is one.
@@ -300,6 +307,7 @@ around it uses the shared language.
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
 | [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
+| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on the built page's upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once over the list, unless the page is that deck (the built page). Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
@@ -481,6 +489,16 @@ around it uses the shared language.
 - US spelling on screen ("Color sources"); code and comments may differ.
 - **What a part measures is not said under its heading.** Where it is worth knowing, it opens from the heading or the value
   (`Tip` with `TIP_TEXT`): Mana sources, Hard to cast, the curve's status, what being short or over can cost.
+- **One line under a control, the rest behind it.** Where several small lines would follow a control (a Buy's disclosure,
+  shipping and tax, whose estimates), the one that must be seen stays, with a dotted underline (`Tip`, `TIP_TEXT`), and
+  opens the others. What a player needs before acting is never behind it: an error, why nothing is recommended, what Buy
+  costs.
+- **No sublines.** A line stays only if a player who has never seen the site would do something differently without it.
+  Nothing under a heading, a button or a count says again what it, or the layout, already shows, and it doesn't move into
+  a tip either. Bad: "Optional upgrades" over "Cards Gonti decks play that you don't own, with how many play each". Good:
+  "Upgrades" over the cards. What /privacy explains (sources, permissions) isn't repeated: where deck data shows, its
+  sources are named as links on a line that is already there, never in a sentence (`SourceLinks`: "From 83 decks ·
+  Archidekt").
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
   - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
   - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
@@ -506,7 +524,8 @@ around it uses the shared language.
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
   (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
   (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
-  (`budgetTotalUsd`; `PriceTag` without `cardId`). No "~" before a price (it reads as a minus in DM
+  (`budgetTotalUsd`; `PriceTag` without `cardId`). Where such a total stands over a Buy, it says what it is ("$2.25 of
+  $10, TCGplayer estimate for 2 cards"), since Buy carries the store's own total. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

@@ -35,26 +35,23 @@ const clipFiles = (n: number) => ({
   poster: `${CLIP_DIR}/home_png_${n}.png`,
 });
 
-/** The three tabs, each with its line and a recording of the app (the owner's clips, 2026-11-24). */
-const TABS: { id: string; label: string; line: string; icon: typeof Crown; clip: StepClip }[] = [
+/** The three tabs, each with a recording of the app (the owner's clips, 2026-11-24). */
+const TABS: { id: string; label: string; icon: typeof Crown; clip: StepClip }[] = [
   {
     id: "commander",
     label: "Choose any commander",
-    line: "Any bracket. Any commander. Build more decks and buy fewer singles.",
     icon: Crown,
     clip: { ...clipFiles(1), width: 596, height: 500, matte: RECORDED_PAPER },
   },
   {
     id: "budget",
     label: "Build it on a budget",
-    line: "Sometimes a few more cards bring a deck together. Set a budget per card or per deck, so there are no surprises.",
     icon: Coins,
     clip: { ...clipFiles(2), width: 566, height: 468, matte: RECORDED_PAPER },
   },
   {
     id: "tune",
     label: "Add, Cut, Swap & Share",
-    line: "Start fresh or paste a decklist, and we'll take it to the next level without breaking the bank.",
     icon: Shuffle,
     clip: { ...clipFiles(3), width: 608, height: 564, matte: "bg-(--paper-raised)" },
   },
@@ -171,8 +168,7 @@ export function HowItWorks() {
                 on ? "opacity-100" : "max-md:hidden md:opacity-55 md:hover:opacity-80",
               )}
             >
-              <p className="text-base text-muted-foreground">{tab.line}</p>
-              {/* The recording is illustration; the tab and its line carry the meaning. */}
+              {/* The recording is illustration; the tab carries the meaning. */}
               <div
                 aria-hidden
                 className={cn(

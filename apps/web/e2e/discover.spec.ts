@@ -57,7 +57,7 @@ test("a new visitor goes from home through an import and a match to a built deck
   await expect(match).toBeVisible({ timeout: READ_WAIT_MS });
   await expect(match.getByText(/^\d+ of \d+ typical nonland cards owned$/)).toBeVisible();
 
-  await match.getByRole("link", { name: "Build this deck" }).click();
+  await match.getByRole("link", { name: "Build a Chulane deck" }).click();
   await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on$/);
   // The linked commander is looked up in the database, which holds no cards in CI: there the picker opens empty.
   if (!process.env.E2E_LOCAL_DATA) return;
@@ -98,7 +98,7 @@ test("a player who imports for a deck goes back to it first, and can still disco
 test("a visitor with no collection can look at an example, which stores nothing and counts no step", async ({ page }) => {
   const steps = stepsOf(page);
   await page.goto("/discover");
-  await page.getByRole("link", { name: "Try it without importing" }).click();
+  await page.getByRole("link", { name: "See an example" }).click();
   await expect(page).toHaveURL(/\/discover\/example$/);
   await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
   // CI's mock build fills it from the sample cards; a local build needs the catalog and the deck data.
@@ -106,10 +106,10 @@ test("a visitor with no collection can look at an example, which stores nothing 
   await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible({ timeout: BUILD_WAIT_MS });
   // The result first, then its cards, then the other commanders.
   const sections = await page.getByRole("heading", { level: 2 }).allInnerTexts();
-  expect(sections.slice(0, 3)).toEqual(["The best fit", "The decklist", "Other commanders these cards suit"]);
+  expect(sections.slice(0, 3)).toEqual(["The best fit", "The decklist", "Other matches"]);
   // The best fit isn't listed again among the others.
   const best = await page.getByRole("region", { name: "The best fit" }).getByRole("heading", { level: 3 }).innerText();
-  const others = page.getByRole("list", { name: "Other commanders these cards suit" });
+  const others = page.getByRole("list", { name: "Other matches" });
   await expect(others.getByRole("listitem").first()).toBeVisible();
   await expect(others.getByRole("link", { name: best, exact: true })).toHaveCount(0);
 
@@ -118,7 +118,7 @@ test("a visitor with no collection can look at an example, which stores nothing 
   await deck.getByRole("button", { name: "Show the whole deck" }).click();
   await expect(deck.getByRole("heading", { level: 3 }).first()).toBeVisible();
   await expect(deck.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByRole("link", { name: "Build this deck" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Other matches" }).getByRole("link", { name: /^Build / })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Import your collection" }).first()).toHaveAttribute(
     "href",
     "/collection/import?next=%2Fdiscover",

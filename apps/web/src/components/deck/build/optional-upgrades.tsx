@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
-import type { AddResult, BuildResult, CardSummary, CorpusEvidence, CutResult, DeckAnalysis, RecContext, Result } from "@mtg/core/contract";
-import { popularityText, tallyCache, type DeckStatsReport } from "@mtg/core/journey";
+import type { AddResult, BuildResult, CutResult, DeckAnalysis, RecContext, Result } from "@mtg/core/contract";
+import { tallyCache, type DeckStatsReport } from "@mtg/core/journey";
 import {
   DEFAULT_UPGRADES_LIMIT,
   keptCards,
@@ -16,17 +17,19 @@ import {
   type UpgradeSetProblem,
 } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
-import { CardImage } from "@/components/cards/card-image";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { SwapPair, SwapPairLoading } from "@/components/cards/swap-pair";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import type { BuySaveState } from "@/components/decks/buy-buttons";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
-import { ADDS_PER_TYPE, FOCUS_RING, SECTION_TITLE } from "@/lib/constants";
+import { ADDS_PER_TYPE, FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { UpgradeCart } from "../journey/upgrades";
@@ -131,27 +134,30 @@ export function OptionalUpgrades({
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
         >
-          <span className="flex flex-col gap-0.5">
-            <h2 className={SECTION_TITLE}>Optional upgrades</h2>
-            <span className="text-sm text-muted-foreground">
-              Your deck is ready to play. See what decks like it run that you don&apos;t own.
-            </span>
-          </span>
+          <h2 className={SECTION_TITLE}>Upgrades</h2>
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {opened && (
-          <div className="mt-3 flex flex-col gap-3">
-            <div className="flex flex-col gap-1">
-              <p className="text-sm font-semibold">Total for all upgrades, not per card</p>
+          <div className={cn("mt-4", TABLE)}>
+            <div className={BUDGET}>
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <p className="text-sm font-semibold">
+                  <Tip content={budgetNote(capUsd !== undefined, cardCapUsd)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
+                    Total budget
+                  </Tip>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Decks: <SourceLinks topdeck={topdeck} />
+                </p>
+              </div>
               <SegmentedControl
-                label="Total for all upgrades"
+                label="Total budget"
                 options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
                 value={budget}
                 onChange={setBudget}
+                // As wide as the swaps under it on a phone, and as the purchase under it from `lg`.
+                className="w-full [&>button]:flex-1 sm:max-lg:w-fit"
               />
-              {Boolean(cardCapUsd) && (
-                <p className="text-xs text-muted-foreground">Each card also stays within your {formatUsd(cardCapUsd!)} max per card.</p>
-              )}
             </div>
             <PlayedUpgrades
               key={`${budget}-${attempt}`}
@@ -160,7 +166,6 @@ export function OptionalUpgrades({
               onRetry={() => setAttempt((n) => n + 1)}
               deck={analysis && stats ? { analysis, stats } : analysis === null ? null : undefined}
               totalCapUsd={capUsd}
-              topdeck={topdeck}
               onBuy={onBuy}
               saved={saved}
             />
@@ -175,6 +180,39 @@ type Read = { status: "loading" } | { status: "error"; message: string } | { sta
 
 /** The built deck as the choice reads it: undefined while it is being read, null when that failed. */
 type ReadDeck = { analysis: DeckAnalysis; stats: DeckStatsReport } | null | undefined;
+
+/** A swap's tile: one of a list to pick from, so a bordered box with no fill. All of it is its checkbox's label. */
+const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4";
+/** Picked, it wears the espresso edge every selected thing does. */
+const TILE_PICK = cn(
+  "group/swap cursor-pointer transition-[border-color,box-shadow] duration-180 ease-table hover:border-primary",
+  "has-checked:border-primary has-checked:ring-2 has-checked:ring-primary has-checked:ring-inset",
+  // The box's own focus mark, drawn round all it picks.
+  "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary",
+);
+/** Below `lg` a control reached by keyboard scrolls clear of the bar at the foot (`PICKED_BAR`). */
+const TILES = "grid gap-3 sm:grid-cols-2 sm:gap-4 lg:contents max-lg:[&_:is(input,button)]:scroll-mb-48";
+/** The foot of a tile: the pick on the left, what the card costs on the right. */
+const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
+/**
+ * From `lg` the swaps lie three across, and the third place of the first row holds the budget and, under it, the
+ * purchase (`RECEIPT` leaves the budget its room): with five swaps the table is full. A single swap has them beside it.
+ */
+const TABLE = "flex flex-col gap-4 [--till:3] has-[li:only-child]:[--till:2] lg:grid lg:grid-cols-3";
+const BUDGET = "flex flex-col gap-1 lg:col-start-(--till) lg:row-start-1 lg:self-start lg:pl-4";
+const RECEIPT = "max-lg:contents lg:col-start-(--till) lg:row-start-1 lg:mt-24 lg:flex lg:flex-col lg:gap-3 lg:pl-4";
+/**
+ * Below `lg` what is picked, its total and Buy stay at the foot of the window while the swaps scroll by, so a pick is
+ * seen to count. Its height holds through each check.
+ */
+const PICKED_BAR = cn(
+  "flex min-h-32 flex-col gap-3 max-lg:sticky max-lg:bottom-(--deck-stats-dock,0px) max-lg:z-20 max-lg:-mx-4 max-lg:border-t max-lg:border-seam max-lg:px-4 max-lg:pt-3",
+  "max-lg:paper-ground max-lg:pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:max-lg:-mx-6 sm:max-lg:px-6",
+);
+
+/** What the budget counts, behind its heading. */
+const budgetNote = (capped: boolean, cardCapUsd: number | undefined) =>
+  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
 
 /** Said when the deck couldn't be read, so nothing can be checked against its roles and combos. */
 const DECK_UNREAD = "Couldn't check the deck for upgrades. Try again in a moment.";
@@ -211,7 +249,6 @@ function PlayedUpgrades({
   onRetry,
   deck,
   totalCapUsd,
-  topdeck,
   onBuy,
   saved,
 }: {
@@ -221,7 +258,6 @@ function PlayedUpgrades({
   onRetry: () => void;
   deck: ReadDeck;
   totalCapUsd: number | undefined;
-  topdeck: boolean;
   onBuy: () => void;
   saved: BuySaveState;
 }) {
@@ -317,11 +353,7 @@ function PlayedUpgrades({
     );
   }
   if (read.status !== "done" || !chosen || held === undefined) {
-    return (
-      <p role="status" className="text-sm text-muted-foreground">
-        Looking for upgrades…
-      </p>
-    );
+    return <UpgradesLoading />;
   }
   if (upgrades.length === 0) {
     return (
@@ -332,75 +364,74 @@ function PlayedUpgrades({
     );
   }
   return (
-    <section aria-label="Upgrades worth buying" className="flex flex-col gap-3">
-      <ul aria-label="Upgrades" className="flex flex-col border-t border-seam">
-        {upgrades.map((u) => (
-          <li key={u.card.id} className="border-b border-seam">
-            {/* The whole row ticks it. */}
-            <label className="flex cursor-pointer items-start gap-3 py-3">
-              <input
-                type="checkbox"
-                aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
-                checked={ticked.has(u.card.id)}
-                onChange={(e) => tick(u.card.id, e.target.checked)}
-                className={`${FOCUS_RING} mt-0.5 size-5 shrink-0 accent-(--primary)`}
-              />
-              {/* Stacked on a phone, so both names have the width to be read whole. */}
-              <span className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">
-                <Side label="Out" card={u.target} evidence={u.targetEvidence} />
-                <Side
-                  label="In"
-                  card={u.card}
-                  evidence={u.evidence}
-                  price={<PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} />}
-                />
-              </span>
-            </label>
-          </li>
-        ))}
+    <section aria-label="Swaps" className="contents">
+      <ul aria-label="Upgrades" className={TILES}>
+        {upgrades.map((u) => {
+          const picked = ticked.has(u.card.id);
+          const boxId = `upgrade-${u.card.id}`;
+          return (
+            <li key={u.card.id} className="flex">
+              {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
+              <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
+                <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
+                <span className={TILE_FOOT}>
+                  <span className="flex items-center gap-2 font-semibold text-primary">
+                    <input
+                      id={boxId}
+                      type="checkbox"
+                      aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
+                      checked={picked}
+                      onChange={(e) => tick(u.card.id, e.target.checked)}
+                      className="size-5 shrink-0 accent-(--primary) outline-none"
+                    />
+                    {picked ? "Picked" : "Pick this swap"}
+                  </span>
+                  <PriceTag price={u.card.price} {...(capped ? {} : { cardId: u.card.id })} interactive={false} className="text-lg" />
+                </span>
+              </label>
+            </li>
+          );
+        })}
       </ul>
-      {cards.length === 0 ? (
-        <p className="text-sm">Tick the cards you want to buy.</p>
-      ) : !pickedRead ? (
-        <p role="status" className="text-sm text-muted-foreground">
-          Checking the deck with these cards…
-        </p>
-      ) : pickedCheck.problem === undefined ? (
-        <ErrorText>{DECK_UNREAD}</ErrorText>
-      ) : pickedCheck.problem !== null ? (
-        <p role="status" className="text-sm">
-          {MIX_PROBLEM[pickedCheck.problem]} Tick a different mix.
-        </p>
-      ) : (
-        <UpgradeCart cards={cards} placement="builtPageUpgrades" onBuy={onBuy} saved={saved} capped={capped} />
-      )}
-      <p className="text-xs text-muted-foreground">
-        {capped ? "TCGplayer estimates. " : "Estimated prices. "}Shipping and tax aren&apos;t included, and a store&apos;s own total can
-        differ.
-      </p>
-      <p className="text-xs text-muted-foreground">
-        <DeckSources topdeck={topdeck} />
-      </p>
+      <div className={RECEIPT}>
+        {cards.length > 0 && (
+          <div className={PICKED_BAR}>
+            {!pickedRead ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Checking the deck with these cards…
+              </p>
+            ) : pickedCheck.problem === undefined ? (
+              <ErrorText>{DECK_UNREAD}</ErrorText>
+            ) : pickedCheck.problem !== null ? (
+              <p role="status" className="text-sm">
+                {MIX_PROBLEM[pickedCheck.problem]} Pick a different mix.
+              </p>
+            ) : (
+              <UpgradeCart cards={cards} placement="builtPageUpgrades" onBuy={onBuy} saved={saved} budgetUsd={totalCapUsd} />
+            )}
+          </div>
+        )}
+      </div>
     </section>
   );
 }
 
-/** One side of a swap: the card, its name whole, how often the commander's decks run it and, coming in, its price. */
-function Side({ label, card, evidence, price }: { label: "Out" | "In"; card: CardSummary; evidence: CorpusEvidence; price?: ReactNode }) {
-  const out = label === "Out";
+/** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
+function UpgradesLoading() {
   return (
-    <span className="flex min-w-0 items-start gap-2">
-      <span className="block w-10 shrink-0">
-        <CardImage card={card} variant="small" alt="" sizes="40px" />
-      </span>
-      <span className="flex min-w-0 flex-col gap-0.5">
-        <span className={`text-xs font-semibold ${out ? "text-cut" : "text-add"}`}>{label}</span>
-        <span className={`text-sm font-semibold break-words ${out ? "line-through decoration-cut decoration-2" : ""}`}>
-          {displayName(card)}
-        </span>
-        <span className="text-xs text-muted-foreground">{popularityText(evidence, null)}</span>
-        {price && <span className="text-sm">{price}</span>}
-      </span>
-    </span>
+    <div role="status" aria-label="Looking for upgrades" className="contents">
+      <ul aria-hidden className={TILES}>
+        {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
+          <li key={i} className="flex">
+            <div className={TILE}>
+              <SwapPairLoading />
+              <span className={TILE_FOOT}>
+                <Skeleton className="h-5 w-2/5" />
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

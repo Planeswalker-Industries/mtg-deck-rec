@@ -392,7 +392,9 @@ test("Use my collection off builds from every card, and the paste screen shares 
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(built.getByText("This deck draws on every card, your collection set aside.")).toBeVisible();
+  // Every card drawn on, and no offer to import what the player has already imported.
+  await expect(built.getByText(/picked from every card in print/)).toBeVisible();
+  await expect(built.getByRole("link", { name: "Import your collection" })).toHaveCount(0);
 
   // One setting for both start screens.
   await page.goto("/upgrade");
@@ -415,9 +417,7 @@ const FULL_COLLECTION = [
   "30 Forest",
 ].join("\n");
 
-test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({
-  page,
-}) => {
+test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
@@ -434,15 +434,15 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
 
   // Closed until asked: no budget, no cards and no request.
-  const totals = built.getByRole("group", { name: "Total for all upgrades" });
-  await expect(built.getByRole("heading", { name: "Optional upgrades" })).toBeVisible();
+  const totals = built.getByRole("group", { name: "Total budget" });
+  await expect(built.getByRole("heading", { name: "Upgrades" })).toBeVisible();
   await expect(totals).toBeHidden();
   // The mocks answer in the browser, so that nothing is read before opening is checked by nothing being there.
-  await expect(built.getByRole("region", { name: "Upgrades worth buying" })).toHaveCount(0);
-  await built.getByText("Your deck is ready to play. See what decks like it run that you don't own.").click();
+  await expect(built.getByRole("region", { name: "Swaps" })).toHaveCount(0);
+  await built.getByRole("heading", { name: "Upgrades" }).click();
   await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
 
-  const upgrades = built.getByRole("region", { name: "Upgrades worth buying" });
+  const upgrades = built.getByRole("region", { name: "Swaps" });
   const buy = upgrades.getByRole("link", { name: /^Buy/ });
   for (const cap of [5, 10, 25]) {
     await totals.getByRole("button", { name: `$${cap}`, exact: true }).click();
@@ -451,21 +451,30 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
     if (await none.isVisible()) continue;
     // Nothing is ticked: no total and no Buy.
     await expect(upgrades.getByRole("checkbox", { checked: true })).toHaveCount(0);
-    await expect(upgrades.getByText("Tick the cards you want to buy.")).toBeVisible();
+    await expect(upgrades.getByText("Pick this swap").first()).toBeVisible();
     await expect(buy).toHaveCount(0);
     for (const box of await upgrades.getByRole("checkbox").all()) await box.check();
-    const line = await upgrades.getByText(/^\d+ cards?, /).textContent();
+    const line = await upgrades
+      .getByText(/TCGplayer estimate/)
+      .locator("..")
+      .textContent();
     expect(Number(line!.match(/\$([\d,.]+)/)![1]!.replace(/,/g, ""))).toBeLessThanOrEqual(cap);
     await expect(buy.first()).toBeVisible();
   }
   await totals.getByRole("button", { name: "Any" }).click();
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(upgrades.getByText(/^In [\d,]+ of [\d,]+ decks with this commander$/).first()).toBeVisible();
-  await expect(upgrades.getByText(/Shipping and tax aren't included/)).toBeVisible();
-  await expect(upgrades.getByRole("link", { name: "Archidekt" })).toBeVisible();
-  // The row itself ticks its card, and Buy follows.
-  await upgrades.getByRole("listitem").first().locator("label").click();
+  await expect(upgrades.getByText(/^[\d,]+ of [\d,]+ decks$/).first()).toBeVisible();
+  // What the prices leave out opens from the budget's label.
+  await built.getByRole("button", { name: "Total budget" }).click();
+  await expect(page.getByText(/before shipping and tax/)).toBeVisible();
+  await page.keyboard.press("Escape");
+  // The whole swap picks it (here its outgoing card, clear of the magnifier), and Buy follows.
+  await upgrades.getByRole("listitem").first().getByText("Out", { exact: true }).click();
   await expect(upgrades.getByRole("checkbox").first()).toBeChecked();
-  await expect(upgrades.getByText(/^1 card, /)).toBeVisible();
+  await expect(upgrades.getByText(/^estimated \(/)).toBeVisible();
+  // One line under Buy opens the rest.
+  await upgrades.getByRole("button", { name: /^(Store links help pay for the servers|Before shipping and tax)\.$/ }).click();
+  await expect(page.getByText(/Shipping and tax aren't included\./)).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(buy.first()).toBeVisible();
 });

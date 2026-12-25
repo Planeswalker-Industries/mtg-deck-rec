@@ -676,7 +676,11 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   pointer-events: none;
 }
 
-/* The wax-seal button: espresso with a brass rim. */
+/*
+ * The wax-seal button: espresso with a brass rim, standing 3 px proud of the paper. A press sinks it onto its lip at
+ * once, foot and all still where they were; with reduced motion only the lip closes. A press on a menu's trigger inside
+ * it (Buy's store list) leaves it be, as `Button` does, so the menu opens from a button that stands still.
+ */
 @utility seal {
   background-color: var(--primary);
   color: var(--primary-foreground);
@@ -688,6 +692,16 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
     0 6px 14px -6px color-mix(in oklch, var(--wood-bar) 70%, transparent);
   &:hover {
     background-color: var(--primary-hover);
+  }
+  &:active:not(:has([aria-haspopup]:active)) {
+    box-shadow:
+      inset 0 0 0 2px var(--primary),
+      inset 0 0 0 3px color-mix(in oklch, var(--brass-light) 55%, transparent),
+      0 1px 0 var(--espresso-deep),
+      0 3px 6px -4px color-mix(in oklch, var(--wood-bar) 70%, transparent);
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 2px;
+    }
   }
 }
 
@@ -701,5 +715,11 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   background-color: transparent;
   &:hover {
     background-color: color-mix(in oklch, var(--paper-raised) 60%, transparent);
+  }
+  /* It lies flat on the sheet, so it gives as little as a `Button` does. */
+  &:active:not(:has([aria-haspopup]:active)) {
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 1px;
+    }
   }
 }

@@ -85,7 +85,9 @@ export function FileDrop({
 
   return (
     <div className="flex flex-col gap-2">
-      <div
+      {/* The whole box is the file input's label: a press anywhere in it opens the picker. */}
+      <label
+        htmlFor={inputId}
         onDragOver={(e) => {
           e.preventDefault();
           if (!disabled) setOver(true);
@@ -98,18 +100,16 @@ export function FileDrop({
         }}
         className={cn(
           // Phones don't drag files: there it is a compact row with the picker.
-          "rounded-lg border border-dashed p-6 text-center transition-colors max-sm:p-3",
+          "block rounded-lg border border-dashed p-6 text-center transition-colors max-sm:p-3",
+          "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
           // Espresso at rest like an outline button: the whole box takes a file.
           over ? "border-primary bg-primary/5" : "border-primary/55",
-          disabled && "opacity-60",
+          disabled ? "opacity-60" : "cursor-pointer hover:border-primary hover:bg-primary/5",
         )}
       >
         <Upload aria-hidden className="mx-auto size-5 text-muted-foreground max-sm:hidden" />
         <p className="mt-2 text-sm max-sm:mt-0">
-          {/* The label is the control: a bare button would need its own click handler to reach the hidden input. */}
-          <label htmlFor={inputId} className={cn(TEXT_LINK, "font-semibold", disabled ? "cursor-default" : "cursor-pointer")}>
-            Choose a file
-          </label>{" "}
+          <span className={cn(TEXT_LINK, "font-semibold")}>Choose a file</span>{" "}
           <span className="text-muted-foreground max-sm:hidden">or drag one here</span>
         </p>
         <p className="mt-1 text-xs text-muted-foreground">{IMPORT_FILE_NOTE}</p>
@@ -117,6 +117,7 @@ export function FileDrop({
           ref={inputRef}
           id={inputId}
           type="file"
+          aria-label="Choose a file"
           accept={ACCEPT}
           disabled={disabled}
           className="sr-only"
@@ -126,7 +127,7 @@ export function FileDrop({
             e.target.value = "";
           }}
         />
-      </div>
+      </label>
       {problem && <ErrorText>{problem}</ErrorText>}
     </div>
   );
