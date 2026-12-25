@@ -844,6 +844,35 @@ export type Database = {
           },
         ]
       }
+      commander_card_lists: {
+        Row: {
+          card_ids: number[]
+          commander_key_id: number
+          decks_with: number[]
+          eligible_decks: number[]
+        }
+        Insert: {
+          card_ids: number[]
+          commander_key_id: number
+          decks_with: number[]
+          eligible_decks: number[]
+        }
+        Update: {
+          card_ids?: number[]
+          commander_key_id?: number
+          decks_with?: number[]
+          eligible_decks?: number[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commander_card_lists_commander_key_id_fkey"
+            columns: ["commander_key_id"]
+            isOneToOne: true
+            referencedRelation: "commander_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commander_card_pairs: {
         Row: {
           card_a: number

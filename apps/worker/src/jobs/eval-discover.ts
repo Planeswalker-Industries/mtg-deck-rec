@@ -320,6 +320,8 @@ async function loadCards(db: ReservedSql): Promise<Catalog> {
 }
 
 async function loadKeys(db: ReservedSql, catalog: Catalog): Promise<KeyRows[]> {
+  // Synergy as the function works it out: from the commander's list and the global rate, not the stored column.
+  const { shrinkAlpha } = await loadCorpusConfig(db);
   const cursor = db<
     {
       key_id: number;
@@ -335,10 +337,14 @@ async function loadKeys(db: ReservedSql, catalog: Catalog): Promise<KeyRows[]> {
   >`
     select k.id as key_id, k.commander_1 as c1, k.commander_2 as c2, k.color_identity as identity, s.deck_count,
            array_agg(cc.card_id) as cards, array_agg(cc.decks_with) as decks,
-           array_agg(coalesce(cc.eligible_decks, s.deck_count)) as eligible, array_agg(cc.synergy) as synergy
+           array_agg(coalesce(cc.eligible_decks, s.deck_count)) as eligible,
+           array_agg(((cc.decks_with + ${shrinkAlpha}::double precision * g.rate)
+                      / (coalesce(cc.eligible_decks, s.deck_count) + ${shrinkAlpha}::double precision) - g.rate)::real) as synergy
     from public.commander_keys k
     join public.commander_stats s on s.commander_key_id = k.id
-    join public.commander_card_stats cc on cc.commander_key_id = k.id
+    join public.commander_card_lists l on l.commander_key_id = k.id
+    cross join lateral unnest(l.card_ids, l.decks_with, l.eligible_decks) as cc(card_id, decks_with, eligible_decks)
+    join public.card_global_stats g on g.card_id = cc.card_id
     where s.deck_count >= ${EVAL_MIN_DECKS}
     group by k.id, s.deck_count
     order by k.id`.cursor(KEYS_PER_FETCH);
