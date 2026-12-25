@@ -304,7 +304,7 @@ around it uses the shared language.
 | --- | --- |
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
-| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
+| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover) |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |

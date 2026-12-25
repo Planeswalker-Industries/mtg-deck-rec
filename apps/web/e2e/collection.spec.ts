@@ -120,7 +120,7 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
 
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary).toBeVisible({ timeout: 30_000 });
-  await expect(summary.getByText("Different cards")).toBeVisible();
+  await expect(summary.getByText("Uniques")).toBeVisible();
   await expect(summary.getByText("1 line didn't match a card")).toBeVisible();
 
   await summary.getByRole("link", { name: "Use in the deck tool" }).click();

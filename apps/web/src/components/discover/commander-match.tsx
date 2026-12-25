@@ -66,10 +66,10 @@ export function CommanderMatchItem({
       tabIndex={ref ? -1 : undefined}
       className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
     >
-      <CommanderPlate as="div" commanders={commanders}>
+      <CommanderPlate as="div" commanders={commanders} bright>
         {/* Room for a name of two lines, so the results beside it stay level. */}
         <div className="flex min-h-32 flex-col justify-between gap-3 p-4">
-          <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-art")}>
+          <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-bright-art")}>
             <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, PHONE_HIT_AREA, "hover:underline")}>
               {commanders.map(displayName).join(" and ")}
             </Link>

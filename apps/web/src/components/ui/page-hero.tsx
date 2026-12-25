@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { cn } from "cn";
 import { ArtPlate } from "@/components/ui/art-plate";
 import { TOOL_VISTA, type Vista } from "@/lib/landing-art";
@@ -14,6 +14,7 @@ import { PAGE_TITLE } from "@/lib/constants";
  */
 export function PageHero({
   id,
+  headingRef,
   heading,
   aside,
   intro,
@@ -24,6 +25,8 @@ export function PageHero({
 }: {
   /** The heading's id, for the section's accessible name. */
   id: string;
+  /** For a page that moves focus to its heading. */
+  headingRef?: Ref<HTMLHeadingElement>;
   /** The title, or what became of it (an import that is done). */
   heading: ReactNode;
   /** The buddy's voice, one short line in `font-drama` under the heading. Omitted, the heading stands alone. */
@@ -58,7 +61,7 @@ export function PageHero({
       />
       <div className={cn("flex min-w-0 flex-col gap-6", landscapeArt && "lg:self-center")}>
         <div className="flex flex-col gap-4">
-          <h1 id={id} className={PAGE_TITLE}>
+          <h1 id={id} ref={headingRef} tabIndex={headingRef ? -1 : undefined} className={cn(PAGE_TITLE, "outline-none")}>
             {heading}
             {aside && (
               <span className="mt-1 block font-drama font-normal tracking-normal text-balance text-muted-foreground italic max-sm:text-xl">

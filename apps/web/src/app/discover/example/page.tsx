@@ -131,9 +131,9 @@ function BestFit({ build, short, topdeck, deckCount }: Pick<DiscoverExample, "bu
       {/* The facts beside the plate from `lg`, where the sheet has the width; under it before. */}
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-2">
-          <CommanderPlate as="div" commanders={commanders}>
+          <CommanderPlate as="div" commanders={commanders} bright>
             <div className="flex min-h-28 flex-col justify-between gap-3 p-4 lg:min-h-36">
-              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-art`}>{commanders.map(displayName).join(" and ")}</h3>
+              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-bright-art`}>{commanders.map(displayName).join(" and ")}</h3>
               <ColorIdentity identity={commandersIdentity(commanders)} />
             </div>
           </CommanderPlate>
