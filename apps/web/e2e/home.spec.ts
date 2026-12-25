@@ -39,8 +39,8 @@ test("the hero leads with a commander, then the collection with its example", as
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Build better decks. Spend less." })).toBeVisible();
   const ways = page.getByRole("region", { name: /^Build better decks/ }).getByRole("listitem");
-  await expect(ways.getByRole("link")).toHaveText(["Choose Commander", "Discover", "See an example", "Improve Decklist"]);
-  await expect(ways.getByRole("link", { name: "Discover", exact: true })).toHaveAttribute("href", "/discover");
+  await expect(ways.getByRole("link")).toHaveText(["Choose Commander", "Discover Decks", "See an example", "Improve Decklist"]);
+  await expect(ways.getByRole("link", { name: "Discover Decks", exact: true })).toHaveAttribute("href", "/discover");
   await expect(page.getByRole("link", { name: "See an example" })).toHaveAttribute("href", "/discover/example");
 });
 

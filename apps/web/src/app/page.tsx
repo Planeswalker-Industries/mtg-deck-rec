@@ -43,7 +43,7 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
     seal: true,
   },
   {
-    label: "Discover",
+    label: "Discover Decks",
     href: DISCOVER_HREF as Route,
     icon: Library,
     seal: false,
@@ -59,7 +59,7 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
 /**
  * The ways in: in the hero and again under the closing line. The commander seal takes a row of its own, the other two
  * share the next where there is room for both labels on one line: from `md` under the closing line, and from `xl` in the
- * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under Discover, for a
+ * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under Discover Decks, for a
  * visitor not ready to import.
  */
 function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {

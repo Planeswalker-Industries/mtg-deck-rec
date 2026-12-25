@@ -42,7 +42,7 @@ test("a new visitor goes from home through an import and a match to a built deck
   await page.goto("/");
   await page
     .getByRole("region", { name: /^Build better decks/ })
-    .getByRole("link", { name: "Discover", exact: true })
+    .getByRole("link", { name: "Discover Decks", exact: true })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Build Discovery Queue" })).toBeVisible();
   // The import opens where the button was: the same page, with focus on the form.
