@@ -40,7 +40,7 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 
 | Job (`apps/worker/src/jobs/`) | Writes |
 | --- | --- |
-| `aggregate-corpus.ts` | The full rebuild: `commander_keys`, `commander_stats`, `commander_band_stats`, `commander_card_stats`, `card_global_stats`, `corpus_identity_stats`, then every score |
+| `aggregate-corpus.ts` | The full rebuild: `commander_keys`, `commander_stats`, `commander_band_stats`, `commander_card_stats`, `commander_card_lists`, `card_global_stats`, `corpus_identity_stats`, then every score |
 | `precompute-commanders.ts` | The same per-commander rows for dirty commanders, then their scores; nightly, the baseline (`card_global_stats`, `corpus_identity_stats`) |
 | `precompute-scores.ts` | `commander_card_scores`, `commander_card_priors`, `commander_pair_pool`, `commander_sets`, `partner_card_totals` |
 | `precompute-pairs.ts` | `card_pairs`, `commander_card_pairs` |
@@ -48,6 +48,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 | `precompute-substitutes.ts` | `card_substitutes`, `substitute_targets` |
 | `precompute-tables.ts` | `card_roles`, `spellbook_combo_details`, `spellbook_combo_pieces` |
 
+  `commander_card_lists` is `commander_card_stats` with one row a commander, for the reads that take a commander's cards
+  together (Discover so far). `mergeCardLists` copies it in the transaction that changes the rows, and nightly for all.
   Each writes only the rows that changed; the scores, pairs, substitutes and tables jobs record their progress in
   `precompute_state`.
 - **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
