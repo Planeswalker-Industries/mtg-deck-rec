@@ -602,7 +602,8 @@ describe('a spend budget (T091)', () => {
 
   it('spent over budget leaves owned and basics', () => {
     const owned: FixCard = { ...priced(ramp[4]!, 30), owned: { quantity: 1 } };
-    const built = deck({ ramp: 5 });
+    // One short of the band, so the one card the money allows is enough to pass it.
+    const built = deck({ ramp: 7 });
     const given = input(built, {
       pool: { ins: [priced(ramp[0]!, 1), priced(ramp[1]!, 1), owned, forest], deck: built.cards },
       spendLeftUsd: 0,
@@ -728,5 +729,149 @@ describe('power in Deck stats and Fix', () => {
     const moves = planFixes(given);
     expect(moves[0]?.line).toBe('bracket');
     expect(moves.length).toBeGreaterThan(1);
+  });
+});
+
+/**
+ * A deck at bracket 3 whose power reading is bracket 2: its one Game Changer, `gc`, is all that keeps it at 3, as with
+ * the Lathril build where Preview fixes traded Bolas's Citadel for a Forest.
+ */
+describe('a move that would put a passing line off', () => {
+  const read2 = bracket({ signals: { ...bracket().signals, powerBracket: 2 } });
+  // It ramps, and ramp is at the top of its band in the decks that use it: it can only replace a ramp card.
+  const gcIn = fixCard(summary(390, 'Changer In', 'Creature — Elf', { manaValue: 3, gameChanger: true }), 0.6, [RAMP]);
+  const score = (given: FixInput, moves: readonly FixMove[]) => {
+    const tally = buildTally([...given.tally.main.values()], given.tally.commanders);
+    for (const move of moves) {
+      const card = [...given.pool.ins, ...given.pool.deck].find((c) => c.card.id === move.in.id)!;
+      applyCard(tally, toTallyCard(card.card, card.roles), 1);
+      applyCard(tally, tally.main.get(move.out.id)!.card, -1);
+    }
+    return gradeDeck(tally, given.targets, given.bracket);
+  };
+  /** A deck with the named cards as its Game Changers, every other card kept but the ones `removable` picks. */
+  function held(shape: DeckShape, gc: (ids: CardId[]) => CardId, removable: (ids: CardId[]) => CardId[]) {
+    const plain = deck(shape);
+    const idsWith = (role: string) => plain.cards.filter((c) => c.roles.includes(role)).map((c) => c.card.id);
+    const draw = idsWith(DRAW);
+    const changer = gc(draw);
+    const built = deck({ ...shape, spell: (i) => (i + 1 === changer ? { gameChanger: true } : {}) });
+    const open = new Set([changer, ...removable(draw)]);
+    return { built, changer, protectedIds: built.cards.map((c) => c.card.id).filter((id) => !open.has(id)) };
+  }
+  const rampCard = deck({ ramp: 12 }).cards.find((c) => c.roles.includes(RAMP))!.card.id;
+
+  it('takes the next weakest card rather than drop the deck below its bracket', () => {
+    const plain = deck({ ramp: 7 });
+    const weakest = 2 as CardId;
+    expect(plain.cards.find((c) => c.card.id === weakest)?.roles).toEqual([]);
+    const built = deck({ ramp: 7, spell: (i) => (i === 1 ? { gameChanger: true } : {}) });
+    const given = input(built, { bracket: read2, protectedIds: [1 as CardId] });
+    const moves = planFixes(given);
+    expect(moves.map((m) => m.line)).toEqual([RAMP]);
+    expect(moves[0]!.out.id).not.toBe(weakest);
+    expect(score(given, moves).bracket.under).toBe(false);
+    expect(score(given, moves).okCount).toBe(score(given, []).okCount + 1);
+  });
+
+  it('offers no plan that only trades one check for another', () => {
+    const built = deck({ ramp: 7, spell: (i) => (i === 1 ? { gameChanger: true } : {}) });
+    // Only the Game Changer may come out, and nothing could restore the bracket.
+    const protectedIds = built.cards.map((c) => c.card.id).filter((id) => id !== 2);
+    const given = input(built, { bracket: read2, protectedIds });
+    expect(planFixes(given)).toEqual([]);
+    expect(nextFixMove(given)).toBeNull();
+    expect(fixLines(given)).toEqual([{ line: RAMP, gap: 1, blocked: 'noCardOut' }]);
+  });
+
+  it('offers no partial plan that passes nothing', () => {
+    // Ramp is 5 against 10, and only one card can come out: one move passes nothing.
+    const built = deck({ ramp: 5 });
+    const protectedIds = built.cards.map((c) => c.card.id).filter((id) => id !== 2);
+    const given = input(built, { protectedIds });
+    expect(planFixes(given)).toEqual([]);
+    // One by one it may still be made: the deck passes no fewer checks for it.
+    expect(nextFixMove(given)?.line).toBe(RAMP);
+  });
+
+  it('breaks the bracket and brings it back with the next weakest card', () => {
+    // Card draw is one over its band, and the only draw card free to leave is the Game Changer.
+    const spare = rampCard;
+    const { built, changer, protectedIds } = held(
+      { draw: 13, ramp: 12 },
+      (draw) => draw[0]!,
+      () => [spare],
+    );
+    const given = input(built, { bracket: read2, protectedIds, pool: { ins: [...ins, gcIn], deck: built.cards } });
+    const moves = planFixes(given);
+    expect(moves.map((m) => [m.line, m.out.id])).toEqual([
+      [DRAW, changer],
+      [BRACKET_LINE, spare],
+    ]);
+    expect(moves[1]?.in.id).toBe(gcIn.card.id);
+    const after = score(given, moves);
+    expect(after.bracket.under).toBe(false);
+    expect(after.okCount).toBe(score(given, []).okCount + 1);
+    expect(fixSelectionAllowed(given, moves)).toBe(true);
+    // One by one: the first trade says what the next one brings back.
+    const browser = fixBrowser({ ...given, focusLine: DRAW })!;
+    expect([browser.line, browser.out(0)?.id, browser.out(1), browser.restores]).toEqual([DRAW, changer, null, [BRACKET_LINE]]);
+    expect(fixLines(given)).toEqual([{ line: DRAW, gap: 1, blocked: null }]);
+    // Once the first trade is made, the deck is under its bracket and the next one brings it back.
+    const tally = buildTally([...built.entries], built.tally.commanders);
+    const first = moves[0]!;
+    applyCard(tally, toTallyCard(first.in, rolesOf(given, first.in.id)), 1);
+    applyCard(tally, tally.main.get(first.out.id)!.card, -1);
+    const next = { ...given, tally, addedIds: [first.in.id], floorHeld: true, focusLine: BRACKET_LINE };
+    expect(nextFixMove(next)).toEqual(moves[1]);
+    expect(fixBrowser(next)?.restores).toEqual([]);
+    // A deck that was under its bracket before Fix touched it is left there.
+    expect(nextFixMove({ ...next, floorHeld: undefined })).toBeNull();
+  });
+
+  it('refuses a selection that passes fewer checks than the deck does now', () => {
+    // Two over: one draw card leaves cleanly, then the Game Changer must, and the bracket is brought back.
+    const { built, changer, protectedIds } = held(
+      { draw: 14, ramp: 12 },
+      (draw) => draw.at(-1)!,
+      (draw) => [draw[0]!, rampCard],
+    );
+    const given = input(built, { bracket: read2, protectedIds, pool: { ins: [...ins, gcIn], deck: built.cards } });
+    const moves = planFixes(given);
+    expect(moves.map((m) => m.line)).toEqual([DRAW, DRAW, BRACKET_LINE]);
+    expect(moves[1]?.out.id).toBe(changer);
+    expect(score(given, moves).okCount).toBe(score(given, []).okCount + 1);
+    expect(fixSelectionAllowed(given, moves)).toBe(true);
+    // Without the clean move the line still misses and the bracket drops.
+    expect(score(given, [moves[1]!]).okCount).toBeLessThan(score(given, []).okCount);
+    expect(fixSelectionAllowed(given, [moves[1]!])).toBe(false);
+    // Leaving out what brings the bracket back trades a check for a check: no fewer, so it may be applied.
+    expect(fixSelectionAllowed(given, moves.slice(0, 2))).toBe(true);
+  });
+
+  it('plans the same from a copy of its input, as the web worker that runs it gets one', () => {
+    const { built, protectedIds } = held(
+      { draw: 14, ramp: 12 },
+      (draw) => draw.at(-1)!,
+      (draw) => [draw[0]!, rampCard],
+    );
+    const given = input(built, { bracket: read2, protectedIds, pool: { ins: [...ins, gcIn], deck: built.cards } });
+    expect(planFixes(structuredClone(given))).toEqual(planFixes(given));
+    expect(planFixes(given)).toHaveLength(3);
+  });
+
+  it('still takes out a card that breaks a rule where the bracket falls with it', () => {
+    const built = deck({ ramp: 12, spell: (i) => (i === 1 ? { gameChanger: true } : {}) });
+    const given = input(built, { bracket: read2, illegalIds: [2 as CardId] });
+    expect(nextFixMove(given)).toMatchObject({ line: 'legal', out: { id: 2 } });
+    // The plan applies nothing that costs a check, though: the player makes that trade knowingly.
+    expect(planFixes(given)).toEqual([]);
+    // The new Game Changer can't replace it (ramp is full), so the card goes first and the next trade takes a ramp card
+    // out for the Game Changer, one by one as in the plan.
+    const restoring = { ...given, pool: { ins: [...ins, gcIn], deck: built.cards } };
+    expect(fixBrowser({ ...restoring, focusLine: 'legal' })?.restores).toEqual([BRACKET_LINE]);
+    const moves = planFixes(restoring);
+    expect(moves.map((m) => m.line)).toEqual(['legal', BRACKET_LINE]);
+    expect(score(restoring, moves).bracket.under).toBe(false);
   });
 });

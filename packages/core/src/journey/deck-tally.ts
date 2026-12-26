@@ -371,6 +371,18 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
   return { ok, under: ok && underBracket(estimate, input.chosen, signals, input.competitive), estimate, combos, limits: uses };
 }
 
+/**
+ * Whether the deck reads below the bracket asked, as `gradeDeck` fails its bracket check for it. The power reading is
+ * taken first, which settles most decks without reading the limits: a deck whose reading reaches the bracket is never
+ * under it.
+ */
+export function underAsked(tally: DeckTally, targets: StatTargets, input: BracketInput): boolean {
+  const power = input.signals.power;
+  const reading = power ? powerBracket(tallyShare(tally, power.rates), power.cuts) : input.signals.powerBracket;
+  if (reading == null || reading >= input.chosen) return false;
+  return bracketFits(tally, targets, input).under;
+}
+
 function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'start' | 'state'>[] {
   const line = (key: string, group: StatGroup, label: string, value: number, target: number) => ({
     key,

@@ -2,7 +2,7 @@ import { useId, type ReactNode } from "react";
 import { limitOver, limitUseText, type BracketLimitUse } from "@mtg/core/commander";
 import { issueGroups, type IssueGroup, type ReviewIssue, type StatLine } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
-import { ArrowDown, ArrowUp, CircleAlert, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, CircleAlert, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { LABEL_TITLE, REGION_TITLE, UNDER_DECK_BAR } from "@/lib/constants";
@@ -20,6 +20,15 @@ const GROUP_TITLES: Readonly<Record<IssueGroup, string>> = {
 };
 /** How many lines a closed group's row names before it counts the rest: two fit beside or under its heading on a phone. */
 const SUMMARY_NAMES = 2;
+
+/** "Preview fixes", every move at once. */
+export interface PreviewAction {
+  open: () => void;
+  /** While the moves are being worked out: the button waits rather than read as nothing to fix. */
+  busy: boolean;
+  /** No moves that leave the deck better: the button isn't shown. */
+  disabled: boolean;
+}
 
 interface IssueWords {
   title: string;
@@ -192,21 +201,23 @@ export function ReviewIssues({
   /** The cards that aren't legal in the deck, shown under their issue. */
   illegalCards: readonly DeckEntry[];
   find: Finder | null;
-  /** "Preview fixes", every move at once; disabled while there are none to show. Null without corrections. */
-  preview: { open: () => void; disabled: boolean } | null;
+  /** "Preview fixes", gone where no moves leave the deck better (owner, 2026-12-26). Null without corrections. */
+  preview: PreviewAction | null;
   /** Why the cards to trade couldn't be loaded. */
   error: string | null;
 }) {
   const heading = useId();
   if (issues.length === 0) return null;
   const tradable = issues.some((issue) => issueAction(issue) !== null);
+  /** Preview fixes while there are moves to show, or while they are being worked out. */
+  const fixes = tradable && preview && (preview.busy || !preview.disabled) ? preview : null;
   const groups = issueGroups(issues);
   const list = { lines, limits, illegalCards, find };
   return (
     <section
       aria-labelledby={heading}
       // The tour speaks of Find and Preview fixes, so with no trade to find it passes this over.
-      data-tour={tradable && preview ? "review.issues" : undefined}
+      data-tour={fixes ? "review.issues" : undefined}
       className={cn("flex flex-col gap-2 border-t border-seam pt-4", UNDER_DECK_BAR)}
     >
       {/* Every fix at once sits with the heading: under a long list it would be the last thing found. */}
@@ -214,9 +225,22 @@ export function ReviewIssues({
         <h3 id={heading} className={REGION_TITLE}>
           To review
         </h3>
-        {tradable && preview && (
-          <Button type="button" variant="outline" size="lg" disabled={preview.disabled} onClick={preview.open}>
-            Preview fixes
+        {fixes && (
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="aria-disabled:pointer-events-none aria-disabled:opacity-50"
+            // aria-disabled, not disabled, while the plan is made: the button stays in the Tab order and says why it waits.
+            aria-disabled={fixes.busy || undefined}
+            onClick={() => {
+              if (!fixes.busy) fixes.open();
+            }}
+          >
+            {/* The spinner stands where the words are, so the button keeps its size. */}
+            {fixes.busy && <LoaderCircle aria-hidden className="absolute animate-spin motion-reduce:animate-none" />}
+            <span className={fixes.busy ? "invisible" : undefined}>Preview fixes</span>
+            {fixes.busy && <span className="sr-only">Preview fixes: working them out</span>}
           </Button>
         )}
       </div>

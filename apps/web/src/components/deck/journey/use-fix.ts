@@ -14,9 +14,9 @@ import {
   fixLines,
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_OUT_OPTIONS,
-  planFixes,
   reportWithMoves,
   roundAddedIds,
+  stateFlips,
   targetsAtBracket,
   toTallyCard,
   workingDeck,
@@ -37,6 +37,7 @@ import { LEGAL_LINE } from "../review/line-meta";
 import type { Async } from "../use-deck-tool";
 import { blockedWords } from "./blocked-words";
 import type { DeckJourney } from "./use-deck-journey";
+import { useFixPlan } from "./use-fix-plan";
 
 /** A Deck stats score: lines in line of lines counted. */
 export interface StatScore {
@@ -164,6 +165,8 @@ export function useFix({
    */
   const [correction, setCorrection] = useState<string | null>(null);
   if (correction !== null && phase !== "fix") setCorrection(null);
+  /** The lines a detour's later trades bring back, the one the correction has moved to first. */
+  const [owed, setOwed] = useState<readonly string[]>([]);
   /** The last correction that ran out of pairs, and the deck it ended on: said on the overview while the deck is that one. */
   const [ended, setEnded] = useState<{ line: string; state: JourneyState } | null>(null);
 
@@ -243,7 +246,14 @@ export function useFix({
 
   const input = useMemo((): FixInput | null => {
     if (!result || !state || !tally || !targets || !bracket) return null;
+    // A drop below the bracket is Fix's to put right when the deck wasn't under it before Fix's own moves.
+    const rolesIn = new Map(result.pool.ins.map((c) => [c.card.id, c.roles]));
+    const counted = (card: CardSummary) => toTallyCard(card, card.roles ?? rolesIn.get(card.id) ?? analysis?.cardRoles[card.id] ?? []);
+    const powered = result.pool.power ? { ...bracket, signals: { ...bracket.signals, power: result.pool.power } } : bracket;
+    const unfixed = [...state.fixes].reverse().map((m) => ({ in: counted(m.out), out: counted(m.in) }));
+    const floorHeld = unfixed.length === 0 ? undefined : !reportWithMoves(tally, targets, powered, choices, unfixed).bracket.under;
     return {
+      floorHeld,
       tally,
       targets,
       bracket,
@@ -256,7 +266,10 @@ export function useFix({
       copyLimits,
       spendLeftUsd,
     };
-  }, [result, state, tally, targets, bracket, choices, protectedPieceIds, copyLimits, spendLeftUsd]);
+  }, [result, state, tally, targets, bracket, choices, protectedPieceIds, copyLimits, spendLeftUsd, analysis]);
+
+  // The overview offers "Preview fixes" only where there is a plan, so it is made, in a worker, once the overview is up.
+  const { plan, makeNow } = useFixPlan(input, phase === "fix" && correction === null);
 
   // The correction's pairs, first nextFixMove's. A new browser (after a move or a skip) starts both lists over.
   const browser = useMemo(
@@ -318,7 +331,9 @@ export function useFix({
     previousIn: () => browseTo(outIndex, inIndex - 1),
   };
 
-  const lines = useMemo((): FixLine[] => (input ? fixLines(input) : []), [input]);
+  // Read by the overview and Finish alone. A correction skips it: every line's trades are looked through for it, which
+  // with the pair's own search would hold up each Skip and Swap.
+  const lines = useMemo((): FixLine[] => (input && correction === null ? fixLines(input) : []), [input, correction]);
 
   const { goTo } = journey;
   /** A bracket change the deck doesn't fit, part way through Swap or Finish, brings the round back to the overview. */
@@ -376,6 +391,61 @@ export function useFix({
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };
   }
 
+  /** A line that a trade puts off or brings back, as a sentence names it. */
+  function lineName(line: string): string {
+    if (line === BRACKET_LINE) return `bracket ${chosenBracket ?? ""}`;
+    if (line === CURVE_LINE) return "the mana curve";
+    return lineLabel(line).label;
+  }
+
+  /**
+   * What the correction says when its pair is part of a detour (`FixBrowser.restores`): before the first trade, what it
+   * puts off; on the trades after, what they bring back. Null for any other pair.
+   */
+  function detourWords(): string | null {
+    if (!browser || correction === null || browser.line !== correction) return null;
+    const [lost] = browser.restores;
+    if (lost !== undefined) {
+      return lost === BRACKET_LINE
+        ? `This trade drops the deck below ${lineName(lost)}. The next one brings it back.`
+        : `This trade puts ${lineName(lost)} out of range. The next one brings it back.`;
+    }
+    if (owed[0] !== correction) return null;
+    const happened =
+      correction === BRACKET_LINE
+        ? `Your last trade dropped the deck below ${lineName(correction)}.`
+        : `Your last trade put ${lineName(correction)} out of range.`;
+    // The pair browsed to may only move the line closer, so the promise is made of a pair that keeps it.
+    const after = move ? reportWith([move]) : null;
+    return after && passes(after, correction) ? `${happened} This one brings it back.` : happened;
+  }
+
+  /** Whether a graded deck passes the check a line stands for. */
+  function passes(graded: DeckStatsReport, line: string): boolean {
+    if (line === BRACKET_LINE) return graded.bracket.ok && !graded.bracket.under;
+    if (line === CURVE_LINE) return graded.curve.ok;
+    return graded.stats.find((s) => s.key === line)?.ok ?? false;
+  }
+
+  /**
+   * What the pair on screen costs where nothing brings it back: a card that breaks a rule, or one over the bracket's
+   * limits, is traded out whatever it takes. Null for a pair that costs nothing, and for a detour (`detourWords`).
+   */
+  function costWords(): string | null {
+    if (!move || !report || !browser || browser.restores.length > 0) return null;
+    if (move.line !== LEGAL_LINE && move.line !== BRACKET_LINE) return null;
+    const now = reportWith([]);
+    const after = reportWith([move]);
+    if (!now || !after) return null;
+    const costs = [
+      ...(after.bracket.under && !now.bracket.under ? [`drops the deck below ${lineName(BRACKET_LINE)}`] : []),
+      ...[...stateFlips(now, after)]
+        .filter(([line, state]) => state === "off" && line !== BRACKET_LINE)
+        .map(([line]) => `puts ${lineName(line)} out of range`),
+    ];
+    return costs.length > 0 ? `This trade ${costs.join(" and ")}, and nothing here brings it back.` : null;
+  }
+
   /** Why a line has a card to trade or not. */
   const choiceFor = (line: string) => ({ collectionOnly: journey.add.collectionOnly, bought: choices[line] === "buy" });
 
@@ -420,7 +490,10 @@ export function useFix({
     endedText: correction === null && ended !== null && ended.state === state ? endedWords(ended.line) : null,
     blocked,
     /** Back to the overview. */
-    close: () => setCorrection(null),
+    close: () => {
+      setOwed([]);
+      setCorrection(null);
+    },
     /** The pair on screen, or null on the overview (or while the pool isn't in). */
     move,
     /** The cards the pool says may not be in the deck, once it is in. */
@@ -432,16 +505,34 @@ export function useFix({
     /** Every counted line outside its band, with why it has no move when it has none. */
     lines,
     lineLabel,
+    /** What the pair puts off or brings back, when it is part of a detour. */
+    detourWords: detourWords(),
+    /** What the pair costs when nothing brings it back. */
+    costWords: costWords(),
     accept: () => {
-      if (move) journey.dispatch({ type: "fix", move });
+      if (!move || !browser) return;
+      journey.dispatch({ type: "fix", move });
+      // A detour's first trade moves the correction on to what it put off, and each trade after to the next.
+      const next = browser.restores.length > 0 ? browser.restores : owed[0] === move.line ? owed.slice(1) : [];
+      setOwed(next);
+      if (next[0] !== undefined) setCorrection(next[0]);
     },
     skip: () => {
       if (move) journey.dispatch({ type: "declineFix", inId: move.in.id, outId: move.out.id });
     },
-    /** Every move left, each found on the deck as the ones before leave it: what "Preview fixes" shows. */
-    plan: (): FixMove[] => (input ? planFixes(input) : []),
-    /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. Their cards are the app's. */
+    /**
+     * "Preview fixes": the moves that leave the deck passing more checks, each found on the deck as the ones before leave
+     * it. `busy` while they are being worked out; `disabled` where there are none, or they couldn't be.
+     */
+    preview: {
+      busy: !noTargets && current?.status !== "error" && (input === null || plan.status === "making"),
+      disabled: input === null || plan.status === "failed" || (plan.status === "ready" && plan.moves.length === 0),
+      /** The moves to show, worked out now where no worker could; null when they can't be. */
+      moves: () => (plan.status === "ready" ? plan.moves : makeNow()),
+    },
+    /** Whether the moves selected may be applied: never ones that pass fewer checks than the deck does now. */
     canApplyPlan: (moves: readonly FixMove[]) => !!input && fixSelectionAllowed(input, moves),
+    /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. Their cards are the app's. */
     applyPlan: (moves: readonly FixMove[]) => {
       if (!input || moves.length === 0 || !fixSelectionAllowed(input, moves)) return;
       journey.dispatch(...moves.map((m) => ({ type: "fix" as const, move: { ...m, auto: true as const } })));
@@ -450,6 +541,7 @@ export function useFix({
     /** Opens a correction at a line (the overview's Find, Deck stats' and Finish's "Fix"); skipped pairs come back. */
     openAt: (line: string) => {
       setEnded(null);
+      setOwed([]);
       setCorrection(line);
       if ((state?.declinedFixes.length ?? 0) > 0) journey.dispatch({ type: "retryFixes" });
       journey.goTo("fix");

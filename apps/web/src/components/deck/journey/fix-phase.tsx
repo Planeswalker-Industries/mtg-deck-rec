@@ -241,7 +241,7 @@ export function FixPhase({
   const correcting = fix.correction !== null;
   const tournament = journey.workingContext ? isTournament(journey.workingContext.bracket, journey.workingContext.competitive) : false;
   /** The plan the preview sheet shows, made when it is asked for; null while the sheet is shut. */
-  const [plan, setPlan] = useState<FixMove[] | null>(null);
+  const [plan, setPlan] = useState<readonly FixMove[] | null>(null);
 
   // The button that opened or closed a correction is gone with its view: focus goes to the new view's way back.
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -351,7 +351,8 @@ export function FixPhase({
                 report={report}
                 issues={overview.issues}
                 fallback={fix.lineLabel(fix.correction).label}
-                reason={reason}
+                // Why the pair is part of the problem, then what its trade puts off, brings back or costs.
+                reason={[reason, fix.detourWords ?? fix.costWords].filter(Boolean).join(" ") || null}
               />
             ) : (
               <ReviewVerdictHeader verdict={overview.verdict} report={report} headingRef={headingRef} />
@@ -374,7 +375,7 @@ export function FixPhase({
               illegalCards={overview.illegal.cards}
               combosAction={combosAction}
               find={find}
-              preview={find && { open: () => setPlan(fix.plan()), disabled: fix.pending || !fix.lines.some((l) => l.blocked === null) }}
+              preview={find && { busy: fix.preview.busy, disabled: fix.preview.disabled, open: () => setPlan(fix.preview.moves()) }}
               error={fix.error}
             />
             {/* Once FIND works, which is what the tour points at. */}
