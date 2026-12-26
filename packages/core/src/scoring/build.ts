@@ -144,7 +144,10 @@ export { pairGateRate } from './pair-gate';
  *    collection has no more for it: a role up to its target, a card type or curve bar up to the low edge of its band,
  *    a colour's sources from lands that make it, and nonbasic lands for 'basicLands'.
  * 9. A budget (`context.budget`, T091) holds every unowned placement to the card cap and to the spend left, which each
- *    one lowers by its price; unpriced unowned cards stay out. With a collection the budget stands in for `buyFor`:
+ *    one lowers by its price; unpriced unowned cards stay out. It is for a whole deck: no purchase may take the money the
+ *    open spell and nonbasic land slots need at the lowest prices left (`leavesEnough`), so a build stays short only when
+ *    the budget can't buy enough spells. When the money runs short the deck is built several times, each holding a
+ *    card to fewer fair shares of the money left, and the best whole deck is kept (`buildDeck`). With a collection the budget stands in for `buyFor`:
  *    every line goes on from unowned cards within it, so a spend of 0 leaves every gap a gap. What the money can't
  *    fill stays open.
  * 10. A report, not a step: the combos the finished build is one card short of, within the bracket and the budget, for
@@ -170,6 +173,8 @@ const BASIC_LANDS_LINE = 'basicLands';
 const SOURCES_PREFIX = 'sources:';
 const MANA_SYMBOL = /\{([^}]+)\}/g;
 const round2 = (n: number) => Math.round(n * 100) / 100;
+/** Half a cent: sums of prices carry a little floating point noise. */
+const MONEY_ROUNDING = 0.005;
 
 /**
  * Coloured mana symbols in a mana cost, per colour. A hybrid symbol splits evenly between its colours ({W/U} is half
@@ -342,8 +347,44 @@ export interface BuildRanking {
 
 const NO_STAND_INS: ReadonlyMap<number, RankCard> = new Map();
 
-/** Builds a deck. Deterministic: ties break on the staple score (T083), then name, then id. */
-export const buildDeck = (input: BuildInput): BuildRanking => build(input);
+/**
+ * The most a card may cost on each try at a deck within a budget, in fair shares: the money left over the slots left
+ * (owner, 2026-12-25). No limit is best when little is left to buy; four lets a few dear cards in; 1.2 keeps every card
+ * near the average and buys the most good ones. Tries, not weights: the deck that comes out best is kept (`buildDeck`).
+ */
+const FAIR_SHARE_TRIES = [Number.POSITIVE_INFINITY, 4, 2, 1.2] as const;
+
+/** How one try at a deck shops, and whether the money ever kept a card out. */
+interface Purse {
+  fairShares: number;
+  short: boolean;
+}
+
+/** A deck's worth to compare tries by: the add scores of its cards as each was picked. An open slot adds nothing. */
+const deckScore = (deck: BuildRanking) => deck.groups.reduce((sum, g) => sum + g.cards.reduce((s, c) => s + c.score.total, 0), 0);
+
+/**
+ * Builds a deck. Deterministic: ties break on the staple score (T083), then name, then id.
+ *
+ * With money to spend, buying best first spends it on a few cards and leaves the lowest-priced ones for the rest. So when
+ * the money runs short the deck is built once per `FAIR_SHARE_TRIES`, and the best whole deck is kept: the fewest open
+ * slots, then on the bracket asked, then the most add score. A budget that never keeps a card out is one build.
+ */
+export function buildDeck(input: BuildInput): BuildRanking {
+  if (!(input.context.budget?.spendLeftUsd ?? 0)) return build(input);
+  const { bracket } = input.context;
+  const [first, ...others] = FAIR_SHARE_TRIES;
+  const purse: Purse = { fairShares: first, short: false };
+  let best = build(input, undefined, purse);
+  if (!purse.short) return best;
+  for (const fairShares of others) {
+    const next = build(input, undefined, { fairShares, short: false });
+    const slots = best.feasibility.open - next.feasibility.open;
+    const landed = Number(next.estimatedBracket === bracket) - Number(best.estimatedBracket === bracket);
+    if ((slots || landed || deckScore(next) - deckScore(best)) > 0) best = next;
+  }
+  return best;
+}
 
 /** A build's spells already chosen: the ones a first pass picked, with the change that reaches the bracket asked. */
 interface ChosenSpells {
@@ -352,7 +393,7 @@ interface ChosenSpells {
   by: ReachBy;
 }
 
-function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
+function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRanking {
   const { context, cards, rates, roles, corpus, scoring, availability, bracketFacts, fill = 'none' } = input;
   const standIns = input.standIns ?? NO_STAND_INS;
   const bracket = context.bracket;
@@ -387,6 +428,11 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
   const floor = scoring.build.qualityFloor;
   /** Whether a build that falls short of its bracket looks for what would reach it. Tournament play has its own pace. */
   const reaches = scoring.build.reachBracket === true && !tournament;
+  /**
+   * Whether picks chase the bracket's power before anything else. Not with money to spend where the bracket is reached
+   * afterwards by the smallest change (`reach.ts`): chasing it first buys dear cards the commander's decks rarely play.
+   */
+  const chasesPower = !(reaches && (spendLeft ?? 0) > 0 && bracket > GROUP_WITHOUT_FLOOR && bracket < CEDH_BRACKET);
   const excluded = bracketExclusions(bracketFacts, bracket);
   const everyDeck = bracketFacts.cards.everyDeck ?? [];
   const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket, rules) : 0;
@@ -618,13 +664,103 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
   /** Whether a placement costs money: every card without a collection, and those the collection doesn't supply. */
   const bought = (id: number) => !fromCollection || !supplied(id);
   /** Whether the budget lets a card in now, against the card cap and the money left. */
-  const affordable = (id: number, free?: boolean) => {
+  const affordable = (id: number, free?: boolean, anyShare = false) => {
     if (!budgeted) return true;
     const card = cards.get(id);
-    return (
-      card !== undefined &&
-      withinBudget(card.summary, free ?? !bought(id), card.isBasicLand, effectiveCapUsd({ cardCapUsd: cardCap, spendLeftUsd: spendLeft }))
-    );
+    if (!card) return false;
+    const supply = free ?? !bought(id);
+    if (withinBudget(card.summary, supply, card.isBasicLand, effectiveCapUsd({ cardCapUsd: cardCap, spendLeftUsd: spendLeft })))
+      return free === true || leavesEnough([id], anyShare);
+    // Under the card cap, so it was the money left that kept it out.
+    if (purse && withinBudget(card.summary, false, false, cardCap ?? Number.POSITIVE_INFINITY)) purse.short = true;
+    return false;
+  };
+
+  /** What placing a card takes from the spend: nothing for one the collection supplies. */
+  const costOf = (id: number) => (bought(id) ? (cards.get(id)?.summary.price?.usd ?? 0) : 0);
+  /**
+   * The cards that could still fill a slot whatever else goes in, lowest cost first, spells and nonbasic lands apart. Those
+   * a bracket limit may refuse later (Game Changers, extra turns, combo pieces, spells over the power ceiling) can't be
+   * counted on, so they stay out.
+   */
+  interface Filler {
+    id: number;
+    usd: number;
+  }
+  let fillersFor: { key: string; spells: readonly Filler[]; lands: readonly Filler[] } | null = null;
+  const fillers = () => {
+    const key = `${deck.length}:${shown.size}`;
+    if (fillersFor?.key === key) return fillersFor;
+    const cap = cardCap ?? Number.POSITIVE_INFINITY;
+    const list = [...new Set([...pool, ...openPool])]
+      .filter((id) => {
+        const card = cards.get(id);
+        if (!card || !card.legal || card.isBasicLand || (card.colorIdentity & ~mask) !== 0) return false;
+        if (held(id) || shown.has(id) || excluded.has(id) || !withinBudget(card.summary, !bought(id), false, cap)) return false;
+        if (isGameChanger(id) || bracketFacts.cards.extraTurns.has(id)) return false;
+        if (power && !isLand(id) && power.rate(id) >= power.ceiling) return false;
+        return !(combosByCard.get(id) ?? []).some((c) => overBracket(c, bracket, rules) || unrelatedLoop(c));
+      })
+      .map((id): Filler => ({ id, usd: costOf(id) }))
+      .sort((a, b) => a.usd - b.usd);
+    fillersFor = { key, spells: list.filter((f) => !isLand(f.id)), lands: list.filter((f) => isLand(f.id)) };
+    return fillersFor;
+  };
+  /** How many of the open spell slots, then nonbasic land slots, `money` fills at the lowest prices, without `taken`. */
+  const fillable = (open: { spells: number; lands: number }, money: number, landShare: number, taken: readonly number[] = []) => {
+    let left = money + MONEY_ROUNDING;
+    /** The most any one of them costs. */
+    let dearest = 0;
+    const fill = (list: readonly Filler[], room: number) => {
+      let count = 0;
+      for (const { id, usd } of list) {
+        if (count >= room || usd > left) break;
+        if (taken.includes(id)) continue;
+        left -= usd;
+        dearest = Math.max(dearest, usd);
+        count++;
+      }
+      return count;
+    };
+    const { spells, lands } = fillers();
+    return {
+      spells: fill(spells, open.spells),
+      lands: fill(
+        lands.filter((f) => f.usd <= landShare),
+        open.lands,
+      ),
+      // Read last: filling the slots above sets it.
+      dearest,
+    };
+  };
+  /**
+   * Whether the deck can still be finished once these are paid for: a budget is for a whole deck, so no purchase may take
+   * the money the open slots need. Spells come first: a land slot falls back to a basic, a spell slot to nothing. A
+   * budget too small for a whole deck fills as many slots as it can.
+   */
+  const leavesEnough = (ids: readonly number[], anyShare = false) => {
+    if (spendLeft === undefined) return true;
+    const cost = ids.reduce((sum, id) => sum + costOf(id), 0);
+    if (cost === 0) return true;
+    const lands = ids.filter(isLand).length;
+    const spells = ids.length - lands;
+    const room = slots - deck.length;
+    const open = {
+      spells: Math.max(0, Math.min(nonlandSlots - nonlandCount(), room)),
+      lands: Math.max(0, Math.min(landTarget - basicTarget - landCount(), room)),
+    };
+    // Money is held only for lands at or under an even share of it: a dearer one's slot is better left to a basic.
+    const share = spendLeft / Math.max(1, open.spells + open.lands);
+    const now = fillable(open, spendLeft, share);
+    const after = fillable({ spells: open.spells - spells, lands: open.lands - lands }, spendLeft - cost, share, ids);
+    // Never under what the lowest-cost way to finish the deck pays for a card: that would buy nothing at all.
+    const most = purse && !anyShare ? Math.max(share * purse.fairShares, now.dearest) : Number.POSITIVE_INFINITY;
+    const dear = cost / ids.length > most + MONEY_ROUNDING;
+    const finishes = spells + after.spells - now.spells;
+    // A card every deck runs is worth a nonbasic land's slot, which a basic fills; never a spell's.
+    const kept = !dear && (finishes === 0 ? anyShare || lands + after.lands >= now.lands : finishes > 0);
+    if (!kept && purse) purse.short = true;
+    return kept;
   };
 
   /**
@@ -678,7 +814,7 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
         return tournamentRate(id) > tournamentRate(best.id);
     }
     if (broken !== best.broken) return broken < best.broken;
-    if (power?.target && supportsTarget(id) !== supportsTarget(best.id)) return supportsTarget(id);
+    if (chasesPower && power?.target && supportsTarget(id) !== supportsTarget(best.id)) return supportsTarget(id);
     if (key !== best.key) return key > best.key;
     const name = cards.get(id)?.summary.name ?? '';
     return (byStaple(scored.score, best.scored.score) || name.localeCompare(cards.get(best.id)?.summary.name ?? '') || id - best.id) < 0;
@@ -699,8 +835,8 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
         let key = scored.score.total;
         if (rule.byValue) {
           const usd = cards.get(id)?.summary.price?.usd;
-          if (usd === undefined || key <= floor) continue;
-          key = (key - floor) / Math.max(usd, scoring.collection.priceFloorUsd);
+          if (usd === undefined || scored.score.total <= floor) continue;
+          key = (scored.score.total - floor) / Math.max(usd, scoring.collection.priceFloorUsd);
         }
         const broken = bandsBroken(id);
         if (broken > 0 && !rule.anyBand) continue;
@@ -837,6 +973,7 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
       round2(missing.filter(bought).reduce((sum, id) => sum + (cards.get(id)?.summary.price?.usd ?? 0), 0)) > spendLeft
     )
       return false;
+    if (!leavesEnough(missing)) return false;
     if (
       missing.some((id) =>
         combosByCard
@@ -1110,12 +1247,20 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
     };
   };
 
-  // The cards every deck runs, before anything else: each goes in when the build may place it and pay for it. One that only
+  // The cards every deck runs, before anything else: each goes in when the build may place it and pay for it, whatever share
+  // of the money it takes, so long as the deck can still be finished. One that only
   // makes the commander's colours is nothing to a commander without any.
   for (const id of everyDeck) {
     const room = isLand(id) ? landCount() < landTarget : nonlandCount() < nonlandSlots;
     if (!room || deck.length >= slots) continue;
-    if (held(id) || shown.has(id) || (mask === 0 && makesColoursOnly(id)) || !unitPool().has(id) || !allowed(id) || !affordable(id))
+    if (
+      held(id) ||
+      shown.has(id) ||
+      (mask === 0 && makesColoursOnly(id)) ||
+      !unitPool().has(id) ||
+      !allowed(id) ||
+      !affordable(id, undefined, true)
+    )
       continue;
     place(id, fromCollection && !supplied(id) ? 'fill' : 'pick');
   }
@@ -1180,6 +1325,8 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
     if (buys(CURVE_LINE)) phase(openNonland, room, 'fill', null, rule);
   });
   phase(nonlandPool, nonlandRoom, 'pick', null, { anyBand: true });
+  // A budget is for a whole deck: what the collection can't fill is bought, whatever line it is on.
+  if (budgeted && fromCollection) phase(openNonland, nonlandRoom, 'fill', null, { anyBand: true });
   if (fill === 'value' && fromCollection) phase(openNonland, nonlandRoom, 'fill', null, { anyBand: true, byValue: true });
 
   // The spells as picked read under the bracket asked: change them for ones that reach it, when the player's cards and
@@ -1188,7 +1335,7 @@ function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
     if (chosen.winPlan) winPlan = chosen.winPlan;
   } else if (reaches && bracket > GROUP_WITHOUT_FLOOR && bracket < CEDH_BRACKET) {
     const settled = reachAsked();
-    const landed = settled && build(input, settled);
+    const landed = settled && build(input, settled, purse);
     // The second pass may fill what the first left open, so only the finished deck says whether it landed.
     if (landed && landed.estimatedBracket === bracket) return landed;
   }

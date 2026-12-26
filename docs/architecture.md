@@ -96,6 +96,9 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 
+A build with money to spend is for a whole deck: no card may take the money the open slots need, and when it runs short the deck is
+built once per limit on a card's price (`FAIR_SHARE_TRIES`, fair shares of the money left) and the best whole deck is kept. A budget too small for a deck leaves slots open, and the page says so.
+
 The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
 Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 

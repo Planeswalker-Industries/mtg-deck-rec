@@ -166,6 +166,8 @@ function Closing() {
   return (
     <Sheet padding="feature" className="max-w-2xl text-center sm:mx-auto sm:w-full">
       <h2 className={SECTION_TITLE}>You already bought the cards.</h2>
+      {/* The headline's second half, not an explanatory subline: it stays when those are cut. */}
+      <p className="mt-1 font-drama text-xl text-muted-foreground italic">Let&apos;s build something awesome.</p>
       <StartButtons className="mt-6 text-left" />
     </Sheet>
   );
