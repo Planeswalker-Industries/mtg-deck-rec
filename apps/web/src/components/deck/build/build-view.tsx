@@ -7,13 +7,13 @@ import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import type { AffiliateStore, Bracket, BracketLimits, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CEDH_BRACKET, gameChangerLimit, isTournament, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
-import { CURVE_LINE, cardsShort, deckDiff, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
+import { CURVE_LINE, cardsShort, deckDiff, deckKey, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import { Upgrades } from "../journey/upgrades";
 import { BuiltProof, BuiltProofLoading } from "./built-proof";
 import { BelowBracketLine, OwnedLead } from "./owned-lead";
 import { PickedDock } from "./picked-dock";
-import type { BuiltUpgrades } from "./use-built-upgrades";
+import { useUpgradeRound, type BuiltUpgrades } from "./use-built-upgrades";
 import {
   deckPips,
   EMPTY_CARD_FILTERS,
@@ -60,6 +60,7 @@ import {
   PLATE_COLUMNS,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
+import { keepUpgradesClosed, upgradesClosed } from "@/lib/upgrades-closed";
 import type { ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ColorIdentity } from "../color-identity";
@@ -71,6 +72,7 @@ import {
   buildDecklist,
   buildEntries,
   buildExportEntries,
+  builtDeckOf,
   type BuildRequest,
   type BuildState,
 } from "./use-deck-build";
@@ -866,7 +868,7 @@ export function BuildView({
   const shown = ready ? (upgrades.result ?? ready.result) : null;
   // The built deck graded by Deck stats, the report Review reads after Tune deck; shown once the analysis is in.
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const { stats, pending, targetSource, liftIds, bracketLimits } = useBuildStats(
+  const { stats, pending, targetSource, liftIds, bracketLimits, analysis } = useBuildStats(
     shown,
     builtList,
     state.request.bracket,
@@ -898,18 +900,23 @@ export function BuildView({
   const [shortSeen, setShortSeen] = useState<string | null>(null);
   // Upgrades trade a card the player doesn't own into a whole deck from their collection, as on Finish.
   const offersUpgrades = ready !== null && ready.fromCollection && ready.result.feasibility.open === 0;
-  /** What the player did with the Upgrades heading; until then it is open only when something is already picked. */
-  const [upgradesToggled, setUpgradesToggled] = useState<boolean | null>(null);
-  const upgradesOpen = upgradesToggled ?? upgrades.picks.length > 0;
+  const upgradeRound = useUpgradeRound({ upgrades, state, analysis });
+  /*
+   * Upgrades is open from the moment a collection's deck is on screen, so nothing moves for it later: it looks them up
+   * once the page has its analysis. Closed by the player, it stays closed for that deck.
+   */
+  const builtKey = useMemo(() => (ready ? deckKey(builtDeckOf(ready.result)) : null), [ready]);
+  const [upgradesToggled, setUpgradesToggled] = useState<{ deck: string; open: boolean } | null>(null);
+  const closedBefore = useMemo(() => (builtKey === null ? false : upgradesClosed(builtKey)), [builtKey]);
+  // Closed stays closed with picks in it too: what went in shows under the closed panel (`PickedDock`).
+  const upgradesOpen = upgradesToggled?.deck === builtKey ? upgradesToggled.open : !closedBefore;
+  function setUpgradesOpen(open: boolean) {
+    if (builtKey === null) return;
+    setUpgradesToggled({ deck: builtKey, open });
+    keepUpgradesClosed(builtKey, !open);
+  }
   /** The build whose look left no upgrade to point at: none at any total, or every one picked. */
   const [noneLeftFor, setNoneLeftFor] = useState<BuildResult | null>(null);
-  // Nothing is looked up until Upgrades opens: then the deck needs a round to pick into.
-  const wantsRound = offersUpgrades && upgradesOpen && upgrades.round === null && !upgrades.failed;
-  useEffect(() => {
-    if (wantsRound) upgrades.take();
-    // Once for each build that wants one; `take` is new with every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wantsRound, ready?.result]);
   // A line the collection had nothing more for is a fact about the collection, not an adjustment to make. The lines
   // the player answered stay listed after a rebuild fills them, so the answer can still be changed.
   const choices: StatChoices = state.request.choices ?? {};
@@ -1060,7 +1067,7 @@ export function BuildView({
     ...(c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {}),
   });
   function showUpgrades() {
-    setUpgradesToggled(true);
+    setUpgradesOpen(true);
     document.getElementById(UPGRADES_ID)?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
   const saveButton = (
@@ -1247,12 +1254,13 @@ export function BuildView({
               <Upgrades
                 id={UPGRADES_ID}
                 inset={false}
-                round={upgrades.round}
+                round={upgradeRound}
                 topdeck={topdeck}
                 cart={cart}
                 open={upgradesOpen}
-                onOpenChange={setUpgradesToggled}
-                onRetryRound={upgrades.failed ? upgrades.take : null}
+                onOpenChange={setUpgradesOpen}
+                // The round couldn't be taken, or the page's analysis failed: taking the deck reads both again.
+                onRetryRound={upgrades.failed || (!pending && analysis === null) ? upgrades.take : null}
                 onLeft={(left) => setNoneLeftFor(left ? null : built)}
                 foot={(_, totalCapUsd) =>
                   upgrades.picks.length > 0 && (
@@ -1273,7 +1281,7 @@ export function BuildView({
           One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
           right. On phones and in a narrow book the two filter buttons take a row of their own under it.
         */}
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-seam pb-3 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
                 <h2 className={cn(FOCAL_TITLE, "mr-auto max-lg:hidden")}>Decklist</h2>
                 <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
                 <FilterWheels

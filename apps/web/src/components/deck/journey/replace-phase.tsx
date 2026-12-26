@@ -6,6 +6,7 @@ import { DealtCard } from "@/components/cards/dealt-card";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { PageTour } from "@/components/tour/page-tour";
 import type { DeckStatsReport, JourneySwap } from "@mtg/core/journey";
+import { getApis } from "@/lib/api/client";
 import { commanderShortName, displayName } from "@/lib/cards";
 import { cutReasonShortLabel } from "@/lib/labels";
 import { ProgressBar } from "@/components/ui/progress-bar";
@@ -31,13 +32,13 @@ function shownReasons(reasons: readonly CutReason[]): CutReason[] {
  * and what is left of the track is what is left to look at. Undo and taking a swap back lower it.
  */
 export function SwapProgress({ journey }: { journey: DeckJourney }) {
-  const { targets, inDeck, isKept } = journey.replace;
-  const reviewed = targets.filter(({ card }) => !inDeck(card.id) || isKept(card.id)).length;
+  const { decided, open } = journey.replace.counts;
+  const total = decided + open;
   return (
     <ProgressBar
-      value={targets.length === 0 ? 0 : Math.round((reviewed / targets.length) * 100)}
+      value={total === 0 ? 0 : Math.round((decided / total) * 100)}
       label="Swap progress"
-      valueText={`${reviewed} of ${targets.length} cards reviewed`}
+      valueText={`${decided} of ${total} cards reviewed`}
       className="h-1.5"
     />
   );
@@ -45,7 +46,8 @@ export function SwapProgress({ journey }: { journey: DeckJourney }) {
 
 /**
  * Replace: the deck is looked at again as it now stands, and its weaker fits are dealt with a replacement each, like
- * the swipe view always has. The list shows the same cards; tapping one deals just that card.
+ * the swipe view always has. Only a card with something better is dealt, listed or counted (`journey.replace`), all of
+ * them asked for at once. The list shows the same cards; tapping one deals just that card.
  *
  * The list stays for the round while the deck before swaps is unchanged, so leaving and coming back picks up at the
  * first card not yet decided, and a swap picked earlier stays on the list with its replacement. Tapping a picked swap
@@ -116,10 +118,17 @@ export function ReplacePhase({
       ...passedOver.map((replacementId) => ({ type: "declineSwap" as const, targetId: swap.target.id, replacementId })),
     );
   const onKeep = (card: CardSummary) => journey.replace.keep(card.id);
-  // A card swapped out or kept is decided, and so is one an undone addition took back out of the deck. The swipe view
-  // steps over decided cards when their turn comes, since it deals by position, so coming back picks up at the first
-  // card still open.
-  const skipTarget = (card: CardSummary) => !journey.replace.inDeck(card.id) || journey.replace.isKept(card.id);
+  // A card the player chose to replace (a swap taken back, a tile tapped) always gets a list, whatever the pairs say.
+  const chosen = (cardId: CardId) => cardId === reopen?.targetId || cardId === focus;
+  // A card swapped out or kept is decided, and so is one an undone addition took back out of the deck; one with nothing
+  // better is no decision. The swipe view steps over them when their turn comes, since it deals by position, so coming
+  // back picks up at the first card still open.
+  const skipTarget = (card: CardSummary) =>
+    !journey.replace.inDeck(card.id) || journey.replace.isKept(card.id) || (!journey.replace.hasPair(card.id) && !chosen(card.id));
+  /** A card's replacements: its pair, and for a card the player chose without one, asked for by itself. */
+  const load = async (targetCardId: CardId) =>
+    (await journey.replace.replacementsFor(targetCardId)) ??
+    (chosen(targetCardId) ? getApis().recs.swap({ context, targetCardId }) : { ok: true as const, data: { suggestions: [] } });
   const toSwipe = targets.map((s) => ({ card: s.card, reasons: s.reasons, corpus: s.corpus }));
   const open = targets.filter((s) => !skipTarget(s.card));
   // The list shows open cards and swapped ones, marked; kept cards were decided on and leave it.
@@ -186,7 +195,11 @@ export function ReplacePhase({
   const nothingLeft = (
     <StepDone
       journey={journey}
-      message={targets.length === 0 || noSwaps ? "Nothing to swap." : "That's every card worth a second look."}
+      message={
+        journey.replace.counts.decided + journey.replace.counts.open === 0 || noSwaps
+          ? "Nothing to swap."
+          : "That's every card worth a second look."
+      }
       onNext={toReview}
     />
   );
@@ -211,6 +224,7 @@ export function ReplacePhase({
             onKeep={onKeep}
             declined={declined}
             facts={facts}
+            load={load}
             onFinish={() => setFocus(null)}
           />
         )}
@@ -282,6 +296,7 @@ export function ReplacePhase({
             // The stepper's Finish is on screen above.
             finishButton={false}
             facts={facts}
+            load={load}
             headingSlot={headingSlot}
             onNothingDealt={() => setNothingDealt(journey.replace.version)}
           />

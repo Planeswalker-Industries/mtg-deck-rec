@@ -284,5 +284,10 @@
  * CardSearchPage: a page of CardSearchHit, the total where known and notes. `CatalogApi.searchCardIds`
  * (GET /api/cards/search/ids) returns every match of a code search as ids. New types CardPageSort,
  * CardSearchPageInput. `searchCards` is unchanged and reads no codes. Additive.
+ *
+ * v63 (2026-12-26): pairs in one request (owner approved 2026-12-26). `RecsApi.swaps` (POST /api/recs/swaps) takes the
+ * deck, the settings and a purpose, and returns SwapPairsResult: each weaker card with its replacements. 'swap' is the
+ * Swap step's (the lead first, a card with nothing better left out), 'upgrades' the cards Upgrades may offer. New types
+ * SwapPairsPurpose, SwappedCard, SwapPairing. No database change. Additive.
  */
-export const CONTRACT_VERSION = 62;
+export const CONTRACT_VERSION = 63;

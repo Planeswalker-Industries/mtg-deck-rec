@@ -127,6 +127,23 @@ async function post<T>(path: string, input: unknown): Promise<Result<T>> {
   return result;
 }
 
+/**
+ * The longest a request for pairs may take, its tries and their pauses counted: past it the request has failed, so
+ * Explore swaps and Upgrades offer a way on instead of waiting.
+ */
+const SWAP_PAIRS_WAIT_MS = 30_000;
+
+/** A request given up on after `ms`; its late answer is ignored. */
+function within<T>(ms: number, request: Promise<Result<T>>): Promise<Result<T>> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, error: offline }), ms);
+    void request.then((result) => {
+      clearTimeout(timer);
+      resolve(result);
+    });
+  });
+}
+
 const notYet = async (): Promise<Result<never>> => ({
   ok: false,
   error: { code: "INTERNAL", message: "This isn't available yet." },
@@ -135,6 +152,7 @@ const notYet = async (): Promise<Result<never>> => ({
 /** Recommendations run as Route Handlers so add, cut and swap requests can load in parallel. */
 export const realRecs: RecsApi = {
   swap: (input) => post("/api/recs/swap", input),
+  swaps: (input) => within(SWAP_PAIRS_WAIT_MS, post("/api/recs/swaps", input)),
   add: (input) => post("/api/recs/add", input),
   fix: (input) => post("/api/recs/fix", input),
   cut: (input) => post("/api/recs/cut", input),

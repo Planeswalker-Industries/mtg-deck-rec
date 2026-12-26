@@ -38,10 +38,12 @@ interface IssueWords {
   tone: "text-destructive" | "text-warning";
 }
 
-/** What a line's count should be: "Target range 6–7", a colour's "Need 19". How far off it is stands beside its name. */
+/**
+ * What a line's count should be: "Target range 6–7". Empty for a minimum (a colour's sources), which the count and the
+ * "6 short" beside it already give.
+ */
 function rangeWords({ range }: ReviewIssue): string {
-  if (!range) return "";
-  return range.high === null ? `Need ${range.low}` : `Target range ${range.low}–${range.high}`;
+  return range && range.high !== null ? `Target range ${range.low}–${range.high}` : "";
 }
 
 /** "Game Changers 5 of 3, Tutors 4 of 2": the bracket limits the deck breaks; empty when only a combo or its power does. */

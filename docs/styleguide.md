@@ -379,7 +379,8 @@ around it uses the shared language.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
   1 card), drawn as a solid band of the passing check's green and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
-  sources) has a mark at the minimum, no band, and reads "need 19". The diamond is brass in an ink edge in range, red
+  sources) has a mark at the minimum, no band, and reads "need 19". Under To review and on a correction, a
+  short minimum doesn't name its need: "6 short" beside its count says it (owner, 2026-12-26). The diamond is brass in an ink edge in range, red
   below, amber above and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
@@ -484,7 +485,11 @@ around it uses the shared language.
   line when only their cards keep it under the bracket, pointing at Upgrades. Then **Tune deck** and **Save deck**. Buy
   is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
   included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
-- **The built page's Upgrades** are Finish's, with the same picks. Once something is picked,
+- **The built page's Upgrades** are Finish's, with the same picks. With room, its total and credit share the heading's row,
+  title left and tools right as the Decklist's are, so no row stands mostly empty; a seam closes both header rows (owner,
+  2026-12-26). They are open from the moment the page shows, with one row of face-down tiles until the look-up is in:
+  never more, since an answer with fewer would leave blank paper. Closed by the player, they stay closed for that deck.
+  Once something is picked,
   [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
   what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above.
 - **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the
@@ -497,6 +502,8 @@ around it uses the shared language.
 - **Finish grades enough, not typical** (`finishedReport`): more than a range is met (lands excepted: a deck can flood),
   and so is any count of a card type. Such a ring closes green with its count in the centre and offers no Fix. The score
   keeps the same total as every step. No upgrade is offered that would lower it.
+- **Swap deals only decisions.** A card with no replacement worth it is never dealt, listed or counted, and no lead is a
+  card the commander's decks play clearly less than the one going out (`swapDeal`).
 - **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
   nothing; the ✓ and ✕, or the step's own buttons, decide.
 - **On a phone at 390×844, the swipe view's two buttons stay on screen without scrolling** (✓ and ✕; on Swap "Keep" and
@@ -506,7 +513,8 @@ around it uses the shared language.
   (`StepDone`); reopened through the stepper, it says so in one line, with no button. An empty step shows no budget
   warning. A screen that holds a real choice stays.
 - **Review always stops on its overview**, passing decks included, and never moves on by itself: the overview is what the
-  step is for. Its ways on are "Explore swaps" and "Finish deck". From `lg` it is two sheets (about 68/32): the verdict
+  step is for. Its ways on are "Explore swaps" and "Finish deck"; "Explore swaps" is busy at its own size while the
+  pairs are looked up (half a minute at most, then it can be pressed and Swap asks again), and with nothing to swap "Finish deck" takes its place as the seal and the Swap tab is off. From `lg` it is two sheets (about 68/32): the verdict
   shares its row with Undo and Start over, and the two ways on stick to the foot of the window while the side sheet runs
   past it, so both are there without scrolling. Below that, one column with the two in `ReviewActionBar`. A colour that is
   short (or ignored) has a full row under Mana sources; those on target share one row of symbol, count and check.

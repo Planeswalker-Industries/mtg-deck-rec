@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Interval } from '@mtg/core/scoring';
 import type { EvalDeck } from './eval-holdout';
-import { journeySample, pickStandIn, positionOf, rerank, stepVerdict, swapGrade, type Listed } from './eval-journey';
+import { journeySample, leadGrade, pickStandIn, positionOf, rerank, stepVerdict, swapGrade, type Listed } from './eval-journey';
 
 const FLOOR = 0.5;
 const interval = (mean: number, low: number, high: number): Interval => ({ mean, low, high, halfWidth: (high - low) / 2 });
@@ -76,5 +76,33 @@ describe('journeySample', () => {
     expect(floored.eligible).toHaveLength(20);
     expect(floored.graded.every((d) => d.key === 'deep')).toBe(true);
     expect(journeySample(decks, baseDecks, 3, 5).graded).toEqual(journeySample(decks, baseDecks, 3, 5).graded);
+  });
+});
+
+describe('leadGrade', () => {
+  const rate = (decksWith: number) => ({
+    scope: 'commander' as const,
+    decksWith,
+    commanderDeckCount: 600,
+    inclusionRate: decksWith / 600,
+    synergy: 0,
+    limited: false,
+  });
+  // The card going out is in 8% of the commander's decks.
+  const target = rate(48);
+  const shown = [
+    { id: 1, corpus: rate(0) },
+    { id: 2, corpus: rate(200) },
+    { id: 3, corpus: rate(0) },
+  ];
+
+  it('reads the list the way the app deals it', () => {
+    expect(leadGrade(shown, target, 2)).toEqual({ dealt: true, moved: true, hits: [1, 1], plainHits: [0, 1], listed: true });
+    expect(leadGrade(shown, target, 1)).toEqual({ dealt: true, moved: true, hits: [0, 1], plainHits: [1, 1], listed: true });
+  });
+
+  it('counts a card dealt nothing as a miss', () => {
+    const unplayed = shown.filter((c) => c.id !== 2);
+    expect(leadGrade(unplayed, target, 1)).toEqual({ dealt: false, moved: false, hits: [0, 0], plainHits: [1, 1], listed: true });
   });
 });
