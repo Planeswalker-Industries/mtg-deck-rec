@@ -96,7 +96,9 @@ test("Save opens a sheet over the round, and Back from sign-in leaves its Save r
   await page.goBack();
   await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 
-  // Closing it leaves the player in the round.
+  // Closing it leaves the player in the round. Its X is a 44 px target on a phone.
+  const close = await sheet.getByRole("button", { name: "Close", exact: true }).boundingBox();
+  expect(Math.min(close!.width, close!.height)).toBeGreaterThanOrEqual(44);
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(steps).toBeVisible();

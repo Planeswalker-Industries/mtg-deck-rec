@@ -3,29 +3,39 @@
 import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { ChevronRight, CircleCheck, CircleDashed, TriangleAlert } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import type { CardId } from "@mtg/core/contract";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
-import { CommanderPlate } from "@/components/cards/commander-plate";
+import { TitledPlate } from "@/components/cards/titled-plate";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { buildCart } from "@/components/deck/build/use-deck-build";
 import { useDeckCoverage } from "@/components/deck/use-deck-coverage";
 import { CARD_BACK_SRC, DeckStack, deckHref, identityOf } from "@/components/decks/deck-tile";
+import { DeckState } from "@/components/decks/deck-state";
 import { SavedDeckOwnershipProvider, useSavedDeckOwnership } from "@/components/decks/saved-deck-ownership";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DeckRowPlaces } from "./returning-skeleton";
+import {
+  DECK_LIST,
+  DECK_ROW,
+  DECK_ROW_STACK,
+  DECK_ROW_WORDS,
+  DeckRowPlaces,
+  UNSAVED_LAYOUT,
+  UNSAVED_PLATE_HEIGHT,
+} from "./returning-skeleton";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
 import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
-import { commandersIdentity, displayName } from "@/lib/cards";
+import { displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
 import {
+  ACTION_PAIR,
   BUILD_DECK_HREF,
   FOCUS_RING,
   PAGE_TITLE,
@@ -42,6 +52,7 @@ import { asOfSuffix, formatUsd } from "@/lib/format";
 import { HOME_GIVE_UP_MS, hasSessionCookie, writeHomeDeckCount } from "@/lib/home-returning";
 import { RESUME_BUILD, RESUME_DECK, RESUME_PARAM } from "@/lib/pending-save";
 import { readRecentDeckCodes } from "@/lib/recent-decks";
+import { useGaveUp } from "@/lib/use-gave-up";
 import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
 
 /** A saved deck has no round. */
@@ -95,56 +106,28 @@ function Unsaved({ unsaved }: { unsaved: UnsavedDeck }) {
   const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
   const href = `${page}?${RESUME_PARAM}=${resume}`;
   return (
-    <div className="flex flex-col gap-4">
-      <CommanderPlate as="div" commanders={unsaved.commanders} bright priority className="max-w-2xl">
-        {/* Room for a name of two lines, so its loading place is the same height. */}
-        <div className="flex min-h-32 flex-col justify-between gap-3 p-4">
-          <h2 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-bright-art")}>{name}</h2>
-          <ColorIdentity identity={commandersIdentity(unsaved.commanders)} />
+    <div className={cn("flex lg:grid", UNSAVED_LAYOUT)}>
+      <TitledPlate commanders={unsaved.commanders} title={name} heading="h2" priority copyClassName={UNSAVED_PLATE_HEIGHT} />
+      <div className="@container flex flex-col gap-4">
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <DeckState state={{ is: "unsaved" }} lead />
+          {toBuy !== null && toBuy > 0 && (
+            <span className="text-muted-foreground">
+              {toBuy} {toBuy === 1 ? "card" : "cards"} to buy
+            </span>
+          )}
+        </p>
+        <div className={cn(ACTION_PAIR, "max-w-md")}>
+          <Link href={href as Route} className={SEAL_BUTTON}>
+            Continue
+          </Link>
+          <Link href={`${href}&${START_PARAM}=${START_SAVE}` as Route} className={SEAL_OUTLINE_BUTTON}>
+            Save deck
+          </Link>
         </div>
-      </CommanderPlate>
-      <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
-        <span className="flex items-center gap-2 font-semibold">
-          <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
-          Not saved
-        </span>
-        {toBuy !== null && toBuy > 0 && (
-          <span className="text-muted-foreground">
-            {toBuy} {toBuy === 1 ? "card" : "cards"} to buy
-          </span>
-        )}
-      </p>
-      <div className="grid max-w-md grid-cols-2 gap-3">
-        <Link href={href as Route} className={SEAL_BUTTON}>
-          Continue
-        </Link>
-        <Link href={`${href}&${START_PARAM}=${START_SAVE}` as Route} className={SEAL_OUTLINE_BUTTON}>
-          Save deck
-        </Link>
       </div>
     </div>
   );
-}
-
-/** A saved deck's state in words with its icon. */
-function State({ icon: Icon, tone, children }: { icon: typeof CircleCheck; tone: "text-success" | "text-warning"; children: ReactNode }) {
-  return (
-    <span className={cn("flex items-center gap-1.5 text-sm font-semibold", tone)}>
-      <Icon aria-hidden className="size-4 shrink-0" />
-      {children}
-    </span>
-  );
-}
-
-/** True once `waiting` has lasted `HOME_GIVE_UP_MS`. */
-function useGaveUp(waiting: boolean): boolean {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (!waiting) return;
-    const timer = window.setTimeout(() => setLate(true), HOME_GIVE_UP_MS);
-    return () => window.clearTimeout(timer);
-  }, [waiting]);
-  return waiting && late;
 }
 
 /**
@@ -154,23 +137,15 @@ function useGaveUp(waiting: boolean): boolean {
 function CollectionState({ deckId }: { deckId: string }) {
   const { entries, missing } = useSavedDeckOwnership();
   const cart = useShoppingCart({ entries, missing, roundIds: NO_ROUND, scopeToggle: false, resetKey: deckId });
-  const gaveUp = useGaveUp(missing === undefined);
+  const gaveUp = useGaveUp(missing === undefined, HOME_GIVE_UP_MS);
   // A check that never answers leaves the row saying nothing of the collection, not a placeholder for good.
   if (missing === undefined) return gaveUp ? null : <Skeleton className="h-5 w-40" />;
   if (missing === null || !cart.list) return null;
   const { count } = cart.list;
-  if (count === 0) {
-    return (
-      <State icon={CircleCheck} tone="text-success">
-        Ready to assemble
-      </State>
-    );
-  }
+  if (count === 0) return <DeckState state={{ is: "ready" }} />;
   return (
     <>
-      <State icon={CircleDashed} tone="text-warning">
-        Missing {count} {count === 1 ? "card" : "cards"}
-      </State>
+      <DeckState state={{ is: "missing", count }} />
       {cart.totalUsd !== null && (
         <span className="text-sm">
           <span className="font-mono text-base">{formatUsd(cart.totalUsd)}</span> on {STORE_NAMES[cart.store]}
@@ -188,29 +163,26 @@ function CollectionState({ deckId }: { deckId: string }) {
 function HomeDeckRow({ deck, cards }: HomeDeck) {
   const { commanders } = deck.commanderKey;
   return (
-    <li className="border-t border-seam">
-      <Link href={deckHref(deck)} className={cn(FOCUS_RING, "group flex items-center gap-3 rounded-md py-3 sm:gap-4")}>
+    <li className="@container border-t border-seam">
+      <Link href={deckHref(deck)} className={cn(FOCUS_RING, DECK_ROW, "group rounded-md")}>
         <DeckStack
           cardSrc={commanders[0]?.images?.front.normal ?? CARD_BACK_SRC}
           companionSrc={deck.companion?.images?.front.normal}
-          className="w-28 shrink-0 sm:w-32"
+          className={DECK_ROW_STACK}
         />
-        {/* One height for every row and its loading place (`DeckRowPlaces`): a two-line name over a state, a total and
-            its date is the tallest, so nothing moves as states arrive. */}
-        <span className="flex min-h-38 min-w-0 flex-1 flex-col items-start justify-center gap-0.5">
+        {/* One height for every row and its loading place (`DeckRowPlaces`), so nothing moves as states arrive. */}
+        <span className={DECK_ROW_WORDS}>
           <span className={cn(SECTION_TITLE, "line-clamp-2 break-words text-primary group-hover:underline")}>{deck.name}</span>
           <ColorIdentity identity={identityOf(deck)} />
           {deck.isBuilt ? (
-            <State icon={CircleCheck} tone="text-success">
-              Built
-            </State>
+            <DeckState state={{ is: "built" }} />
           ) : (
             <SavedDeckOwnershipProvider deckId={deck.id} isOwner commanders={commanders} companion={deck.companion ?? null} cards={cards}>
               <CollectionState deckId={deck.id} />
             </SavedDeckOwnershipProvider>
           )}
         </span>
-        <ChevronRight aria-hidden className="size-5 shrink-0 text-primary" />
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-primary @max-[17rem]:hidden lg:@max-[20rem]:hidden" />
       </Link>
     </li>
   );
@@ -242,7 +214,7 @@ function YourDecks({ decks, rows, id }: { decks: Decks; rows: number; id: string
           </Link>
         </div>
       ) : (
-        <ul aria-labelledby={id}>
+        <ul aria-labelledby={id} className={DECK_LIST}>
           {decks.decks.map((entry) => (
             <HomeDeckRow key={entry.deck.id} {...entry} />
           ))}

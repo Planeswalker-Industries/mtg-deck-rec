@@ -15,6 +15,7 @@ import { DeckVisibility } from "@/components/decks/deck-visibility";
 import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
+import { AfterOwnershipCheck } from "@/components/decks/after-ownership";
 import { ArtBackLink } from "@/components/ui/art-back-link";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
 import { CompanionName, plateCards } from "@/components/cards/commander-plate";
@@ -101,7 +102,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   /* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as the
      seal when the viewer owns every card, otherwise Build/Buy does. */
   const actions = (
-    <DeckHeaderActions assembleHref={assembleHref}>
+    <DeckHeaderActions assembleHref={assembleHref} inRow={justSaved}>
       {deck.isOwner ? (
         <>
           <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
@@ -121,6 +122,49 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         />
       )}
     </DeckHeaderActions>
+  );
+
+  const shopping = <SavedDeckShopping deckId={deck.id} assembleHref={assembleHref} />;
+  const cards = (
+    <DeckCards
+      deckId={deck.id}
+      name={deck.name}
+      isOwner={deck.isOwner}
+      // A stranger sees the comparison only while there is one, or when it names the deck this was copied from (or
+      // that it was deleted); the owner also sees that a restored deck matches.
+      original={
+        deck.original &&
+        (deck.isOwner ||
+          deck.build.copiedFrom !== null ||
+          deck.build.clonedFromDeleted ||
+          deck.original.out.length + deck.original.in.length > 0)
+          ? deck.original
+          : null
+      }
+      copiedFrom={deck.build.copiedFrom}
+      clonedFromDeleted={deck.build.clonedFromDeleted}
+      groups={deck.groups}
+      lead={justSaved ? actions : undefined}
+      exportActions={
+        <DeckExport
+          key="export"
+          entries={exportEntries}
+          commanders={deck.commanders.map((c) => c.name)}
+          saved={{ commanderSlug: deck.commanderSlug, code: deck.code }}
+        />
+      }
+      settings={
+        deck.isOwner ? (
+          <>
+            <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
+            <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
+          </>
+        ) : (
+          // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
+          user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
+        )
+      }
+    />
   );
 
   return (
@@ -166,53 +210,20 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
           </header>
         </ArtPortraitHeader>
 
-        {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
-        <SavedDeckShopping deckId={deck.id} assembleHref={assembleHref} />
-        {justSaved && (
-          <Sheet as="div" padding="bar">
-            {actions}
-          </Sheet>
+        {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. After a save the
+            actions follow it, on the deck's first sheet, once the check says whether there is anything to buy. */}
+        {justSaved ? (
+          <AfterOwnershipCheck>
+            {shopping}
+            {cards}
+          </AfterOwnershipCheck>
+        ) : (
+          <>
+            {shopping}
+            {cards}
+          </>
         )}
       </SavedDeckOwnershipProvider>
-
-      <DeckCards
-        deckId={deck.id}
-        name={deck.name}
-        isOwner={deck.isOwner}
-        // A stranger sees the comparison only while there is one, or when it names the deck this was copied from (or
-        // that it was deleted); the owner also sees that a restored deck matches.
-        original={
-          deck.original &&
-          (deck.isOwner ||
-            deck.build.copiedFrom !== null ||
-            deck.build.clonedFromDeleted ||
-            deck.original.out.length + deck.original.in.length > 0)
-            ? deck.original
-            : null
-        }
-        copiedFrom={deck.build.copiedFrom}
-        clonedFromDeleted={deck.build.clonedFromDeleted}
-        groups={deck.groups}
-        exportActions={
-          <DeckExport
-            key="export"
-            entries={exportEntries}
-            commanders={deck.commanders.map((c) => c.name)}
-            saved={{ commanderSlug: deck.commanderSlug, code: deck.code }}
-          />
-        }
-        settings={
-          deck.isOwner ? (
-            <>
-              <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
-              <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
-            </>
-          ) : (
-            // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
-            user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
-          )
-        }
-      />
 
       {!deck.isOwner && (
         <Sheet as="p" padding="note" className="text-sm text-muted-foreground">

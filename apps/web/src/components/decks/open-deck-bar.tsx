@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Route } from "next";
 import { cn } from "cn";
-import { Check, CircleDot, LoaderCircle, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check, CircleAlert, LoaderCircle, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,6 +17,7 @@ import type { OpenDeck } from "@/components/deck/use-deck-tool";
 import { TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet } from "@/components/ui/sheet";
+import { UNSAVED_ICON } from "./deck-state";
 
 const STATUS: Record<OpenDeck["status"], string> = {
   saved: "Saved",
@@ -28,8 +29,8 @@ const STATUS: Record<OpenDeck["status"], string> = {
 const STATUS_ICON: Record<OpenDeck["status"], LucideIcon> = {
   saved: Check,
   saving: LoaderCircle,
-  dirty: CircleDot,
-  error: TriangleAlert,
+  dirty: UNSAVED_ICON,
+  error: CircleAlert,
 };
 
 /**
@@ -79,13 +80,21 @@ export function OpenDeckMenu({ deck, onClose }: { deck: OpenDeck; onClose: () =>
         {label}
       </span>
       <DropdownMenuTrigger asChild>
-        <Button type="button" size="icon-sm" variant="ghost" aria-label={`Saved deck: ${label}`} title={label} className="shrink-0">
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          aria-label={`Saved deck: ${label}`}
+          title={label}
+          className="shrink-0 bg-(--wood-bar)/80"
+        >
+          {/* In the bar's brass on an onyx label: it lies over the art, where the status's amber is lost. */}
           <Icon aria-hidden className={cn("size-4", deck.status === "saving" && "animate-spin")} />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="min-w-48">
         <DropdownMenuLabel className="flex items-center gap-2 text-muted-foreground">
-          <Icon aria-hidden className="size-4" />
+          <Icon aria-hidden className={cn("size-4", deck.status === "dirty" && "text-warning")} />
           {label}
         </DropdownMenuLabel>
         <DropdownMenuSeparator />

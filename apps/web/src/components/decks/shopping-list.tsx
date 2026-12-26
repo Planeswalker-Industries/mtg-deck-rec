@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { displayName } from "@/lib/cards";
-import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { ACTION_STACK, REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { cardCategoryLabel } from "@/lib/labels";
 import type { BuyPlacement } from "@mtg/core/shop";
 import { BuyButtons, CartTotal, type BuySaveState } from "./buy-buttons";
@@ -283,7 +283,7 @@ export function ShoppingList({
           <p className="text-sm text-muted-foreground empty:hidden">{list.count === 0 ? emptyText : note}</p>
         </div>
         {/* Nothing to buy: no Buy button at all, so nothing reads as broken; the partner action takes the seal. */}
-        {list.count === 0 && partnerAction && <div className="flex flex-wrap items-start gap-2">{partnerAction(true)}</div>}
+        {list.count === 0 && partnerAction && <div className={ACTION_STACK}>{partnerAction(true)}</div>}
         {list.count > 0 && (
           <>
             {/* The page's seal, the card's width on a phone. */}
@@ -294,7 +294,7 @@ export function ShoppingList({
               className="max-sm:items-stretch max-sm:[&_a]:flex-1 max-sm:[&>div>*]:flex-1"
             />
             {footnote}
-            {partnerAction && <div className="flex flex-wrap items-start gap-2">{partnerAction(false)}</div>}
+            {partnerAction && <div className={ACTION_STACK}>{partnerAction(false)}</div>}
             <div>
               <button
                 type="button"

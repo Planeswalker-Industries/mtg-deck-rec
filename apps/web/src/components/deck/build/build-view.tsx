@@ -47,6 +47,7 @@ import {
   PHONE_HIT_AREA,
   PILL_OFF,
   PILL_ON,
+  ACTION_PAIR,
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
@@ -997,7 +998,7 @@ export function BuildView({
           right={
             <Sheet as="div" role="alert" className="flex flex-col items-start gap-3 lg:min-h-[36rem]">
               <p>{state.message}</p>
-              <Button type="button" variant="outline" onClick={() => onBracket(request.bracket)}>
+              <Button type="button" variant="outline" size="lg" onClick={() => onBracket(request.bracket)}>
                 Try again
               </Button>
             </Sheet>
@@ -1103,7 +1104,7 @@ export function BuildView({
                 copiesUnread ? (
                   <div className="flex flex-wrap items-center gap-3">
                     <ErrorText>Couldn&apos;t check your collection.</ErrorText>
-                    <Button type="button" variant="outline" onClick={onRetryOwnedCopies ?? undefined}>
+                    <Button type="button" variant="outline" size="lg" onClick={onRetryOwnedCopies ?? undefined}>
                       Try again
                     </Button>
                   </div>
@@ -1199,8 +1200,9 @@ export function BuildView({
                       className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
                     />
                   )}
-                  <div className="grid grid-cols-2 gap-2 sm:max-lg:w-md lg:grid-cols-1 lg:gap-3">
-                    {fromCollection ? [saveButton, tune] : [tune, saveButton]}
+                  {/* A container takes no width from what it holds, so beside Buy (tablets) it states its own. */}
+                  <div className="@container sm:max-lg:w-md">
+                    <div className={cn(ACTION_PAIR, "lg:grid-cols-1")}>{fromCollection ? [saveButton, tune] : [tune, saveButton]}</div>
                   </div>
                 </div>
                 {offersImport && (
@@ -1244,6 +1246,7 @@ export function BuildView({
             {offersUpgrades && (
               <Upgrades
                 id={UPGRADES_ID}
+                inset={false}
                 round={upgrades.round}
                 topdeck={topdeck}
                 cart={cart}

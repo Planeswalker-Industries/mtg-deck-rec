@@ -19,9 +19,18 @@ function leavesPage(link: HTMLAnchorElement): boolean {
   return to.hash === "" || to.pathname !== window.location.pathname || to.search !== window.location.search;
 }
 
+/** What takes the focus back after Stay: the link, or, for a link in a menu or drawer that shut, what opened it. */
+function returnTo(link: HTMLAnchorElement): HTMLElement {
+  const layer = link.closest('[role="menu"], [role="dialog"]');
+  const opener = layer?.id ? document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(layer.id)}"]`) : null;
+  return opener ?? link;
+}
+
 /**
  * Asks before a page with unsaved changes is left. An in-app link opens a dialog, and Leave then follows the link as it
  * would have gone; closing or reloading the tab gets the browser's own question, the only one it allows.
+ *
+ * Staying is the safe answer: Stay opens with the focus, Escape and the X mean Stay, and the focus goes back to the link.
  *
  * Back is left alone: the page is kept as it was, so nothing is lost by it, and holding Back would take history entries
  * of our own (`useCloseOnBack` keeps those for overlays).
@@ -31,6 +40,8 @@ export function LeaveGuard({ when, title, description }: { when: boolean; title:
   const [held, setHeld] = useState<HTMLAnchorElement | null>(null);
   /** Set while Leave follows the link, so this doesn't stop it again. */
   const leaving = useRef(false);
+  const stay = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   useResetWhenHidden(() => setHeld(null));
 
   useEffect(() => {
@@ -42,6 +53,8 @@ export function LeaveGuard({ when, title, description }: { when: boolean; title:
       if (!(link instanceof HTMLAnchorElement) || !leavesPage(link)) return;
       e.preventDefault();
       e.stopPropagation();
+      // Found before the menu or drawer shuts, while the link is still in it.
+      opener.current = returnTo(link);
       // A menu or drawer that held the link never heard the press: Escape shuts it, or it would stay open after Stay.
       if (link.closest('[role="menu"], [role="dialog"]'))
         link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -69,7 +82,17 @@ export function LeaveGuard({ when, title, description }: { when: boolean; title:
 
   return (
     <Dialog open={held !== null} onOpenChange={(open) => !open && setHeld(null)}>
-      <DialogContent>
+      <DialogContent
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          stay.current?.focus();
+        }}
+        onCloseAutoFocus={(e) => {
+          // There is no trigger for the dialog to give focus back to, so it would drop to the page.
+          e.preventDefault();
+          if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <TriangleAlert aria-hidden className="size-5 text-warning" />
@@ -82,7 +105,9 @@ export function LeaveGuard({ when, title, description }: { when: boolean; title:
             Leave
           </Button>
           <DialogClose asChild>
-            <Button type="button">Stay</Button>
+            <Button type="button" ref={stay}>
+              Stay
+            </Button>
           </DialogClose>
         </DialogFooter>
       </DialogContent>

@@ -12,10 +12,9 @@ import { PriceTag } from "@/components/cards/buy-price";
 import { SourceLinks } from "@/components/cards/deck-sources";
 import { CardImage } from "@/components/cards/card-image";
 import { ZoomableCard } from "@/components/cards/card-zoom";
-import { CommanderPlate } from "@/components/cards/commander-plate";
+import { TitledPlate } from "@/components/cards/titled-plate";
 import { DealtCard } from "@/components/cards/dealt-card";
-import { ColorIdentity } from "@/components/deck/color-identity";
-import { commandersIdentity, commanderShortName, displayName } from "@/lib/cards";
+import { commanderShortName, displayName } from "@/lib/cards";
 import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, PHONE_HIT_AREA, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
@@ -68,19 +67,20 @@ export function CommanderMatchItem({
     <li
       ref={ref}
       tabIndex={ref ? -1 : undefined}
-      className="flex min-w-0 flex-col gap-3 border-t border-seam pt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
+      // A preview sits beside the example from `lg`, where a rule over it alone would set it lower than its neighbor.
+      className={cn(
+        "flex min-w-0 flex-col gap-3 border-t border-seam pt-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary",
+        brief && "lg:border-t-0 lg:pt-0",
+      )}
     >
-      <CommanderPlate as="div" commanders={commanders} bright>
-        {/* Room for a name of two lines, so the results beside it stay level. */}
-        <div className="flex min-h-32 flex-col justify-between gap-3 p-4">
-          <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-bright-art")}>
-            <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, PHONE_HIT_AREA, "hover:underline")}>
-              {commanders.map(displayName).join(" and ")}
-            </Link>
-          </h3>
-          <ColorIdentity identity={commandersIdentity(commanders)} />
-        </div>
-      </CommanderPlate>
+      <TitledPlate
+        commanders={commanders}
+        title={
+          <Link href={`/commander/${match.slug}` as Route} className={cn(FOCUS_RING, PHONE_HIT_AREA, "hover:underline")}>
+            {commanders.map(displayName).join(" and ")}
+          </Link>
+        }
+      />
       <div className="flex flex-col">
         {/* The share is what a player compares from one match to the next, so it leads. */}
         <p className="flex flex-wrap items-baseline gap-x-2">

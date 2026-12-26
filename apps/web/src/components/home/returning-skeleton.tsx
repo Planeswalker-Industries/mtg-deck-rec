@@ -3,19 +3,44 @@ import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HOME_RECENT_DECKS } from "@/lib/home-returning";
 
+/* The returning Home's layouts, shared with `ReturningView` so a place and what arrives in it are one shape. */
+
+/** "Your decks": one under another, three across from `lg`. */
+export const DECK_LIST = "lg:grid lg:grid-cols-3 lg:gap-x-6";
+/**
+ * One deck, inside an `@container`: its stack beside its words; the words under the stack where the column is too narrow
+ * for both (three across on a small desktop, very large text).
+ */
+export const DECK_ROW =
+  "flex items-center gap-3 py-3 sm:gap-4 @max-[17rem]:flex-col @max-[17rem]:items-start lg:@max-[20rem]:flex-col lg:@max-[20rem]:items-start";
+export const DECK_ROW_STACK = "w-28 shrink-0 sm:w-32";
+/** One height for every row and its place: a two-line name over a state, a total and its date is the tallest. */
+export const DECK_ROW_WORDS =
+  "flex min-h-38 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 @max-[17rem]:w-full @max-[17rem]:flex-none lg:@max-[20rem]:w-full lg:@max-[20rem]:flex-none lg:@max-[20rem]:justify-start";
+/** The unsaved deck: its plate over what can be done with it, side by side from `lg`. */
+export const UNSAVED_LAYOUT = "flex-col gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-center lg:gap-8";
+export const UNSAVED_PLATE_HEIGHT = "lg:min-h-44";
+
 /** Hide a place the account has no deck for, by `data-rows` on the `group/home` ancestor: the second, then the third. */
 const HIDDEN_PLACES = ["", "group-data-[rows=1]/home:hidden", "group-data-[rows=1]/home:hidden group-data-[rows=2]/home:hidden"];
 
 /**
- * The places held for deck rows while they load, each as tall as a `HomeDeckRow`. With `rows`, exactly that many; without,
- * as many as the script marked (CSS hides the rest), for the server's HTML.
+ * The places held for deck rows while they load, each shaped like a `HomeDeckRow`. With `rows`, exactly that many;
+ * without, as many as the script marked (CSS hides the rest), for the server's HTML.
  */
 export function DeckRowPlaces({ rows }: { rows?: number }) {
   return (
-    <ul>
+    <ul className={DECK_LIST}>
       {Array.from({ length: rows ?? HOME_RECENT_DECKS }, (_, i) => (
-        <li key={i} className={cn("border-t border-seam py-3", rows === undefined && HIDDEN_PLACES[i])}>
-          <Skeleton className="h-38" />
+        <li key={i} className={cn("@container border-t border-seam", rows === undefined && HIDDEN_PLACES[i])}>
+          <div className={DECK_ROW}>
+            <Skeleton className={cn(DECK_ROW_STACK, "h-28 sm:h-32")} />
+            <div className={DECK_ROW_WORDS}>
+              <Skeleton className="h-6 w-3/5" />
+              <Skeleton className="mt-1 h-5 w-20" />
+              <Skeleton className="mt-1 h-4 w-2/5" />
+            </div>
+          </div>
         </li>
       ))}
     </ul>
@@ -43,10 +68,12 @@ export function ReturningSkeleton() {
     <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
       <Sheet as="div" padding="wide" aria-busy="true" className="flex flex-col gap-4">
         <Skeleton className="h-10 w-3/4 max-w-sm sm:h-14" />
-        <div className="hidden flex-col gap-4 group-data-[unsaved=1]/home:flex">
-          <Skeleton className="h-33 max-w-2xl" />
-          <Skeleton className="h-6 w-1/2 max-w-xs" />
-          <Skeleton className="h-14 max-w-md" />
+        <div className={cn("hidden group-data-[unsaved=1]/home:flex lg:group-data-[unsaved=1]/home:grid", UNSAVED_LAYOUT)}>
+          <Skeleton className="h-33 lg:h-45" />
+          <div className="flex flex-col gap-4">
+            <Skeleton className="h-6 w-1/2 max-w-xs" />
+            <Skeleton className="h-12 max-w-md" />
+          </div>
         </div>
         <div className="group-data-[rows=0]/home:hidden group-data-[unsaved=1]/home:hidden">
           <DecksPlace />
@@ -62,9 +89,9 @@ export function ReturningSkeleton() {
       <Sheet as="div" padding="wide" className="flex flex-col gap-3">
         <Skeleton className="h-7.5 w-1/2 max-w-64" />
         <div className="grid gap-3 md:grid-cols-3">
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
-          <Skeleton className="h-14" />
+          <Skeleton className="h-14 md:h-17 lg:h-14" />
+          <Skeleton className="h-14 md:h-17 lg:h-14" />
+          <Skeleton className="h-14 md:h-17 lg:h-14" />
         </div>
       </Sheet>
     </div>

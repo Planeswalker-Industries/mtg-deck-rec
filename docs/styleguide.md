@@ -197,9 +197,10 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 
 | Need | Use | Not |
 | --- | --- | --- |
-| A page's main action | `SEAL_BUTTON`, a form's submit included (faded and flat, `disabled:opacity-50 disabled:shadow-none`, until there is something to send); the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape. Stacked on a phone, `gap-3`: the seal's lip takes 3 px of it | a filled `Button`, a `Button` beside a seal |
+| A page's main action | `SEAL_BUTTON`, a form's submit included (faded and flat, `disabled:opacity-50 disabled:shadow-none`, until there is something to send); the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape. The row around them is `ACTION_STACK` or `ACTION_PAIR` | a filled `Button`, a `Button` beside a seal |
+| A row of actions: a seal with its quiet partners, or two quiet ones | `ACTION_STACK` (full width one under another on a phone, side by side from `sm`) when a label is long or a Buy is among them: Discover's first screen, Assemble after Buy, the save sheet's missing cards. `ACTION_PAIR` (equal halves at every width, stacking only at very large text; needs an `@container` around it) for two short labels: Continue and Save deck, Tune deck and Save deck. Both space with `gap-3`: the seal's lip takes 3 px of it | a hand-built flex or grid of buttons, a small outline under a full-width seal |
 | Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
-| Buying a cart or a card (every Buy: decks, a card page's [`CardBuy`](../apps/web/src/components/cards/card-buy.tsx), a grid's [`PriceLink`](../apps/web/src/components/cards/price-link.tsx), `compact`) | [`BuyButtons`](../apps/web/src/components/decks/buy-buttons.tsx): with more than one store on, one seal (or solid button) split by a brass seam, the label on the left and a square chevron on the right; the chevron opens the store list, laid out as the commander picker's list (seamed rows, the store's logo in a 64×44 box, a bold name, the total in `font-mono`, "—" when unknown). Its label is "Buy on <store> · <total>", or "Buy <store> · <total>" when that doesn't fit on one line | a second row of store links, a `Select` |
+| Buying a cart or a card (every Buy: decks, a card page's [`CardBuy`](../apps/web/src/components/cards/card-buy.tsx), a grid's [`PriceLink`](../apps/web/src/components/cards/price-link.tsx), `compact`) | [`BuyButtons`](../apps/web/src/components/decks/buy-buttons.tsx): with more than one store on, one seal (or solid button) split by a brass seam, the label on the left and a square chevron on the right; the chevron opens the store list, laid out as the commander picker's list (seamed rows, the store's logo in a 64×44 box, a bold name, the total in `font-mono`, "—" when unknown). Its label is "Buy on <store> · <total>", or "Buy <store> · <total>" when that doesn't fit on one line, and it takes a second line rather than ever being cut off | a second row of store links, a `Select` |
 | An icon action with its word under it (Undo, Start over, Copy, Export, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
 | Taking a deck or a collection away | [`ExportMenuItems`](../apps/web/src/components/ui/export-menu.tsx) in a `DropdownMenu`: "Export to" and the sites, then Text and CSV, each row ending in "Copy" or "File". The rows come from the tables in `packages/core/src/parse/export-targets.ts`. A deck has it beside its one-tap Copy ([`DeckExport`](../apps/web/src/components/decks/deck-export.tsx)); a collection has it in the settings wheel | a second list of sites, a Download button |
 | Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
@@ -219,7 +220,9 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   in, `VisibilityChoice`, one Save, and signed out "You will be asked to sign in to save." under it. It never opens an
   editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
 - **A save lands on the deck's page**, whose heading says "Saved <name>" beside a check (`?saved=1`, the owner's view
-  only), with buying next and Edit and Upgrade after it.
+  only), with buying next and the actions after it: Edit, Upgrade, Copy, Export, Public and Built on one sheet (the
+  deck's first, `DeckCards`' `lead`), never a strip for each. What follows the header waits for the collection check
+  (`AfterOwnershipCheck`), so nothing jumps when the buy sheet arrives.
 - **The saved deck page's Buy sheet leads with what is left to do:** the count is its heading ("72 cards to buy", the
   prices' date beside it), then what it leaves out ("Basic lands not included."), Buy, a quiet "Own some of these?
   Import your collection" for a viewer with none, and Assemble outlined. No invitation or slogan over it, and no
@@ -231,8 +234,9 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 - **A press is felt at once.** The seal stands on a 3 px lip and sinks onto it (2 px, foot still); a `Button` and
   `seal-outline` give 1 px. No easing on the way down or up, no movement with reduced motion, and none on a menu's trigger.
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
-  button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
-  `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
+  button, the Colors/Cost wheel triggers included; `size="lg"` wherever a phone can press it), `ghost` (quiet and icon actions),
+  `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg` (the default size is 32 px,
+  for rows only a desktop shows; a dialog's and a drawer's footer and close make theirs 44 px on phones by themselves); 44 px everywhere: `icon-xl`
   (the header and the bars). Check for an existing style before adding a kind of button.
 - **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
@@ -250,7 +254,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | --- | --- | --- |
 | A panel sliding in over the page | [`Drawer`](../apps/web/src/components/ui/drawer.tsx): `paper` when it carries a step of the page (the deck lookup), `below` for a top drawer under the header (Recent decks) | a fixed `div` |
 | A question, a confirmation or a long explanation | [`Dialog`](../apps/web/src/components/ui/dialog.tsx) | a Radix `Dialog` styled by hand |
-| Leaving a page with unsaved changes (the round over an open saved deck) | [`LeaveGuard`](../apps/web/src/components/ui/leave-guard.tsx): a `Dialog` (Stay, Leave) for an in-app link, the browser's own question on closing or reloading the tab. Back is left alone, so only use it where Back loses nothing | a handler per link, extra history entries |
+| Leaving a page with unsaved changes (the round over an open saved deck) | [`LeaveGuard`](../apps/web/src/components/ui/leave-guard.tsx): a `Dialog` (Stay, Leave) for an in-app link, the browser's own question on closing or reloading the tab. Stay has the focus as it opens, Escape and the X mean Stay, and the focus goes back to the link. Back is left alone, so only use it where Back loses nothing | a handler per link, extra history entries |
 | A short note on a value or an icon (a price's date, a count's meaning) | [`Tip`](../apps/web/src/components/ui/tip.tsx), with `TIP_TEXT` on the value | a Radix `Popover` styled by hand |
 | A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
 | Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
@@ -272,14 +276,19 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
-**A deck's state is words with an icon** (Home's recent decks): "Built" or "Ready to assemble" in green with a check,
-"Missing 11 cards" in amber with a dashed circle and under it the total at the store Buy opens on with its date,
-"Not saved" with a ⚠. Without a collection nothing is claimed. Counts and totals come from the deck page's own shopping
-list (`SavedDeckOwnershipProvider`, `useShoppingCart`), never a second count.
+**A deck's state is words with an icon**, drawn by [`DeckState`](../apps/web/src/components/decks/deck-state.tsx):
+"Built" or "Ready to assemble" in green with a check, "Missing 11 cards" in amber with a dashed circle (Home's rows put
+the total at the store Buy opens on under it, with its date), "Not saved" with a ⚠. In a list it is small and wholly in
+its colour; `lead`, the line under a deck's own plate, is body size in ink with the icon coloured. The mark for unsaved
+changes is that ⚠ everywhere (`UNSAVED_ICON`: the deck bar's status, the leave dialog); a failed save is a red circled !.
+Without a collection nothing is claimed. Counts and totals come from the deck page's own shopping list
+(`SavedDeckOwnershipProvider`, `useShoppingCart`), never a second count.
 
 **Home has two faces.** The public page is the same for everyone; a returning visitor's "Pick up where you left off"
 takes its place before the first paint, with room held for what is still loading (`ReturningSkeleton`), so nothing
-moves under a thumb. Feature "Discover Decks" goes by that name everywhere the site says it.
+moves under a thumb; the layouts both draw are in `returning-skeleton.tsx`. From `lg` the unsaved deck's plate sits
+beside its state and buttons and "Your decks" runs three across; a deck's words go under its stack where a column is too
+narrow for both, very large text included. Feature "Discover Decks" goes by that name everywhere the site says it.
 
 When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
 is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined
@@ -331,7 +340,8 @@ around it uses the shared language.
 | --- | --- |
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
-| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover Decks, Home's unsaved deck) |
+| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name, with controls over the art where a screen needs them. A word too long for the plate breaks |
+| [`TitledPlate`](../apps/web/src/components/cards/titled-plate.tsx) | A plate with only the name and colors on it, the art bright: Discover's matches and examples, Home's unsaved deck. Never write that block by hand |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
@@ -356,7 +366,7 @@ around it uses the shared language.
 - **The deck bar's art** is a thin slice behind the name: centred on 18% of the art's height (`BAR_ART_POSITION`, where
   faces sit across differently framed commanders; no per-card list) and three fifths of the bar wide from `lg`, which
   shows more of the picture's height. It is at full brightness, unlike a header's, and fades out only under the name and
-  the pips (24 px, 32 from `lg`).
+  the pips (24 px, 32 from `lg`). The collection count and the saved deck's status icon lie on the art on their own onyx labels, as an art credit does.
 - **Never cover the lower part of a card**: the artist and copyright line stays visible.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only

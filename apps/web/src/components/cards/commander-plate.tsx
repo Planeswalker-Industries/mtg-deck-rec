@@ -75,7 +75,8 @@ export function CommanderPlate({
         {...(bright && BRIGHT_ART)}
         {...(onPage && { className: ART_ON_PAGE, artClassName: "lg:scale-105 lg:object-[center_20%] lg:brightness-100" })}
       />
-      <div className="relative">{children}</div>
+      {/* A word too long for the plate (a name, on a narrow phone) breaks rather than running under its edge. */}
+      <div className="relative wrap-break-word">{children}</div>
     </Tag>
   );
 }

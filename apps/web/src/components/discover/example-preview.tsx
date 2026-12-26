@@ -1,9 +1,7 @@
 import Link from "next/link";
 import { cn } from "cn";
-import { CommanderPlate } from "@/components/cards/commander-plate";
-import { ColorIdentity } from "@/components/deck/color-identity";
+import { TitledPlate } from "@/components/cards/titled-plate";
 import { Sheet } from "@/components/ui/sheet";
-import { commandersIdentity, displayName } from "@/lib/cards";
 import { DISCOVER_EXAMPLE_HREF, SEAL_OUTLINE_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { EXAMPLE_SETS } from "@/lib/discover-example";
 import { EXAMPLE } from "@/lib/server/discover-example-snapshot";
@@ -38,14 +36,7 @@ export function ExamplePreview() {
       </div>
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-4">
-          <CommanderPlate as="div" commanders={commanders} bright>
-            <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
-              <h3 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-bright-art")}>
-                {commanders.map(displayName).join(" and ")}
-              </h3>
-              <ColorIdentity identity={commandersIdentity(commanders)} />
-            </div>
-          </CommanderPlate>
+          <TitledPlate commanders={commanders} />
           <dl className="grid grid-cols-3 gap-3">
             <ExampleFact value={<FilledValue filled={build.filled} slots={build.slots} />} label="slots filled" />
             {nothingToBuy && <ExampleFact value="$0" label="to buy" />}

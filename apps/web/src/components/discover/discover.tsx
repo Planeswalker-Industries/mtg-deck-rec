@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import {
+  ACTION_STACK,
   BUILD_DECK_HREF,
   DISCOVER_HREF,
   DISCOVER_IMPORT_HREF,
@@ -144,11 +145,11 @@ function Opening({
         )}
         {state.status === "none" && (
           <>
-            <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className={`${SEAL_BUTTON} max-sm:w-full`} onClick={() => startOpening(onImport)}>
+            <div className={ACTION_STACK}>
+              <button type="button" className={SEAL_BUTTON} onClick={() => startOpening(onImport)}>
                 Import your collection
               </button>
-              <Link href={BUILD_DECK_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
+              <Link href={BUILD_DECK_HREF} className={SEAL_OUTLINE_BUTTON}>
                 No collection? Choose a commander
               </Link>
             </div>
@@ -184,11 +185,11 @@ function NothingToShow() {
     <div className="flex flex-col gap-3">
       <h2 className={SECTION_TITLE}>No commanders to compare yet</h2>
       <p className="text-muted-foreground">None of the commanders in your collection has enough decks to compare.</p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>
+      <div className={ACTION_STACK}>
+        <Link href={DISCOVER_IMPORT_HREF} className={SEAL_BUTTON}>
           Import more cards
         </Link>
-        <Link href={BUILD_DECK_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
+        <Link href={BUILD_DECK_HREF} className={SEAL_OUTLINE_BUTTON}>
           Search commanders
         </Link>
       </div>

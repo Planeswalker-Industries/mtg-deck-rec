@@ -177,6 +177,15 @@ export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted de
  */
 export const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
 
+/**
+ * A seal with its quiet partner, or two quiet ones, in a row of actions. `gap-3`: the seal's lip takes 3 px of it.
+ * `ACTION_STACK` when a label is long or a Buy is among them: full width one under another on a phone, side by side from
+ * sm. `ACTION_PAIR` for two short labels (Continue, Save deck): equal halves at every width, stacking only at very large
+ * text, so it needs an `@container` around it.
+ */
+export const ACTION_STACK = "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start";
+export const ACTION_PAIR = "grid grid-cols-2 gap-3 @max-[16rem]:grid-cols-1";
+
 /** The shape both seals share: the heading face, a 44 px target. */
 const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 ${SEAL_LABEL} transition-colors ${FOCUS_RING}`;
 

@@ -496,6 +496,13 @@ test("an open saved deck says its changes are unsaved, and asks before a link le
   test.setTimeout(300_000);
   await startRound(page, request, "unsaved");
   const url = await saveNew(page, `T158 round e2e unsaved ${Date.now()}`);
+  // A save lands with one sheet of actions, under the buy sheet, and they stay where they first appear.
+  const edit = page.getByRole("link", { name: "Edit", exact: true });
+  await expect(edit).toBeVisible({ timeout: WAIT_MS });
+  await expect(page.locator(".sheet").filter({ has: edit }).getByRole("button", { name: "Copy" })).toBeVisible();
+  const landedAt = await edit.boundingBox();
+  await page.waitForLoadState("networkidle");
+  expect(await edit.boundingBox()).toEqual(landedAt);
   await openSaved(page, url);
   const mark = page.getByRole("button", { name: /^Saved deck: / });
   await expect(mark).toHaveAccessibleName("Saved deck: Saved");
@@ -507,9 +514,24 @@ test("an open saved deck says its changes are unsaved, and asks before a link le
   await mark.click();
   await page.getByRole("menuitem", { name: "Deck page" }).click();
   const ask = page.getByRole("dialog", { name: "Unsaved changes" });
-  await ask.getByRole("button", { name: "Stay" }).click();
+  // Staying is the safe answer: it has the focus, so Enter keeps the changes, and both targets are 44 px.
+  const stay = ask.getByRole("button", { name: "Stay" });
+  await expect(stay).toBeFocused();
+  expect((await stay.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Enter");
   await expect(ask).toBeHidden();
   await expect(page).toHaveURL(/\/upgrade\?deck=/);
+  // The focus goes back to what opened the menu the link was in.
+  await expect(mark).toBeFocused();
+
+  // Escape means Stay too.
+  await mark.click();
+  await page.getByRole("menuitem", { name: "Deck page" }).click();
+  await expect(stay).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(ask).toBeHidden();
+  await expect(page).toHaveURL(/\/upgrade\?deck=/);
+  await expect(mark).toBeFocused();
 
   // Undone to what is saved, it says so again and leaving asks nothing.
   await control(page, "Undo").click();

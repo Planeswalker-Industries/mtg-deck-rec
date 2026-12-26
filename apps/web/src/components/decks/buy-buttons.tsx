@@ -76,11 +76,14 @@ const shortLabel: BuyLabel = (store, totalUsd) =>
 /** How the split Buy's label is set: the full words, the short ones, or the short ones a text size down. */
 type LabelFit = "full" | "short" | "small";
 
+/** A label that has run out of room takes a second line, breaking a word only if the word alone is too long. */
+const WRAPPED = "wrap-break-word whitespace-normal text-balance";
+
 /**
  * The split Buy's label: the full words while they fit on one line, else the short ones, else the short ones a text
- * size down (a 320 px phone), cut with an ellipsis only if even that doesn't fit. A custom label or a split cart's words
- * have no short form and are cut straight away. Invisible copies of each are measured against the room the label has,
- * again whenever the button changes size.
+ * size down (a 320 px phone), on two lines if even that doesn't fit (very large text). It is never cut off: what Buy
+ * costs is on the button. A custom label or a split cart's words have no short form and wrap straight away. Invisible
+ * copies of each are measured against the room the label has, again whenever the button changes size.
  */
 function FitLabel({
   full,
@@ -118,7 +121,7 @@ function FitLabel({
     return () => observer.disconnect();
   }, [measureKey, hasShort]);
   return (
-    <span ref={room} className="relative min-w-0 flex-auto truncate text-center">
+    <span ref={room} className="relative min-w-0 flex-auto overflow-hidden text-center">
       {/* The copies keep the button's own size, so the small setting below never changes what is measured. */}
       <span ref={fullCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
         {full}
@@ -126,7 +129,9 @@ function FitLabel({
       <span ref={shortCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
         {short}
       </span>
-      <span className={cn(fit === "small" && small)}>{fit === "full" || !hasShort ? full : short}</span>
+      <span className={cn(fit === "small" && small, fit === "small" || !hasShort ? WRAPPED : "whitespace-nowrap")}>
+        {fit === "full" || !hasShort ? full : short}
+      </span>
     </span>
   );
 }
@@ -268,7 +273,7 @@ export function BuyButtons({
         ? label(name, total)
         : defaultLabel(name, choosing ? total : null);
   // The split Buy's words when its full label doesn't fit: the default label only (a custom label and a split cart's
-  // words keep themselves, cut with an ellipsis).
+  // words keep themselves, on a second line where they must).
   const shortWords = carts.length > 1 || label ? null : shortLabel(name, total);
   return (
     <div

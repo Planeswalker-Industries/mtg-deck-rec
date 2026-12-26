@@ -145,6 +145,7 @@ export function Upgrades({
   open,
   onOpenChange,
   id,
+  inset = true,
   onRetryRound = null,
   onLeft,
   foot,
@@ -158,6 +159,8 @@ export function Upgrades({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   id?: string;
+  /** Finish's column keeps the wood beside its sheets on a phone; the built page's run edge to edge, this one with them. */
+  inset?: boolean;
   /** Set when the round couldn't be taken: the panel says so, with another try. */
   onRetryRound?: (() => void) | null;
   /** Whether an upgrade is still on offer: one not picked, at this total or a higher one. */
@@ -172,7 +175,7 @@ export function Upgrades({
   const picked = useMemo(() => (state ? upgradeSwaps(state) : NO_PICKS), [state]);
 
   return (
-    <Sheet as="div" id={id} padding="compact" inset className="scroll-mt-4 xl:col-start-1">
+    <Sheet as="div" id={id} padding={inset ? "compact" : "page"} inset={inset} className="scroll-mt-4 xl:col-start-1">
       <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades">
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
@@ -226,7 +229,7 @@ function Unread({ message, onRetry }: { message: string; onRetry: () => void }) 
   return (
     <div className="flex flex-col items-start gap-2">
       <ErrorText>{message}</ErrorText>
-      <Button type="button" variant="outline" onClick={onRetry}>
+      <Button type="button" variant="outline" size="lg" onClick={onRetry}>
         Try again
       </Button>
     </div>

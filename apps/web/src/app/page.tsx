@@ -67,7 +67,8 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
 function StartButtons({ compact = false, quiet = false, className }: { compact?: boolean; quiet?: boolean; className?: string }) {
   const columns = quiet ? "md:grid-cols-3" : compact ? "xl:grid-cols-2" : "md:grid-cols-2";
   return (
-    <ul className={cn("grid items-start gap-3", columns, className)}>
+    // Three across, one label may take two lines: they stand one height.
+    <ul className={cn("grid gap-3", quiet ? "items-stretch" : "items-start", columns, className)}>
       {STARTS.map((start) => (
         <li
           key={start.label}
