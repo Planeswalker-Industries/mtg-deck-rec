@@ -20,6 +20,7 @@ import {
   addBreaksBand,
   buildTally,
   copiesInDeck,
+  countableCopies,
   cutsNeeded,
   deckBeforeSwaps,
   deckKey,
@@ -60,9 +61,6 @@ interface Round {
   /** The states before each choice this round, newest last: what Undo steps back to. */
   past: JourneyState[];
 }
-
-/** A round set aside to be put back on the same deck: its choices and what Undo steps back through. */
-export type RoundSnapshot = Pick<Round, "state" | "past">;
 
 /** What Add's role pills narrowed it to (T045). */
 export type AddFilter = { kind: "role"; roleId: string; label: string };
@@ -154,6 +152,7 @@ function tallyOf(analysis: DeckAnalysis, entries: readonly DeckEntry[]): DeckTal
   return buildTally(
     entries.filter((e) => !commanderIds.has(e.card.id)).map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity })),
     analysis.commanderKey.commanders.map((c) => toTallyCard(c, rolesOf(c))),
+    countableCopies(analysis.issues),
   );
 }
 
@@ -266,19 +265,14 @@ export function useDeckJourney({
   /** A step past Add the player asked for while the deck is under 100, waiting for them to confirm (T076). */
   const [leaveAsk, setLeaveAsk] = useState<{ round: number; phase: JourneyPhase } | null>(null);
 
-  /** A round to put back once its deck has been read again. */
-  const [held, setHeld] = useState<RoundSnapshot | null>(null);
-
   // A new analysis starts a new round; the same deck read again keeps it, with the new reading (commander data after a
   // lookup). Adjusted during render rather than in an effect, so no frame shows the old round.
   let current = round;
   if (analysis && round?.id !== roundId) {
-    const back = held !== null && deckKey(held.state.base) === deckKey(analysis.deck) ? held : null;
-    const stored = back === null && resume ? loadJourney({ base: analysis.deck, accountCode, bracket: context?.bracket }) : null;
+    const stored = resume ? loadJourney({ base: analysis.deck, accountCode, bracket: context?.bracket }) : null;
     const bought = built !== null && built.key === deckKey(analysis.deck) ? [...built.cards] : [];
-    current = { id: roundId, analysis, state: back?.state ?? stored ?? startJourney(analysis.deck, bought), past: back?.past ?? [] };
+    current = { id: roundId, analysis, state: stored ?? startJourney(analysis.deck, bought), past: [] };
     setRound(current);
-    if (held !== null) setHeld(null);
   } else if (analysis && round && round.analysis !== analysis) {
     current = { ...round, analysis };
     setRound(current);
@@ -1010,13 +1004,6 @@ export function useDeckJourney({
       declined: state?.declinedSwaps ?? [],
     },
     undo,
-    /** The round as it stands, to put back later. */
-    snapshot: (): RoundSnapshot | null => {
-      const now = latest.current;
-      return now ? { state: now.state, past: now.past } : null;
-    },
-    /** Puts a snapshot back on the next analysis of its deck, in place of a fresh round. */
-    restoreNext: setHeld,
     canUndo: (current?.past.length ?? 0) > 0,
     /** Changes with every Undo. */
     undoCount,

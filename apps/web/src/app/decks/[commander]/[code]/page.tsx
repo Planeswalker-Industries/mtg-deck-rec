@@ -2,6 +2,7 @@ import type { Metadata, Route } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { CircleCheck } from "lucide-react";
 import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
 import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
@@ -14,6 +15,7 @@ import { DeckVisibility } from "@/components/decks/deck-visibility";
 import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
 import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
+import { ArtBackLink } from "@/components/ui/art-back-link";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
 import { CompanionName, plateCards } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
@@ -24,7 +26,16 @@ import { createPublicClient } from "@/lib/server/supabase";
 import { deckShareText } from "@/lib/deck-share";
 import { shareMetadata } from "@/lib/share-metadata";
 import { displayName } from "@/lib/cards";
-import { DECK_BUILT_COPY_PARAM, DECK_BUILT_COPY_VALUE, DECK_EDIT_PARAM, DECK_EDIT_VALUE, TEXT_LINK, PAGE_TITLE } from "@/lib/constants";
+import {
+  DECK_BUILT_COPY_PARAM,
+  DECK_BUILT_COPY_VALUE,
+  DECK_EDIT_PARAM,
+  DECK_EDIT_VALUE,
+  DECK_SAVED_PARAM,
+  DECK_SAVED_VALUE,
+  TEXT_LINK,
+  PAGE_TITLE,
+} from "@/lib/constants";
 import { FEEDBACK_LINK_REL, feedbackHref } from "@/lib/feedback";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PageLoading } from "@/components/ui/page-loading";
@@ -84,6 +95,33 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   const exportEntries = await deckPageExportEntries(db, deck);
   const deckPath = `/decks/${deck.commanderSlug}/${deck.code}`;
   const assembleHref = `${deckPath}/assemble` as Route;
+  // A save just landed here: the heading says so, and buying comes next, before the ways to work on the deck.
+  const justSaved = deck.isOwner && query[DECK_SAVED_PARAM] === DECK_SAVED_VALUE;
+
+  /* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as the
+     seal when the viewer owns every card, otherwise Build/Buy does. */
+  const actions = (
+    <DeckHeaderActions assembleHref={assembleHref}>
+      {deck.isOwner ? (
+        <>
+          <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
+            Edit
+          </Link>
+          <Link href={{ pathname: "/upgrade", query: { deck: deck.code } }} className={HEADER_SECONDARY}>
+            Upgrade
+          </Link>
+          {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
+        </>
+      ) : (
+        <CopyDeckButton
+          deckId={deck.id}
+          deckPath={deckPath}
+          signedIn={user !== null}
+          resumeEdit={query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE}
+        />
+      )}
+    </DeckHeaderActions>
+  );
 
   return (
     <article className={SHEET_STACK}>
@@ -96,12 +134,20 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         companion={deck.companion}
         cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
       >
-        <ArtPortraitHeader arts={arts} labelledBy="deck-heading" fitCopy>
+        <ArtPortraitHeader
+          arts={arts}
+          labelledBy="deck-heading"
+          fitCopy
+          corner={deck.isOwner ? <ArtBackLink href="/decks">Decks</ArtBackLink> : undefined}
+        >
           <header className="flex min-w-0 flex-col gap-4">
             <div>
-              <h1 id="deck-heading" className={`${PAGE_TITLE} text-balance`}>
-                {deck.name}
-              </h1>
+              <div className="flex items-start gap-3">
+                {justSaved && <CircleCheck aria-hidden className="mt-0.5 size-8 shrink-0 text-success" />}
+                <h1 id="deck-heading" className={`${PAGE_TITLE} min-w-0 text-balance`}>
+                  {justSaved ? `Saved ${deck.name}` : deck.name}
+                </h1>
+              </div>
               {/* Lining figures and a shared baseline: the body face's old-style figures otherwise dip below the line. */}
               <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
                 <span>{deck.commanders.map(displayName).join(" and ") || "No commander"}</span>
@@ -110,40 +156,23 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
                 <DeckCountStatus count={deck.cardCount} />
                 {deck.bracket !== null && (
                   <span>
-                    Built for bracket {deck.bracket}
+                    Bracket {deck.bracket}
                     {deck.competitive && ", Tournament (cEDH)"}
                   </span>
                 )}
               </p>
             </div>
-
-            {/* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as
-              the seal when the viewer owns every card, otherwise Build/Buy below does. */}
-            <DeckHeaderActions assembleHref={assembleHref}>
-              {deck.isOwner ? (
-                <>
-                  <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
-                    Edit
-                  </Link>
-                  <Link href={{ pathname: "/upgrade", query: { deck: deck.code } }} className={HEADER_SECONDARY}>
-                    Upgrade
-                  </Link>
-                  {query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE && <OwnerEditResume deckId={deck.id} deckPath={deckPath} />}
-                </>
-              ) : (
-                <CopyDeckButton
-                  deckId={deck.id}
-                  deckPath={deckPath}
-                  signedIn={user !== null}
-                  resumeEdit={query[DECK_EDIT_PARAM] === DECK_EDIT_VALUE}
-                />
-              )}
-            </DeckHeaderActions>
+            {!justSaved && actions}
           </header>
         </ArtPortraitHeader>
 
         {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
         <SavedDeckShopping deckId={deck.id} assembleHref={assembleHref} />
+        {justSaved && (
+          <Sheet as="div" padding="bar">
+            {actions}
+          </Sheet>
+        )}
       </SavedDeckOwnershipProvider>
 
       <DeckCards

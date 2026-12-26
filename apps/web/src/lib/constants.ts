@@ -294,6 +294,10 @@ export const ASSEMBLE_BUILT_VALUE = "1";
 export const DECK_EDIT_PARAM = "edit";
 export const DECK_EDIT_VALUE = "1";
 
+/** `?saved=1` on a saved deck's page: a save just landed there, so the page's heading says so. Only its owner sees it. */
+export const DECK_SAVED_PARAM = "saved";
+export const DECK_SAVED_VALUE = "1";
+
 /** `?built=copy` on a saved deck's page: Assemble's BUILT! just made this copy, so the page says so once. */
 export const DECK_BUILT_COPY_PARAM = "built";
 export const DECK_BUILT_COPY_VALUE = "copy";

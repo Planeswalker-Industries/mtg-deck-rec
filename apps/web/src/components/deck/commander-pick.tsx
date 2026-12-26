@@ -9,9 +9,6 @@ import { Sheet } from "@/components/ui/sheet";
 import { displayName } from "@/lib/cards";
 import { SECTION_TITLE } from "@/lib/constants";
 
-/** The partner search reads the whole catalog, so the picker asks it without the collection setting. */
-const ANY_OWNERSHIP_KEY = "any";
-
 /**
  * Asks which of the deck's own cards lead it, when its list names no commander we can play (T138): none, one that
  * can't lead (a list led by Sol Ring), or a pair that can't share the zone. Recommendations wait until it is answered.
@@ -31,7 +28,7 @@ export function CommanderPick({
 }) {
   const [first, setFirst] = useState<CardSummary | null>(null);
   const [busy, setBusy] = useState(false);
-  const partnerSet = usePartnerSet(first ?? undefined, undefined, ANY_OWNERSHIP_KEY);
+  const partnerSet = usePartnerSet(first ?? undefined);
   const partners = first ? candidates.filter((c) => c.id !== first.id && partnerSet.ids.has(c.id)) : [];
   // A Background leads only beside a Choose a Background commander, so it is offered as the second pick alone.
   const leaders = candidates.filter((c) => c.partner !== "background");

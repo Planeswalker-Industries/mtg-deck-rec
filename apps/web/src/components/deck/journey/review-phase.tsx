@@ -17,7 +17,6 @@ import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } fro
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
 import { FinishScore, Mark } from "../deck-stats/level";
-import { blockedWords } from "./blocked-words";
 import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
@@ -75,8 +74,8 @@ function leftoverText({ line, label }: Leftover): string {
 }
 
 /**
- * Every Deck stats line the round ends with out of line, each with its reason: the lines Fix still counts (`fix.lines`)
- * and the ones the player chose to ignore.
+ * Every Deck stats line the round ends with out of line, each with what can be done about it: the lines Fix still counts
+ * (`fix.lines`) and the ones the player chose to ignore.
  */
 function leftoversOf(fix: Fix, report: DeckStatsReport | null, choices: StatChoices): Leftover[] {
   // A line Finish counts as met is nothing left to fix, whatever Fix would still trim.
@@ -225,12 +224,13 @@ export function ReviewPhase({
   if (!state || !deck) return null;
 
   const overBy = journey.cutsNeeded;
-  // A finished deck can still be off on what decks like it run: each line is named, with its reason.
+  // A finished deck can still be off on what decks like it run: each line is named, with what it offers.
   const leftovers = leftoversOf(fix, report, choices);
   const linkClass = cn(TEXT_LINK, PHONE_HIT_AREA, "cursor-pointer font-semibold");
   /**
    * What a leftover offers, as the Deck stats rail lays it out: a short word and a link beside the line's name (Fix,
-   * Skipped and Fix, Ignored and Count it), and, where the reason needs buttons of its own, a note under it.
+   * Skipped and Fix, Ignored and Count it), and, for a line with no trade, buttons under it where there is anything to
+   * press. It never says why there is no trade (owner, 2026-12-26).
    */
   const leftoverParts = (leftover: Leftover): { inline: ReactNode; note: ReactNode } => {
     const { line, reason } = leftover;
@@ -268,7 +268,6 @@ export function ReviewPhase({
       </Button>
     );
     const bought = choices[line] === "buy";
-    const why = blockedWords(reason, { collectionOnly, bought });
     const actions: ReactNode =
       reason === "noCardOut" ? null : collectionOnly && !bought ? (
         <>
@@ -282,12 +281,7 @@ export function ReviewPhase({
       );
     return {
       inline: null,
-      note: (
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-          {why}
-          {actions}
-        </span>
-      ),
+      note: actions ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{actions}</span> : null,
     };
   };
   // The companion is priced with the deck, never counted in it (T126).
@@ -499,7 +493,7 @@ export function ReviewPhase({
                     return leftover && leftoverParts(leftover).inline;
                   }}
                 />
-                {/* A reason that needs buttons of its own goes under the rings, named by its line. */}
+                {/* A line with buttons of its own has them under the rings, named. */}
                 {report.stats.map((line) => {
                   const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
                   const note = leftover && leftoverParts(leftover).note;

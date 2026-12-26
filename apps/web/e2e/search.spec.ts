@@ -1,4 +1,6 @@
-import { closeCollectionFilters, expect, openCollectionFilters, test, toDeckbuilder, type Page } from "./fixtures";
+import { openCardSearch } from "./deckbuilder";
+import { closeCollectionFilters, expect, openCollectionFilters, test, type Page } from "./fixtures";
+import { mailpit } from "./mailpit";
 
 /** A box filled before the page has hydrated reaches nothing, so fill until its answer shows. */
 async function fillUntil(fill: () => Promise<void>, shows: () => Promise<void>) {
@@ -141,14 +143,10 @@ test("My Collection narrows by a search code", async ({ page }) => {
 });
 
 test("the Deckbuilder's card box reads a code, and keeps it after an add", async ({ page }) => {
-  await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
-  await page.getByRole("button", { name: "Analyze deck" }).click();
-  const recs = page.getByRole("region", { name: "Recommendations" });
-  await expect(recs).toBeVisible({ timeout: 60_000 });
-  await toDeckbuilder(page);
-  await recs.getByRole("button", { name: "Edit", exact: true }).click();
-  const search = recs.getByRole("region", { name: "Add cards" });
+  // The Deckbuilder is a saved deck's Edit, so this needs an account.
+  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the deckbuilder checks");
+  test.setTimeout(120_000);
+  const { search } = await openCardSearch(page);
   const box = search.getByRole("searchbox", { name: "Card name" });
   await box.fill("t:instant art:cat");
   await expect(search.getByText("Spell Chasm can’t search by what the art shows.")).toBeVisible();

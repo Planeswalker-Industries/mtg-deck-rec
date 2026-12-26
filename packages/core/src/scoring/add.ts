@@ -19,11 +19,21 @@ export const CATEGORY_PRECEDENCE: readonly CardCategory[] = [
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
+/**
+ * Each type line's category once worked out: the mana base asks for every card each time it is read, which was half of a
+ * Fix plan's time. Bounded by the catalog's distinct type lines.
+ */
+const categories = new Map<string, CardCategory>();
+
 /** Category from the front face's card types (subtypes ignored), so a spell with a land back face is a spell. */
 export function cardCategory(typeLine: string): CardCategory {
+  const known = categories.get(typeLine);
+  if (known !== undefined) return known;
   const front = typeLine.split(' // ')[0] ?? typeLine;
   const types = (front.split('—')[0] ?? front).toLowerCase();
-  return CATEGORY_PRECEDENCE.find((category) => types.includes(category)) ?? 'artifact';
+  const category = CATEGORY_PRECEDENCE.find((c) => types.includes(c)) ?? 'artifact';
+  categories.set(typeLine, category);
+  return category;
 }
 
 /**

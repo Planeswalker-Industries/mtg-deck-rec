@@ -1,9 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import Link from "next/link";
 import { ArrowDownAZ, ArrowDownZA, Crown, Plus, Search, X } from "lucide-react";
-import type { CardSearchSort, CardSummary, CardTypeFilter, OwnershipInput } from "@mtg/core/contract";
+import type { CardSearchSort, CardSummary, CardTypeFilter } from "@mtg/core/contract";
 import { canAdd, CURVE_TOP_MANA_VALUE, withinColorIdentity, withOffColorPartners } from "@mtg/core/journey";
 import { MAX_SEARCH_OFFSET } from "@mtg/core/schemas";
 import { MAX_CODE_SEARCH_CHARS, parseSearch } from "@mtg/core/search";
@@ -13,12 +12,10 @@ import { DealtCard } from "@/components/cards/dealt-card";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import type { CollectionMode } from "@/components/deck/use-deck-tool";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { cardCategoryLabel } from "@/lib/labels";
-import { PILL_OFF, PILL_ON, TEXT_LINK, FOCUS_RING } from "@/lib/constants";
+import { PILL_OFF, PILL_ON, FOCUS_RING } from "@/lib/constants";
 import { BasicLandButtons } from "./basic-land-buttons";
 import type { DeckBuilderState } from "./use-deck-builder";
 import { usePartnerSet } from "./use-partner-set";
@@ -51,17 +48,6 @@ const TYPES: CardTypeFilter[] = [
 ];
 const TYPE_LABELS: Record<CardTypeFilter, string> = { ...cardCategoryLabel, legendary: "Legendary" };
 
-/**
- * The collection, as the search panel sees it: whether results are limited to owned cards. Owned only is the deck
- * tool's "only" setting, so it limits the replacements too; All cards puts it back to owned first. `mode` is null
- * when there is no collection to limit by.
- */
-export interface BuilderCollection {
-  mode: CollectionMode | null;
-  onChange: (mode: CollectionMode) => void;
-  /** Sent with every search while Owned only is on. */
-  ownedOnly?: OwnershipInput | undefined;
-}
 const MANA_VALUES = Array.from({ length: CURVE_TOP_MANA_VALUE + 1 }, (_, i) => i);
 
 /**
@@ -155,44 +141,8 @@ function Pill({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 }
 
 /**
- * Owned only or all cards, for a player with a collection; a link to import one for a player without. It is the deck
- * tool's collection setting, so it limits the replacements too.
- */
-function CollectionFilter({ collection }: { collection: BuilderCollection }) {
-  if (collection.mode === null) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        <Link href="/collection/import" className={cn(TEXT_LINK, "font-semibold")}>
-          Add your collection
-        </Link>{" "}
-        to search only the cards you own.
-      </p>
-    );
-  }
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      <span id="builder-collection-label" className="text-muted-foreground">
-        Show
-      </span>
-      <Select
-        value={collection.mode === "only" ? "only" : "all"}
-        onValueChange={(value) => collection.onChange(value === "only" ? "only" : "first")}
-      >
-        <SelectTrigger aria-labelledby="builder-collection-label" size="sm">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent position="popper" align="start">
-          <SelectItem value="all">All cards</SelectItem>
-          <SelectItem value="only">Owned only</SelectItem>
-        </SelectContent>
-      </Select>
-    </div>
-  );
-}
-
-/**
- * Finds cards to put in the deck: card types (all of them), mana values (any of them) and a name or search codes, always within the
- * commander's colours, alphabetical either way, and limited to owned cards when the player asks. A deck with no
+ * Finds cards to put in the deck: card types (all of them), mana values (any of them) and a name or search codes,
+ * always within the commander's colours, alphabetical either way. A deck with no
  * commander yet searches commanders only. With no name, a type or cost pill browses; the commander's colours alone
  * are not a search, so an empty box with no pill shows nothing.
  *
@@ -200,15 +150,7 @@ function CollectionFilter({ collection }: { collection: BuilderCollection }) {
  * before it and a counter drops any answer that still arrives, and the cards already found stay on screen, dimmed,
  * until the next set is ready to take their place.
  */
-export function CardSearchPanel({
-  builder,
-  colorIdentity,
-  collection,
-}: {
-  builder: DeckBuilderState;
-  colorIdentity: string | undefined;
-  collection?: BuilderCollection | undefined;
-}) {
+export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuilderState; colorIdentity: string | undefined }) {
   const [query, setQuery] = useState<Query>({ name: "", cardTypes: [], manaValues: [], sort: "name_asc" });
   const typeRow = useWheelSideways();
   const [text, setText] = useState("");
@@ -231,20 +173,14 @@ export function CardSearchPanel({
    */
   const identityRef = useRef(colorIdentity);
   const searchedIdentity = useRef(colorIdentity);
-  /** Read when a search goes out, like the colours: Owned only and the commander can change during the pause. */
-  const ownedOnly = collection?.ownedOnly;
-  const ownedRef = useRef(ownedOnly);
-  // The ownership object is rebuilt on every render of the tool, so a change is told by this key, not by identity.
-  const ownedKey = ownedOnly === undefined ? "" : ownedOnly.kind === "session" ? `session:${ownedOnly.ownedCardIds.length}` : "account";
-  const searchedOwned = useRef(ownedKey);
   /** A deck with no commander yet searches commanders only, so the first card picked can lead it. */
   const commanderless = builder.deck.commanders.length === 0;
   const commanderlessRef = useRef(commanderless);
-  // Changing commander or ownership can change what a result does, even before the new search starts.
-  const scope = `${colorIdentity ?? "commanderless"}|${ownedKey}`;
+  // A new commander can change what a result does, even before the new search starts.
+  const scope = colorIdentity ?? "commanderless";
   const searching = pending || (results.status === "ready" && results.scope !== scope);
   /** Who can join a lone commander: Partner shows on these cards only. */
-  const partners = usePartnerSet(builder.deck.commanders.length === 1 ? builder.commanders[0] : undefined, ownedOnly, ownedKey);
+  const partners = usePartnerSet(builder.deck.commanders.length === 1 ? builder.commanders[0] : undefined);
   const parsed = readBox(query.name);
   const isCode = parsed.kind === "query";
   // The partners are matched by name text here, which a code can't be: its matches are asked for by id.
@@ -299,7 +235,6 @@ export function CardSearchPanel({
       offset,
       sort: q.sort,
       ...(commanderlessRef.current ? { commanderEligible: true } : {}),
-      ...(ownedRef.current ? { ownedOnly: ownedRef.current } : {}),
       ...(colorIdentity !== undefined ? { colorIdentity } : {}),
       ...(q.cardTypes.length > 0 ? { cardTypes: q.cardTypes } : {}),
       ...(q.manaValues.length > 0 ? { manaValues: q.manaValues } : {}),
@@ -349,17 +284,15 @@ export function CardSearchPanel({
   // with anything this panel handles.
   useEffect(() => {
     identityRef.current = colorIdentity;
-    ownedRef.current = ownedOnly;
     commanderlessRef.current = commanderless;
-    if (searchedIdentity.current === colorIdentity && searchedOwned.current === ownedKey) return;
+    if (searchedIdentity.current === colorIdentity) return;
     searchedIdentity.current = colorIdentity;
-    searchedOwned.current = ownedKey;
     if (!searchable(query)) return;
     schedule(query);
-    // Keyed on the colours and the collection: a query change searches from its own handler. A commander appearing or
-    // leaving changes the colours too, so commander-only follows along.
+    // Keyed on the colours: a query change searches from its own handler. A commander appearing or leaving changes
+    // the colours too, so commander-only follows along.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [colorIdentity, ownedKey, commanderless]);
+  }, [colorIdentity, commanderless]);
 
   function change(next: Partial<Query>) {
     const q: Query = { ...query, ...next };
@@ -453,11 +386,7 @@ export function CardSearchPanel({
         : "Type a card name, or pick a type or a cost to browse cards in your commander's colors.";
     }
     if (!showing) {
-      if (isCode) {
-        if (ownedOnly) return "None of the cards you own match that search.";
-        return commanderless ? "No commanders match that search." : "No cards in this deck's colors match that search.";
-      }
-      if (ownedOnly) return "None of the cards you own match. Try fewer filters, or show all cards.";
+      if (isCode) return commanderless ? "No commanders match that search." : "No cards in this deck's colors match that search.";
       return commanderless
         ? "No commanders match. Try a shorter name or fewer filters."
         : "No cards in this deck's colors match. Try a shorter name or fewer filters.";
@@ -558,8 +487,8 @@ export function CardSearchPanel({
         {/* Inside the controls, which stay in view: under them it would slide out of sight as the results scroll. */}
         <SearchNotes ignored={parsed.kind === "query" ? parsed.ignored : []} />
         {/*
-          Cost and the collection on the left, the commander's basic lands on the right, one row. Cost opens the mana
-          value wheel; the commander already fixes the colours, so there is no colour wheel.
+          Cost on the left, the commander's basic lands on the right, one row. Cost opens the mana value wheel; the
+          commander already fixes the colours, so there is no colour wheel.
         */}
         <div className="flex flex-wrap items-center gap-2">
           <FilterWheels
@@ -569,7 +498,6 @@ export function CardSearchPanel({
             onChange={(next) => change({ manaValues: MANA_VALUES.filter((mv) => next.manaValues.has(mv)) })}
             className="w-32 shrink-0"
           />
-          {collection && <CollectionFilter collection={collection} />}
           <BasicLandButtons identity={colorIdentity} onAdd={(land) => builder.add(land)} />
         </div>
       </div>

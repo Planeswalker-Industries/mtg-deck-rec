@@ -1,4 +1,4 @@
-import { clearCollectionFromPage, expect, finishCollectionEdits, test, toDeckbuilder, type Page, type Route } from "./fixtures";
+import { clearCollectionFromPage, expect, finishCollectionEdits, test, type Page, type Route } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
@@ -62,15 +62,6 @@ test("a collection imported before signing in moves to the account and drives ow
   await collectionMode.click();
   await page.getByRole("option", { name: "Owned only" }).click();
   await expect(collectionMode).toHaveText("Owned only");
-  // The only owned card (Sol Ring) is already in the sample deck, so nothing owned can replace anything.
-  await toDeckbuilder(page);
-  await recs
-    .getByRole("region", { name: "Deck list" })
-    .getByRole("button", { name: /^Replace / })
-    .first()
-    .click({ timeout: 60_000 });
-  await expect(page.getByRole("dialog").getByText("No valid swaps right now.")).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press("Escape");
 
   await page.goto("/collection/import");
   await page.getByRole("radio", { name: "Replace my collection", exact: true }).check();
