@@ -1,6 +1,6 @@
 # Architecture
 
-A map of how Spell Chasm fits together: where data comes from, which code writes each layer, and what a request runs.
+A map of how SpellChasm fits together: where data comes from, which code writes each layer, and what a request runs.
 The rules live in the root `CLAUDE.md` (and `apps/web/CLAUDE.md`, `supabase/CLAUDE.md`); this file only says where
 things are. When it and the code disagree, the code wins and this file is fixed in the same change.
 
@@ -157,6 +157,11 @@ into the deck tool behind the page, and the page reads the picks back (`use-buil
 Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
 `resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
 (open saving).
+
+The build start sends the `build` request ahead of the press too, when a commander to be bought may not leave enough of
+Max to spend (`use-commander-cost.ts`): a result with open slots, filled once the commander's price is added to the
+limit, is what the warning under the amounts says, and the sum it offers is one a build has filled. Nothing is recorded
+from these.
 
 Home is prerendered and the same for everyone. A returning visitor (an unsaved deck here, or a session cookie and saved
 decks) is told apart in the browser by an inline script before the first paint (`lib/home-returning.ts`), which shows a

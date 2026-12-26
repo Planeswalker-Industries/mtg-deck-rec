@@ -26,6 +26,35 @@ const hasBrowserCopy = (page: Page) =>
       }),
   );
 
+test("signed in, Cards I own imports into the account inside the build form, and the commander stays", async ({ page, request }) => {
+  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!process.env.E2E_LOCAL_DATA, "account imports match against the real catalog (E2E_LOCAL_DATA)");
+  await signIn(page, request, `build-start-${Date.now()}@test.local`, "/build");
+  const from = page.getByRole("group", { name: "Build from" });
+  await expect(from.getByRole("button", { name: "Any card" })).toHaveAttribute("aria-pressed", "true", { timeout: SYNC_WAIT_MS });
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: SYNC_WAIT_MS });
+  await page.getByRole("combobox", { name: "Bracket" }).click();
+  await page.getByRole("option", { name: /^2/ }).click();
+
+  await from.getByRole("button", { name: "Cards I own" }).click();
+  await page.getByRole("textbox", { name: "Your collection" }).fill("1 Chulane, Teller of Tales\n3 Sol Ring");
+  await page.getByRole("button", { name: "Add my cards" }).click();
+  await expect(page.getByText("2 different cards in your collection")).toBeVisible({ timeout: SYNC_WAIT_MS });
+  await expect(page.getByRole("combobox", { name: "Bracket" })).toHaveText(/^2/);
+  await expect(page.getByText("Chulane, Teller of Tales").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled();
+  // In the account, not held by the browser.
+  expect(await hasBrowserCopy(page)).toBe(false);
+  await page.goto("/collection/import");
+  const summary = page.getByRole("region", { name: "Saved collection" });
+  await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: SYNC_WAIT_MS });
+  await expect(summary.locator("dd").nth(1)).toHaveText("4");
+});
+
 test("a collection imported before signing in moves to the account and drives owned-only suggestions", async ({ page, request }) => {
   test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
   test.setTimeout(180_000);

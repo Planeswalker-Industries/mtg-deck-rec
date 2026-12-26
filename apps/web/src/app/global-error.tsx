@@ -10,7 +10,7 @@ export default function GlobalError(props: { error: Error & { digest?: string };
   return (
     <html lang="en" className={`${body.variable} ${heading.variable} ${drama.variable} ${mono.variable} h-full`}>
       <body className="flex min-h-full flex-col">
-        <title>Something broke | Spell Chasm</title>
+        <title>Something broke | SpellChasm</title>
         <main className="page-column flex-1 pt-4 pb-10">
           <ErrorPanel {...props} />
         </main>

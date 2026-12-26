@@ -230,7 +230,6 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
 
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
-  // By id: the collection offer can open over the page here, and a role locator then can't see the box.
   const decklist = await page.locator("#decklist").inputValue();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page

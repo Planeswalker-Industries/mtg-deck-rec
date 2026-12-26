@@ -216,7 +216,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
 
       {!deck.isOwner && (
         <Sheet as="p" padding="note" className="text-sm text-muted-foreground">
-          This deck was shared by someone using Spell Chasm.{" "}
+          This deck was shared by someone using SpellChasm.{" "}
           <Link href={feedbackHref(deckPath)} rel={FEEDBACK_LINK_REL} className={TEXT_LINK}>
             Report it
           </Link>{" "}

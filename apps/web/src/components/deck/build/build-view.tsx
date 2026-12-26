@@ -38,7 +38,7 @@ import { TopDeckLink } from "@/components/cards/deck-sources";
 import { TournamentSwitch } from "../start-settings";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
-import { PageTour } from "@/components/tour/page-tour";
+import { TourHelp } from "@/components/tour/tour-help";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BRACKETS, bracketLabel, cardCategoryLabel } from "@/lib/labels";
@@ -86,9 +86,9 @@ const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Tune deck
 const BUDGET_SHORT_TITLE = "Insufficient budget";
 const BUDGET_SHORT_HELP =
   "A competitive deck cannot be assembled at this budget. Increase the budget or upload your collection to build from.";
-/** The same, for a player whose collection the build left out ("Use my collection" off). */
+/** The same, for a player with a collection who built from any card. */
 const BUDGET_SHORT_SET_ASIDE_HELP =
-  "A competitive deck cannot be assembled at this budget. Increase the budget or turn on Use my collection to build from it.";
+  "A competitive deck cannot be assembled at this budget. Increase the budget or build from Cards I own.";
 
 /**
  * What a collection build says when the collection couldn't fill the deck (T144: slots left open): a popup once per
@@ -827,7 +827,7 @@ export function BuildView({
   /** TopDeck.gg's decks count in the play rates, so Upgrades credits it. */
   topdeck: boolean;
   collectionImportHref: Route;
-  /** The player has a collection and built with "Use my collection" off: nothing to import. */
+  /** The player has a collection and built from any card: nothing to import. */
   collectionSetAside: boolean;
   /** The collection's copies, for the cart: null without a collection, undefined while they load. */
   ownedCopies: ReadonlyMap<CardId, number> | null | undefined;
@@ -1189,7 +1189,6 @@ export function BuildView({
                     {hasBasics && <p className="text-sm">{BASIC_LANDS_NOTE}</p>}
                   </div>
                 )}
-                <PageTour id="build-result" />
                 <div
                   data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
                   className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
@@ -1210,14 +1209,17 @@ export function BuildView({
                     {fromCollection ? [saveButton, tune] : [tune, saveButton]}
                   </div>
                 </div>
-                {offersImport && (
-                  <p className="text-sm">
-                    Own some of these?{" "}
-                    <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
-                      Import your collection
-                    </Link>
-                  </p>
-                )}
+                <div className="flex items-center justify-between gap-3">
+                  {offersImport && (
+                    <p className="text-sm">
+                      Own some of these?{" "}
+                      <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
+                        Import your collection
+                      </Link>
+                    </p>
+                  )}
+                  <TourHelp id="build-result" className="ml-auto" />
+                </div>
               </div>
             </Sheet>
           </>

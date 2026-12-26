@@ -29,7 +29,7 @@ import { HOME_TITLE, SITE_DESCRIPTION } from "@/lib/seo-text";
  */
 
 export const metadata: Metadata = {
-  // Absolute: the title already leads with the brand, so the layout's " | Spell Chasm" would repeat it.
+  // Absolute: the title already leads with the brand, so the layout's " | SpellChasm" would repeat it.
   title: { absolute: HOME_TITLE },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
@@ -69,10 +69,7 @@ function StartButtons({ compact = false, quiet = false, className }: { compact?:
   return (
     <ul className={cn("grid items-start gap-3", columns, className)}>
       {STARTS.map((start) => (
-        <li
-          key={start.label}
-          className={cn("flex flex-col", !quiet && start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}
-        >
+        <li key={start.label} className={cn("flex flex-col", !quiet && start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
           <Link
             href={start.href}
             className={cn(
