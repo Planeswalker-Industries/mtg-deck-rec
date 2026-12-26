@@ -159,7 +159,7 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   });
   await expect(built.getByText(/^Not owned · /)).toHaveCount(0, { timeout: RECS_WAIT_MS });
   // The collection supplies every card now: no Buy at all, never a greyed one.
-  await expect(built.getByText(/^\d+ cards? to buy, \$/)).toHaveCount(0);
+  await expect(built.getByText(/^\d+ cards? to buy/)).toHaveCount(0);
   await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveCount(0);
   await ignoreBuildGaps(page);
   await built.getByRole("button", { name: "Next Steps" }).click();
@@ -265,7 +265,13 @@ test("a build with the default budget stays within it", async ({ page }) => {
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  const cart = built.getByText(/^\d+ cards? to buy, \$/);
+  // The total is on Buy, or in the line over it where TCGplayer is the only store. Found by its text, not its role: the
+  // "Insufficient budget" popup this build opens hides the page behind it from role lookups.
+  const cart = built
+    .locator("a")
+    .filter({ hasText: /^Buy .*\$\d/ })
+    .or(built.getByText(/^\d+ cards? to buy, \$/))
+    .first();
   await expect(cart).toBeVisible({ timeout: RECS_WAIT_MS });
   const total = Number((await cart.textContent())!.match(/\$([\d,.]+)/)![1]!.replace(/,/g, ""));
   expect(total).toBeLessThanOrEqual(ANY_COMMANDER_SPEND_USD);
@@ -282,7 +288,8 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(built.getByText(/^(Over bracket|Bracket) \d$/)).toBeVisible();
+  // The estimate's own line, not the bracket picker above it, which reads the same.
+  await expect(built.getByRole("paragraph").filter({ hasText: /^(Over bracket|Bracket) \d$/ })).toBeVisible();
 
   await built.getByRole("list", { name: "Creatures" }).getByRole("button").first().click();
   const zoom = page.getByRole("dialog", { name: /, enlarged$/ });
