@@ -18,6 +18,7 @@ import type {
 import {
   buildTally,
   buyLines,
+  DEFAULT_SWAP_LIMIT,
   manaLetters,
   openBuyLines,
   targetsAtBracket,
@@ -78,8 +79,8 @@ import type { PublicClient } from "./supabase";
  */
 
 export const MAX_SWAP_LIMIT = 20;
-/** Replacements shown when a request names no limit. */
-export const DEFAULT_SWAP_LIMIT = 10;
+/** Replacements shown when a request names no limit (core, where the Swap lead rule reads the same list). */
+export { DEFAULT_SWAP_LIMIT };
 export const MAX_CUT_LIMIT = 40;
 export const MAX_ADD_PER_CATEGORY = 30;
 /** Fix reads every add the pool scored, then keeps each Deck stats line's best (`fixPool`). */

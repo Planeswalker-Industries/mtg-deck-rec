@@ -222,7 +222,7 @@ const SHARE_EPSILON = 1e-9;
  * the two counts, with the outgoing card at its own, higher share: a new card a handful of decks run never passes a card
  * hundreds run.
  */
-function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean {
+export function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean {
   if (!comparablePlayRates(incoming, outgoing) || outgoing.commanderDeckCount <= 0) return false;
   const decks = Math.max(incoming.commanderDeckCount, outgoing.commanderDeckCount);
   const gap = incoming.decksWith / decks - outgoing.decksWith / outgoing.commanderDeckCount;

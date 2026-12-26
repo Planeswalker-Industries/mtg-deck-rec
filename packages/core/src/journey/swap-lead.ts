@@ -1,0 +1,33 @@
+/**
+ * Which replacement the Swap step leads with (owner, 2026-12-26): never a card this commander's decks play clearly less
+ * than the one going out. Pure, so the app and the evaluation (`eval:ranker --journey`) run the same code.
+ *
+ * It only orders what Swap already ranked. Every replacement stays in the list, to be browsed to from the one that
+ * leads; where none can lead, the pair isn't worth a decision and is dealt nothing.
+ */
+import type { CorpusEvidence } from '../contract';
+import { commanderEvidence, playedMore } from '../shop/upgrades';
+
+/** Replacements Swap shows for a card when a request names no limit: the list the lead is chosen from. */
+export const DEFAULT_SWAP_LIMIT = 10;
+
+/**
+ * Whether the decks play `target` more than `replacement` by the gap that reads "Played more" (`PLAY_MARK_MIN_SHARE`).
+ * Only rates from the commander's own decks, with enough of them, say so: without them on both sides nothing is held
+ * back.
+ */
+export const clearlyLessPlayed = (target: CorpusEvidence | null, replacement: CorpusEvidence | null): boolean =>
+  commanderEvidence(target) && commanderEvidence(replacement) && playedMore(target, replacement);
+
+/**
+ * The replacements as Swap deals them for the card going out: the first that isn't clearly less played leads, the rest
+ * follow as ranked. Null where every one is, or there are none: that card is not dealt, listed or counted.
+ */
+export function swapDeal<T extends { corpus: CorpusEvidence | null }>(
+  target: CorpusEvidence | null,
+  replacements: readonly T[],
+): T[] | null {
+  const lead = replacements.find((r) => !clearlyLessPlayed(target, r.corpus));
+  if (lead === undefined) return null;
+  return [lead, ...replacements.filter((r) => r !== lead)];
+}

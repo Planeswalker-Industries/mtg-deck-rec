@@ -25,5 +25,6 @@ export * from './coverage';
 export * from './sentences';
 export * from './shared-jobs';
 export * from './impact';
+export * from './swap-lead';
 export * from './correction-reason';
 export * from './population';
