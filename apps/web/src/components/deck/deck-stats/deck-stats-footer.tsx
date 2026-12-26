@@ -9,6 +9,7 @@ import { notifyTour, useTour } from "@/components/tour/tour-provider";
 import { LevelBadge, ScoreResult } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
 import { MoneySlot } from "./budget-row";
+import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { DeckImpact, DeckImpactLine, IMPACT_TARGET } from "../swap/deck-impact";
 import type { SwapImpact } from "../swap/use-swap-impact";
 
@@ -88,9 +89,12 @@ export function DeckStatsFooter({
   view: heldView,
   onViewChange,
   stats,
+  cart = null,
 }: {
   /** What Deck stats reads; null for a deck with no stat targets. */
   stats: PanelProps | null;
+  /** The cart's total as Buy shows it, for the money slot where Deck stats shows no money of its own (Finish, budgeted). */
+  cart?: Pick<ShoppingCart, "totalUsd" | "asOf"> | null;
   className?: string;
   dock: "lg" | "xl";
   comparing?: boolean;
@@ -208,7 +212,7 @@ export function DeckStatsFooter({
                     />
                   )}
                 </span>
-                {stats.money ? <MoneySlot money={stats.money} /> : <span />}
+                {stats.money ? <MoneySlot money={stats.money} /> : cart ? <MoneySlot money={{ ...cart, budget: undefined }} /> : <span />}
                 <span className="flex shrink-0 items-center gap-2 justify-self-end">
                   {stats.after ? (
                     <ScoreResult

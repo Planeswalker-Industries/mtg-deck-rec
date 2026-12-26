@@ -45,7 +45,6 @@ import {
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
-  TIP_TEXT,
   BOOK_COUNT_TITLE,
   PAGE_TITLE,
   FOCAL_TITLE,
@@ -69,10 +68,8 @@ import {
   type BuildState,
 } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
-import { OptionalUpgrades } from "./optional-upgrades";
 import { BookSpread } from "@/components/ui/book-spread";
 import { Sheet } from "@/components/ui/sheet";
-import { Tip } from "@/components/ui/tip";
 
 /** What the open slots panel says, behind its (?). */
 const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Next Steps and we'll fill the missing pieces together.";
@@ -125,9 +122,6 @@ const FIX_BUTTON = "w-32 lg:w-24";
 const DISCLOSURE =
   "flex w-fit cursor-pointer list-none items-center gap-1 font-semibold text-primary marker:content-none [&::-webkit-details-marker]:hidden";
 const DISCLOSURE_CHEVRON = "size-4 shrink-0 transition-transform";
-
-/** The tip on a collection build's count when nothing is left to buy. */
-const OWNS_EVERY_CARD = "You own every card.";
 
 /** The built page's cart before there is a build: nothing to buy. */
 const NO_CART = { entries: [], missing: null };
@@ -813,7 +807,6 @@ function FitChanges({ request, result, view, sort }: { request: BuildRequest; re
  */
 export function BuildView({
   state,
-  topdeck,
   collectionImportHref,
   collectionSetAside,
   onBracket,
@@ -830,8 +823,6 @@ export function BuildView({
   buySaved,
 }: {
   state: Exclude<BuildState, { status: "idle" }>;
-  /** TopDeck.gg's decks count in the play rates. */
-  topdeck: boolean;
   collectionImportHref: Route;
   /** The player has a collection and built with "Use my collection" off: nothing to import. */
   collectionSetAside: boolean;
@@ -868,7 +859,7 @@ export function BuildView({
   // The built deck graded by Deck stats, the report Add reads after Next Steps; shown once the analysis is in.
   const ready = state.status === "ready" ? state : null;
   const builtList = useMemo(() => (ready ? buildDecklist(ready.result) : null), [ready]);
-  const { stats, liftIds, bracketLimits, analysis } = useBuildStats(
+  const { stats, liftIds, bracketLimits } = useBuildStats(
     ready?.result ?? null,
     builtList,
     state.request.bracket,
@@ -991,7 +982,6 @@ export function BuildView({
 
   const { result, fromCollection } = state;
   const under = underBracket(result.estimatedBracket, request.bracket, result.bracketSignals, request.competitive);
-  const ownsEvery = fromCollection && cart.list?.count === 0;
   const decklist = builtList ?? buildDecklist(result);
   const { open } = result.feasibility;
   // Colors and Cost narrow the list (not the fit changes above it); the colour wheel offers only the deck's colours.
@@ -1049,18 +1039,7 @@ export function BuildView({
                       >
                         {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
                         {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-                        {ownsEvery ? (
-                          // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
-                          <Tip
-                            content={OWNS_EVERY_CARD}
-                            aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
-                            className={cn(TIP_TEXT, "rounded-sm")}
-                          >
-                            {summary(result, fromCollection, budgetShort)}
-                          </Tip>
-                        ) : (
-                          summary(result, fromCollection, budgetShort)
-                        )}
+                        {summary(result, fromCollection, budgetShort)}
                       </p>
                       {!under && (
                         <BracketEstimate
@@ -1146,21 +1125,6 @@ export function BuildView({
         }
         right={
           <>
-            {/* Only under a deck that is complete from the player's own cards: an offer, after the summary says it's ready. */}
-            {ownsEvery && open === 0 && cart.removed.length === 0 && (
-              <OptionalUpgrades
-                // Another deck (Fix Now's cards, a changed answer) starts closed, with nothing read.
-                key={decklist}
-                context={state.context}
-                result={result}
-                topdeck={topdeck}
-                analysis={analysis}
-                stats={stats}
-                onBuy={() => onBuy(choices)}
-                saved={buySaved}
-              />
-            )}
-
             {(fromCollection || budgetShort) && open > 0 && (
               // The buy side is shelved. The slot it will fill stays visible, honestly empty.
               <Sheet as="aside" aria-labelledby="build-open-slots" padding="bar" className="lg:border-b lg:border-seam">

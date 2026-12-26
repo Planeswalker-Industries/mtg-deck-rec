@@ -6,18 +6,28 @@ import type {
   CutSuggestion,
   DeckCombo,
   SwapResult,
+  SwapSuggestion,
   UpgradeSuggestion,
 } from '../contract';
 import { PLAY_MARK_MIN_SHARE } from '../journey/compare';
 import { isSweeper, REMOVAL_ROLE_ID, type TagsOf } from '../journey/coverage';
 import type { StatLine } from '../journey/deck-tally';
 import { comparablePlayRates } from '../journey/impact';
+import { SWEEPER_TAG_IDS } from '../journey/shared-jobs';
 import { cardCategory, isFrontLand } from '../scoring/add';
 
 // Upgrades worth buying (T102): for a deck the collection fully supplies, the unowned cards that would improve it most,
 // one per deck card they replace. Pure, so the route and the mock APIs pick the same way.
 
-/** How many upgrades Finish shows: one short list with one Buy. */
+/**
+ * Specific jobs two cards must share before one is an upgrade of the other. One in common is chance (both gain life, both
+ * fly); over the owner's builds two kept the likes of Feed the Swarm for Swords to Plowshares (2026-12-26).
+ */
+const SAME_JOB_MIN_TAGS = 2;
+/** The most an upgrade's mana value may differ from the card it replaces, so it fills the same place on the curve. */
+const SAME_JOB_MANA_VALUE_RANGE = 1;
+
+/** How many upgrades Finish shows: one short list. */
 export const DEFAULT_UPGRADES_LIMIT = 5;
 
 /**
@@ -78,6 +88,9 @@ export interface UpgradeGates {
   cutNoRate: number;
 }
 
+/** One card in for one out. */
+export type UpgradePair = Pick<PlayedUpgrade, 'card' | 'target'>;
+
 export interface PlayedUpgradesInput {
   /** The cards that could come in, as an add result suggests them. The caller says which: unowned ones, or new ones. */
   incoming: readonly AddSuggestion[];
@@ -128,7 +141,7 @@ export function keptCards(
 }
 
 /** Why a set of upgrades doesn't hold together. */
-export type UpgradeSetProblem = 'bracket' | 'combo' | 'role';
+export type UpgradeSetProblem = 'bracket' | 'combo' | 'role' | 'score';
 
 /** What the check reads of a deck: its analysis and its Deck stats lines for the tracked roles. */
 export interface UpgradeDeck {
@@ -169,6 +182,20 @@ export async function upgradesThatHold(
     left.splice(lowest, 1);
   }
   return left;
+}
+
+/**
+ * Whether no pick of `set` ever leaves more Deck stats lines off, whichever were picked before it: every mix is graded
+ * (`offWith`, the lines off with those swaps made), and each is compared with the same mix less one. The sets are the
+ * few swaps on offer at once, so that is a few dozen grades.
+ */
+export function everyPickHolds<T>(set: readonly T[], offWith: (mix: readonly T[]) => number): boolean {
+  const off: number[] = [];
+  for (let mix = 0; mix < 2 ** set.length; mix++) {
+    off[mix] = offWith(set.filter((_, i) => mix & (1 << i)));
+    for (let i = 0; i < set.length; i++) if (mix & (1 << i) && off[mix]! > off[mix ^ (1 << i)]!) return false;
+  }
+  return true;
 }
 
 /** A play rate counted over the commander's own decks, with enough of them to say. */
@@ -307,4 +334,101 @@ export function playedUpgrades(input: PlayedUpgradesInput): PlayedUpgradesResult
   const upgrades = setWithin(pairs, input.totalUsd, input.limit);
   gates.overTotal = pairs.length - upgrades.length;
   return { upgrades, qualified: pairs.length, gates };
+}
+
+/** One of the deck's weaker cards with the replacements Swap finds for it. */
+export interface UpgradeTarget {
+  cut: CutSuggestion;
+  replacements: readonly SwapSuggestion[];
+}
+
+export interface StraightUpgradesInput {
+  targets: readonly UpgradeTarget[];
+  /** The tracked roles each deck card fills (`DeckAnalysis.cardRoles`). */
+  deckRoles: Readonly<Record<number, readonly string[]>>;
+  /** How many cards over its target the deck is, by tracked role (`roleSurplus`). */
+  surplus: Readonly<Record<string, number>>;
+  /** Deck cards never taken out: combo pieces, and what the player just put in. */
+  keep: ReadonlySet<number>;
+  /** Cards never brought in: what the player took out or passed on. */
+  leaveOut: ReadonlySet<number>;
+  /** Whether a deck card is mass removal, which only mass removal stands in for. */
+  sweeper: (cardId: number) => boolean;
+  /** Whether the deck stands as well with this one swap made. */
+  holds: (pair: UpgradePair) => boolean;
+  /** The most the incoming cards may cost together; without it, price is not read. */
+  totalUsd?: number | undefined;
+  limit: number;
+}
+
+export interface StraightUpgradesResult {
+  upgrades: PlayedUpgrade[];
+  /** Pairs that passed every gate but the total. */
+  overTotal: number;
+  /** Pairs left out only because the deck would stand worse. */
+  lowered: number;
+}
+
+/**
+ * Whether a replacement does the outgoing card's job: it shares `SAME_JOB_MIN_TAGS` of its specific tags outright (a
+ * shared parent, "removal" or "ramp", is too loose), at about the same mana value, and is mass removal for mass removal.
+ */
+export function doesSameJob(target: CardSummary, by: Pick<SwapSuggestion, 'card' | 'matchedTags'>, targetSweeps: boolean): boolean {
+  const shared = new Set<string>(by.matchedTags.filter((m) => m.distance === 0).map((m) => m.targetTag.id));
+  return (
+    shared.size >= SAME_JOB_MIN_TAGS &&
+    Math.abs(by.card.manaValue - target.manaValue) <= SAME_JOB_MANA_VALUE_RANGE &&
+    (!targetSweeps || SWEEPER_TAG_IDS.some((id) => shared.has(id)))
+  );
+}
+
+/**
+ * Finish's upgrades (owner, 2026-12-26): a card the player doesn't own that does the job of one in the deck and does it
+ * in more of this commander's decks ("a better removal card for this one", never a card for an unrelated one). No land
+ * goes either way and no twin comes in; the incoming card keeps every tracked role the deck can't spare. The pairs with
+ * the widest gap in play come first, each card used once, then the best set within the total. Reads the card's own
+ * estimate only: no store's price and nothing about who earns from a sale.
+ */
+export function straightUpgrades(input: StraightUpgradesInput): StraightUpgradesResult {
+  const share = (e: CorpusEvidence) => e.decksWith / e.commanderDeckCount;
+  const candidates = input.targets
+    .flatMap(({ cut, replacements }) => {
+      const from = cut.corpus;
+      if (isFrontLand(cut.card.typeLine) || input.keep.has(cut.card.id) || !commanderEvidence(from)) return [];
+      const sweeps = input.sweeper(cut.card.id);
+      return replacements.flatMap((by): PlayedUpgrade[] => {
+        const to = by.corpus;
+        if (by.owned !== null || by.functionalTwin || input.leaveOut.has(by.card.id) || isFrontLand(by.card.typeLine)) return [];
+        if (!commanderEvidence(to) || !playedMore(to, from) || !doesSameJob(cut.card, by, sweeps)) return [];
+        return [{ card: by.card, target: cut.card, evidence: to, targetEvidence: from, score: share(to) - share(from) }];
+      });
+    })
+    .sort((a, b) => b.score - a.score || a.card.name.localeCompare(b.card.name));
+
+  const surplus = new Map(Object.entries(input.surplus));
+  const used = new Set<number>();
+  const pairs: PlayedUpgrade[] = [];
+  let overTotal = 0;
+  let lowered = 0;
+  for (const pair of candidates) {
+    const { card, target } = pair;
+    if (used.has(card.id) || used.has(target.id)) continue;
+    const lost = (input.deckRoles[target.id] ?? []).filter((role) => !card.roles?.includes(role));
+    if (lost.some((role) => (surplus.get(role) ?? 0) <= 0)) continue;
+    // A dearer card gives way to the next one that does the job within the total.
+    if (input.totalUsd !== undefined && (!card.price || card.price.usd > input.totalUsd)) {
+      overTotal++;
+      continue;
+    }
+    if (!input.holds(pair)) {
+      lowered++;
+      continue;
+    }
+    used.add(card.id).add(target.id);
+    // A spare card of a role is spent once.
+    for (const role of lost) surplus.set(role, (surplus.get(role) ?? 0) - 1);
+    pairs.push(pair);
+  }
+  const upgrades = setWithin(pairs, input.totalUsd, input.limit);
+  return { upgrades, overTotal: overTotal + pairs.length - upgrades.length, lowered };
 }

@@ -54,6 +54,34 @@ export function missingFromCoverage(coverage: DeckCoverage): Map<CardId, number>
   return missing;
 }
 
+/** What each card's missing copies are known to be, once `missing` was counted for a deck of `cardIds`: 0 for a card it doesn't name. */
+export function learnMissing(
+  known: ReadonlyMap<CardId, number>,
+  cardIds: readonly CardId[],
+  missing: ReadonlyMap<CardId, number>,
+): Map<CardId, number> {
+  const next = new Map(known);
+  for (const id of cardIds) next.set(id, missing.get(id) ?? 0);
+  return next;
+}
+
+/**
+ * The missing copies of a deck a few swaps from one already counted, until it is counted itself: each card as `known`,
+ * and one copy of a `bought` card (brought in because the player doesn't own it) not counted yet.
+ */
+export function expectedMissing(
+  known: ReadonlyMap<CardId, number>,
+  cardIds: readonly CardId[],
+  bought: ReadonlySet<CardId>,
+): Map<CardId, number> {
+  const missing = new Map<CardId, number>();
+  for (const id of cardIds) {
+    const copies = known.get(id) ?? (bought.has(id) ? 1 : 0);
+    if (copies > 0) missing.set(id, copies);
+  }
+  return missing;
+}
+
 /**
  * The cards to buy. With a collection, the copies it doesn't supply; without one, the round's cards or the whole deck.
  * Basic lands are never listed. Groups follow the Add step's type order; inside a group the round's cards come first,

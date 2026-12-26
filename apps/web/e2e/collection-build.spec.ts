@@ -159,8 +159,6 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await expect(built.getByText(/^Not owned · /)).toHaveCount(0, { timeout: RECS_WAIT_MS });
   // The collection supplies every card now: no Buy at all, never a greyed one.
   await expect(built.getByText(/^\d+ cards? to buy, \$/)).toHaveCount(0);
-  // "You own every card" is the count's tip (owner, 2026-12-14).
-  await expect(built.getByRole("button", { name: /You own every card\.$/ })).toBeVisible();
   await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveCount(0);
   await ignoreBuildGaps(page);
   await built.getByRole("button", { name: "Next Steps" }).click();
@@ -402,8 +400,8 @@ test("Use my collection off builds from every card, and the paste screen shares 
 });
 
 /**
- * A collection the build is supplied from in full: in the mocks a basic land lets the basics fill every slot. Its spells
- * are ones for upgrades to replace.
+ * A collection the build is supplied from in full: in the mocks a basic land lets the basics fill every slot. Nature's
+ * Lore has a card that does the same job in more decks, Kodama's Reach.
  */
 const FULL_COLLECTION = [
   "1 Chulane, Teller of Tales",
@@ -413,11 +411,12 @@ const FULL_COLLECTION = [
   "1 Llanowar Elves",
   "1 Elvish Mystic",
   "1 Cultivate",
+  "1 Nature's Lore",
   "1 Swords to Plowshares",
   "30 Forest",
 ].join("\n");
 
-test("a deck the collection fully supplies offers optional upgrades, read only when opened and held to the total", async ({ page }) => {
+test("Finish offers upgrades to a deck built from a collection: a pick swaps in, joins the cart and moves its total", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
@@ -433,48 +432,90 @@ test("a deck the collection fully supplies offers optional upgrades, read only w
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
 
-  // Closed until asked: no budget, no cards and no request.
-  const totals = built.getByRole("group", { name: "Total budget" });
-  await expect(built.getByRole("heading", { name: "Upgrades" })).toBeVisible();
-  await expect(totals).toBeHidden();
-  // The mocks answer in the browser, so that nothing is read before opening is checked by nothing being there.
-  await expect(built.getByRole("region", { name: "Swaps" })).toHaveCount(0);
-  await built.getByRole("heading", { name: "Upgrades" }).click();
-  await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
+  // The built page leaves them to the end of the round.
+  await expect(built.getByRole("heading", { name: "Upgrades" })).toHaveCount(0);
+  await ignoreBuildGaps(page);
+  await built.getByRole("button", { name: "Next Steps" }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await recs.getByRole("button", { name: "Finish deck" }).first().click({ timeout: RECS_WAIT_MS });
+  await expect(recs.getByRole("heading", { name: "Deck Complete!" })).toBeVisible({ timeout: RECS_WAIT_MS });
 
-  const upgrades = built.getByRole("region", { name: "Swaps" });
-  const buy = upgrades.getByRole("link", { name: /^Buy/ });
-  for (const cap of [5, 10, 25]) {
-    await totals.getByRole("button", { name: `$${cap}`, exact: true }).click();
-    const none = built.getByText("No purchases recommended.");
-    await expect(upgrades.or(none)).toBeVisible({ timeout: RECS_WAIT_MS });
-    if (await none.isVisible()) continue;
-    // Nothing is ticked: no total and no Buy.
-    await expect(upgrades.getByRole("checkbox", { checked: true })).toHaveCount(0);
-    await expect(upgrades.getByText("Pick this swap").first()).toBeVisible();
-    await expect(buy).toHaveCount(0);
-    for (const box of await upgrades.getByRole("checkbox").all()) await box.check();
-    const line = await upgrades
-      .getByText(/TCGplayer estimate/)
-      .locator("..")
-      .textContent();
-    expect(Number(line!.match(/\$([\d,.]+)/)![1]!.replace(/,/g, ""))).toBeLessThanOrEqual(cap);
-    await expect(buy.first()).toBeVisible();
-  }
+  // Closed until asked: no budget, no cards and, with every card owned, no cart.
+  const totals = recs.getByRole("group", { name: "Total budget" });
+  const cart = recs.getByRole("region", { name: /^Cart \d+$/ });
+  await expect(recs.getByRole("heading", { name: "Upgrades" })).toBeVisible();
+  await expect(totals).toHaveCount(0);
+  await expect(cart).toHaveCount(0);
+  await recs.getByRole("heading", { name: "Upgrades" }).click();
+  await expect(totals.getByRole("button", { name: "$10" })).toHaveAttribute("aria-pressed", "true");
+  // The cart stands ready for the first pick, with nothing to buy yet.
+  await expect(cart).toHaveAccessibleName("Cart 0", { timeout: RECS_WAIT_MS });
+  await expect(cart.getByRole("link", { name: /^Buy/ })).toHaveCount(0);
+
   await totals.getByRole("button", { name: "Any" }).click();
+  const upgrades = recs.getByRole("region", { name: "Swaps" });
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(upgrades.getByText(/^[\d,]+ of [\d,]+ decks$/).first()).toBeVisible();
-  // What the prices leave out opens from the budget's label.
-  await built.getByRole("button", { name: "Total budget" }).click();
-  await expect(page.getByText(/before shipping and tax/)).toBeVisible();
-  await page.keyboard.press("Escape");
-  // The whole swap picks it (here its outgoing card, clear of the magnifier), and Buy follows.
-  await upgrades.getByRole("listitem").first().getByText("Out", { exact: true }).click();
-  await expect(upgrades.getByRole("checkbox").first()).toBeChecked();
-  await expect(upgrades.getByText(/^estimated \(/)).toBeVisible();
-  // One line under Buy opens the rest.
-  await upgrades.getByRole("button", { name: /^(Store links help pay for the servers|Before shipping and tax)\.$/ }).click();
-  await expect(page.getByText(/Shipping and tax aren't included\./)).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(buy.first()).toBeVisible();
+  await expect(upgrades.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  // Land ramp for land ramp. Nothing else here is one card's better: not the other land ramp for Cultivate, which would
+  // cost the deck a card of its Ramp, nor anything for the mana rocks, the elves or the removal.
+  await expect(upgrades.getByRole("checkbox")).toHaveCount(1);
+  await expect(upgrades.getByRole("checkbox", { name: "Nature's Lore out, Kodama's Reach in" })).toBeVisible();
+
+  // The whole tile picks it (here its outgoing card's word, clear of the magnifier).
+  const first = upgrades.getByRole("listitem").first();
+  const box = first.getByRole("checkbox");
+  const [out, into] = (await box.getAttribute("aria-label"))!.replace(/ in$/, "").split(" out, ") as [string, string];
+  // Its place on the page, whatever a click scrolls.
+  const top = () => first.evaluate((tile) => Math.round(tile.getBoundingClientRect().top + window.scrollY));
+  const before = await top();
+  await first.getByText("Out", { exact: true }).click();
+  await expect(box).toBeChecked();
+  // On the cart with its total and Buy, and swapped in the deck and its changes.
+  await expect(cart).toHaveAccessibleName("Cart 1");
+  await expect(cart.getByRole("listitem").getByText(into, { exact: true })).toBeVisible();
+  await expect(cart.getByText(/^1 card to buy, \$/)).toBeVisible();
+  await expect(cart.getByRole("link", { name: /^Buy/ }).first()).toBeVisible();
+  // The cart grows below the tiles, so the one just picked stays under the thumb.
+  expect(await top()).toBe(before);
+  const decklist = recs.getByRole("region", { name: "Decklist" });
+  await expect(decklist.getByText(into, { exact: true })).toBeVisible();
+  await expect(decklist.getByText(out, { exact: true })).toHaveCount(0);
+  await expect(recs.getByRole("list", { name: "Cards put in" }).getByText(into, { exact: true })).toBeVisible();
+
+  // Another budget keeps the pick, in the deck and at the head of the offer.
+  await totals.getByRole("button", { name: "$25" }).click();
+  await expect(upgrades.getByRole("listitem").first().getByRole("checkbox")).toBeChecked({ timeout: RECS_WAIT_MS });
+  await expect(upgrades.getByRole("listitem").first().getByText(into, { exact: true })).toBeVisible();
+
+  // Undo takes it back everywhere: the tile, the cart and the deck.
+  await recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" }).click();
+  await expect(upgrades.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  await expect(cart).toHaveAccessibleName("Cart 0");
+  await expect(decklist.getByText(out, { exact: true })).toBeVisible();
+  await expect(decklist.getByText(into, { exact: true })).toHaveCount(0);
+
+  // A line taken off the cart comes back when its card is picked again.
+  const again = upgrades.getByRole("listitem").first().getByRole("checkbox");
+  await again.check();
+  await cart.getByRole("button", { name: /^Remove / }).click();
+  const armed = cart.getByRole("button", { name: /, tap again to confirm$/ });
+  if (await armed.isVisible()) await armed.click();
+  await expect(cart).toHaveAccessibleName("Cart 0");
+  await again.uncheck();
+  await again.check();
+  await expect(cart).toHaveAccessibleName("Cart 1");
+  await again.uncheck();
+
+  // Whatever is picked, one after another, the deck's score never goes down.
+  const score = async () =>
+    /(\d+) of (\d+) stats on target/.exec((await page.getByRole("button", { name: FOOTER_NAME }).textContent()) ?? "")!;
+  let [, met, total] = await score();
+  for (const pick of await upgrades.getByRole("checkbox").all()) {
+    await pick.check();
+    const [, now, of] = await score();
+    expect(Number(now)).toBeGreaterThanOrEqual(Number(met));
+    expect(of).toBe(total);
+    [met, total] = [now, of];
+  }
 });

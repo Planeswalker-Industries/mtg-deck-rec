@@ -1,170 +1,563 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import type { CardSummary, RecContext, UpgradeSuggestion } from "@mtg/core/contract";
-import { isTournament } from "@mtg/core/commander";
-import { shoppingList, type BuyPlacement } from "@mtg/core/shop";
-import { useListOffer } from "@/lib/cart-offer";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "cn";
-import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
-import { CardPlate } from "@/components/cards/card-plate";
+import { ChevronDown } from "lucide-react";
+import type {
+  CardId,
+  CardSummary,
+  CorpusEvidence,
+  CutSuggestion,
+  DeckAnalysis,
+  DeckInput,
+  RecContext,
+  Result,
+  StatChoices,
+} from "@mtg/core/contract";
+import {
+  deckBeforeUpgrades,
+  isSweeper,
+  deckKey,
+  finishedReport,
+  roundAddedIds,
+  tallyCache,
+  upgradeSwaps,
+  type DeckStatsReport,
+  type JourneyState,
+  type JourneySwap,
+} from "@mtg/core/journey";
+import {
+  DEFAULT_UPGRADES_LIMIT,
+  everyPickHolds,
+  roleSurplus,
+  straightUpgrades,
+  upgradeSetProblem,
+  upgradesThatHold,
+  type PlayedUpgrade,
+  type StraightUpgradesResult,
+  type UpgradeDeck,
+  type UpgradePair,
+  type UpgradeSetProblem,
+  type UpgradeTarget,
+} from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
-import { getApis } from "@/lib/api/client";
-import { TopDeckCredit } from "../topdeck-credit";
-import { asOfSuffix, formatTotal } from "@/lib/format";
+import { SourceLinks } from "@/components/cards/deck-sources";
+import { SwapPair, SwapPairLoading } from "@/components/cards/swap-pair";
+import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { ErrorText } from "@/components/ui/error-text";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Sheet } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
-import { affiliateOn } from "@/lib/affiliate";
-import { AFFILIATE_DISCLOSURE, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { isFrontLand } from "@mtg/core/scoring";
+import { getApis } from "@/lib/api/client";
+import { useCardTagsRequest } from "@/lib/card-tags";
+import { displayName } from "@/lib/cards";
+import { FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { formatUsd } from "@/lib/format";
+import { deckStatsReport } from "../deck-stats/use-deck-stats";
+import { upgradeContext } from "./upgrade-context";
+import type { DeckJourney } from "./use-deck-journey";
 
-/** What the total and Buy leave out, behind the one line under Buy. */
-const totalNote = (capped: boolean) =>
-  `Shipping and tax aren't included. Card prices are ${capped ? "TCGplayer " : ""}estimates, and a store's total can differ.`;
+/** The totals a player can hold all the upgrades to; "any" holds them to none. */
+const UPGRADE_BUDGETS = [5, 10, 25, "any"] as const;
+type UpgradeBudget = (typeof UPGRADE_BUDGETS)[number];
+/** A first guess at the total a player with a finished deck would spend, to be tested. */
+const DEFAULT_UPGRADE_BUDGET_USD: UpgradeBudget = 10;
 
-/** Upgrades as a shopping list, counted as every other cart is, and what it costs where its Buy opens. */
-export function useUpgradeCart(cards: CardSummary[]) {
-  const list = useMemo(
-    () => shoppingList({ entries: cards.map((card) => ({ card, quantity: 1 })), missing: null, roundIds: [], scope: "deck" }),
-    [cards],
-  );
-  return { list, offer: useListOffer(list) };
+/** The deck's weakest cards looked up for a better one: as many requests at once, well inside the visitor's rate limit. */
+const TARGETS_READ = 20;
+/** Cuts asked for: the lands among them are left out, and that many are still wanted. */
+const CUTS_READ = 40;
+/** Replacements asked for each: the player's own cards lead the list, and what is wanted here comes after them. */
+const REPLACEMENTS_READ = 20;
+
+/** The weaker cards with their replacements, and whether there are decks enough with this commander to go by. */
+type Answer = { ok: true; targets: UpgradeTarget[]; tooFewDecks: boolean } | { ok: false; message: string };
+/** A deck read for the checks; null when that failed. */
+type ReadDeck = { analysis: DeckAnalysis; stats: DeckStatsReport } | null;
+
+/** One swap on offer. The play rates are missing only for a pick whose cards the lists no longer name. */
+interface Offer {
+  card: CardSummary;
+  target: CardSummary;
+  evidence: CorpusEvidence | null;
+  targetEvidence: CorpusEvidence | null;
 }
 
-/**
- * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With
- * `budgetUsd` (a total the player picked) the total is by TCGplayer's estimates, which is what a budget reads, and says
- * so; Buy then names its store without a second total.
- */
-export function UpgradeCart({
-  cards,
-  placement,
-  onBuy,
-  saved,
-  budgetUsd,
-}: {
-  cards: CardSummary[];
-  /** The page these upgrades sit on, for their TCGplayer links. */
-  placement: BuyPlacement;
-  /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
-  onBuy: () => void;
-  saved: BuySaveState;
-  budgetUsd?: number | undefined;
-}) {
-  const capped = budgetUsd !== undefined;
-  const { list, offer } = useUpgradeCart(cards);
-  const lacking = capped ? (list.unpriced > 0 ? `${list.unpriced} unpriced` : null) : offer.lacking;
-  return (
-    <>
-      {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
-      <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
-        <span className="font-mono text-xl text-foreground">{formatTotal(capped ? list.totalUsd : offer.totalUsd)}</span>
-        <span>
-          {capped ? `of $${budgetUsd}, TCGplayer estimate` : "estimated"}
-          {asOfSuffix(capped ? list.asOf : offer.asOf)}
-          {lacking && ` · ${lacking}`}
-        </span>
-      </p>
-      <BuyButtons
-        placement={placement}
-        lines={offer.buyLines}
-        showTotal={!capped}
-        onBuy={onBuy}
-        saved={saved}
-        seal
-        // Said in the line under it, which also opens what the total leaves out.
-        disclose={false}
-        className="items-stretch [&>div>*]:flex-1 [&_a]:flex-1"
-      />
-      <p className="-mt-2 text-xs text-muted-foreground">
-        {/* Under its line, clear of Buy; in the docked bar there is no room below, and it opens over it. */}
-        <Tip content={totalNote(capped)} side="bottom" className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
-          {affiliateOn() ? AFFILIATE_DISCLOSURE : "Before shipping and tax."}
-        </Tip>
-      </p>
-    </>
-  );
-}
+const pairKey = (pair: UpgradePair) => `${pair.target.id}>${pair.card.id}`;
+const pairOf = (swap: JourneySwap): UpgradePair => ({ card: swap.replacement, target: swap.target });
+
+/** Cards the player took out or passed on this round: never offered back. */
+const turnedDown = (state: JourneyState): CardId[] => [
+  ...new Set([
+    ...state.declinedAdds,
+    ...state.declinedSwaps.map((d) => d.replacementId),
+    ...state.cuts.map((c) => c.id),
+    ...state.fixes.map((f) => f.out.id),
+    ...state.swaps.filter((s) => !s.upgrade).map((s) => s.target.id),
+  ]),
+];
 
 /**
- * Upgrades worth buying (T102): for a deck the collection fully supplies, the unowned cards that would improve it most,
- * each beside the deck card it replaces, with one Buy for all of them. Read once when Finish opens (the deck doesn't
- * change on Finish). Renders nothing while loading, on a failure, or when nothing beats what the collection holds: an
- * upgrade is an offer, never a gap to explain.
+ * Finish's offer of upgrades, the round's last decision, under "Deck Complete!" and before the cart: cards the player
+ * doesn't own, each beside a card of the deck whose job it does in more of this commander's decks (`straightUpgrades`,
+ * over the replacements Swap finds for the deck's weakest cards), the set
+ * checked against the deck with all of them in it (`upgradesThatHold`). None is offered that would lower the score
+ * Finish shows, whatever else is picked (`everyPickHolds`). They are found for the deck as every other step left it, so
+ * picking one changes neither the rest nor their order.
+ *
+ * A pick is a swap of the round: the card goes in for the one beside it, onto the cart and its total, and Undo, Changes,
+ * the decklist and a save all follow. Unticking takes it back. Closed until the player asks, and nothing is read before
+ * then.
  */
 export function Upgrades({
+  journey,
+  state,
+  analysis,
   context,
-  placement,
-  onBuy,
-  saved,
-  className,
+  choices,
+  topdeck,
+  cart,
+  open,
+  onOpenChange,
 }: {
-  /** The round's context, the deck as it stands: collection, bracket, budget left and stat choices. */
+  journey: DeckJourney;
+  state: JourneyState;
+  /** The analysis of the deck the round started from: read again only once the round changed the deck. */
+  analysis: DeckAnalysis;
+  /** The round's settings; its deck is replaced by the one the upgrades are for. */
   context: RecContext;
-  /** The page these upgrades sit on, for their TCGplayer links. */
-  placement: BuyPlacement;
-  /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
-  onBuy: () => void;
-  saved: BuySaveState;
-  className?: string;
+  /** The player's choices for Deck stats lines: an ignored line lowers no score. */
+  choices: StatChoices;
+  /** TopDeck.gg's decks count in the play rates, so it is credited. */
+  topdeck: boolean;
+  /** The round's cart, which a pick joins: its store prices the tiles. */
+  cart: ShoppingCart;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
 }) {
-  const [upgrades, setUpgrades] = useState<UpgradeSuggestion[]>([]);
+  const [budget, setBudget] = useState<UpgradeBudget>(DEFAULT_UPGRADE_BUDGET_USD);
+  const [attempt, setAttempt] = useState(0);
+  const base = useMemo(() => deckBeforeUpgrades(state), [state]);
+  const baseKey = deckKey(base);
+  /** Answers by deck, so another budget reads nothing again. A failure isn't kept. */
+  const answers = useRef(new Map<string, Promise<Answer>>());
+  /** Decks read for the checks, so a set is analyzed once. A failure isn't kept. */
+  const decks = useRef(new Map<string, Promise<ReadDeck>>());
+  const capUsd = budget === "any" ? undefined : budget;
+
+  function readDeck(deck: DeckInput, incoming: readonly CardSummary[]): Promise<ReadDeck> {
+    const key = deckKey(deck);
+    const kept = decks.current.get(key);
+    if (kept) return kept;
+    const known = new Map([...journey.cards, ...incoming.map((card) => [card.id, card] as const)]);
+    const asked: Promise<Result<DeckAnalysis>> =
+      key === deckKey(analysis.deck) ? Promise.resolve({ ok: true, data: analysis }) : getApis().actions.analyzeDeck({ deck });
+    const read = asked.then((answer): ReadDeck => {
+      const stats = answer.ok
+        ? deckStatsReport(tallyCache(), {
+            analysis: answer.data,
+            entries: deck.cards.flatMap((e) => {
+              const card = e.section === "main" ? known.get(e.cardId) : undefined;
+              return card ? [{ card, quantity: e.quantity }] : [];
+            }),
+            bracket: context.bracket,
+            competitive: context.competitive,
+          })
+        : null;
+      if (answer.ok && stats) return { analysis: answer.data, stats };
+      decks.current.delete(key);
+      return null;
+    });
+    decks.current.set(key, read);
+    return read;
+  }
+
+  /**
+   * The Deck stats lines off with `mix` swapped in, graded as Finish grades the deck on screen, from the round's own
+   * analysis; 0 for a deck with no targets, which has no score to lower.
+   */
+  const [grades] = useState(tallyCache);
+  function offWith(mix: readonly UpgradePair[]): number {
+    const out = new Set(mix.map((u) => u.target.id));
+    const report = deckStatsReport(grades, {
+      analysis,
+      entries: [
+        ...base.cards.flatMap((e) => {
+          const card = e.section === "main" && !out.has(e.cardId) ? journey.cards.get(e.cardId) : undefined;
+          return card ? [{ card, quantity: e.quantity }] : [];
+        }),
+        ...mix.map(({ card }) => ({ card, quantity: 1 })),
+      ],
+      bracket: context.bracket,
+      competitive: context.competitive,
+      overBracketAdds: journey.overBracketAdds,
+      choices,
+    });
+    if (!report) return 0;
+    const { okCount, total } = finishedReport(report);
+    return total - okCount;
+  }
+
+  /** What is wrong with the deck once all of `set` is swapped in; undefined when it couldn't be read. */
+  async function problemOf(set: readonly UpgradePair[]): Promise<UpgradeSetProblem | null | undefined> {
+    if (!everyPickHolds(set, offWith)) return "score";
+    const out = new Set(set.map((u) => u.target.id));
+    const swapped: DeckInput = {
+      commanders: base.commanders,
+      cards: [
+        ...base.cards.filter((e) => e.section !== "main" || !out.has(e.cardId)),
+        ...set.map((u) => ({ cardId: u.card.id, quantity: 1, section: "main" as const })),
+      ],
+    };
+    const cards = set.map((u) => u.card);
+    const [before, after] = await Promise.all([readDeck(base, []), readDeck(swapped, cards)]);
+    return before && after ? upgradeSetProblem(context.bracket, deckRead(before), deckRead(after)) : undefined;
+  }
+
+  function load(): Promise<Answer> {
+    const kept = answers.current.get(baseKey);
+    if (kept) return kept;
+    const answer = readTargets(upgradeContext(context, base));
+    answers.current.set(baseKey, answer);
+    void answer.then((read) => {
+      if (!read.ok) answers.current.delete(baseKey);
+    });
+    return answer;
+  }
+
+  return (
+    <Sheet as="div" padding="compact" inset className="xl:col-start-1">
+      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades">
+        <summary
+          className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
+        >
+          <h3 className={SECTION_TITLE}>Upgrades</h3>
+          <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
+        </summary>
+        {open && (
+          <div className="@container mt-4 flex flex-col gap-4">
+            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+              <div className="flex w-full flex-col gap-1 sm:w-fit">
+                <p className="text-sm font-semibold">
+                  <Tip
+                    content={budgetNote(capUsd !== undefined, context.budget?.cardCapUsd)}
+                    className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
+                  >
+                    Total budget
+                  </Tip>
+                </p>
+                <SegmentedControl
+                  label="Total budget"
+                  options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
+                  value={budget}
+                  onChange={setBudget}
+                  className="w-full [&>button]:flex-1 sm:w-fit"
+                />
+              </div>
+              <p className="text-sm text-muted-foreground">
+                Decks: <SourceLinks topdeck={topdeck} />
+              </p>
+            </div>
+            <UpgradeOffers
+              key={`${baseKey}|${budget}|${attempt}`}
+              state={state}
+              load={load}
+              readBase={() => readDeck(base, [])}
+              problemOf={problemOf}
+              holds={(pair) => everyPickHolds([pair], offWith)}
+              onRetry={() => setAttempt((n) => n + 1)}
+              totalCapUsd={capUsd}
+              store={cart.store}
+              onPick={({ target, card }, on) => {
+                if (!on) return journey.dispatch({ type: "unswap", targetId: target.id });
+                journey.dispatch({ type: "swap", target, replacement: card, upgrade: true });
+                // Picked again after its line was taken off the cart: it is to be bought after all.
+                cart.restore(card.id);
+              }}
+            />
+          </div>
+        )}
+      </details>
+    </Sheet>
+  );
+}
+
+/** The deck's weakest nonland cards, each with what Swap would put in its place. */
+async function readTargets(context: RecContext): Promise<Answer> {
+  const { recs } = getApis();
+  const cut = await recs.cut({ context, limit: CUTS_READ });
+  if (!cut.ok) return { ok: false, message: cut.error.message };
+  const cuts: CutSuggestion[] = cut.data.suggestions.filter((s) => !isFrontLand(s.card.typeLine)).slice(0, TARGETS_READ);
+  const swaps = await Promise.all(cuts.map((c) => recs.swap({ context, targetCardId: c.card.id, limit: REPLACEMENTS_READ })));
+  // One card's list that failed only leaves that card out; none in at all is a failure to say.
+  const failed = swaps.find((r) => !r.ok);
+  if (failed && !failed.ok && swaps.every((r) => !r.ok)) return { ok: false, message: failed.error.message };
+  const targets = cuts.flatMap((c, i): UpgradeTarget[] => {
+    const r = swaps[i];
+    return r?.ok ? [{ cut: c, replacements: r.data.suggestions }] : [];
+  });
+  return { ok: true, targets, tooFewDecks: cut.data.confidence === "none" };
+}
+
+type Read =
+  | { status: "loading" }
+  | { status: "error"; message: string }
+  | { status: "done"; targets: UpgradeTarget[]; tooFewDecks: boolean; deck: NonNullable<ReadDeck> };
+
+/**
+ * As many across as the sheet has room for, each pair's cards large enough to know by their art. A control reached by
+ * keyboard scrolls clear of the docked Deck stats bar.
+ */
+const TILES = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 sm:gap-4 max-lg:[&_:is(input,button)]:scroll-mb-24";
+/** A swap's tile: a bordered box with no fill, all of it its checkbox's label. */
+const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4";
+const TILE_PICK = cn(
+  "group/swap cursor-pointer transition-[border-color,box-shadow] duration-180 ease-table hover:border-primary",
+  // Picked: the espresso edge every selected thing wears.
+  "has-checked:border-primary has-checked:ring-2 has-checked:ring-primary has-checked:ring-inset",
+  // The box's own focus mark, drawn round all it picks.
+  "has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-primary",
+);
+/** The foot of a tile: the pick on the left, what the card costs on the right. */
+const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
+
+/** What the budget counts, behind its heading. */
+const budgetNote = (capped: boolean, cardCapUsd: number | undefined) =>
+  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
+
+/** Said when the deck couldn't be read, so nothing can be checked against its roles and combos. */
+const DECK_UNREAD = "Couldn't check the deck for upgrades. Try again in a moment.";
+
+/** A deck as the set check reads it. */
+const deckRead = ({ analysis, stats }: NonNullable<ReadDeck>): UpgradeDeck => ({
+  estimatedBracket: analysis.estimatedBracket,
+  combos: analysis.combos,
+  roles: stats.stats.filter((line) => line.group === "roles"),
+});
+
+/** What the picked mix does to the deck, where the whole set would have held. */
+const MIX_PROBLEM: Record<UpgradeSetProblem, string> = {
+  bracket: "These swaps on their own take the deck above its bracket.",
+  combo: "These swaps on their own complete a combo above the deck's bracket.",
+  role: "These swaps on their own leave the deck short on a role.",
+  score: "These swaps on their own lower the deck's score.",
+};
+
+/** Why nothing is recommended, in one plain line. */
+function noneReason(
+  tooFewDecks: boolean,
+  { upgrades, overTotal, lowered }: StraightUpgradesResult,
+  totalCapUsd: number | undefined,
+): string {
+  if (tooFewDecks) return "Not enough decks with this commander to suggest upgrades yet.";
+  if (upgrades.length > 0 || lowered > 0) return "The cards that qualified would not keep the deck as sound.";
+  if (overTotal > 0 && totalCapUsd !== undefined) return `Nothing worth adding fits within ${formatUsd(totalCapUsd)} in total.`;
+  return "Nothing you don't own does the same job as a card here in many more decks with this commander.";
+}
+
+/** The upgrades for one deck and one total, read when it appears: give it a new `key` for another. */
+function UpgradeOffers({
+  state,
+  load,
+  readBase,
+  problemOf,
+  holds,
+  onRetry,
+  totalCapUsd,
+  store,
+  onPick,
+}: {
+  state: JourneyState;
+  load: () => Promise<Answer>;
+  /** The deck without its picked upgrades. */
+  readBase: () => Promise<ReadDeck>;
+  problemOf: (set: readonly UpgradePair[]) => Promise<UpgradeSetProblem | null | undefined>;
+  /** Whether one swap leaves the score where it is or better. */
+  holds: (pair: UpgradePair) => boolean;
+  /** Remounts the panel, which reads again whatever failed. */
+  onRetry: () => void;
+  totalCapUsd: number | undefined;
+  /** The store the cart's Buy opens on. */
+  store: ShoppingCart["store"];
+  onPick: (pair: UpgradePair, on: boolean) => void;
+}) {
+  const [read, setRead] = useState<Read>({ status: "loading" });
+  /**
+   * The upgrades already in the deck as the panel opened (another budget, back on Finish, a reload): they lead the
+   * offer and count toward the total. Held from then, so a tick never moves a tile.
+   */
+  const [held] = useState<readonly UpgradePair[]>(() => upgradeSwaps(state).map(pairOf));
+  /** Cards the round put in were the player's choice just now, so none is offered to go out. */
+  const [chosenThisRound] = useState(() => roundAddedIds({ ...state, swaps: state.swaps.filter((s) => !s.upgrade) }));
   useEffect(() => {
     let live = true;
-    void getApis()
-      .recs.upgrades({ context })
-      .then((r) => {
-        if (live && r.ok) setUpgrades(r.data.suggestions);
-      });
+    void Promise.all([load(), readBase()]).then(([answer, deck]) => {
+      if (!live) return;
+      if (!answer.ok) setRead({ status: "error", message: answer.message });
+      else if (!deck) setRead({ status: "error", message: DECK_UNREAD });
+      else setRead({ status: "done", targets: answer.targets, tooFewDecks: answer.tooFewDecks, deck });
+    });
     return () => {
       live = false;
     };
-    // Once per Finish: the deck it was read for is the one on screen until Finish closes.
+    // Once per mount: the key names the deck and the budget it was read for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const upgradeCards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
-  const { offer } = useUpgradeCart(upgradeCards);
-  if (upgrades.length === 0) return null;
+  // Which of the weaker cards are mass removal: read only once the section is open.
+  const cutIds = useMemo(() => (read.status === "done" ? read.targets.map((t) => t.cut.card.id) : []), [read]);
+  const { tagsOf, error: tagsError } = useCardTagsRequest(cutIds);
+  const chosen = useMemo(() => {
+    if (read.status !== "done") return null;
+    const { analysis, stats } = read.deck;
+    // Until every card's tags are in, one could be mass removal without saying so.
+    if (cutIds.some((id) => tagsOf(id) === undefined)) return null;
+    const spent = held.reduce((usd, u) => usd + (u.card.price?.usd ?? 0), 0);
+    return straightUpgrades({
+      targets: read.targets,
+      deckRoles: analysis.cardRoles,
+      surplus: roleSurplus(stats.stats),
+      keep: new Set([...analysis.combos.flatMap((c) => c.pieceIds), ...chosenThisRound, ...held.map((u) => u.target.id)]),
+      leaveOut: new Set([...turnedDown(state), ...held.map((u) => u.card.id)]),
+      sweeper: (id) => isSweeper(tagsOf(id as CardId)),
+      holds,
+      totalUsd: totalCapUsd === undefined ? undefined : Math.max(0, totalCapUsd - spent),
+      limit: Math.max(0, DEFAULT_UPGRADES_LIMIT - held.length),
+    });
+    // `holds` grades the deck the key names, and what was turned down is that deck's too: picks change neither.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read, cutIds, totalCapUsd, tagsOf, held, chosenThisRound]);
+  // The set chosen is only shown once the deck holds up with all of it swapped in, beside what is already picked.
+  const chosenKey = chosen ? chosen.upgrades.map(pairKey).join() : null;
+  const [checked, setChecked] = useState<{ key: string; upgrades: PlayedUpgrade[] | null } | null>(null);
+  useEffect(() => {
+    if (chosenKey === null || !chosen) return;
+    let live = true;
+    void upgradesThatHold(chosen.upgrades, (set) => problemOf([...held, ...set])).then((upgrades) => {
+      if (live) setChecked({ key: chosenKey, upgrades });
+    });
+    return () => {
+      live = false;
+    };
+    // By the pairs chosen: a new tag lookup that chooses the same ones checks nothing again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenKey]);
+  const holding = checked && checked.key === chosenKey ? checked.upgrades : undefined;
+  const offers = useMemo((): Offer[] => {
+    if (read.status !== "done" || !holding) return [];
+    const replacements = read.targets.flatMap((t) => t.replacements);
+    return [
+      ...held.map((u) => ({
+        ...u,
+        evidence: replacements.find((s) => s.card.id === u.card.id)?.corpus ?? null,
+        targetEvidence: read.targets.find((t) => t.cut.card.id === u.target.id)?.cut.corpus ?? null,
+      })),
+      ...holding,
+    ];
+  }, [read, holding, held]);
+  // What is picked is the round's own state, so Undo unticks a tile.
+  const picked = useMemo(() => upgradeSwaps(state).map(pairOf), [state]);
+  const pickedKeys = new Set(picked.map(pairKey));
+  // The whole set holding doesn't say that a part of it does, so the mix in the deck is checked too. The deck for a mix
+  // already checked (the whole set among them) is kept, so ticking back and forth reads nothing twice.
+  const pickedKey = picked.map(pairKey).join();
+  const [pickedCheck, setPickedCheck] = useState<{ key: string; problem: UpgradeSetProblem | null | undefined } | null>(null);
+  useEffect(() => {
+    if (picked.length === 0) return;
+    let live = true;
+    void problemOf(picked).then((problem) => {
+      if (live) setPickedCheck({ key: pickedKey, problem });
+    });
+    return () => {
+      live = false;
+    };
+    // By the pairs picked.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedKey]);
+  const mix = picked.length > 0 && pickedCheck?.key === pickedKey ? pickedCheck : null;
 
-  return (
-    <section aria-labelledby="review-upgrades" className={cn("flex flex-col gap-3", className)}>
-      <h3 id="review-upgrades" className={`${SECTION_TITLE} w-fit`}>
-        Upgrades worth buying
-      </h3>
-      {isTournament(context.bracket, context.competitive) && <TopDeckCredit />}
-      <UpgradeCart cards={upgradeCards} placement={placement} onBuy={onBuy} saved={saved} />
-      {/*
-        Out beside In, as Changes lays a swap out: the deck card on the left, the card to buy for it on the right. The
-        plates are one height, so each pair sits on one row.
-      */}
-      <div className="grid grid-cols-2 items-start gap-x-3">
-        <section aria-label="Out" className="flex flex-col gap-1.5">
-          <h4 aria-hidden className="text-xs font-semibold text-cut">
-            Out
-          </h4>
-          <ul className="flex flex-col gap-1.5">
-            {upgrades.map((u) => (
-              <CardPlate key={u.target.id} card={u.target} quantity={1} mark="cut" showCost={false} slim />
-            ))}
-          </ul>
-        </section>
-        <section aria-label="In" className="flex flex-col gap-1.5">
-          <h4 aria-hidden className="text-xs font-semibold text-add">
-            In
-          </h4>
-          <ul aria-label="Upgrades" className="flex flex-col gap-1.5">
-            {upgrades.map((u) => (
-              <CardPlate
-                key={u.card.id}
-                card={u.card}
-                quantity={1}
-                mark="add"
-                showCost={false}
-                slim
-                trailing={<PriceTag price={u.card.price} cardId={u.card.id} store={offer.store} className="text-sm" />}
-              />
-            ))}
-          </ul>
-        </section>
+  // A deck that couldn't be read, its sweepers included, is never one with nothing to keep.
+  const unread = read.status === "done" && (tagsError !== null || holding === null);
+  if (read.status === "error" || unread) {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <ErrorText>{read.status === "error" ? read.message : DECK_UNREAD}</ErrorText>
+        <Button type="button" variant="outline" onClick={onRetry}>
+          Try again
+        </Button>
       </div>
+    );
+  }
+  if (read.status !== "done" || !chosen || holding === undefined) return <UpgradesLoading />;
+  if (offers.length === 0) {
+    return (
+      <p role="status" className="text-sm text-muted-foreground">
+        <span className="block font-semibold text-foreground">No purchases recommended.</span>
+        {noneReason(read.tooFewDecks, chosen, totalCapUsd)}
+      </p>
+    );
+  }
+  return (
+    <section aria-label="Swaps" className="flex flex-col gap-3">
+      <ul aria-label="Upgrades" className={TILES}>
+        {offers.map((u) => {
+          const isPicked = pickedKeys.has(pairKey(u));
+          const boxId = `upgrade-${u.card.id}`;
+          return (
+            <li key={u.card.id} className="flex">
+              {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
+              <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
+                <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
+                <span className={TILE_FOOT}>
+                  <span className="flex items-center gap-2 font-semibold text-primary">
+                    <input
+                      id={boxId}
+                      type="checkbox"
+                      aria-label={`${displayName(u.target)} out, ${displayName(u.card)} in`}
+                      checked={isPicked}
+                      onChange={(e) => onPick(u, e.target.checked)}
+                      className="size-5 shrink-0 accent-(--primary) outline-none"
+                    />
+                    {isPicked ? "Picked" : "Pick this swap"}
+                  </span>
+                  {/* Priced where the cart's Buy opens, as its line in the cart is. */}
+                  <PriceTag price={u.card.price} cardId={u.card.id} store={store} interactive={false} className="text-lg" />
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {/* Under the tiles, so a check coming in never moves one. */}
+      {mix?.problem && (
+        <Alert variant="warning">
+          <AlertDescription>{MIX_PROBLEM[mix.problem]} Pick a different mix.</AlertDescription>
+        </Alert>
+      )}
+      {mix && mix.problem === undefined && <ErrorText>Couldn&apos;t check the deck with these swaps.</ErrorText>}
     </section>
+  );
+}
+
+/** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
+function UpgradesLoading() {
+  return (
+    <div role="status" aria-label="Looking for upgrades">
+      <ul aria-hidden className={TILES}>
+        {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
+          <li key={i} className="flex">
+            <div className={TILE}>
+              <SwapPairLoading />
+              <span className={TILE_FOOT}>
+                <Skeleton className="h-5 w-2/5" />
+              </span>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
