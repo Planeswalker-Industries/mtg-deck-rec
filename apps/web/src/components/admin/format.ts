@@ -1,3 +1,5 @@
+import { ADMIN_ERROR_EVENTS_KEPT } from "@/lib/admin/types";
+
 /** How the console writes times and counts. */
 
 /** Seconds in each step of `ago`, and that step's word: a minute, an hour, a day, a year. */
@@ -10,7 +12,8 @@ const AGO_STEPS: readonly [number, string][] = [
 const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
-export const MS_PER_DAY = 86_400_000;
+const MS_PER_HOUR = 3_600_000;
+export const MS_PER_DAY = 24 * MS_PER_HOUR;
 
 /** A length of time in its largest whole unit ("3 h"). */
 export function inUnits(ms: number): string {
@@ -23,6 +26,9 @@ export function inUnits(ms: number): string {
   }
   return `${Math.floor(value)} ${unit}`;
 }
+
+/** A daily thing's wait: in hours for its first two days ("42 h"), where "1 d" would read as on time. */
+export const dailyWait = (ms: number): string => (ms < 2 * MS_PER_DAY ? `${Math.floor(ms / MS_PER_HOUR)} h` : inUnits(ms));
 
 /** How long since a moment, in its largest whole unit ("3 h"). */
 export const elapsed = (iso: string): string => inUnits(Date.now() - Date.parse(iso));
@@ -69,7 +75,14 @@ export function upcoming(iso: string): string {
 /** A YYYY-MM-DD UTC day as "Dec 4". */
 export const utcDay = (date: string): string => UTC_DAY.format(new Date(`${date}T00:00:00Z`));
 
+/** "since Dec 21" for a figure first recorded after its window's first day; null when the window is whole. UTC dates. */
+export const sinceWithin = (since: string | null | undefined, firstDay: string | undefined): string | null =>
+  since && firstDay && since > firstDay ? `since ${utcDay(since)}` : null;
+
 export const plural = (count: number, one: string, many = `${one}s`): string => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+/** A ticket's count for the last hour: "12", or "25+" once it reaches the events a ticket keeps. */
+export const lastHourCount = (count: number): string =>
+  count >= ADMIN_ERROR_EVENTS_KEPT ? `${ADMIN_ERROR_EVENTS_KEPT}+` : count.toLocaleString();
 export const percent = (share: number): string => `${Math.round(share * 100)}%`;
 /** A name in a sentence ("archidekt" becomes "Archidekt"). */
 export const capital = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);

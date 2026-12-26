@@ -4,7 +4,17 @@ import type { CardId, CardSummary, IsoDateTime, OracleId, RecContext, StatTarget
 import { buildTally, CURVE_LINE, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../journey/deck-tally';
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
-import { buildDeck, gatedLifts, landTargets, manaSymbols, pairGateRate, splitBasics, type BasicColour, type BuildInput } from './build';
+import {
+  buildDeck,
+  buildScorerOf,
+  gatedLifts,
+  landTargets,
+  manaSymbols,
+  pairGateRate,
+  splitBasics,
+  type BasicColour,
+  type BuildInput,
+} from './build';
 import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V5, type LearnedGradeInput, type LearnedRanker } from './learned-adds';
 import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
 import type { BracketBandCounts } from './corpus';
@@ -505,6 +515,35 @@ describe('buildDeck', () => {
           buildDeck(input({ scoring: switched({ collection: true, allCards: false }), month, gradeInputs: priced((id) => id) })),
         ).toEqual(today());
         expect(asked).toEqual([]);
+      });
+
+      it('names the scorer each mode builds with (`buildScorerOf`)', () => {
+        const live = {
+          ...TEST_SCORING,
+          learned,
+          buildLearned: learned,
+          build: {
+            ...TEST_SCORING.build,
+            grade: { collection: true, allCards: true },
+            scorer: { collection: 'blend', allCards: 'learned' },
+          },
+        } as ScoringConfig;
+        const scorers = (scoring: ScoringConfig, hasInputs: boolean) => [
+          buildScorerOf(scoring, 'collection', hasInputs),
+          buildScorerOf(scoring, 'allCards', hasInputs),
+        ];
+        expect(scorers(live, true)).toEqual(['grade', 'grade']);
+        // Each mode's fallback: without the inputs, without the row, and with the switch off or absent.
+        expect(scorers(live, false)).toEqual(['blend', 'learned']);
+        expect(scorers({ ...live, buildLearned: null }, true)).toEqual(['blend', 'learned']);
+        expect(scorers({ ...live, build: { ...live.build, grade: { collection: true, allCards: false } } }, true)).toEqual([
+          'grade',
+          'learned',
+        ]);
+        expect(scorers({ ...live, build: { ...live.build, grade: undefined } }, true)).toEqual(['blend', 'learned']);
+        // No scorer named is the learned row, and without one the blend.
+        expect(scorers({ ...live, build: { ...live.build, scorer: undefined } }, false)).toEqual(['learned', 'learned']);
+        expect(scorers({ ...live, learned: null }, false)).toEqual(['blend', 'blend']);
       });
 
       it('reads the switch of the mode the build is in', () => {

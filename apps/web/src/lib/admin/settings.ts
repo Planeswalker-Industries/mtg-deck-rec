@@ -2,6 +2,7 @@ import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import { scoringConfigSchema } from "@mtg/core/scoring";
 import { workerScheduleSchema } from "@mtg/core/worker";
 import { z } from "zod";
+import { ADMIN_ERROR_EVENTS_KEPT } from "./types";
 
 /**
  * The settings the admin Settings screen edits (`admin_set_config`), each a part of `app_config`, with the schema a new
@@ -53,6 +54,8 @@ const adminAlertsSchema = z
     lookbackHours: int(1, MAX_HOURS),
     stuckAfterMinutes: int(1, MAX_HOURS * MINUTES_PER_HOUR),
     workerSilentMinutes: int(1, MAX_HOURS * MINUTES_PER_HOUR),
+    // No higher than the events a ticket keeps: the last hour is counted from those, so a higher number never emails.
+    surgePerHour: int(1, ADMIN_ERROR_EVENTS_KEPT),
   })
   .partial();
 
@@ -65,7 +68,7 @@ export const ADMIN_SETTINGS = {
   "scoring.weights": {
     label: "Scoring weights",
     about:
-      "Each list's weight per score component, from 0 to 1; a blend renormalises over the components a card has data for. Requests pick a change up within a minute.",
+      "The hand-set blend, for what the learned rankers don't score. Add ranks lands in Add, Fix and Build; Swap ranks lands in Swap and Similar cards on card pages; both stand in for spells when no ranker can score them. Changing Swap's collection less column rebuilds every substitute list. Requests pick a change up within a minute.",
     schema: scoringConfigSchema.shape.weights,
   },
   rate_limits: {
@@ -107,6 +110,7 @@ export const ADMIN_SETTING_HINTS: Partial<Record<AdminSettingKey, Record<string,
       "How far back the alerts look for something new. Keep it above 24: a worker that is down is only noticed by the daily check.",
     stuckAfterMinutes: "A running sync run counts as stuck after this many minutes without a heartbeat, however long it has run.",
     workerSilentMinutes: "The worker counts as silent after this long without a heartbeat.",
+    surgePerHour: `An open error seen this many times in an hour emails again, once a day at most. From 1 to ${ADMIN_ERROR_EVENTS_KEPT}.`,
   },
 };
 

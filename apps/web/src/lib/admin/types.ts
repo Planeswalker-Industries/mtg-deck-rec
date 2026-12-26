@@ -1,5 +1,7 @@
+import type { BuildMode, BuildScorer } from "@mtg/core/scoring";
 import type { WorkerScheduleFacts } from "@mtg/core/worker";
 import type { TicketBoard } from "@mtg/core/tickets";
+import type { ErrorOrigin } from "@mtg/core/errors";
 import type { AffiliateStore, CardSummary, PlayerStep } from "@mtg/core/contract";
 import type { BuyPlacement } from "@mtg/core/shop";
 /**
@@ -383,7 +385,8 @@ export interface AdminCrawledDeck {
 
 export interface AdminCrawledDeckPage {
   decks: AdminCrawledDeck[];
-  total: number;
+  /** Whether the list goes on past this page: counting half a million decks takes longer than a request may. */
+  hasMore: boolean;
 }
 
 export interface AdminCrawledDeckCard {
@@ -448,6 +451,8 @@ export interface AdminErrorTicket {
   /** The newest occurrence's page, when it had one. */
   pagePath: string | null;
   occurrences: number;
+  /** Times in the last hour, at most `ADMIN_ERROR_EVENTS_KEPT`. Null for a warning, which isn't written each time. */
+  lastHour: number | null;
   /** Signed-in accounts among the kept events: a floor, since older events are dropped. */
   accounts: number;
   firstSeenAt: string;
@@ -458,7 +463,15 @@ export interface AdminErrorTicket {
   resolvedAt: string | null;
   /** Its area, or its area and code, is muted: it records but doesn't alert or count in the badge. */
   muted: boolean;
+  /** Whose requests failed: players' ("visitor"), or our own scripts' and previews', which never alert or count. */
+  origin: ErrorOrigin;
 }
+
+/**
+ * The events a ticket keeps (`app_config.error_tickets.eventsPerTicket`), so the most times its last hour can count: a
+ * count this high reads as "at least".
+ */
+export const ADMIN_ERROR_EVENTS_KEPT = 25;
 
 export interface AdminErrorTicketPage {
   tickets: AdminErrorTicket[];
@@ -531,6 +544,7 @@ export const ADMIN_AUDIT_ACTIONS = [
   "admin.error_",
   "admin.request_worker_run",
   "admin.topdeck_",
+  "admin.source_enable",
   "admin.deck_",
   "admin.settings",
   "admin.game_changer_",
@@ -615,6 +629,11 @@ export interface AdminTrendDay {
 /** The daily series over a window, oldest first, and a funnel over the same window (each step counted on its own). */
 export interface AdminTrends {
   days: number;
+  /**
+   * The UTC date the first suggestion event was recorded, whatever the window or the list; null before any. Absent from
+   * a database without 20261226000800_admin_enable_source.sql.
+   */
+  recsSince?: string | null;
   series: AdminTrendDay[];
   funnel: { journeys: number; takers: number; saves: number };
 }
@@ -644,6 +663,8 @@ export interface AdminReturnCohort {
  */
 export interface AdminStepCounts {
   days: number;
+  /** The first UTC date anything was counted; null before any. Absent as `AdminTrends.recsSince` is. */
+  since?: string | null;
   /** Every UTC date of the window, oldest first: a day with no row counted nothing. */
   dates: string[];
   rows: AdminStepRow[];
@@ -682,12 +703,15 @@ export interface AdminBuilderWeek {
   returning: number;
 }
 
-/** How the error list orders tickets: the most recently seen, or the most occurrences. */
-export const ADMIN_ERROR_SORTS = ["last_seen", "occurrences"] as const;
+/** How the error list orders tickets: the most recently seen, the most occurrences, or the most in the last hour. */
+export const ADMIN_ERROR_SORTS = ["last_seen", "occurrences", "last_hour"] as const;
 export type AdminErrorSort = (typeof ADMIN_ERROR_SORTS)[number];
 /** Whether the list shows muted tickets: leaves them out (the default), shows only them, or both. */
 export const ADMIN_ERROR_MUTED = ["hide", "only", "all"] as const;
 export type AdminErrorMuted = (typeof ADMIN_ERROR_MUTED)[number];
+/** Whose tickets the list shows: players' (the default), our own scripts' and previews', or both. */
+export const ADMIN_ERROR_ORIGINS = ["visitor", "own", "all"] as const;
+export type AdminErrorOrigins = (typeof ADMIN_ERROR_ORIGINS)[number];
 /** The most tickets one bulk resolve takes: the longest page the list returns. */
 export const ADMIN_BULK_RESOLVE_MAX = 200;
 /** An error area and a code as the error log writes them (`error_tickets` checks the same lengths). */
@@ -725,8 +749,12 @@ export const ADMIN_HEALTH_HOURS = [24, 168, 720] as const;
 /** One recommendation route's latency over the window, from the hourly histogram. */
 export interface AdminRouteLatency {
   route: string;
+  /** Every try counts, so a request that was tried three times counts three times. */
   requests: number;
+  /** Tries that failed, the last ones included. */
   failures: number;
+  /** Last tries that failed: the player got an error. Tries recorded before this was counted read as retried. */
+  gaveUp: number;
   /** The upper bound of the bucket the median falls in, in ms: "at most". The last bucket means "slower than that". */
   p50Ms: number;
   p95Ms: number;
@@ -748,7 +776,7 @@ export interface AdminServiceHealth {
   /** The source rows each collection is built from, for cards, tags and commanders. */
   catalog: { cards: number; tags: number; commanders: number };
   queue: { pending: number; oldest: string | null };
-  /** Open `searchIndex.*` warning tickets: each is a read that fell back to Postgres. */
+  /** Open `searchIndex.*` warning tickets of players': each is a read that fell back to Postgres. */
   fallbacks: { ticketId: number; area: string; occurrences: number; lastSeenAt: string }[];
   latencyBucketsMs: number[];
   latency: AdminRouteLatency[];
@@ -772,14 +800,18 @@ export interface AdminReportErrorTicket {
 }
 
 /**
- * The live settings the "How Build works" screen explains a collection build with. They hold the learned ranker's
+ * The live settings the "How Build works" screen explains a build with. They hold the learned rankers'
  * weights, which are private (the repo is public): platform admins only, never cached.
  */
 export interface AdminBuildExplainer {
-  /** The learned add score that ranks nonland picks, or null when builds score every card on the hand-set blend. */
-  learned: { version: number; features: string[]; weights: number[]; newCardMonths: number | null } | null;
-  /** The hand-set blend (`weights.add`): what nonbasic lands are scored on, and spells too without a learned ranker. */
+  /** What scores each mode's nonland picks now, and what would without the card grade (`buildScorerOf`). */
+  modes: Record<BuildMode, { scorer: BuildScorer; fallback: BuildScorer; gradeSwitchedOn: boolean }>;
+  /** The fitted rows Build can score with; null for one that is missing or that the loader refuses. */
+  rankers: { grade: AdminLearnedRanker | null; learned: AdminLearnedRanker | null };
+  /** The hand-set blend (`weights.add`): what nonbasic lands are scored on, and the spells of a mode on the blend. */
   addWeights: Record<string, number>;
+  /** The blend's `groupPriorDecks` (`AdminLearnedRanker`). */
+  blendGroupPriorDecks: number | null;
   /** `scoring.build`, each list by colour count (0 to 5); `extraCombos` is the Combos step's cap, 0 (off) when unset. */
   build: {
     landCounts: number[];
@@ -798,6 +830,20 @@ export interface AdminBuildExplainer {
   poolCards: number;
   /** Commander keys whose decks (with their EDHREC page) earn them their own pool, and all keys. */
   commanderLists: { own: number; all: number };
+}
+
+/** A fitted ranker's row, as "How Build works" draws it. */
+export interface AdminLearnedRanker {
+  version: number;
+  features: string[];
+  weights: number[];
+  /** A card this many months old or younger is new; null for a v1 row, which has no such input. */
+  newCardMonths: number | null;
+  /**
+   * Decks of weight on the colours' rate when play rates are read in the asked bracket's group (`bandMatchedRates`);
+   * null when they are read over every deck.
+   */
+  groupPriorDecks: number | null;
 }
 
 /**

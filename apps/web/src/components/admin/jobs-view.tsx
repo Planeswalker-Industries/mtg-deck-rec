@@ -108,19 +108,22 @@ export function JobsView() {
 function OtherJobs({ pipeline, short }: { pipeline: Pipeline; short: boolean }) {
   const byJob = new Map((pipeline.latest.data ?? []).map((run) => [run.job, run]));
   const runs = OTHER_JOBS.flatMap((job) => byJob.get(job) ?? []);
+  const late = new Set<AdminSyncJob>(pipeline.alarms?.sync?.jobs);
   if (pipeline.latest.isPending) return <Skeleton className="h-40 w-full" role="status" aria-label="Loading the other jobs" />;
   return (
     <Board title="Jobs that run by themselves">
       <ul className={cn("grid gap-x-10", short ? "2xl:grid-cols-2" : "sm:grid-cols-2 xl:grid-cols-3")}>
         {runs.map((run) => {
-          const { tone, label } = runState(run);
+          // How a run went wrong says more than that the next is late.
+          const isLate = isFine(run) && late.has(run.job);
+          const { tone, label } = isLate ? { tone: "warn" as const, label: "Late" } : runState(run);
           return (
             <li key={run.job} className="border-t border-seam">
               <Link to={`/sync-runs/${run.id}/show`} className={`${FOCUS_RING} flex min-h-11 items-center gap-3 text-sm sm:min-h-10`}>
                 <span className="min-w-0 truncate font-semibold text-primary">{JOB_LABEL[run.job]}</span>
                 <span className="ml-auto whitespace-nowrap text-muted-foreground">{ago(run.startedAt)}</span>
                 <span className="flex w-28 shrink-0">
-                  <Status tone={tone} quiet={isFine(run)}>
+                  <Status tone={tone} quiet={isFine(run) && !isLate}>
                     {label}
                   </Status>
                 </span>
@@ -274,7 +277,7 @@ function RunSheet({ id, pipeline, onClose }: { id: number; pipeline: Pipeline; o
               {run.error}
             </pre>
           )}
-          {duty && !isFine(run) && (
+          {duty && !isFine(run) && pipeline.next?.duties[duty].kind !== "off" && (
             <div>
               <RunNow duty={duty} asked={askedAt(pipeline.schedule.data, duty) !== null} strong />
             </div>
