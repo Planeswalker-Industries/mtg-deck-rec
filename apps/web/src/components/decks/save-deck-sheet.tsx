@@ -7,6 +7,7 @@ import { cn } from "cn";
 import type { CardId, CardSummary, DeckAnalysis, DeckId, DeckInput, Result } from "@mtg/core/contract";
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
 import { pendingSaveInput, type PendingSave } from "@mtg/core/parse";
+import { isBasicLand } from "@mtg/core/journey";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { BuyLine } from "@mtg/core/shop";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
@@ -51,8 +52,8 @@ const isSignedIn = (source: CollectionSource) => source.kind === "account" || so
  * who can see it, one Save. Closing it leaves that page as it was. Saving is deliberately explicit: a new deck is
  * public unless the player says otherwise, so a throwaway paste must never become a page on its own.
  *
- * When the player has a collection, cards the deck uses more copies of than they own are listed before saving, with
- * a separate choice to add them to the collection. A signed-out player is sent to sign in
+ * When the player has a collection, cards the deck uses more copies of than they own are listed before saving (basic
+ * lands aside: they are always at hand), with a separate choice to add them to the collection. A signed-out player is sent to sign in
  * with the deck (and any copies they chose to add) kept for them, and the tool finishes the save when they come back.
  */
 export function SaveDeckSheet({
@@ -150,12 +151,21 @@ export function SaveDeckSheet({
     const found = cards.ok ? cards.data.cards.map(({ card }) => card) : [];
     const names = new Map(found.map((card) => [card.id, displayName(card)] as const));
     const byId = new Map(found.map((card) => [card.id, card] as const));
-    const lines = shortfall.flatMap(({ cardId, missing }): BuyLine[] => {
+    // Basic lands are always at hand, as every list of cards to buy takes them.
+    const lacking = shortfall.filter(({ cardId }) => {
+      const card = byId.get(cardId);
+      return card === undefined || !isBasicLand(card);
+    });
+    if (lacking.length === 0) {
+      await finish(deckName, [], new Map());
+      return;
+    }
+    const lines = lacking.flatMap(({ cardId, missing }): BuyLine[] => {
       const card = byId.get(cardId);
       return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: card.price?.usd ?? null }];
     });
     setBusy(false);
-    setConfirm({ name: deckName, shortfall, names, lines });
+    setConfirm({ name: deckName, shortfall: lacking, names, lines });
   }
 
   const listed = confirm
@@ -168,7 +178,8 @@ export function SaveDeckSheet({
       <DrawerContent
         side="bottom"
         paper
-        className="gap-4 px-4 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]"
+        // The missing cards can run long: the drawer holds still, its list scrolls, and the ways on stay in view.
+        className={confirm === null ? "gap-4 px-4 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))]" : "overflow-hidden"}
         aria-describedby={undefined}
         // The name is filled in already: focusing it would raise a phone's keyboard over the choice and Save.
         onOpenAutoFocus={(e) => {
@@ -222,22 +233,24 @@ export function SaveDeckSheet({
           </>
         ) : (
           <>
-            <DrawerHeader className="p-0 pr-8">
+            <DrawerHeader className="shrink-0 px-4 pt-6 pr-12 pb-3">
               <DrawerTitle>
                 {missingCards} {missingCards === 1 ? "card isn't" : "cards aren't"} in your collection
               </DrawerTitle>
               <DrawerDescription>The deck saves either way. Your collection only changes if you say you own these.</DrawerDescription>
             </DrawerHeader>
-            <ul className="columns-2 gap-4 text-sm">
-              {listed.map(({ cardId, missing }) => (
-                <li key={cardId} className="break-inside-avoid">
-                  <span className="font-mono tabular-nums">{missing}×</span> {confirm.names.get(cardId) ?? "Unknown card"}
-                </li>
-              ))}
-            </ul>
-            {!signedIn && <p className="text-sm text-muted-foreground">You will be asked to sign in to save.</p>}
-            {error && <ErrorText>{error}</ErrorText>}
-            <DrawerFooter className="flex-row flex-wrap items-start justify-end gap-2 p-0">
+            <div className="min-h-0 overflow-y-auto overscroll-contain px-4 pb-3">
+              <ul className="columns-2 gap-4 text-sm">
+                {listed.map(({ cardId, missing }) => (
+                  <li key={cardId} className="break-inside-avoid">
+                    <span className="font-mono tabular-nums">{missing}×</span> {confirm.names.get(cardId) ?? "Unknown card"}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <DrawerFooter className="mt-0 shrink-0 gap-2 border-t border-seam px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              {!signedIn && <p className="text-sm text-muted-foreground">You will be asked to sign in to save.</p>}
+              {error && <ErrorText>{error}</ErrorText>}
               {/* Buy is the sheet's seal (owner, 2026-11-25): the missing copies go to a TCGplayer cart in a new tab, and
                   the deck saves here as Save does, collection untouched. */}
               <BuyButtons
@@ -248,17 +261,26 @@ export function SaveDeckSheet({
                 align="end"
                 className="w-full"
               />
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void finish(confirm.name, [], confirm.names)}>
-                {busy ? "Saving…" : "Save"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void finish(confirm.name, confirm.shortfall, confirm.names)}
-              >
-                I own these — add them and save
-              </Button>
+              <div className="flex flex-wrap items-start justify-end gap-2">
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void finish(confirm.name, [], confirm.names)}
+                >
+                  {busy ? "Saving…" : "Save"}
+                </Button>
+                <Button
+                  type="button"
+                  size="lg"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void finish(confirm.name, confirm.shortfall, confirm.names)}
+                >
+                  I own these — add them and save
+                </Button>
+              </div>
             </DrawerFooter>
           </>
         )}

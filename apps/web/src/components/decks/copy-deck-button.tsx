@@ -9,6 +9,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { getApis } from "@/lib/api/client";
 import { DECK_EDIT_PARAM, DECK_EDIT_VALUE } from "@/lib/constants";
 import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
+import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
 import { HEADER_SECONDARY } from "./deck-header-buttons";
 
 /**
@@ -32,6 +33,8 @@ export function CopyDeckButton({
   const router = useRouter();
   const [copying, setCopying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Back from the copy's editor: this page is shown again as it was left, and Edit must answer again.
+  useResetWhenHidden(() => setCopying(false));
 
   const startCopy = () =>
     getApis()
