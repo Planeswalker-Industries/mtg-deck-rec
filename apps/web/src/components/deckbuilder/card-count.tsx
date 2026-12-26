@@ -4,8 +4,8 @@ import { offBy } from "@/components/deck/deck-stats/deck-stats-panel";
 import { cn } from "cn";
 
 /**
- * The deck's size against 100, marked: a green check when full, otherwise a red X with how far off it is. The saved
- * deck editor's header and the deck tool's Deckbuilder bar show it.
+ * The deck's size against 100, marked: a green check when full, otherwise a red X with how far off it is. The
+ * deckbuilder and the saved deck editor's header show it.
  */
 export function CardCount({ size, className }: { size: number; className?: string }) {
   return (

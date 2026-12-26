@@ -50,7 +50,6 @@ const NAV_ITEMS: readonly NavItem[] = [
   {
     href: DISCOVER_HREF,
     label: "Discover Decks",
-    short: "Discover",
     group: "start",
     accountOnly: false,
   },

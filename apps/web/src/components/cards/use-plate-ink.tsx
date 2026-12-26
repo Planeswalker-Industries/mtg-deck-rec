@@ -455,6 +455,8 @@ export function usePlateInk(
   const scope = useContext(PlateScopeContext);
   const latest = useRef<Latest>({ card, art, leaving, onGone });
   const [scene, setScene] = useState<PlateScene | null>(null);
+  /** The scene whose canvas has been handed to the renderer, which a canvas can be only once. */
+  const played = useRef(0);
 
   useLayoutEffect(() => {
     latest.current = { card, art, leaving, onGone };
@@ -498,6 +500,17 @@ export function usePlateInk(
     const el = ref.current;
     const plate = el ? plates.get(el) : undefined;
     if (!el || !plate || !scene) return;
+    /*
+     * The same scene again: Next keeps a left page mounted but hidden (Activity), and shows it again with the same state
+     * and DOM while its effects run afresh. Its canvas is spent, so the scene is dropped: the plate is painted again if
+     * the effect above set it waiting, and stands whole otherwise. One left while being erased is gone.
+     */
+    if (played.current === scene.id) {
+      setScene(null);
+      if (plate.latest.current.leaving) plate.latest.current.onGone?.();
+      return;
+    }
+    played.current = scene.id;
     el.dataset.ink = "run";
     const run = play(el, scene);
     if (!run) {

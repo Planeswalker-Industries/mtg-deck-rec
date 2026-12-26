@@ -82,6 +82,20 @@ test("cards turn over and plates paint in while the Card animations switch is on
   expect((await seen(page)).inked).toBe(true);
 });
 
+// Next keeps a left page mounted and runs its effects again on Back: a plate caught mid-paint must not hand its canvas
+// to the renderer a second time.
+test("a page left while its plates are painting comes back with them painted", async ({ page }) => {
+  await watchCards(page, true);
+  await browseCollection(page);
+  await expect(page.locator('[data-ink="run"]').first()).toBeVisible();
+  await page.getByRole("link", { name: "Privacy policy" }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Privacy");
+  await page.goBack();
+  await expect(page.locator("[data-ink-name]")).toHaveCount(COLLECTION_CARDS);
+  await expect(page.locator("[data-ink]")).toHaveCount(0, { timeout: 10_000 });
+  await expect(page.getByRole("heading", { name: "Something broke" })).toHaveCount(0);
+});
+
 test("with the Card animations switch off, cards show their face and plates come in whole", async ({ page }) => {
   await watchCards(page, false);
   await browseCollection(page);

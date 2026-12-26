@@ -1,8 +1,8 @@
-import { closeCollectionFilters, expect, openCollectionFilters, test, toDeckbuilder, toggleInWheel, type Page } from "./fixtures";
+import { closeCollectionFilters, expect, openCollectionFilters, test, saveFromRound, toggleInWheel, type Page } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** A saved deck's own page, by its address. */
-const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}$/;
+const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}(\?saved=1)?$/;
 /** Saving, copying and loading a deck each wait on the local database: as long as the saved deck checks allow. */
 const STEP_WAIT_MS = 30_000;
 /** Saving a deck runs the whole deck tool first, and finding every card taps each one: room for both. */
@@ -40,10 +40,11 @@ test("the owner saves the sample deck", async ({ page, request }) => {
     .getByRole("button", { name: "Not now" })
     .click({ timeout: 10_000 })
     .catch(() => undefined);
-  await toDeckbuilder(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveFromRound(page);
   await page.waitForURL(DECK_PAGE_URL, { timeout: STEP_WAIT_MS });
   deckPath = new URL(page.url()).pathname;
+  // The page's own address: the one a save lands on says "Saved" before the name.
+  await page.goto(deckPath);
   deckName = (await page.locator("#deck-heading").textContent())?.trim() ?? "";
   expect(deckName).not.toBe("");
 });

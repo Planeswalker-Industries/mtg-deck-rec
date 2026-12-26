@@ -9,6 +9,7 @@ import type { CommanderMatch, PlayedCard } from "@mtg/core/contract";
 import { collectionMatchPercent } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { CardImage } from "@/components/cards/card-image";
 import { ZoomableCard } from "@/components/cards/card-zoom";
 import { CommanderPlate } from "@/components/cards/commander-plate";
@@ -53,10 +54,13 @@ export function CommanderMatchItem({
   match,
   ref,
   example = false,
+  brief,
 }: {
   match: CommanderMatch;
   ref?: Ref<HTMLLIElement>;
   example?: boolean;
+  /** For a preview (Discover's first screen): the share, its sources and the key cards, without the shortfalls. */
+  brief?: { topdeck: boolean };
 }) {
   const voice = example ? VOICE.example : VOICE.yours;
   const { commanders, averageDeck, signature, shortRoles, popularMissing } = match;
@@ -82,10 +86,18 @@ export function CommanderMatchItem({
         <p className="flex flex-wrap items-baseline gap-x-2">
           <span className="font-mono text-2xl whitespace-nowrap">{collectionMatchPercent(averageDeck)}%</span> collection match
         </p>
-        <p className="text-sm text-muted-foreground">From {formatDeckCount(match.deckCount)}</p>
+        <p className="text-sm text-muted-foreground">
+          From {formatDeckCount(match.deckCount)}
+          {brief && (
+            <>
+              {" · "}
+              <SourceLinks topdeck={brief.topdeck} />
+            </>
+          )}
+        </p>
       </div>
       {signature.length > 0 && <SignatureCards cards={signature} />}
-      {shortRoles.length > 0 && (
+      {!brief && shortRoles.length > 0 && (
         <ul className="flex flex-col gap-1 text-sm text-muted-foreground">
           {shortRoles.map((role) => (
             <li key={role.roleId}>
@@ -112,7 +124,7 @@ export function CommanderMatchItem({
             {BUILD_NOW}
           </Link>
         )}
-        {popularMissing.length > 0 && <PopularMissing cards={popularMissing} voice={voice} />}
+        {!brief && popularMissing.length > 0 && <PopularMissing cards={popularMissing} voice={voice} />}
       </div>
     </li>
   );

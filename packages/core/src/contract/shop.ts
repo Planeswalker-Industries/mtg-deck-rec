@@ -1,3 +1,4 @@
+import type { BuyPlacement } from '../shop/tcgplayer';
 import type { CardId, IsoDateTime } from './ids';
 
 /** The stores a Buy can send a cart to (v55). TCGplayer's prices are Scryfall's estimates on each card. */
@@ -23,4 +24,14 @@ export interface AffiliatePreference {
   signedIn: boolean;
   /** Null until they pick one, and always when signed out. */
   store: AffiliateStore | null;
+}
+
+/**
+ * One store link a browser session followed (v61): the part of the site it sat on and the store it went to. Counted as
+ * sessions per UTC day, never per player. `buy_counts`' checks hold the same lists (the buy-placements and buy-stores
+ * mirrors in scripts/check-rules.mjs).
+ */
+export interface BuyPress {
+  placement: BuyPlacement;
+  store: AffiliateStore;
 }

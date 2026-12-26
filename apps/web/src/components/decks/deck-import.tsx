@@ -26,7 +26,7 @@ import { LineFixList } from "@/components/deck/line-fix-list";
 import { ResolutionIssues } from "@/components/deck/resolution-issues";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
-import { suggestedDeckName } from "@/components/decks/save-deck-button";
+import { suggestedDeckName } from "@/components/decks/save-deck-sheet";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
@@ -359,7 +359,7 @@ function ConfirmDeck({
               Edit decklist
             </button>
           </div>
-          {!signedIn && <p className="text-sm text-muted-foreground">You&apos;ll sign in to save it; the deck comes with you.</p>}
+          {!signedIn && <p className="text-sm text-muted-foreground">You will be asked to sign in to save.</p>}
         </form>
       </div>
     </Sheet>

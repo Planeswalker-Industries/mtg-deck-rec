@@ -218,7 +218,7 @@ func (s *Server) cardsSearch(c fiber.Ctx) error {
 	// The app never asks for that; refusing it here keeps a bug or an abuser from making the engine prove it.
 	if len(q) < 2 && len(filters) == 0 {
 		// The app normalises and length-checks before calling, so this is a guard, not a behaviour.
-		return c.JSON(fiber.Map{"cards": []json.RawMessage{}})
+		return c.JSON(fiber.Map{"cards": []json.RawMessage{}, "found": 0})
 	}
 	if c.Query("commanderOnly") == "1" {
 		filters = dedupe(append(filters, "can_be_commander:=true", builderLegalFilter))
@@ -260,7 +260,8 @@ func (s *Server) cardsSearch(c fiber.Ctx) error {
 	if err != nil {
 		return err
 	}
-	return sendJSON(c, fiber.Map{"cards": documents([]typesense.SearchResult{result})})
+	// found is every match, not this page of them: the results page says how many there are.
+	return sendJSON(c, fiber.Map{"cards": documents([]typesense.SearchResult{result}), "found": result.Found})
 }
 
 // builderFilters reads the deckbuilder's narrowing parameters. Each is optional and each is validated, because these
