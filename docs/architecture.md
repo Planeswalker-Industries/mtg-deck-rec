@@ -96,7 +96,7 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `cut` | `serving_cards` | `rankCuts` | `scoring` |
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
-| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
+| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | per mode (collection, all cards), `buildScorerOf`: `learned_ranker_build` (the card grade) while `scoring.build.grade` is on and its inputs came; else `scoring.build.scorer`, `learned_ranker` or the blend in `scoring` |
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 
@@ -200,6 +200,42 @@ talks only to `/api/admin/*` (`components/admin/api.ts`), whose handlers call `l
 `admin_*` security-definer functions, each of which refuses anybody but a platform admin. A read of a player's private
 decks or collection writes an audit row in the same function, so the console reads it once per look (`one-look.ts`).
 `pipeline.ts` holds the worker's and the crawls' queries, shared by the Overview, Jobs and Deck sources.
+
+**Our own traffic** is labelled, so it can't pass for an outage. `isOwnTraffic` (`@mtg/core/errors`) decides, and the app
+asks it through `isOwnRequest` (`lib/server/own-traffic.ts`): any request on a preview deployment, or one whose user
+agent starts with `SpellChasm/` and that has no `Authorization` header (the worker and the crawl always send one, so their
+failures stay real). `yarn smoke` puts that name ahead of its browser's. Whatever can't be read is a visitor's. An own
+failure has its own fingerprint and opens a ticket with `error_tickets.origin` `own`, marked Ours: it never alerts and is
+left out of the badge and the digest. Own requests are answered as usual and not written to `rec_latency_hourly`,
+`step_counts`, `buy_counts`, `rec_events` or the journey counts; a new count of what players do skips them the same way, at its route.
+
+**What alerts.** `admin_alerts_collect` decides, from `app_config.admin_alerts`, and `lib/server/admin-alerts.ts` emails.
+A player's error alerts when its ticket opens, and again as `error_surge` (at most once in 24 hours) when an open, unmuted
+ticket past its first hour has `surgePerHour` events in the last one. `error_tickets` keeps 25 events each, so no count goes
+higher.
+Every try of a recommendation request is timed into `rec_latency_hourly`: `failures` counts each that failed and `gave_up`
+only last tries (`x-recs-attempt`), where the player got an error. The panel shows the rest as Retried.
+
+**What stopped.** Three rules in `@mtg/core/worker` judge what `admin_worker_schedule` returns, and the Overview and Jobs
+show it. `admin_alerts_collect` decides the emails by the same rules in SQL; `check-rules.mjs` holds their numbers equal.
+
+| What | Late when | Email |
+| --- | --- | --- |
+| The worker | No check-in (`worker_status`) for `admin_alerts.workerSilentMinutes`. The duties it holds up are named in its row | `worker_silent`, once per silence |
+| A daily crawl | An hour past `worker.crawlHourUtc` with no run that UTC day. A missed day stays late until a run starts. Off, unscheduled, never run or crawling now: never late, and a slot from before a switch-on wasn't missed | `crawl_late`, once per missed day |
+| The daily card sync (GitHub Actions) | None of its jobs started for 42 hours, or its last run left out a job that hasn't. A job that never ran is ignored | `sync_late`, once per missed day, for the whole sync and for a part of it apart |
+
+The worker's own passes send these emails, so a dead worker, and what goes late with it, is emailed by the daily check
+(`/api/cron/admin-alerts`); the Overview shows it at once.
+
+**A source that refused us** is switched off by its own job and only a person switches it back on: Switch on, on the
+Overview and Deck sources, over the reason and when it stopped (`admin_enable_source`; `SWITCHABLE_SOURCES` in
+`@mtg/core/worker` is the list, and Moxfield isn't on it). It clears that source's reason (`crawl.state` for the crawl,
+`app_config.<source>.disabledReason`, or a store's inside `store_prices`) and starts nothing: the worker's schedule does.
+Its `admin.source_enable` audit row is also when the source came back: what fell due before it is due since then, not late.
+
+**Since when.** A figure whose recording began inside its window says so ("since Dec 21"): `recsSince` from
+`admin_daily_trends` and `since` from `admin_step_counts`, the first day either holds.
 
 ## `apps/web`
 

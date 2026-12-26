@@ -213,7 +213,7 @@ test("a deck at 100 opens on Review, and Preview fixes shows its moves before on
   await expect(move.getByRole("button", { name: pair ?? "", exact: true })).toBeHidden({ timeout: 60_000 });
 });
 
-test("Finish names each line still off with its reason, and its Fix opens Review's correction at that line", async ({ page }) => {
+test("Finish names each line still off, and its Fix opens Review's correction at that line", async ({ page }) => {
   // Finish's own Deck stats sheet shows from lg; below it the docked bar stands in.
   await page.setViewportSize(DESKTOP_VIEWPORT);
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
@@ -228,7 +228,7 @@ test("Finish names each line still off with its reason, and its Fix opens Review
   await steps.getByRole("button", { name: "Finish" }).click();
 
   // Rules and the curve fold into one "N rules to fix" line above the rings, opening the list by name; a stat line
-  // carries its reason under its own ring.
+  // carries what it offers under its own ring.
   const stats = recs.getByRole("region", { name: "Deck stats" });
   const rules = stats.getByRole("button", { name: /\d+ rules? to fix/ });
   await expect(rules).toHaveAttribute("aria-expanded", "false", { timeout: 60_000 });

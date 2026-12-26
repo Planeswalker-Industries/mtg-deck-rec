@@ -1700,6 +1700,7 @@ export type Database = {
           level: string
           message: string
           occurrences: number
+          origin: string
           page_path: string | null
           recurrence_of: number | null
           resolved_at: string | null
@@ -1716,6 +1717,7 @@ export type Database = {
           level: string
           message: string
           occurrences?: number
+          origin?: string
           page_path?: string | null
           recurrence_of?: number | null
           resolved_at?: string | null
@@ -1732,6 +1734,7 @@ export type Database = {
           level?: string
           message?: string
           occurrences?: number
+          origin?: string
           page_path?: string | null
           recurrence_of?: number | null
           resolved_at?: string | null
@@ -2218,6 +2221,7 @@ export type Database = {
       rec_latency_hourly: {
         Row: {
           failures: number
+          gave_up: number
           hour: string
           le_ms: number
           requests: number
@@ -2225,6 +2229,7 @@ export type Database = {
         }
         Insert: {
           failures?: number
+          gave_up?: number
           hour: string
           le_ms: number
           requests?: number
@@ -2232,6 +2237,7 @@ export type Database = {
         }
         Update: {
           failures?: number
+          gave_up?: number
           hour?: string
           le_ms?: number
           requests?: number
@@ -2911,6 +2917,7 @@ export type Database = {
       }
       admin_deck_cards: { Args: { p_deck_id: string }; Returns: Json }
       admin_delete_user: { Args: { p_user_id: string }; Returns: undefined }
+      admin_enable_source: { Args: { p_source: string }; Returns: boolean }
       admin_error_areas: {
         Args: never
         Returns: {
@@ -3002,12 +3009,12 @@ export type Database = {
           deck_size: number
           distinct_cards: number
           fetched_at: string
+          has_more: boolean
           id: number
           last_updated_at: string
           listed_updated_at: string
           source: string
           source_deck_id: string
-          total_count: number
         }[]
       }
       admin_list_decks: {
@@ -3056,6 +3063,7 @@ export type Database = {
           p_muted?: string
           p_offset?: number
           p_open_only?: boolean
+          p_origin?: string
           p_sort?: string
           p_source?: string
         }
@@ -3065,11 +3073,13 @@ export type Database = {
           code: string
           first_seen_at: string
           id: number
+          last_hour: number
           last_seen_at: string
           level: string
           message: string
           muted: boolean
           occurrences: number
+          origin: string
           page_path: string
           recurrence_of: number
           resolved_at: string
@@ -3487,6 +3497,7 @@ export type Database = {
           p_fingerprint: string
           p_level: string
           p_message: string
+          p_origin?: string
           p_page_path?: string
           p_skipped?: number
           p_source: string
@@ -3542,7 +3553,12 @@ export type Database = {
         Returns: undefined
       }
       record_rec_latency: {
-        Args: { p_ms: number; p_ok?: boolean; p_route: string }
+        Args: {
+          p_gave_up?: boolean
+          p_ms: number
+          p_ok?: boolean
+          p_route: string
+        }
         Returns: undefined
       }
       record_step: {

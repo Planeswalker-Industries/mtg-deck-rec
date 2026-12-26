@@ -24,6 +24,8 @@ import { TagsView } from "./tags-view";
 import { TicketsView } from "./tickets-view";
 
 const BASE = "/admin";
+/** Enough for a blip; a read that times out waits twice, not four times, before it says so. */
+const READ_RETRIES = 1;
 
 /**
  * The admin single-page app: its own router under /admin (real paths, which the catch-all route serves), its own query
@@ -31,7 +33,7 @@ const BASE = "/admin";
  * it. Paths from before the console still lead where they did: emails, the audit log and old tabs hold them.
  */
 export default function AdminApp() {
-  const [queries] = useState(() => new QueryClient());
+  const [queries] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: READ_RETRIES } } }));
   return (
     <QueryClientProvider client={queries}>
       {/* No transitions: the address and the search box that wrote it must change in one render. */}

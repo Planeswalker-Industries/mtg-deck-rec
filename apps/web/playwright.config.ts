@@ -1,11 +1,16 @@
-import { defineConfig } from "@playwright/test";
-import { TOURS_ENABLED_KEY } from "./src/lib/constants";
+import { defineConfig, devices } from "@playwright/test";
+import { TOURS_ENABLED_KEY, USER_AGENT } from "./src/lib/constants";
 
 const port = Number(process.env.E2E_PORT ?? 3300);
 const externalServer = process.env.E2E_BASE_URL;
 const baseURL = externalServer ?? `http://localhost:${port}`;
 /** The read-only production smoke run (`yarn smoke`, T082) runs only e2e/smoke; the normal run skips that folder. */
 const smoke = Boolean(process.env.E2E_SMOKE);
+/**
+ * The smoke run says it is ours, so production doesn't take it for a player (`isOwnTraffic`): our user agent first, then
+ * a desktop Chrome's for whatever reads the browser's part.
+ */
+const SMOKE_USER_AGENT = `${USER_AGENT} ${devices["Desktop Chrome"].userAgent}`;
 
 /**
  * End-to-end checks at phone width. CI builds the app with mock recommendations against a fresh local Supabase
@@ -27,6 +32,7 @@ export default defineConfig({
     reducedMotion: "reduce",
     channel: process.env.CI ? undefined : "chrome",
     trace: "retain-on-failure",
+    ...(smoke ? { userAgent: SMOKE_USER_AGENT } : {}),
   },
   webServer: externalServer
     ? undefined

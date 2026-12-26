@@ -20,6 +20,7 @@ import type {
 } from "@mtg/core/contract";
 import { COMMANDER_DECK_SIZE, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import {
+  countableCopies,
   BRACKET_LINE,
   CURVE_LINE,
   builtBuys,
@@ -593,7 +594,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     fix.openAt(line);
     toSteps();
   };
-  const fixAction = (line: string): StatAction | null => (canFix ? { label: "Fix", onSelect: () => openCorrection(line) } : null);
+  // A line with no trade that costs nothing offers no Fix, as on Review.
+  const fixAction = (line: string): StatAction | null =>
+    canFix && fix.blocked(line) === null ? { label: "Fix", onSelect: () => openCorrection(line) } : null;
   const statAction = (stat: StatLine): StatAction | null => (stat.state === "off" ? fixAction(stat.key) : null);
   const curveAction = deckStats?.curve.state === "off" ? fixAction(CURVE_LINE) : null;
   const bracketAction = deckStats && !deckStats.bracket.ok ? fixAction(BRACKET_LINE) : null;
@@ -631,9 +634,11 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   });
   /** What the Deck stats sheet shows; Swap's side sheet opens it too. */
   const [statsSheet, setStatsSheet] = useState<StatsSheetView>("closed");
+  /** The cards that can't be in the deck, which count toward no line. */
+  const barred = countableCopies(analysis?.issues ?? []);
   /** The Deck stats lines a card in and a card out would move: the chips shown by the card on screen. */
   const chipsFor = (add: CardSummary | null, remove: CardSummary | null) =>
-    deckStats ? statChips(deckStats, tallyOf(add), tallyOf(remove)) : [];
+    deckStats ? statChips(deckStats, tallyOf(add), remove && barred.get(remove.id) === 0 ? null : tallyOf(remove)) : [];
   /*
    * The round's cart (T102): Finish's shopping list, the docked Deck stats bar, the Budget line and Deck stats' Buy all
    * read it, so they show one total, the one Buy sends, and follow a line removed from the list. Requests keep the round
