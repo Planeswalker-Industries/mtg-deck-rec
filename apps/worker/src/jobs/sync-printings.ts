@@ -6,6 +6,7 @@ import { printingAliases, type PrintingAliasKind } from '../lib/printing-aliases
 import {
   isThemeCard,
   NON_DECK_LAYOUTS,
+  rarityCode,
   TOKEN_PRINTING_COLUMNS,
   toTokenPrintingRow,
   type ScryfallPrinting,
@@ -32,6 +33,8 @@ interface PrintingRow {
   usd_etched: string | null;
   released_at: string | null;
   artist: string | null;
+  /** public.printings.rarity (`rarityCode`). */
+  rarity: number | null;
   content_hash: Buffer;
 }
 
@@ -53,6 +56,7 @@ const PRINTING_COLUMNS = [
   'usd_etched',
   'released_at',
   'artist',
+  'rarity',
   'content_hash',
 ] as const satisfies readonly (keyof PrintingRow)[];
 
@@ -123,6 +127,7 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
           usd_etched numeric(10, 2),
           released_at date,
           artist text,
+          rarity smallint,
           content_hash bytea not null
         )
       `;
@@ -194,6 +199,7 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
           released_at: p.released_at ?? null,
           // A double-faced printing may carry its artist on the faces only; the front face's is the one its art shows.
           artist: p.artist ?? p.card_faces?.[0]?.artist ?? null,
+          rarity: rarityCode(p.rarity),
           content_hash: createHash('sha1')
             .update(
               JSON.stringify([
@@ -205,6 +211,7 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
                 p.tcgplayer_etched_id,
                 p.released_at,
                 p.artist ?? p.card_faces?.[0]?.artist ?? null,
+                rarityCode(p.rarity),
               ]),
             )
             .digest(),
@@ -258,12 +265,12 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
           with upserted as (
             insert into public.printings as p (
               id, card_id, set_code, collector_number, lang, finishes, is_digital,
-              tcgplayer_id, tcgplayer_etched_id, usd, usd_foil, usd_etched, prices_as_of, released_at, artist, content_hash, deleted_at
+              tcgplayer_id, tcgplayer_etched_id, usd, usd_foil, usd_etched, prices_as_of, released_at, artist, rarity, content_hash, deleted_at
             )
             select
               s.id, c.id, s.set_code, s.collector_number, s.lang, s.finishes, false,
               s.tcgplayer_id, s.tcgplayer_etched_id, s.usd, s.usd_foil, s.usd_etched, ${entry.updated_at}::timestamptz,
-              s.released_at, s.artist, s.content_hash, null
+              s.released_at, s.artist, s.rarity, s.content_hash, null
             from stg_printings s
             join public.cards c on c.oracle_id = s.oracle_id and c.deleted_at is null
             on conflict (id) do update set
@@ -280,6 +287,7 @@ export async function syncPrintings({ force = false }: { force?: boolean } = {})
               prices_as_of = excluded.prices_as_of,
               released_at = excluded.released_at,
               artist = excluded.artist,
+              rarity = excluded.rarity,
               content_hash = excluded.content_hash,
               deleted_at = null
             -- Rewrite only printings that changed. Updating all ~500k rows every run roughly doubled the table on

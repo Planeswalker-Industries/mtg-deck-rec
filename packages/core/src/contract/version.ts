@@ -278,5 +278,11 @@
  * v61 (2026-12-26): store links followed (owner approved). `ActionsApi.recordBuyPress` (POST /api/buy-presses) counts a
  * browser session following a store link from a part of the site (BuyPress), with no player, deck, commander or card.
  * Additive.
+ *
+ * v62 (2026-12-26): card search codes (owner approved 2026-12-26). `CatalogApi.searchPage` (GET and POST
+ * /api/cards/search/page) reads a search that may hold codes (`parseSearch` in @mtg/core/search) and returns
+ * CardSearchPage: a page of CardSearchHit, the total where known and notes. `CatalogApi.searchCardIds`
+ * (GET /api/cards/search/ids) returns every match of a code search as ids. New types CardPageSort,
+ * CardSearchPageInput. `searchCards` is unchanged and reads no codes. Additive.
  */
-export const CONTRACT_VERSION = 61;
+export const CONTRACT_VERSION = 62;
