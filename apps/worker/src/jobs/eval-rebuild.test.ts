@@ -3,6 +3,7 @@ import { BRACKET_BANDS, parseBracketRules, type BracketBand, type PowerCuts } fr
 import type { Bracket, ScoreBreakdown, ScoreComponent, StatTargets } from '@mtg/core/contract';
 import { targetsAtBracket } from '@mtg/core/journey';
 import {
+  affinityTracker,
   gatedLifts,
   LEARNED_ADD_FEATURES_V2,
   LEARNED_ADD_FEATURES_V5,
@@ -15,7 +16,10 @@ import {
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import type { CatalogCard } from '../lib/corpus';
+import { HEALTH_CHECKS, type HealthData } from './deck-health';
+import type { HealthScoreRow } from './health-score';
 import { siteBuilds } from './eval-bracket-builds';
+import { ANSWER_TAG_IDS } from './eval-build-checklist';
 import { chooseCommanders, jaccard } from './eval-collections';
 import {
   aggregate,
@@ -32,6 +36,7 @@ import {
   armBuilder,
   armScoring,
   GRADE_RECOVERY_GUARD,
+  gamesSalt,
   gradeArms,
   pickGradeArm,
   parseGradePicks,
@@ -42,7 +47,7 @@ import {
   type GradeArmEvidence,
   type GradePoolEvidence,
   CARRIED_PLAYED_MAX,
-  LIVE_SCORERS,
+  FALLBACK_SCORERS,
   PAIR_GATE_ARMS,
   PAIR_GATE_CANDIDATES,
   pairGateKeys,
@@ -63,6 +68,10 @@ import {
   LEVER_ARMS,
   LIVE_ARMS,
   LIVE_PAIR_GATE_MIN,
+  noPairsArms,
+  pairSwap,
+  pairWorthLines,
+  withoutPairSignal,
   minorityDecks,
   PAIR_PLAYED_MIN,
   SHAPE_TOLERANCE,
@@ -73,6 +82,7 @@ import {
   type ArmEvidence,
   type CommanderWorld,
 } from './eval-rebuild';
+import { buildReader, inFixedOrder, readMode, type HealthMode, type Reading } from './rebuild-health';
 
 const WUB = 0b00111;
 const RG = 0b11000;
@@ -234,9 +244,9 @@ describe('arm scoring', () => {
     });
   });
 
-  it('builds the pair-gate arms as hosted does per mode: live, then the band gate at each candidate with own pairs gated', () => {
+  it('builds the pair-gate arms with the fallback scorer per mode: the gate over every bracket, then the band gate at each candidate with own pairs gated', () => {
     expect(PAIR_GATE_ARMS.map((a) => a.id)).toEqual(['live', ...PAIR_GATE_CANDIDATES.map((min) => `band-${min}`)]);
-    for (const arm of PAIR_GATE_ARMS) expect(armScoring(scoring, arm.scorer, arm.gate).build.scorer).toEqual(LIVE_SCORERS);
+    for (const arm of PAIR_GATE_ARMS) expect(armScoring(scoring, arm.scorer, arm.gate).build.scorer).toEqual(FALLBACK_SCORERS);
     expect(armScoring(scoring, PAIR_GATE_ARMS[0]!.scorer, PAIR_GATE_ARMS[0]!.gate).build).toMatchObject({
       pairGatePlayedMin: PAIR_PLAYED_MIN,
       pairGateBands: 'all',
@@ -450,6 +460,33 @@ describe('the live arms build as the site builds (T132)', () => {
       expect(() => buildArm(arms[2]!, world, undefined, 3, MONTH)).toThrow(/grade inputs/);
       expect(() => buildArm({ ...arms[2]!, learned: row(2, 'v2') }, world, undefined, 3, MONTH)).not.toThrow();
     });
+
+    it('--no-pairs: live is the grade row under the live gate in both modes, and the other arm differs only in how scores read pairs', () => {
+      const affinity = { backoffBeta: 50, halfValue: 0.1 };
+      const buildWith = armBuilder({
+        settings: { scoring: { ...scoring, affinity } } as unknown as Settings,
+        data,
+        brackets,
+        site,
+      });
+      const [live, noPairs] = noPairsArms({ id: 'hu', label: 'HU', learned: hu });
+      for (const owned of [undefined, new Set([5])]) {
+        const a = only(() => buildWith(live!, graded, owned, 3, MONTH));
+        const b = only(() => buildWith(noPairs!, graded, owned, 3, MONTH));
+        expect(a.used.scoring.learned).toBe(hu);
+        expect(a.used.scoring.build).toMatchObject({
+          scorer: { collection: 'learned', allCards: 'learned' },
+          pairGatePlayedMin: LIVE_PAIR_GATE_MIN,
+          pairGateBands: 'askedOrHigher',
+          pairGateOwnPairs: true,
+        });
+        expect(a.used.scoring.affinity).toEqual(affinity);
+        expect(b.used.scoring).toEqual({ ...a.used.scoring, affinity: { ...affinity, halfValue: Infinity } });
+        // Build is still handed the pairs: its combos ask for the commander's own.
+        expect(b.options).toEqual(a.options);
+        expect(b.options).not.toHaveProperty('pairs');
+      }
+    });
   });
 });
 
@@ -465,7 +502,7 @@ describe("the grade arm's pick per mode (T131)", () => {
     words: 'from a binder',
     share: share(low, high),
     brokenRules: 0.1,
-    liveBrokenRules: 0.1,
+    fallbackBrokenRules: 0.1,
     ...over,
   });
   const arm = (id: string, pools: GradePoolEvidence[], recoveryVsV2 = 0): GradeArmEvidence => ({
@@ -481,7 +518,7 @@ describe("the grade arm's pick per mode (T131)", () => {
     expect(pickGradeArm([arm('h', [pool(0.52, 0.6)]), arm('hu', [pool(0.52, 0.6)])]).pick).toBe('h');
   });
 
-  it('keeps the live scorer when no interval lies clear above an even split, or a pool reads worse', () => {
+  it('keeps the fallback scorer when no interval lies clear above an even split, or a pool reads worse', () => {
     const none = pickGradeArm([
       arm('h', [pool(0.48, 0.56)]),
       arm('hu', [pool(0.55, 0.65), pool(0.4, 0.48, { words: 'from real collections' })]),
@@ -491,7 +528,7 @@ describe("the grade arm's pick per mode (T131)", () => {
     expect(none.reasons.join('. ')).toContain('HU: from real collections its builds read worse');
   });
 
-  it('drops an arm past a guard: recovery more than a point under v2, or more broken rules than the live scorer', () => {
+  it('drops an arm past a guard: recovery more than a point under v2, or more broken rules than the fallback scorer', () => {
     expect(GRADE_RECOVERY_GUARD).toBe(0.01);
     expect(pickGradeArm([arm('h', [pool(0.55, 0.65)], -0.011)]).pick).toBeNull();
     expect(pickGradeArm([arm('h', [pool(0.55, 0.65)], -0.009)]).pick).toBe('h');
@@ -676,6 +713,148 @@ describe('pairing-carried and well-played cards', () => {
       [2, WELL_PLAYED_MIN / 2],
     ]);
     expect(wellPlayedCount([1, 2, 3], (id) => rates.get(id) ?? 0)).toBe(1);
+  });
+});
+
+describe('what pairing is worth (--no-pairs)', () => {
+  it('reads a paired card as live reads a card with no pairs: 0', () => {
+    const scoring = { affinity: { backoffBeta: 50, halfValue: 0.1 } } as unknown as ScoringConfig;
+    const lifts = { own: pmiIndex([[1, 2, 3]]), global: pmiIndex([]) };
+    const weights = new Map([[1, { rate: 0.2, keyDecks: 100 }]]);
+    const affinityWith = (s: ScoringConfig, id: number) => {
+      const tracker = affinityTracker(lifts, weights, s.affinity);
+      tracker.add(1);
+      return tracker.of(id)?.value;
+    };
+    expect(affinityWith(scoring, 2)).toBeGreaterThan(0);
+    expect(affinityWith(scoring, 3)).toBe(0);
+    expect(affinityWith(withoutPairSignal(scoring), 2)).toBe(0);
+  });
+
+  it('ties two builds of the same cards, whatever order they were picked in', () => {
+    // One-, two- and five-mana spells and two basics: the order of the library decides which are drawn.
+    const spells = Array.from({ length: 60 }, (_, i) => i + 1);
+    const land = (id: number, name: string) =>
+      [id, { summary: { id, typeLine: `Basic Land — ${name}` }, legal: true, isBasicLand: true }] as const;
+    const basics = [land(901, 'Forest'), land(902, 'Island')];
+    const healthData = {
+      cards: new Map<number, unknown>([
+        ...spells.map(
+          (id) => [id, { summary: { id, typeLine: 'Sorcery', manaCost: ['{G}', '{1}{U}', '{4}{G}'][id % 3] }, legal: true }] as const,
+        ),
+        ...basics,
+      ]),
+      mana: new Map([
+        [901, { producedMana: 'G' }],
+        [902, { producedMana: 'U' }],
+      ]),
+      basics: new Map([
+        ['G', basics[0]![1]],
+        ['U', basics[1]![1]],
+      ]),
+      nonland: new Set(spells),
+      text: new Map([
+        [901, '({t}: add {g}.)'],
+        [902, '({t}: add {u}.)'],
+      ]),
+      tapped: new Set(),
+      tagIds: Object.values(ANSWER_TAG_IDS),
+      cardTags: new Map(),
+      keywords: new Map(),
+    } as unknown as HealthData;
+    const scoreRow = { checks: ['manaSpentBy6'], weights: [1], mean: [0], scale: [1] } as unknown as HealthScoreRow;
+    const read = buildReader(healthData, scoreRow, 7);
+    const built = {
+      commanderIds: [],
+      cardIds: spells,
+      basics: new Map([
+        ['G', 20],
+        ['U', 19],
+      ] as const),
+    };
+    const reordered = {
+      commanderIds: [],
+      cardIds: [...spells].reverse(),
+      basics: new Map([
+        ['U', 19],
+        ['G', 20],
+      ] as const),
+    };
+    const live = gamesSalt('allCards', 'live', true);
+    const noPairs = gamesSalt('allCards', 'no-pairs', true);
+    // Picked in another order the same cards play other games; in one order, the same ones.
+    expect(read(reordered, noPairs, 'd').score).not.toBe(read(built, live, 'd').score);
+    const a = read(inFixedOrder(built), live, 'd');
+    const b = read(inFixedOrder(reordered), noPairs, 'd');
+    expect(b).toEqual(a);
+    const arms = [
+      { id: 'live', name: 'the live arm' },
+      { id: 'no-pairs', name: 'the no-pairs arm' },
+    ] as const;
+    const health = (reading: Reading) => ({ reading, brokenRules: 0, reach: 0 });
+    const rows = [{ group: 'g', arms: { live: health(a), 'no-pairs': health(b) }, own: null, shared: 1, again: null }];
+    const mode: HealthMode = { title: '', words: '', over: 'commanders', fromCollection: false, rows, recovery: null };
+    for (const measure of readMode(mode, arms, { bootstrapResamples: 10, seed: 7 }).measures) expect(measure.arms.mean).toBe(0.5);
+  });
+
+  it("keeps every other mode's games as they were seeded: by pool and arm", () => {
+    expect(gamesSalt('collection', 'blend', false)).toBe('collection:blend');
+    expect(gamesSalt('real', 'hu', false)).toBe('real:hu');
+  });
+
+  const played = new Map([
+    [1, 0.009],
+    [2, 0.01],
+    [3, 0.05],
+    [4, 0.051],
+    [5, 0.4],
+    [6, 0],
+  ]);
+  const facts = {
+    played: (id: number) => played.get(id) ?? 0,
+    manaValue: (id: number) => id,
+    hasRole: (id: number) => id % 2 === 0,
+    instantAnswers: (ids: readonly number[]) => ids.filter((id) => id === 4).length,
+  };
+
+  it('counts the cards on each side at any play rate, in three bands', () => {
+    const swap = pairSwap(new Set([1, 2, 3, 4, 9]), new Set([5, 6, 9]), facts);
+    expect(swap.live).toMatchObject({ cards: 4, rare: 1, some: 2, ordinary: 1, manaValue: 10, withRole: 2, instantAnswers: 1 });
+    expect(swap.live.played).toBeCloseTo(0.12);
+    expect(swap.noPairs).toMatchObject({ cards: 2, rare: 1, some: 0, ordinary: 1, manaValue: 11, withRole: 1, instantAnswers: 0 });
+    expect(pairSwap(new Set([1]), new Set([1]), facts).live.cards).toBe(0);
+  });
+
+  it('opens with the share per pool, then the cards, then what it cannot tell', () => {
+    const e = { bootstrapResamples: 100, seed: 7 };
+    const arms = [
+      { id: 'live', name: 'the live arm' },
+      { id: 'no-pairs', name: 'the no-pairs arm' },
+    ] as const;
+    // Live reads better for every commander on the score, and the same on every check.
+    const reading = (score: number) => ({ ...Object.fromEntries(HEALTH_CHECKS.map((c) => [c.key, 1])), score }) as Reading;
+    const health = (score: number) => ({ reading: reading(score), brokenRules: 0, reach: 0 });
+    const groups = ['a', 'b', 'c'];
+    const mode: HealthMode = {
+      title: 'Build from all cards',
+      words: 'from all cards',
+      over: 'commanders',
+      fromCollection: false,
+      rows: groups.map((group) => ({ group, arms: { live: health(1), 'no-pairs': health(0) }, own: null, shared: 0.9, again: null })),
+      recovery: null,
+    };
+    const swaps = groups.map((group) => ({ group, swap: pairSwap(new Set([1, 2]), new Set([5, 6]), facts) }));
+    const pools = [{ result: readMode(mode, arms, e), swaps }];
+    const lines = pairWorthLines(pools, null, e);
+    const text = lines.join('\n');
+    expect(lines[0]).toBe('## Do decks work better with pairs?');
+    expect(text).toContain(
+      '**From all cards: decks work better with pairs.** With pairs the deck works better in 100% (100%–100%) of 3 builds',
+    );
+    expect(text).toContain('On shared theme alone: 50%');
+    expect(text).toContain('| From all cards, in with pairs | 2.0 (2.0–2.0) | 0.9% | 1.0 | 1.0 | 0.0 | 1.50 | 1.0 | 0.0 |');
+    expect(text).toContain('| From all cards, in without pairs | 2.0 (2.0–2.0) | 20.0% | 1.0 | 0.0 | 1.0 | 5.50 | 1.0 | 0.0 |');
+    expect(text.indexOf('## The cards pairing decides')).toBeLessThan(text.indexOf("## What this can't tell"));
   });
 });
 
