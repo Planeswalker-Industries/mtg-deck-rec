@@ -209,6 +209,32 @@ describe('what is ignored', () => {
     expect(query('o: t:elf', { typing: true }).ignored).toHaveLength(1);
   });
 
+  it('says nothing about half a value still being typed', () => {
+    for (const half of [
+      'is:comm',
+      'not:fetch',
+      'r:myt',
+      'id:azor',
+      'c:multi',
+      's:l',
+      'mv:ev',
+      'usd<$',
+      'pow>tou',
+      'f:comm',
+      'm:{w/',
+      'art:',
+    ]) {
+      expect(query(`t:elf ${half}`, { typing: true }).ignored, half).toEqual([]);
+    }
+  });
+
+  it('complains about a value that can’t become one, or one a space has finished', () => {
+    for (const wrong of ['is:foo', 'r:gold', 'mv<=two', 'art:cat', 'is:comm ', 'is:comm t:elf']) {
+      expect(query(`t:elf ${wrong}`, { typing: true }).ignored, wrong).toHaveLength(1);
+    }
+    expect(query('t:elf is:comm').ignored).toHaveLength(1);
+  });
+
   it('reads an unclosed quote to the end', () => {
     expect(tree('o:"draw a')).toEqual({ f: 'oracle', v: 'draw a' });
   });

@@ -66,6 +66,23 @@ test("Enter on a commander's name goes to Build", async ({ page }) => {
   await page.waitForURL(/\/build\?commander=chulane-teller-of-tales/, { timeout: 30_000 });
 });
 
+test("a second commander's name typed from Build starts Build for that one", async ({ page }) => {
+  // The picker is filled from the catalog, which CI's database doesn't hold.
+  test.skip(!process.env.E2E_LOCAL_DATA, "set E2E_LOCAL_DATA=1 to run against the real catalog");
+  await searchAndEnter(page, "krenko");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("button", { name: "Change" })).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Search cards" }).click();
+  const field = page.getByRole("dialog", { name: "Search cards" }).getByRole("combobox");
+  await field.fill("atraxa");
+  await field.press("Enter");
+  await page.waitForURL(/\/build\?commander=atraxa/, { timeout: 30_000 });
+  // The picked plate's title is a paragraph; the same names on the tiles further down are not.
+  const title = (name: string) => main.locator("p").filter({ hasText: name });
+  await expect(title("Atraxa, Praetors' Voice")).toBeVisible({ timeout: 30_000 });
+  await expect(title("Krenko, Mob Boss")).toHaveCount(0);
+});
+
 test("Enter on part of a name opens the results", async ({ page }) => {
   await searchAndEnter(page, "path to");
   // One card holds it, so its page; "bea" holds two, so the results.

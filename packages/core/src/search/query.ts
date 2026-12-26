@@ -134,7 +134,7 @@ export type ParsedSearch =
     };
 
 export interface ParseSearchOptions {
-  /** The player is still typing: a last code with no value yet (`t:`) is left out without a complaint. */
+  /** The player is still typing: a last code with no value yet (`t:`) or half of one (`is:comm`) is no complaint. */
   typing?: boolean;
   /** The search covers every card (a collection), so the sentence doesn't say Commander-legal. */
   allCards?: boolean;
@@ -582,6 +582,47 @@ function readValue(key: Key, typed: string, op: string, value: string, exact: bo
   }
 }
 
+// --- A code still being typed -------------------------------------------------------------------------------------
+
+/** A number or a cost with its end not typed yet: `$`, `1.`, `{w/`. */
+const UNFINISHED_NUMBER = /^\$?-?\d{0,4}\.?$/;
+const UNFINISHED_SYMBOL = /\{[^{}]*$/;
+
+/** Whether a value `readValue` refused is the start of one it takes, so there is nothing to complain about yet. */
+function couldBecome(key: Key, value: string): boolean {
+  const word = value.toLowerCase();
+  const starts = (words: Iterable<string>) => [...words].some((known) => known.startsWith(word));
+  switch (key) {
+    case 'is':
+    case 'not':
+      return starts([...IS_WORDS, ...Object.keys(LAND_NICKNAMES)]);
+    case 'rarity':
+      return starts(RARITIES);
+    case 'color':
+    case 'identity':
+    case 'produces':
+      return starts([...NICKNAMES.keys(), 'colorless', 'multicolor']);
+    case 'format':
+    case 'banned':
+      return starts(COMMANDER_FORMATS);
+    case 'set':
+      return value.length < 2;
+    case 'mana':
+      return UNFINISHED_SYMBOL.test(value);
+    case 'mv':
+      return UNFINISHED_NUMBER.test(value) || starts(['even', 'odd']);
+    case 'power':
+    case 'toughness':
+    case 'loyalty':
+      return UNFINISHED_NUMBER.test(value) || starts(STAT_WORDS.keys());
+    case 'usd':
+    case 'pt':
+      return UNFINISHED_NUMBER.test(value);
+    default:
+      return false;
+  }
+}
+
 // --- The tree -----------------------------------------------------------------------------------------------------
 
 function join(op: 'and' | 'or', nodes: (SearchNode | null)[]): SearchNode | null {
@@ -613,20 +654,23 @@ function buildTree(tokens: Token[], typing: boolean, ignored: IgnoredTerm[]): Se
     };
 
     if (token.key === null) return nameTerm(token.value);
+    // The last word of a search still being typed: it may not be finished.
+    const unfinished = typing && position === tokens.length;
     const key = KEYS.get(token.key);
     if (!key) {
       const unsupported = UNSUPPORTED.get(token.key);
-      if (unsupported) return skip(unsupported);
+      if (unsupported) return unfinished && token.value === '' ? null : skip(unsupported);
       // "Summon:" or "Protection:" in a name, beside a real code.
       if (token.value === '' && !token.quoted) return nameTerm(token.raw);
       return skip(`Spell Chasm has no “${token.key}” code.`);
     }
     if (token.pattern) return skip('Patterns between slashes aren’t supported.');
     const value = token.value.trim();
-    if (value === '') return typing && position === tokens.length ? null : skip(`Add a value after “${token.raw}”.`);
+    if (value === '') return unfinished ? null : skip(`Add a value after “${token.raw}”.`);
     const read = readValue(key, token.key, token.op, value, token.exact);
     if (read === null) return null;
-    return 'reason' in read ? skip(read.reason) : count(read.node);
+    if (!('reason' in read)) return count(read.node);
+    return unfinished && couldBecome(key, value) ? null : skip(read.reason);
   }
 
   /** Past a bracket too deep to read, to the one that closes it. */
@@ -882,6 +926,7 @@ export function parseSearch(input: string, { typing = false, allCards = false }:
       reason: `A search can be ${MAX_CODE_SEARCH_CHARS} characters at most.`,
     });
   }
-  const tree = buildTree(read, typing, ignored);
+  // A space after the last word says it is finished.
+  const tree = buildTree(read, typing && !/\s$/.test(input), ignored);
   return { kind: 'query', tree, ignored, sentence: tree ? describeSearch(tree, { allCards }) : '' };
 }

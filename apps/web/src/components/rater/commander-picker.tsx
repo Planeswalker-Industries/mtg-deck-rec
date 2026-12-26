@@ -177,7 +177,7 @@ export function CommanderPicker({
   const highlighted = active ?? enterRow();
 
   async function enter() {
-    // A name takes the highlighted row even while the next letter is being searched, as it always has.
+    // A row the player moved to is taken as it stands, even with a search on its way.
     const moved = active === null ? undefined : hits[active];
     if (moved) return onPick(moved.card, moved);
     if (submit) {
@@ -188,13 +188,22 @@ export function CommanderPicker({
       if (answered) submit(q, answered);
       return;
     }
-    const first = isCode ? undefined : hits[0];
-    if (first) return onPick(first.card, first);
     // Never guess between a code's matches: Enter only hurries the search.
-    if (timer.current !== undefined) {
+    if (isCode) {
+      if (timer.current === undefined) return;
       window.clearTimeout(timer.current);
       void send(q);
+      return;
     }
+    if (q.length < 2 && !partnerFor) return;
+    // The rows on screen may still be an earlier text's: a quick Enter waits for this one's.
+    let answered = hits;
+    if (found.q !== q) {
+      window.clearTimeout(timer.current);
+      answered = (await send(q)) ?? [];
+    }
+    const first = answered[0];
+    if (first) onPick(first.card, first);
   }
 
   const listId = `${id}-results`;

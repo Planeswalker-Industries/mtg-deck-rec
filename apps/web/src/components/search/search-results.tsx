@@ -9,6 +9,7 @@ import type { CardPageSort, CardSearchHit, CardSearchPageInput } from "@mtg/core
 import { MAX_SEARCH_OFFSET, SEARCH_PAGE_SIZE } from "@mtg/core/schemas";
 import { MAX_CODE_SEARCH_CHARS, parseSearch } from "@mtg/core/search";
 import { cn } from "cn";
+import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { DeckViewToggle, useDeckView } from "@/components/decks/deck-view";
@@ -83,9 +84,11 @@ type Loaded =
 export function SearchResults() {
   const params = useSearchParams();
   const router = useRouter();
-  const q = (params.get("q") ?? "").trim().slice(0, MAX_CODE_SEARCH_CHARS);
+  const written = (params.get("q") ?? "").trim();
+  // An address can hold more than a search takes: whole words are sent, and the parser says what was left out.
+  const q = wholeWords(written, MAX_CODE_SEARCH_CHARS);
   const forCommander = params.get(SEARCH_FOR_PARAM) === SEARCH_FOR_COMMANDER;
-  const parsed = parseSearch(q);
+  const parsed = parseSearch(written);
   const isCode = parsed.kind === "query";
   const sorts = !isCode ? NAME_SORTS : forCommander ? COMMANDER_CODE_SORTS : CODE_SORTS;
   const sort = sorts.find((option) => option.value === params.get("sort"))?.value ?? "";
@@ -100,6 +103,8 @@ export function SearchResults() {
   const key = JSON.stringify([q, sort, forCommander, attempt]);
   /** The search on screen, so a later page of an earlier one is dropped. */
   const onScreen = useRef(key);
+  /** The search whose results are held. */
+  const answered = useRef<string | null>(null);
 
   const request = (offset: number): CardSearchPageInput => ({
     q,
@@ -111,7 +116,8 @@ export function SearchResults() {
 
   useEffect(() => {
     onScreen.current = key;
-    if (!searchable) return;
+    // Coming Back runs this again over the results still held: asking again would drop the pages loaded with More.
+    if (!searchable || answered.current === key) return;
     const controller = new AbortController();
     void getApis()
       .catalog.searchPage(request(0), { signal: controller.signal })
@@ -119,6 +125,7 @@ export function SearchResults() {
         if (controller.signal.aborted) return;
         setMore("idle");
         if (!result.ok) return setLoaded({ key, error: result.error.message });
+        answered.current = key;
         const { cards, total, notes } = result.data;
         setLoaded({ key, hits: cards, total, notes, asked: SEARCH_PAGE_SIZE, full: cards.length === SEARCH_PAGE_SIZE });
       });
@@ -208,7 +215,7 @@ export function SearchResults() {
                 <DeckViewToggle view={view} onChange={setView} />
                 <SortChoice options={sorts} sort={sort} onChange={(next) => router.replace(searchHref(q, { sort: next, forCommander }))} />
               </div>
-              <Cards hits={current.hits} view={view} forCommander={forCommander} />
+              <Cards hits={current.hits} view={view} forCommander={forCommander} priced={sort === "price_asc" || sort === "price_desc"} />
               {hasMore &&
                 (current.asked <= MAX_SEARCH_OFFSET ? (
                   <div className="flex flex-col items-center gap-2">
@@ -228,6 +235,14 @@ export function SearchResults() {
       <SearchCodesDialog open={codesOpen} onOpenChange={setCodesOpen} onPick={search} />
     </div>
   );
+}
+
+/** `text` cut to `max` characters at a word's end. */
+function wholeWords(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1);
+  const space = cut.lastIndexOf(" ");
+  return cut.slice(0, space > 0 ? space : max).trim();
 }
 
 function SearchForm({
@@ -330,7 +345,19 @@ function BuildLink({ hit, className }: { hit: CardSearchHit; className?: string 
   );
 }
 
-function Cards({ hits, view, forCommander }: { hits: readonly CardSearchHit[]; view: "images" | "plates"; forCommander: boolean }) {
+function Cards({
+  hits,
+  view,
+  forCommander,
+  priced,
+}: {
+  hits: readonly CardSearchHit[];
+  view: "images" | "plates";
+  forCommander: boolean;
+  /** Sorted by price, so each card shows its own. */
+  priced: boolean;
+}) {
+  const price = ({ card }: CardSearchHit, className: string) => <PriceTag price={card.price} cardId={card.id} className={className} />;
   if (view === "plates") {
     return (
       <ul aria-label="Cards found" className={PLATE_COLUMNS}>
@@ -340,7 +367,16 @@ function Cards({ hits, view, forCommander }: { hits: readonly CardSearchHit[]; v
             card={hit.card}
             quantity={1}
             href={pageOf(hit, forCommander)}
-            {...(forCommander ? { trailing: <BuildLink hit={hit} /> } : {})}
+            {...(priced || forCommander
+              ? {
+                  trailing: (
+                    <>
+                      {priced && price(hit, "mx-1 text-xs whitespace-nowrap text-muted-foreground")}
+                      {forCommander && <BuildLink hit={hit} />}
+                    </>
+                  ),
+                }
+              : {})}
           />
         ))}
       </ul>
@@ -349,7 +385,16 @@ function Cards({ hits, view, forCommander }: { hits: readonly CardSearchHit[]; v
   const items = hits.map((hit): PocketItem => ({
     card: hit.card,
     href: pageOf(hit, forCommander),
-    ...(forCommander ? { footer: <BuildLink hit={hit} className="mt-1 w-full" /> } : {}),
+    ...(priced || forCommander
+      ? {
+          footer: (
+            <>
+              {priced && price(hit, "block w-fit")}
+              {forCommander && <BuildLink hit={hit} className="mt-1 w-full" />}
+            </>
+          ),
+        }
+      : {}),
   }));
   return <PocketGrid deferFaces zoomable={!forCommander} label="Cards found" items={items} />;
 }

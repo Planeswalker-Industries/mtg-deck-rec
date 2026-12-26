@@ -107,6 +107,7 @@ import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import {
   BUILD_COLLECTION_ON,
+  BUILD_COMMANDER_PARAM,
   BUILD_COLLECTION_PARAM,
   BUILD_DECK_HREF,
   DECK_SAVED_PARAM,
@@ -213,12 +214,17 @@ type DeckToolProps = {
  */
 export function DeckTool({ prefill, popular, topdeck, about }: DeckToolProps) {
   const { bfcacheId } = useRouter();
-  const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
+  const searchParams = useSearchParams();
+  const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
+  // A link naming another commander is fresh too: between two /build addresses the id above stays the same.
+  const commander = searchParams.get(BUILD_COMMANDER_PARAM);
   const [session, setSession] = useState(bfcacheId);
-  const [seenNavigation, setSeenNavigation] = useState(bfcacheId);
-  if (seenNavigation !== bfcacheId) {
-    setSeenNavigation(bfcacheId);
-    if (!resumeRound) setSession(bfcacheId);
+  const [seen, setSeen] = useState({ bfcacheId, commander });
+  if (seen.bfcacheId !== bfcacheId || seen.commander !== commander) {
+    setSeen({ bfcacheId, commander });
+    // The address losing its commander (a finished build) is not a new link.
+    const linked = seen.bfcacheId !== bfcacheId || commander !== null;
+    if (linked && !resumeRound) setSession(`${bfcacheId} ${commander ?? ""}`);
   }
   return <DeckToolSession key={session} prefill={prefill} popular={popular} topdeck={topdeck} about={about} />;
 }
@@ -235,7 +241,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   // not the page, so leaving the picker's address after a build (`openBuilt`) leaves the picker too.
   const searchParams = useSearchParams();
   const openCode = searchParams.get("deck");
-  const commanderSlug = searchParams.get("commander");
+  const commanderSlug = searchParams.get(BUILD_COMMANDER_PARAM);
   const buildStart = usePathname() === BUILD_DECK_HREF;
   // ?collection=on is a Discover result's Build link: the build is from the collection, whatever the switch was left at.
   const collectionAsked = buildStart && searchParams.get(BUILD_COLLECTION_PARAM) === BUILD_COLLECTION_ON;

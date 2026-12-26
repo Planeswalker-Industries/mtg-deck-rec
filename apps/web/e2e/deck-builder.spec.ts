@@ -1,5 +1,5 @@
 import { openCardSearch, openDeckbuilder } from "./deckbuilder";
-import { deckWith, expect, test, type Page } from "./fixtures";
+import { deckWith, expect, test } from "./fixtures";
 import { mailpit } from "./mailpit";
 
 /*

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, CardSummary } from '../contract';
-import { enterTarget, isCardName, isCommanderName } from './enter';
+import { enterTarget, isCardName, isCommanderName, nameFirst } from './enter';
 
 let nextId = 0;
 const card = (name: string): CardSummary => ({ id: ++nextId as CardId, name }) as CardSummary;
@@ -68,5 +68,25 @@ describe('name matching', () => {
     expect(isCardName('seance', 'Séance')).toBe(true);
     expect(isCommanderName('esika', 'Esika, God of the Tree // The Prismatic Bridge')).toBe(true);
     expect(isCommanderName('god of the tree', 'Esika, God of the Tree // The Prismatic Bridge')).toBe(false);
+  });
+});
+
+describe('nameFirst', () => {
+  const absolute = card('Absolute Grace');
+  const solemn = card('Solemn Simulacrum');
+  const names = (text: string, found: CardSummary[], rest: CardSummary[]) => nameFirst(text, found, rest).map((c) => c.name);
+
+  it('puts the card of that name ahead of the list, then names that start with it, each card once', () => {
+    expect(names('sol', [solTalisman, solemn, solRing], [absolute, solRing])).toEqual([
+      'Sol Ring',
+      'Sol Talisman',
+      'Solemn Simulacrum',
+      'Absolute Grace',
+    ]);
+    expect(names('Sol Talisman ', [solRing, solTalisman], [absolute])).toEqual(['Sol Talisman', 'Absolute Grace']);
+  });
+
+  it('leaves the list as it is when nothing is named by the text', () => {
+    expect(names('ring', [solRing], [absolute, solRing])).toEqual(['Absolute Grace', 'Sol Ring']);
   });
 });

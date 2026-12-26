@@ -30,6 +30,20 @@ export function isCommanderName(text: string, name: string): boolean {
 }
 
 /**
+ * A list in its own order with the cards a typed name points at moved ahead of it: the card of that exact name, then
+ * the cards among `found` whose names start with it, by name. `found` is a search ranked by match, which holds them.
+ */
+export function nameFirst(text: string, found: readonly CardSummary[], rest: readonly CardSummary[]): CardSummary[] {
+  const start = normalizeName(text.trim());
+  const exact = (card: CardSummary) => Number(isCardName(text, card.name));
+  const leading = new Map(
+    found.filter((card) => exact(card) === 1 || normalizeName(card.name).startsWith(start)).map((card) => [card.id, card]),
+  );
+  const first = [...leading.values()].sort((a, b) => exact(b) - exact(a) || a.name.localeCompare(b.name));
+  return [...first, ...rest.filter((card) => !leading.has(card.id))];
+}
+
+/**
  * Where Enter goes, with no suggestion picked by hand. `buildable` is the first suggestion's id when a commander search
  * for the same text finds it: legal, able to lead a deck, and not a Background.
  */

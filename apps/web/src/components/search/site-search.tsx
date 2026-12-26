@@ -137,6 +137,8 @@ function SearchField({ autoFocus = false, onPicked }: { autoFocus?: boolean; onP
       window.clearTimeout(timer.current);
       window.clearTimeout(closing.current);
       inFlight.current?.abort();
+      // Closing the box calls off an Enter still waiting on its answer.
+      typed.current = "";
     },
     [],
   );
@@ -199,6 +201,8 @@ function SearchField({ autoFocus = false, onPicked }: { autoFocus?: boolean; onP
     if (first && fresh?.buildId === first.id) rows.push({ kind: "build", card: first });
     rows.push(...answer.cards.map((card): Row => ({ kind: "card", card })));
     if (answer.cards.length > 0) rows.push({ kind: "all" });
+    // Nothing found: the codes are the other way to look.
+    else if (fresh && !fresh.error && !(parsed?.kind === "query" && !parsed.tree)) rows.push({ kind: "codes" });
   }
 
   /** The row Enter would take before the player moves: marked, so the highlight is always what Enter does. */
@@ -309,7 +313,7 @@ function SearchField({ autoFocus = false, onPicked }: { autoFocus?: boolean; onP
       </button>
 
       {shown && (
-        <div className="paper absolute top-full right-0 left-0 z-50 mt-1 max-h-[70vh] overflow-y-auto rounded-lg border border-seam bg-sleeve shadow-lg sm:max-h-96">
+        <div className="paper absolute top-full right-0 left-0 z-50 mt-1 max-h-[70vh] overflow-y-auto rounded-lg border border-seam bg-sleeve shadow-lg">
           {ignored.length > 0 && (
             <ul aria-label="Not searched" className="flex flex-col gap-1 border-b border-seam px-3 py-2 text-sm">
               {ignored.map((term, i) => (

@@ -53,6 +53,8 @@ export function useCodeSearch(text: string): CodeSearch {
     };
   }, [wanted]);
 
+  // Words or an empty box in between: the last code's ids aren't what the next one is narrowing.
+  if (answer && parsed.kind === "name") setAnswer(null);
   if (parsed.kind === "name") return NOT_A_CODE;
   const { ignored } = parsed;
   // Nothing usable finds nothing, never everything; a code still being typed narrows nothing yet.
