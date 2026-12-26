@@ -73,7 +73,7 @@ export function CollectionSummary({
   fromDiscovery: boolean;
   /** The deck the player came from, which an import goes back to. */
   deckHref: Route | null;
-  /** Discover is already under this: "Discover builds" shows it instead of going there. */
+  /** Discover is already under this: "Discover Decks" shows it instead of going there. */
   onDiscover?: (() => void) | undefined;
   /** More about the last import, under the ways on. */
   children?: ReactNode;
@@ -90,7 +90,7 @@ export function CollectionSummary({
   }, [success]);
   const discoverBuilds = (
     <>
-      Discover builds
+      Discover Decks
       <ChevronRight aria-hidden className="size-4 shrink-0" />
     </>
   );

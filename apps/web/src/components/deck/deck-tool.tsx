@@ -104,12 +104,22 @@ import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
-import { BUILD_COLLECTION_ON, BUILD_COLLECTION_PARAM, BUILD_DECK_HREF, SEAL_BUTTON, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import {
+  BUILD_COLLECTION_ON,
+  BUILD_COLLECTION_PARAM,
+  BUILD_DECK_HREF,
+  SEAL_BUTTON,
+  START_PARAM,
+  START_SAVE,
+  TEXT_LINK,
+  UPGRADE_DECK_HREF,
+} from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
 import { getApis } from "@/lib/api/client";
 import { countCommanderPick } from "@/lib/steps";
-import { DECK_TOOL_RETURN_HREF, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
+import { DECK_TOOL_RETURN_HREF, RESUME_DECK, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
+import { useBuiltDeck, useSaveOnArrival } from "./build/use-built-deck";
 import { ErrorText } from "@/components/ui/error-text";
 
 /** Basic lands' type lines start so ("Basic Land", "Basic Snow Land"): a fitted list keeps them, as every player owns them. */
@@ -239,6 +249,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const resumeSave = searchParams.get(RESUME_PARAM) === RESUME_SAVE;
   // ?resume=round is the tool's own way back (a collection import): the last deck is offered even when it is saved.
   const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
+  // ?resume=deck is Home's Continue: the remembered deck is read and its round opens, with no question first.
+  const continuing = searchParams.get(RESUME_PARAM) === RESUME_DECK;
   const { source, refresh: refreshCollection, refreshing: collectionRefreshing } = useCollectionSource();
   const collectionLoaded = source.kind !== "loading";
   /**
@@ -307,6 +319,18 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       if (owned.some((o) => !o)) setPickFrom("any");
     });
   }, [picked, tool.ownedOnly]);
+  /** Builds the picked commander with the form's settings; false when there's nothing picked or the budget forbids it. */
+  function buildPicked(budget: DeckBudget | undefined): boolean {
+    if (!picked || capBlocksSpend(budget)) return false;
+    void deckBuild.build({
+      commanders: picked,
+      bracket: tool.startBracket,
+      competitive: tool.competitive,
+      ...(budget ? { budget } : {}),
+    });
+    void getApis().actions.recordJourneyStart({ kind: "build" });
+    return true;
+  }
   /** "Use my collection", one setting for both start screens and the round after them; off without a collection. */
   const collectionOn = tool.collectionMode !== null && tool.collectionMode !== "off";
   /**
@@ -360,6 +384,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** What became of the last Buy's save, for the commanders it saved: another deck's Buy shows nothing. */
   const [buySave, setBuySave] = useState<{ commanders: string; state: BuySaveState } | null>(null);
   const buySaveFor = (commanders: string): BuySaveState => (buySave?.commanders === commanders ? buySave.state : { status: "idle" });
+  /** The build the round was opened from: Next Steps on it again goes back to that round. */
+  const openedBuild = useRef<BuildState | null>(null);
   /** Buy was pressed with a deck open: its write shows as the open deck's auto-save status. */
   const [boughtOpen, setBoughtOpen] = useState(false);
   const [copyRound, setCopyRound] = useState(tool.round);
@@ -790,14 +816,41 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     const budget = tool.changeCollectionMode(on ? ownedModeFor(tool.budget) : "off", { keepSavedDeck: true });
     if (budgetPrefMode) writeBudgetPref(budgetPrefMode, budget);
   }
+  /** The built deck across reloads, Back and the links that ask for it (Home, Discover's Build Now). */
+  const builtDeck = useBuiltDeck({
+    deckBuild,
+    collectionLoaded,
+    ownership: tool.ownedOnly,
+    buildReady: budgetPrefMode !== null,
+    hasPick: picked !== null,
+    onRestored: (request) => {
+      // As the form was when it was built, for Next Steps and for going back to change it.
+      setPicked(request.commanders);
+      tool.setStartBracket(request.bracket);
+      tool.changeCompetitive(request.competitive ?? false, { keepSavedDeck: true });
+      tool.changeBudget(request.budget, { keepSavedDeck: true });
+    },
+    onBuild: () => buildPicked(budgetPrefMode ? readBudgetPref(budgetPrefMode) : tool.budget),
+  });
+  /** Home's "Save deck": saving starts once the deck it continued has its round. */
+  const saveAfterRound = useRef(false);
   // On the opening screens a player with no collection is offered an import first; the resume question waits for the
   // collection to load and the offer to be answered, so the two never stack and the offer never pops up mid-analysis.
   // The start pages' tours wait until it is known whether the collection offer opens: a welcome shown first would be
   // covered by it a moment later.
-  const startTourReady = collectionLoaded && !collectionRefreshing;
-  const offersCollection = source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
+  const startTourReady = collectionLoaded && !collectionRefreshing && !continuing;
+  /** A built deck, or a deck being brought back, is on screen in place of the opening forms: nothing is asked over it. */
+  const broughtBack = builtDeck.shown || builtDeck.preparing || continuing;
+  const offersCollection =
+    !broughtBack && source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
   const asksResume =
-    tool.restoredDeck !== null && tool.showsRestoredDeck && !resumeAnswered && !analysis && !collectionRefreshing && !offersCollection;
+    !broughtBack &&
+    tool.restoredDeck !== null &&
+    tool.showsRestoredDeck &&
+    !resumeAnswered &&
+    !analysis &&
+    !collectionRefreshing &&
+    !offersCollection;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
   const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
@@ -950,6 +1003,11 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     setMode("upgrade");
     toTop();
     checkLookup(analyzed);
+    if (saveAfterRound.current) {
+      saveAfterRound.current = false;
+      setMode("edit");
+      setSaveAsked(true);
+    }
   }
 
   /** The above-bracket warning's Cancel: back to the form, at the Bracket select. */
@@ -985,6 +1043,11 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    */
   async function openBuilt(text: string, next: ToolMode, statChoices: StatChoices): Promise<boolean> {
     if (deckBuild.state.status !== "ready") return false;
+    // Back to the built deck and on again with nothing changed: the round is still here, so it is shown as it was.
+    if (openedBuild.current === deckBuild.state && analysis && tool.originText === text) {
+      showRound(next);
+      return true;
+    }
     editorHandle.current?.discard();
     if (tool.openDeck) tool.closeSavedDeck();
     const { request, result, upgrade } = deckBuild.state;
@@ -997,26 +1060,60 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     });
     const outcome = await tool.submit(
       { text, bracketOverride: bracket, competitive: request.competitive ?? false, importedFrom: null, statChoices },
-      { recs: next === "upgrade", placement: builtPlacement(result) },
+      // A round already kept for this very deck (before a reload, say) picks up where it was.
+      { recs: next === "upgrade", placement: builtPlacement(result), resume: true },
     );
     if (!outcome.parsed) return false;
-    deckBuild.reset();
-    setPicked(null);
-    // Off the picker's address: a refresh now offers this deck back, instead of the commander picker. Both addresses
-    // are the one deck page (next.config.ts rewrites), so the tool stays mounted.
-    if (buildStart) router.replace(UPGRADE_DECK_HREF, { scroll: false });
-    setEditing(false);
-    setMode(next);
+    openedBuild.current = deckBuild.state;
+    // Buy on the built page saved it already: the deck the tool just remembered is that one, not an unsaved one.
+    const bought = buyDeck.current;
+    if (bought && bought.commanders === builtCommandersOf(deckBuild.state)) updateSavedDeck({ accountCode: bought.code });
+    showRound(next);
     if (next === "upgrade" && outcome.analysis) setOpeningRound(true);
-    toTop();
     checkLookup(outcome.analysis);
     return true;
+  }
+
+  /**
+   * From the built deck into its round, on a history entry of its own, so Back shows the built deck again. Both
+   * addresses are the one deck page (next.config.ts rewrites), so the tool stays mounted.
+   */
+  function showRound(next: ToolMode) {
+    deckBuild.park();
+    router.push(UPGRADE_DECK_HREF, { scroll: false });
+    setEditing(false);
+    setMode(next);
+    toTop();
+  }
+
+  /** Leaving a built deck for the form: a round opened from it goes too, though the browser still remembers the deck. */
+  function dropRound() {
+    if (!analysis) return;
+    tool.clearDeck({ keepRemembered: true });
+    lookup.reset();
+    lookupCheckedFor.current = null;
+    setEditing(true);
   }
 
   /** Save for Later: the built deck in the Deckbuilder with the name form open, as Upgrade's Save does. */
   async function saveBuilt(text: string, statChoices: StatChoices) {
     if (await openBuilt(text, "edit", statChoices)) setSaveAsked(true);
   }
+
+  // Home's "Save deck", on the built deck or on the deck it continues. Both sit here, below what they call.
+  useSaveOnArrival({ state: deckBuild.state, collectionLoaded, onSave: (decklist, choices) => void saveBuilt(decklist, choices) });
+  const continued = useRef(false);
+  useEffect(() => {
+    if (!continuing || continued.current || !tool.showsRestoredDeck || !collectionLoaded || collectionRefreshing) return;
+    continued.current = true;
+    saveAfterRound.current = searchParams.get(START_PARAM) === START_SAVE;
+    if (saveAfterRound.current) window.history.replaceState(null, "", `${UPGRADE_DECK_HREF}?${RESUME_PARAM}=${RESUME_DECK}`);
+    void tool.submit().then((outcome) => {
+      if (outcome.parsed) startRound(outcome);
+    });
+    // Once, when the remembered deck is in the box and the collection is known.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [continuing, tool.showsRestoredDeck, collectionLoaded, collectionRefreshing]);
 
   /**
    * Fits a list to the collection: the list fixes the commander and the bracket, its owned cards (and its
@@ -1307,16 +1404,16 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   // Lifted once, during render: a later step's loading has its own shuffle.
   if (openingRound && roundReady) setOpeningRound(false);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
-  const deckBarShown = Boolean(analysis && context) && deckBuild.state.status === "idle" && !roundHeld;
+  const deckBarShown = Boolean(analysis && context) && !builtDeck.shown && !roundHeld;
   // The paste box or the commander picker with nothing else on screen: no build, no deck under it.
-  const onStart = (showInput || showPicker) && deckBuild.state.status === "idle" && !deckBarShown;
+  const onStart = (showInput || showPicker) && !builtDeck.shown && !builtDeck.preparing && !deckBarShown;
   // A deck whose list names no commander we can play asks for one in place of the round (T138).
   const pickingCommander =
     analysis !== null &&
     needsCommanderPick(analysis.issues) &&
     !showInput &&
     !showPicker &&
-    deckBuild.state.status === "idle" &&
+    !builtDeck.shown &&
     !roundHeld;
 
   return (
@@ -1324,7 +1421,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       <div className={SHEET_STACK}>
         {/* The open deck stays named while the deck bar is away (loading, a build, a held round); with the bar, its menu says it. */}
         {tool.openDeck && !deckBarShown && <OpenDeckBar deck={tool.openDeck} onClose={tool.closeSavedDeck} />}
-        {deckBuild.state.status !== "idle" ? (
+        {builtDeck.shown && deckBuild.state.status !== "idle" ? (
           <BuildView
             state={deckBuild.state}
             collectionImportHref={buildImportHref}
@@ -1351,12 +1448,20 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             onPickAnother={() => {
               // Back from a fitted list goes to the list; back from a build goes to the commander picker.
               if (deckBuild.state.status !== "idle" && deckBuild.state.request.list) setEditing(true);
-              else setPicked(null);
-              deckBuild.reset();
+              else {
+                dropRound();
+                setPicked(null);
+              }
+              builtDeck.leave();
             }}
             // The picked commander stays, so the build start opens on it with the budget fields.
-            onChangeBudget={deckBuild.reset}
+            onChangeBudget={() => {
+              dropRound();
+              builtDeck.leave();
+            }}
           />
+        ) : builtDeck.preparing ? (
+          <ShuffleDeck label="Building your deck" />
         ) : showPicker ? (
           <PageHero
             id="deck-build-heading"
@@ -1431,16 +1536,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                 ref={buildButton}
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
                 disabled={picked === null || capBlocksSpend(tool.budget)}
-                onClick={() => {
-                  if (!picked || capBlocksSpend(tool.budget)) return;
-                  void deckBuild.build({
-                    commanders: picked,
-                    bracket: tool.startBracket,
-                    competitive: tool.competitive,
-                    ...(tool.budget ? { budget: tool.budget } : {}),
-                  });
-                  void getApis().actions.recordJourneyStart({ kind: "build" });
-                }}
+                onClick={() => buildPicked(tool.budget)}
               >
                 Build deck
               </button>
@@ -1541,7 +1637,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
           <PopularCommanders
             popular={popular}
             owned={copies}
-            shown={showPicker && !picked && deckBuild.state.status === "idle"}
+            shown={showPicker && !picked && !builtDeck.shown && !builtDeck.preparing}
             onPick={pickLinked}
           />
         )}

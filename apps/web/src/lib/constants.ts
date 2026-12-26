@@ -44,9 +44,16 @@ export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_
 /** On Build, `collection=on` applies the player's collection for that visit, even with "Use my collection" left off. */
 export const BUILD_COLLECTION_PARAM = "collection";
 export const BUILD_COLLECTION_ON = "on";
-/** A Discover result's Build link: the commander picked, built from the collection the result was about. */
+/**
+ * What a link to the deck tool asks it to do on arrival: `build` the linked commander at once, or start saving the deck
+ * the address brings back.
+ */
+export const START_PARAM = "start";
+export const START_BUILD = "build";
+export const START_SAVE = "save";
+/** A Discover result's Build Now: the commander built at once, from the collection the result was about. */
 export const buildFromCollectionHref = (slug: string) =>
-  `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}` as Route;
+  `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}&${START_PARAM}=${START_BUILD}` as Route;
 /** Discover: the Commander decks the player's collection is closest to. */
 export const DISCOVER_HREF = "/discover";
 /** Discover's and Build's real results over a fixed collection, for a visitor who hasn't imported one. */

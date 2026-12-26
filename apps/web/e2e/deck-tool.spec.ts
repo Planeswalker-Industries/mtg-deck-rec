@@ -664,6 +664,38 @@ test("a tournament build under bracket 5 says it is as close as it gets, with Di
   await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
 });
 
+test("a built deck survives Back from its round and a reload", async ({ page }) => {
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
+  await clearBuildBudget(page);
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: 90_000 });
+  await expect(page).toHaveURL(/\/build\?resume=build$/);
+
+  await built.getByRole("button", { name: "Next Steps" }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(recs).toBeVisible({ timeout: 90_000 });
+  await expect(page).toHaveURL(/\/upgrade$/);
+  await page.goBack();
+  await expect(built).toBeVisible();
+  await expect(recs).toBeHidden();
+  await page.goForward();
+  await expect(recs).toBeVisible();
+
+  await page.goBack();
+  await page.reload();
+  await expect(built).toBeVisible({ timeout: 30_000 });
+  // Changing commander is back to the form, and stays there over a reload.
+  await built.getByRole("button", { name: "Change commander" }).click();
+  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/build$/);
+});
+
 test("commander page builds its commander", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "commander pages need the corpus (E2E_LOCAL_DATA)");
   await page.goto("/commander/liesa-forgotten-archangel");

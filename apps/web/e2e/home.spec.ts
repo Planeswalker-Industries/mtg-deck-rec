@@ -1,6 +1,9 @@
 import { HOME_SHOWCASE_SIZE } from "../src/lib/constants";
 import { FEATURED_DECKS } from "../src/lib/featured-decks";
-import { expect, test } from "./fixtures";
+import { clearBuildBudget, expect, test } from "./fixtures";
+
+/** A build on a cold server. */
+const BUILD_WAIT_MS = 90_000;
 
 test("Commanders & Decks shows the Popular Commanders and the Highlight's seal", async ({ page }) => {
   await page.goto("/");
@@ -42,6 +45,29 @@ test("the hero leads with a commander, then the collection with its example", as
   await expect(ways.getByRole("link")).toHaveText(["Choose Commander", "Discover Decks", "See an example", "Improve Decklist"]);
   await expect(ways.getByRole("link", { name: "Discover Decks", exact: true })).toHaveAttribute("href", "/discover");
   await expect(page.getByRole("link", { name: "See an example" })).toHaveAttribute("href", "/discover/example");
+});
+
+test("an unsaved built deck is offered back on the next visit", async ({ page }) => {
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: BUILD_WAIT_MS });
+  await clearBuildBudget(page);
+  await page.getByRole("button", { name: "Build deck" }).click();
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Pick up where you left off" })).toBeVisible();
+  await expect(page.getByText("Not saved")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/build?resume=build");
+  await expect(page.getByRole("link", { name: "Save deck" })).toHaveAttribute("href", "/build?resume=build&start=save");
+  await expect(page.getByRole("heading", { level: 2, name: "Start another deck" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Build better decks. Spend less." })).toBeHidden();
+
+  await page.getByRole("link", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
 });
 
 test.describe("on a phone", () => {

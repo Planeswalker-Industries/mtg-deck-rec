@@ -42,7 +42,8 @@ import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/colle
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
 import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
-import { clearSavedDeck, loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
+import { discardRememberedDeck } from "@/lib/built-deck";
+import { loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 
 /** Mock mode's card pool only covers the mock sample, so real data gets a sample with play-rate data behind it. */
@@ -606,6 +607,10 @@ export function useDeckTool(
       placement: placementRef.current,
       // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
       ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
+      // What Home shows an unsaved deck with; a list with no commander read yet has nothing to show.
+      ...(r.data.analysis && r.data.analysis.commanderKey.commanders.length > 0
+        ? { deck: r.data.analysis.deck, commanders: r.data.analysis.commanderKey.commanders }
+        : {}),
     });
     if (r.data.analysis) {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
@@ -728,9 +733,12 @@ export function useDeckTool(
     );
   }
 
-  /** Forgets the deck here and in this browser's storage. */
-  function clearDeck() {
-    clearSavedDeck();
+  /**
+   * Forgets the deck here and in this browser's storage. `keepRemembered` empties the tool alone, for leaving a built
+   * deck for the commander picker: what the browser remembers stays until another deck replaces it.
+   */
+  function clearDeck({ keepRemembered = false }: { keepRemembered?: boolean } = {}) {
+    if (!keepRemembered) discardRememberedDeck();
     setRestored(null);
     setDeckName(null);
     trackStatChoices(NO_CHOICES);

@@ -44,7 +44,7 @@ test("a new visitor goes from home through an import and a match to a built deck
     .getByRole("region", { name: /^Build better decks/ })
     .getByRole("link", { name: "Discover Decks", exact: true })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: "Build Discovery Queue" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Discover Decks" })).toBeVisible();
   // The import opens where the button was: the same page, with focus on the form.
   await page.getByRole("button", { name: "Import your collection" }).click();
   await expect(page.locator("form", { has: page.getByLabel("Collection import", { exact: true }) })).toBeFocused();
@@ -56,22 +56,27 @@ test("a new visitor goes from home through an import and a match to a built deck
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary.getByRole("link", { name: "Back to your deck" })).toHaveCount(0);
   await expect(summary.getByText("1 line didn't match a card")).toBeVisible();
-  const goOn = summary.getByRole("button", { name: "Discover builds", exact: true });
+  const goOn = summary.getByRole("button", { name: "Discover Decks", exact: true });
   await expect(goOn).toBeFocused();
   await goOn.click();
 
   const match = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Chulane, Teller of Tales", exact: true }) });
   await expect(match).toBeVisible({ timeout: READ_WAIT_MS });
   await expect(match.getByText(/^\d+% collection match$/)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Build Discovery Queue" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1, name: "Discover Decks" })).toBeFocused();
   await expect(summary).toHaveCount(0);
 
-  await match.getByRole("link", { name: "Build Now: Chulane" }).click();
-  await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on$/);
+  const buildNow = match.getByRole("link", { name: "Build Now: Chulane" });
+  await expect(buildNow).toHaveAttribute("href", "/build?commander=chulane-teller-of-tales&collection=on&start=build");
+  await buildNow.click();
   // The linked commander is looked up in the database, which holds no cards in CI: there the picker opens empty.
-  if (!process.env.E2E_LOCAL_DATA) return;
-  await page.getByRole("button", { name: "Build deck" }).click({ timeout: READ_WAIT_MS });
+  if (!process.env.E2E_LOCAL_DATA) {
+    await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on&start=build$/);
+    return;
+  }
+  // It builds at once, and the built deck takes its own address.
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+  await expect(page).toHaveURL(/\/build\?resume=build$/);
 
   expect(steps).toEqual([
     "discover_opened",
@@ -100,14 +105,16 @@ test("a player who imports for a deck goes back to it first, and can still disco
   const summary = page.getByRole("region", { name: "Saved collection" });
   const ways = await summary.getByRole("link").allInnerTexts();
   expect(ways.indexOf("Back to your deck")).toBeGreaterThanOrEqual(0);
-  expect(ways.indexOf("Discover builds")).toBe(ways.indexOf("Back to your deck") + 1);
-  await expect(summary.getByRole("link", { name: "Discover builds", exact: true })).toHaveAttribute("href", "/discover");
+  expect(ways.indexOf("Discover Decks")).toBe(ways.indexOf("Back to your deck") + 1);
+  await expect(summary.getByRole("link", { name: "Discover Decks", exact: true })).toHaveAttribute("href", "/discover");
 });
 
 test("a visitor with no collection can look at an example, which stores nothing and counts no step", async ({ page }) => {
   const steps = stepsOf(page);
   await page.goto("/discover");
-  await page.getByRole("link", { name: "See an example" }).click();
+  await expect(page.getByRole("link", { name: "No collection? Choose a commander" })).toHaveAttribute("href", "/build");
+  await expect(page.getByRole("region", { name: "An example" }).getByText("Key cards owned:")).toBeVisible();
+  await page.getByRole("link", { name: "See the whole example" }).click();
   await expect(page).toHaveURL(/\/discover\/example$/);
   await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible();

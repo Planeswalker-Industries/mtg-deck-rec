@@ -1,4 +1,4 @@
-import type { Bracket, DeckBudget, StatChoices } from "@mtg/core/contract";
+import type { Bracket, CardSummary, DeckBudget, DeckInput, StatChoices } from "@mtg/core/contract";
 import {
   JOURNEY_PHASES,
   isDeckPlacement,
@@ -9,8 +9,12 @@ import {
   type StoredRound,
 } from "@mtg/core/journey";
 import { isDeckLinkSource } from "@mtg/core/parse";
-import { deckBudgetSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
+import { deckBudgetSchema, deckInputSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
 import type { ImportedFrom } from "@/lib/read-decklist";
+import { SAVED_DECK_DAYS, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
+import { storedCardSchema } from "@/lib/stored-card";
+
+export { SAVED_DECK_DAYS };
 
 /** The deck from the player's last visit, kept in this browser only, so the tool opens where they left off. */
 export interface SavedDeck {
@@ -34,17 +38,20 @@ export interface SavedDeck {
    * A fresh visit to the paste screen offers back only a deck without one: a saved deck waits in My decks.
    */
   accountCode?: string;
+  /**
+   * The deck as it was read, and its commanders as cards: what Home shows an unsaved deck with. Absent in decks
+   * remembered before they were kept, and for a list whose lines didn't all match a card.
+   */
+  deck?: DeckInput;
+  commanders?: CardSummary[];
+  /** When the browser last wrote it; set by the store, ignored on a write. */
+  savedAt?: number;
 }
 
 interface StoredDeck extends SavedDeck {
   savedAt: number;
 }
 
-const STORAGE_KEY = "mtg-deck-rec:last-deck";
-/** Days a signed-out visitor's last deck stays in this browser. /privacy prints this number. */
-export const SAVED_DECK_DAYS = 30;
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-const MAX_AGE_MS = SAVED_DECK_DAYS * MS_PER_DAY;
 const MAX_TEXT_CHARS = 20_000;
 /** Deck codes are 8 to 32 letters and digits (`openSavedDeckInputSchema`); anything longer isn't one. */
 const MAX_DECK_CODE_CHARS = 32;
@@ -57,7 +64,7 @@ const isBracket = (value: unknown): value is Bracket => value === 1 || value ===
 
 function readStored(): StoredDeck | null {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
+    const value: unknown = JSON.parse(localStorage.getItem(SAVED_DECK_KEY) ?? "null");
     if (typeof value !== "object" || value === null) return null;
     const v = value as Record<string, unknown>;
     const imported = v.importedFrom;
@@ -71,7 +78,7 @@ function readStored(): StoredDeck | null {
       typeof v.text === "string" &&
       v.text.length <= MAX_TEXT_CHARS &&
       typeof v.savedAt === "number" &&
-      Date.now() - v.savedAt <= MAX_AGE_MS &&
+      Date.now() - v.savedAt <= SAVED_MAX_AGE_MS &&
       (v.bracketOverride === null || isBracket(v.bracketOverride)) &&
       isOptionalText(v.commanderName, MAX_TEXT_CHARS) &&
       isOptionalText(v.deckName, MAX_DECK_NAME_CHARS) &&
@@ -87,12 +94,20 @@ function readStored(): StoredDeck | null {
   }
 }
 
+/** The commanders Home draws: a deck has one or two. */
+const storedCommandersSchema = storedCardSchema.array().min(1).max(2);
+
+/** The remembered deck for the tool: one that can't be trusted any more is cleared, with its round. */
 export function loadSavedDeck(): SavedDeck | null {
+  const deck = peekSavedDeck();
+  if (!deck) clearSavedDeck();
+  return deck;
+}
+
+/** The remembered deck, leaving the browser's storage as it is: for those who only look. */
+export function peekSavedDeck(): SavedDeck | null {
   const stored = readStored();
-  if (!stored) {
-    clearSavedDeck();
-    return null;
-  }
+  if (!stored) return null;
   const {
     text,
     bracketOverride,
@@ -104,7 +119,11 @@ export function loadSavedDeck(): SavedDeck | null {
     competitive,
     placement,
     accountCode,
+    savedAt,
   } = stored;
+  // Extras for Home: a bad one is dropped rather than costing the player the deck itself.
+  const deck = deckInputSchema.safeParse(stored.deck);
+  const commanders = storedCommandersSchema.safeParse(stored.commanders);
   return {
     text,
     bracketOverride,
@@ -116,13 +135,16 @@ export function loadSavedDeck(): SavedDeck | null {
     ...(competitive === undefined ? {} : { competitive }),
     ...(placement ? { placement } : {}),
     ...(accountCode ? { accountCode } : {}),
+    ...(deck.success ? { deck: deck.data } : {}),
+    ...(commanders.success ? { commanders: commanders.data } : {}),
+    savedAt,
   };
 }
 
 export function saveDeck(deck: SavedDeck): void {
   if (deck.text.length > MAX_TEXT_CHARS) return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...deck, savedAt: Date.now() } satisfies StoredDeck));
+    localStorage.setItem(SAVED_DECK_KEY, JSON.stringify({ ...deck, savedAt: Date.now() } satisfies StoredDeck));
   } catch {
     // Storage is blocked or full. Remembering the deck is only a convenience.
   }
@@ -145,7 +167,7 @@ export function updateSavedDeck(
 
 export function clearSavedDeck(): void {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SAVED_DECK_KEY);
   } catch {
     // Storage is blocked; there's nothing saved to clear.
   }
@@ -200,7 +222,7 @@ export function saveJourney(round: StoredRound): void {
 export function loadJourney(deck: OpenedDeck): JourneyState | null {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(JOURNEY_KEY) ?? "null");
-    if (!isStoredJourney(value) || Date.now() - value.savedAt > MAX_AGE_MS) return null;
+    if (!isStoredJourney(value) || Date.now() - value.savedAt > SAVED_MAX_AGE_MS) return null;
     // Rounds stored before T099 have no built cards: nothing was bought before them.
     const state: JourneyState = Array.isArray(value.state.bought) ? value.state : { ...value.state, bought: [] };
     return resumedRound({ ...value, state }, deck);

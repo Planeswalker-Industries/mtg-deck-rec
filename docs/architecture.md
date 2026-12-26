@@ -112,8 +112,9 @@ come in where the bracket has room.
 
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
-(`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and
-derives `scoring.discover`'s numbers.
+(`components/discover/`, "Discover Decks" on screen) links each match to Build with `collection=on&start=build`, which
+builds that commander at once, and shows a visitor with no collection a preview of the example under it. `cli
+eval:discover` measures the ranking and derives `scoring.discover`'s numbers.
 
 `/discover/example` shows the same ranking, and a `build` for its best match, over a fixed collection
 (`lib/discover-example.ts` names the set). It reads a file in the repo (`lib/server/discover-example.json`), no database and
@@ -127,6 +128,28 @@ a minute (`config-cache.ts`).
 Swipe votes, rec events, step counts and deck coverage post to `/api/votes`, `/api/rec-events`, `/api/steps` and
 `/api/deck-coverage`, so that a Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
 else the app does (saving decks, collections, feedback, admin) is a Server Action under `app/`, calling `lib/server/*`.
+
+## What the browser remembers about a deck
+
+| Store (`localStorage`) | Holds | Written by | Read by |
+| --- | --- | --- | --- |
+| `last-deck` (`lib/saved-deck.ts`) | The decklist, its settings, and for Home the deck as read and its commanders | the deck tool | the paste screen, Home |
+| `last-journey` (same file) | The round's choices | the journey | a resumed round |
+| `last-build` (`lib/built-deck.ts`) | The built deck as its page shows it, without the collection; validated on read, retired by a new `CONTRACT_VERSION` | `use-built-deck.ts` | the built page, Home |
+
+A deck saved to the account drops the built one and marks `last-deck` with its code (`markDeckSaved`, from `saveDeck` in
+`lib/api/real.ts`); Clear drops both.
+
+The built deck has its own address, `?resume=build`, and Next Steps adds a history entry for the round, so Back and a
+reload show the built deck (`components/deck/build/use-built-deck.ts`). Links may ask the tool for more on arrival:
+`resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
+(open saving).
+
+Home is prerendered and the same for everyone. A returning visitor (an unsaved deck here, or a session cookie and saved
+decks) is told apart in the browser by an inline script before the first paint (`lib/home-returning.ts`), which shows a
+skeleton in place of the public page; `components/home/returning-view.tsx` then reads the recent decks
+(`getHomeDecksAction`) and states each as its deck page would (`SavedDeckOwnershipProvider`, `useShoppingCart`). No part
+of the page is rendered per request.
 
 ## Search
 

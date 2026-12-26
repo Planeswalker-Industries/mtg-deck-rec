@@ -136,10 +136,13 @@ export function buildDecklist(result: BuildResult): string {
  */
 export function useDeckBuild(ownership: OwnershipInput | null) {
   const [state, setState] = useState<BuildState>({ status: "idle" });
+  /** The built deck was taken into the deck tool: it is kept for Back, and shown only at its own address. */
+  const [parked, setParked] = useState(false);
   const requestId = useRef(0);
 
   async function build(request: BuildRequest) {
     const id = ++requestId.current;
+    setParked(false);
     setState({ status: "loading", request });
     const budget = requestBudget(request.budget);
     // A budget stands in for the lines opened to buying.
@@ -181,7 +184,15 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
 
   function reset() {
     requestId.current++;
+    setParked(false);
     setState({ status: "idle" });
+  }
+
+  /** A build kept in this browser, shown again. It was recorded as shown when it was built. */
+  function restore(ready: Extract<BuildState, { status: "ready" }>) {
+    requestId.current++;
+    setParked(false);
+    setState(ready);
   }
 
   /**
@@ -197,5 +208,5 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     else setState({ ...state, request });
   }
 
-  return { state, build, reset, choose, include };
+  return { state, build, reset, choose, include, parked, park: () => setParked(true), restore };
 }
