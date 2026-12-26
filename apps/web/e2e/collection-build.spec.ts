@@ -474,7 +474,6 @@ test("Finish offers upgrades to a deck built from a collection: a pick swaps in,
   // On the cart with its Buy, and swapped in the deck and its changes.
   await expect(cart).toHaveAccessibleName("Cart 1");
   await expect(cart.getByRole("listitem").getByText(into, { exact: true })).toBeVisible();
-  await expect(cart.getByText(/^1 card to buy/)).toBeVisible();
   await expect(cart.getByRole("link", { name: /^Buy/ }).first()).toBeVisible();
   // The cart grows below the tiles, so the one just picked stays under the thumb.
   expect(await top()).toBe(before);

@@ -1006,11 +1006,12 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
 
   // One Buy split by a seam: the cart's link and the chevron that opens the stores.
   await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
-  // The total is on Buy, whichever store it opened on (no pick: the lowest total), and not said again above it.
+  // The total is on Buy, whichever store it opened on (no pick: the lowest total), with no line above
+  // it: the heading has the count.
   const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
   const totalOnce = async (buying: Locator) => {
     await expect(buying).toContainText(/\$\d/);
-    await expect(list.getByText(/^\d+ cards? to buy/)).not.toContainText("$");
+    await expect(list.getByText(/^\d+ cards? to buy/)).toHaveCount(0);
   };
   await totalOnce(list.getByRole("link", { name: BUY_ON_A_STORE }));
 

@@ -537,8 +537,9 @@ around it uses the shared language.
   (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer.
 - **One total per cart.** A total shown with a Buy is the one Buy shows, at the store Buy opens on, and so are the lines'
   prices (`useListOffer`; `PriceTag` with `store`): never one store's total over another store's Buy. A total on the
-  button isn't said again above it (`CartTotal` with `besideBuy`): that line keeps the count and the date. Anything
-  weighed against a budget (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's
+  button isn't said again above it (`CartTotal` with `besideBuy`): that line keeps the count and the date, or on
+  Finish, whose heading has the count, only what the total leaves out ("2 not in stock"). Anything weighed
+  against a budget (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's
   estimates (`budgetTotalUsd`; `PriceTag` without `cardId`) and says so ("$2.25 of $10, TCGplayer estimate"); the Buy
   beside it names its store with no total (`showTotal={false}`), and Finish leaves it out. Only Buy's store list compares
   stores. No "~" before a price (it reads as a minus in DM

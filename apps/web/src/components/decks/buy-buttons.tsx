@@ -432,12 +432,24 @@ function buyShowsTotal({ store, buyLines, totalUsd }: ShoppingCart, placement: B
  * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). Nothing renders
  * when there is nothing to buy, or while the collection is checked. `besideBuy`: where a default-label Buy for the same
  * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy · Prices from
- * Nov 16, 2026".
+ * Nov 16, 2026". `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
+ * the total leaves out is said ("2 not in stock").
  */
-export function CartTotal({ cart, besideBuy, className }: { cart: ShoppingCart; besideBuy?: BuyPlacement; className?: string }) {
+export function CartTotal({
+  cart,
+  besideBuy,
+  counted = false,
+  className,
+}: {
+  cart: ShoppingCart;
+  besideBuy?: BuyPlacement;
+  counted?: boolean;
+  className?: string;
+}) {
   const { list, lacking } = cart;
   if (!list || list.count === 0) return null;
   const onButton = besideBuy !== undefined && buyShowsTotal(cart, besideBuy);
+  if (onButton && counted) return lacking && <p className={cn("text-sm text-muted-foreground", className)}>{lacking}</p>;
   return (
     <p className={cn("text-sm", className)}>
       {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
