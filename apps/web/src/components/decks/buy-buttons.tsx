@@ -423,29 +423,22 @@ function StoreMenu({
 
 /**
  * The cart's total in one line, beside or above its Buy (T102): "12 cards to buy, $54.20 (Nov 16, 2026)", the same
- * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). `emptyText` stands in when there is nothing to buy; nothing renders while the
- * collection is checked.
+ * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). Nothing renders
+ * when there is nothing to buy, or while the collection is checked.
  */
-export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; emptyText?: string; className?: string }) {
+export function CartTotal({ cart, className }: { cart: ShoppingCart; className?: string }) {
   const { list, lacking } = cart;
-  // Without `emptyText` an empty cart says nothing here: the caller says it elsewhere.
-  if (!list || (list.count === 0 && emptyText === undefined)) return null;
+  if (!list || list.count === 0) return null;
   return (
     <p className={cn("text-sm", className)}>
-      {list.count === 0 ? (
-        emptyText
-      ) : (
+      {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
+      {cart.totalUsd !== null && (
         <>
-          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
-          {cart.totalUsd !== null && (
-            <>
-              , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
-            </>
-          )}
-          <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
-          {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
+          , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
         </>
       )}
+      <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
+      {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
     </p>
   );
 }

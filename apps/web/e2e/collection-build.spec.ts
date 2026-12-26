@@ -159,8 +159,6 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await expect(built.getByText(/^Not owned · /)).toHaveCount(0, { timeout: RECS_WAIT_MS });
   // The collection supplies every card now: no Buy at all, never a greyed one.
   await expect(built.getByText(/^\d+ cards? to buy, \$/)).toHaveCount(0);
-  // "You own every card" is the count's tip (owner, 2026-12-14).
-  await expect(built.getByRole("button", { name: /You own every card\.$/ })).toBeVisible();
   await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveCount(0);
   await ignoreBuildGaps(page);
   await built.getByRole("button", { name: "Next Steps" }).click();

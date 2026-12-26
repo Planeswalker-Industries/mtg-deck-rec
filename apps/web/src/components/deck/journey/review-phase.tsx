@@ -301,17 +301,10 @@ export function ReviewPhase({
   const leftoverByLine = new Map(leftovers.filter((l) => statKeys.has(l.line)).map((l) => [l.line, l]));
   const otherLeftovers = leftovers.filter((l) => !statKeys.has(l.line));
   const blocked = busy || stale;
-  // The shopping list shows unless it would only repeat the top sheet's "You own every card." (its scope toggle and a
-  // removal's empty state still have a use there).
+  // The shopping list shows unless there is nothing to buy (its scope toggle and a removal's empty state still have a
+  // use there).
   const listed = !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
   const toBuy = (cart.list?.count ?? 0) > 0;
-  const nothingToBuy = cart.fromCollection
-    ? "You own every card."
-    : cart.removed.length > 0
-      ? "You removed every card."
-      : cart.scopeToggle && cart.scope === "round"
-        ? "This round put in no cards to buy."
-        : "Nothing to buy.";
 
   /*
    * Finish leads with the deck being done, the ways to take it away beside it, and what it costs to get (T102): the
@@ -371,11 +364,8 @@ export function ReviewPhase({
             </AlertDescription>
           </Alert>
         )}
-        {/*
-          With nothing to buy the total and Buy say nothing worth a row (owner, 2026-12-10); a collection that supplies
-          every card still says so.
-        */}
-        {(toBuy || cart.fromCollection) && <CartTotal cart={cart} emptyText={nothingToBuy} />}
+        {/* With nothing to buy the total and Buy say nothing worth a row (owner, 2026-12-10, 2026-12-26). */}
+        {toBuy && <CartTotal cart={cart} />}
         {toBuy && (
           <BuyButtons
             placement="finish"

@@ -45,7 +45,6 @@ import {
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
-  TIP_TEXT,
   BOOK_COUNT_TITLE,
   PAGE_TITLE,
   FOCAL_TITLE,
@@ -72,7 +71,6 @@ import { useBuildStats } from "./use-build-stats";
 import { OptionalUpgrades } from "./optional-upgrades";
 import { BookSpread } from "@/components/ui/book-spread";
 import { Sheet } from "@/components/ui/sheet";
-import { Tip } from "@/components/ui/tip";
 
 /** What the open slots panel says, behind its (?). */
 const OPEN_SLOTS_HELP = "Your collection ran out of auto-includes. Hit Next Steps and we'll fill the missing pieces together.";
@@ -125,9 +123,6 @@ const FIX_BUTTON = "w-32 lg:w-24";
 const DISCLOSURE =
   "flex w-fit cursor-pointer list-none items-center gap-1 font-semibold text-primary marker:content-none [&::-webkit-details-marker]:hidden";
 const DISCLOSURE_CHEVRON = "size-4 shrink-0 transition-transform";
-
-/** The tip on a collection build's count when nothing is left to buy. */
-const OWNS_EVERY_CARD = "You own every card.";
 
 /** The built page's cart before there is a build: nothing to buy. */
 const NO_CART = { entries: [], missing: null };
@@ -1049,18 +1044,7 @@ export function BuildView({
                       >
                         {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
                         {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-                        {ownsEvery ? (
-                          // "You own every card" sits behind the count rather than on its own line (owner, 2026-12-14).
-                          <Tip
-                            content={OWNS_EVERY_CARD}
-                            aria-label={`${summary(result, fromCollection, budgetShort)}. ${OWNS_EVERY_CARD}`}
-                            className={cn(TIP_TEXT, "rounded-sm")}
-                          >
-                            {summary(result, fromCollection, budgetShort)}
-                          </Tip>
-                        ) : (
-                          summary(result, fromCollection, budgetShort)
-                        )}
+                        {summary(result, fromCollection, budgetShort)}
                       </p>
                       {!under && (
                         <BracketEstimate
