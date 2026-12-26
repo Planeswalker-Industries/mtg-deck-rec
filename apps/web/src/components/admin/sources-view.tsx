@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ExternalLink, Link as LinkIcon } from "lucide-react";
 import { cn } from "cn";
 import { crawlDuty } from "@mtg/core/worker";
@@ -31,10 +31,11 @@ import { Facts, ListAndSheet, RecordSheet } from "./console/record-sheet";
 import { Status } from "./console/status";
 import { ConsoleTable, type Column } from "./console/table";
 import { ago, capital, elapsed, when } from "./format";
-import { nextInWords } from "./jobs";
+import { SOURCE_JOB, SOURCE_NAME, isFine, isLive, nextInWords, runState } from "./jobs";
 import { useOffsetPages } from "./paged";
 import { TOPDECK_QUERY, askedAt, crawlStuck, usePipeline, type Pipeline } from "./pipeline";
 import { RunNow } from "./run-now";
+import { SwitchOn } from "./switch-on";
 
 const SOURCE_LABEL: Record<AdminCrawledDeckSource, string> = { archidekt: "Archidekt", topdeck: "TopDeck.gg" };
 const SOURCE_URL: Record<AdminCrawledDeckSource, string> = { archidekt: "https://archidekt.com", topdeck: "https://topdeck.gg" };
@@ -45,8 +46,8 @@ const deckUrl = (deck: AdminCrawledDeck) => (deck.source === "archidekt" ? `${SO
 
 /**
  * Where the corpus's decks come from: the Archidekt crawl and TopDeck's tournaments, each with its state and what can be
- * done with it, over the decks themselves. Those are other people's decklists: they feed play rates and nothing else,
- * and this is the only place in the app that shows them.
+ * done with it, then the other sources a refusal can switch off, over the decks themselves. Those are other people's
+ * decklists: they feed play rates and nothing else, and this is the only place in the app that shows them.
  */
 export function SourcesView() {
   const pipeline = usePipeline();
@@ -64,6 +65,7 @@ export function SourcesView() {
           <CrawlBoard key={source.source} source={source} pipeline={pipeline} />
         ))}
         {pipeline.topdeck.data && <TopdeckBoard overview={pipeline.topdeck.data} pipeline={pipeline} />}
+        {pipeline.schedule.data && pipeline.latest.data && <OtherSources pipeline={pipeline} />}
       </div>
       <Decks />
     </ConsolePage>
@@ -98,6 +100,7 @@ const Refused = ({ children }: { children: ReactNode }) => (
 
 function CrawlBoard({ source, pipeline }: { source: AdminCrawlSource; pipeline: Pipeline }) {
   const { schedule, sources, next, now } = pipeline;
+  const off = pipeline.off.find((o) => o.source === source.source);
   const stuck = crawlStuck(source, sources.dataUpdatedAt);
   const running = source.runningRunId !== null && !stuck;
   const last = source.lastRun;
@@ -141,9 +144,9 @@ function CrawlBoard({ source, pipeline }: { source: AdminCrawlSource; pipeline: 
         ]}
       />
       {last?.error && <p className="line-clamp-3 text-sm break-words text-muted-foreground">{last.error}</p>}
-      {!source.disabled && !running && (
+      {(off || (!source.disabled && !running)) && (
         <div className="mt-auto">
-          <RunNow duty={duty} asked={askedAt(schedule.data, duty) !== null} strong />
+          {off ? <SwitchOn off={off} now={now} /> : <RunNow duty={duty} asked={askedAt(schedule.data, duty) !== null} strong />}
         </div>
       )}
     </Board>
@@ -159,6 +162,7 @@ function TopdeckBoard({ overview, pipeline }: { overview: AdminTopdeckOverview; 
   const say = useNotice();
   const [asking, setAsking] = useState(false);
   const { schedule, next, now } = pipeline;
+  const off = pipeline.off.find((o) => o.source === "topdeck");
   const turningOn = !overview.counted;
   const toggle = useMutation({
     mutationFn: () => adminApi.setTopdeckCounted(turningOn),
@@ -199,7 +203,7 @@ function TopdeckBoard({ overview, pipeline }: { overview: AdminTopdeckOverview; 
       />
       {last?.error && <p className="line-clamp-3 text-sm break-words text-muted-foreground">{last.error}</p>}
       <div className="mt-auto flex flex-wrap gap-2">
-        {!overview.disabledReason && <RunNow duty="topdeck" asked={askedAt(schedule.data, "topdeck") !== null} strong />}
+        {off ? <SwitchOn off={off} now={now} /> : <RunNow duty="topdeck" asked={askedAt(schedule.data, "topdeck") !== null} strong />}
         <Button type="button" variant="ghost" size="lg" onClick={() => setAsking(true)}>
           {overview.counted ? "Stop counting" : "Count in recommendations"}
         </Button>
@@ -218,6 +222,51 @@ function TopdeckBoard({ overview, pipeline }: { overview: AdminTopdeckOverview; 
         error={toggle.error?.message}
         onConfirm={() => toggle.mutate()}
       />
+    </Board>
+  );
+}
+
+const OTHER_SOURCES = ["edhrec", "manapool", "cardkingdom"] as const;
+
+/** The sources that aren't decks: EDHREC's commander pages and the stores' price lists, a line each. */
+function OtherSources({ pipeline }: { pipeline: Pipeline }) {
+  const { schedule, latest, now } = pipeline;
+  return (
+    <Board title="Other sources" className="lg:col-span-2">
+      <ul className="divide-y divide-seam border-t border-seam">
+        {OTHER_SOURCES.map((source) => {
+          const run = latest.data?.find((r) => r.job === SOURCE_JOB[source]);
+          const off = pipeline.off.find((o) => o.source === source);
+          const running = run !== undefined && isLive(run, latest.dataUpdatedAt);
+          const { tone, label } = off
+            ? { tone: "bad" as const, label: "Switched off" }
+            : run
+              ? runState(run)
+              : { tone: "off" as const, label: "Never run" };
+          return (
+            <li key={source} className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 py-2">
+              <span className="min-w-28 font-semibold">{SOURCE_NAME[source]}</span>
+              <Status tone={tone} quiet={!off && (!run || isFine(run))}>
+                {label}
+              </Status>
+              {run && (
+                <Link to={`/sync-runs/${run.id}/show`} className={cn(TEXT_LINK, "inline-flex min-h-11 items-center text-sm sm:min-h-0")}>
+                  Last run {ago(run.startedAt)}
+                </Link>
+              )}
+              {/* On a phone the reason comes first: the button falls to its own line there. */}
+              <div className={cn("ml-auto", off && "max-sm:order-1")}>
+                {off ? (
+                  <SwitchOn off={off} now={now} />
+                ) : (
+                  source === "edhrec" && !running && <RunNow duty="edhrec" asked={askedAt(schedule.data, "edhrec") !== null} />
+                )}
+              </div>
+              {off && <p className="basis-full text-sm break-words text-destructive">{off.reason}</p>}
+            </li>
+          );
+        })}
+      </ul>
     </Board>
   );
 }
@@ -244,11 +293,7 @@ function Decks() {
   const { id } = useParams();
   const [source, setSource] = useState<SourceFilter>("all");
   const [search, setSearch] = useState("");
-  const {
-    query,
-    rows: decks,
-    total,
-  } = useOffsetPages(
+  const { query, rows: decks } = useOffsetPages(
     ["admin", "crawled-decks", source, search],
     (offset) => adminApi.getCrawledDecks(source === "all" ? null : source, search, offset),
     (page: AdminCrawledDeckPage) => page.decks,
@@ -260,7 +305,7 @@ function Decks() {
       list={
         <Board
           flush
-          title={total === null ? "Decks" : `${total.toLocaleString()} decks`}
+          title="Decks"
           tools={
             <>
               <SearchBox

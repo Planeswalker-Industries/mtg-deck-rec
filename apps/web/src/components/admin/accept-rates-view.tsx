@@ -16,7 +16,7 @@ import { adminApi } from "./api";
 import { Board, Nothing } from "./console/board";
 import { RateLine } from "./console/charts";
 import { ConsolePage } from "./console/page";
-import { percent, utcDay } from "./format";
+import { percent, sinceWithin, utcDay } from "./format";
 
 const MODE_LABEL: Record<AdminRecMode, string> = { add: "Cards to add", cut: "Cuts", swap: "Swaps", build: "Builds" };
 /** Lists a player answers card by card, so a rate can be drawn. */
@@ -46,6 +46,7 @@ export function AcceptRatesView() {
   const series = trends.data?.series ?? [];
   const taken = series.reduce((n, d) => n + d.accepted, 0);
   const decided = series.reduce((n, d) => n + d.accepted + d.declined, 0);
+  const since = sinceWithin(trends.data?.recsSince, series[0]?.day);
 
   return (
     <ConsolePage
@@ -76,8 +77,8 @@ export function AcceptRatesView() {
               <span className="font-mono text-2xl leading-tight">{decided > 0 ? percent(taken / decided) : "None"}</span>
               <span className="text-muted-foreground">
                 {decided > 0
-                  ? `${taken.toLocaleString()} taken of ${decided.toLocaleString()} answered`
-                  : "Nobody answered a suggestion in this window."}
+                  ? `${taken.toLocaleString()} taken of ${decided.toLocaleString()} answered${since ? `, ${since}` : ""}`
+                  : `Nobody answered a suggestion ${since ?? "in this window"}.`}
               </span>
             </p>
             {decided > 0 && (

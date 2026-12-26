@@ -198,10 +198,16 @@ async function baselineDue(sql: Sql, schedule: Schedule): Promise<boolean> {
   return row?.due ?? false;
 }
 
-/** Whether EDHREC is due a fetch: none succeeded within `edhrecEveryDays`, and none started within `retryHours`. */
+/**
+ * Whether EDHREC is due a fetch: it isn't switched off (`app_config.edhrec.disabledReason`, as TopDeck's below), none
+ * succeeded within `edhrecEveryDays`, and none started within `retryHours`.
+ */
 async function edhrecDue(sql: Sql, schedule: Schedule): Promise<boolean> {
   const [row] = await sql<{ due: boolean }[]>`
     select not exists (
+             select 1 from public.app_config where key = 'edhrec' and nullif(value ->> 'disabledReason', '') is not null
+           )
+       and not exists (
              select 1 from public.sync_runs
              where job = 'edhrec_pages' and status = 'succeeded' and started_at > now() - make_interval(days => ${schedule.edhrecEveryDays})
            )

@@ -1,7 +1,8 @@
 -- Run-now asks and journey counts (20261126000500_worker_requests_journey_starts.sql): an admin's ask waits once per
 -- duty and writes one audit row, a switched-off crawl source and an unknown duty are refused, a player who is not an
 -- admin can do neither, the schedule read lists the waiting ask, and a journey start counts site-wide and for its
--- account without the browser's roles being able to call it. Runs in a transaction and rolls back.
+-- account without the browser's roles being able to call it. The schedule read also carries what the panel's alarms judge
+-- (20261226000700_admin_alarms.sql). Runs in a transaction and rolls back.
 \set ON_ERROR_STOP on
 begin;
 
@@ -19,6 +20,33 @@ insert into public.platform_admins (user_id, note) values ('aaaaaaaa-0000-4000-8
 update public.worker_requests set picked_at = now() where picked_at is null;
 update crawl.state set disabled = true where source = 'moxfield';
 update crawl.state set disabled = false where source = 'archidekt';
+
+-- What the alarms read: a worker last seen an hour ago, a claim held by a crawl that died, and an 'already running' row
+-- newer than every real run. Earlier runs move back a year, so the newest are this test's.
+insert into public.worker_status (name, heartbeat_at)
+values ('commander-requests', now() - interval '1 hour'), ('test-other', now())
+on conflict (name) do update set heartbeat_at = excluded.heartbeat_at;
+update public.app_config set value = value || '{"workerSilentMinutes": 41}' where key = 'admin_alerts';
+update crawl.runs set started_at = started_at - interval '1 year' where source = 'archidekt';
+insert into crawl.runs (source, state, started_at, error)
+values ('archidekt', 'succeeded', now() - interval '20 hours', null),
+       ('archidekt', 'failed', now() - interval '1 hour', 'already running');
+update crawl.state set running_run_id = 1, claimed_at = now() - interval '9 hours' where source = 'archidekt';
+-- Two switch-ons of one source and one of another; a source that is on keeps no switch-off date, whatever its row says.
+delete from public.audit_log where action = 'admin.source_enable';
+insert into public.audit_log (action, payload, created_at)
+values ('admin.source_enable', '{"source": "edhrec"}', now() - interval '20 days'),
+       ('admin.source_enable', '{"source": "edhrec"}', now() - interval '2 hours'),
+       ('admin.source_enable', '{"source": "archidekt"}', now() - interval '3 hours');
+update crawl.state set disabled_at = now() - interval '5 days' where source in ('archidekt', 'moxfield');
+update public.sync_runs set started_at = started_at - interval '1 year'
+ where job in ('scryfall_catalog', 'scryfall_printings', 'oracle_tags');
+delete from public.sync_runs where job = 'spellbook_combos';
+insert into public.sync_runs (job, status, worker_id, started_at, finished_at)
+values ('oracle_tags', 'succeeded', 'test', now() - interval '30 hours', now()),
+       ('oracle_tags', 'failed', 'test', now() - interval '3 hours', now());
+insert into public.app_config (key, value) values ('edhrec', '{"disabledReason": "EDHREC answered 403"}'), ('store_prices', '{}')
+on conflict (key) do update set value = excluded.value;
 
 -- === a signed-in player who is not an admin ===
 set local role authenticated;
@@ -78,6 +106,37 @@ end $$;
 select public.admin_worker_schedule() as schedule \gset
 
 reset role;
+update crawl.state set claimed_at = now() - interval '7 hours' where source = 'archidekt';
+update public.app_config set value = '{"manapool": {"disabledReason": "403 (2026-12-26)"}, "cardkingdom": {}}' where key = 'store_prices';
+update public.app_config set value = value - 'disabledReason' where key = 'edhrec';
+delete from public.audit_log where action = 'admin.source_enable';
+set local role authenticated;
+select public.admin_worker_schedule() as schedule_live \gset
+reset role;
+
+select chk('the schedule says when the serving worker checked in, not another',
+  ((:'schedule'::jsonb)->>'workerSeenAt')::timestamptz = now() - interval '1 hour'
+  and ((:'schedule'::jsonb)->>'silentMinutes')::int = 41, :'schedule');
+select chk('a crawl''s last start leaves out a run refused as already running',
+  ((:'schedule'::jsonb)->'crawls'->'archidekt'->>'lastStartedAt')::timestamptz = now() - interval '20 hours');
+select chk('a dead crawler''s claim is not a running crawl, a live one is',
+  (:'schedule'::jsonb)->'crawls'->'archidekt'->'running' = 'false'
+  and (:'schedule_live'::jsonb)->'crawls'->'archidekt'->'running' = 'true');
+select chk('each daily sync job has its newest start, failed or not, and null where it never ran',
+  ((:'schedule'::jsonb)->'dailySync'->>'oracle_tags')::timestamptz = now() - interval '3 hours'
+  and (:'schedule'::jsonb)->'dailySync'->'spellbook_combos' = 'null'
+  and (:'schedule'::jsonb)->'dailySync' ?& array['scryfall_catalog', 'scryfall_printings']);
+select chk('a switched-off source gives its reason, the others null',
+  (:'schedule'::jsonb)->'switchedOff' = '{"edhrec": "EDHREC answered 403", "manapool": null, "cardkingdom": null}'
+  and (:'schedule_live'::jsonb)->'switchedOff' = '{"edhrec": null, "manapool": "403 (2026-12-26)", "cardkingdom": null}',
+  :'schedule_live');
+select chk('the schedule says when each source was last switched back on',
+  (select array_agg(k order by k) from jsonb_object_keys((:'schedule'::jsonb)->'switchedOnAt') k) = array['archidekt', 'edhrec']
+  and ((:'schedule'::jsonb)->'switchedOnAt'->>'edhrec')::timestamptz = now() - interval '2 hours'
+  and (:'schedule_live'::jsonb)->'switchedOnAt' = '{}');
+select chk('a switched-off crawl says since when, one that is on doesn''t',
+  ((:'schedule'::jsonb)->'crawls'->'moxfield'->>'disabledAt')::timestamptz = now() - interval '5 days'
+  and (:'schedule'::jsonb)->'crawls'->'archidekt'->'disabledAt' = 'null');
 select chk('asking twice while one waits leaves one waiting ask',
   (select count(*) from public.worker_requests where duty = 'collate' and picked_at is null) = 1
   and (:'first'::jsonb)->>'requestedAt' = (:'second'::jsonb)->>'requestedAt', :'second');
