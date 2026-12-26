@@ -1370,6 +1370,14 @@ export function buildFor(
     const existing = new Set(poolIds);
     poolIds.push(...tournament.filter((id) => !existing.has(id)));
   }
+  // From a collection the app also serves the open pool, whose lands say how many tapped lands the commander's decks run.
+  // Nothing is bought here, so its spells change nothing and stay out.
+  const openLands = owned
+    ? model.ordered
+        .filter((id) => !commanders.has(id) && printed(id))
+        .slice(0, ADD_POOL_SIZE)
+        .filter((id) => !data.nonland.has(id))
+    : [];
   const reachable = new Set([...poolIds, ...commanderIds]);
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
@@ -1377,7 +1385,7 @@ export function buildFor(
       if (c.pieces.every((p) => reachable.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
     }
   }
-  const { cards, basics: basicLands } = buildCards(reachable, data);
+  const { cards, basics: basicLands } = buildCards(new Set([...reachable, ...openLands]), data);
   // The pair gate and the scorer per mode come from `settings.scoring.build`, as in the app.
   const affinity = options.pairs === false ? null : model.affinityFor(poolIds, 0, () => false);
   const built = buildDeck({
@@ -1391,9 +1399,10 @@ export function buildFor(
       ...(owned ? { ownershipMode: 'only' as const } : {}),
     },
     poolIds,
+    fillIds: openLands,
     includeWinPlan: true,
     cards,
-    rates: new Map(poolIds.map((id) => [id, model.rates(id)])),
+    rates: new Map([...poolIds, ...openLands].map((id) => [id, model.rates(id)])),
     roles: data.roles,
     corpus: model.corpus,
     roleTargets: data.roleTargets,

@@ -86,12 +86,12 @@ export function colourDeficits(needs: readonly ColourNeedTarget[], main: readonl
   return new Map(needs.map((n) => [n.colour, n.target - creditedSources(main, n.colour, n.manaValue, deckColours)]));
 }
 
-/** Whether a card makes (or finds) a colour still short of its target. */
-export function fixesShortColour(
+/** How many of the colours still short of their targets a card makes (or finds). */
+export function shortColoursMade(
   card: ManaCard,
   needs: readonly ColourNeedTarget[],
   short: ReadonlyMap<string, number>,
   deckColours: string,
-): boolean {
-  return needs.some((n) => (short.get(n.colour) ?? 0) > 0 && sourceCredit(card, n.colour, n.manaValue, deckColours) > 0);
+): number {
+  return needs.filter((n) => (short.get(n.colour) ?? 0) > 0 && sourceCredit(card, n.colour, n.manaValue, deckColours) > 0).length;
 }
