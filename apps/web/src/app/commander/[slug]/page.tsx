@@ -19,8 +19,8 @@ import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { commanderDescription, commanderTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
-import { AFFILIATE_DISCLOSURE, SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
-import { affiliateOn } from "@/lib/affiliate";
+import { AffiliateNote } from "@/components/decks/affiliate-note";
+import { SEAL_BUTTON, buildCommanderHref, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
 import { PriceLink } from "@/components/cards/price-link";
 import { SourceLinks } from "@/components/cards/deck-sources";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
@@ -164,7 +164,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
       ))}
 
       <Sheet as="footer" padding="note" className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
+        <AffiliateNote />
         <p>
           Decks: <SourceLinks topdeck={credits.topdeck} />. Updated {formatAsOf(computedAt)}
           {priceAsOf && `, prices ${formatAsOf(priceAsOf)}`}.

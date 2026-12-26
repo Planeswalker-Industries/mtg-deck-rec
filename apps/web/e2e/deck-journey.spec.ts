@@ -1006,11 +1006,14 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
 
   // One Buy split by a seam: the cart's link and the chevron that opens the stores.
   await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
-  // The total over Buy is Buy's own, whichever store it opened on (no pick: the lowest total).
+  // The total is on Buy, whichever store it opened on (no pick: the lowest total), with no line above
+  // it: the heading has the count.
   const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
-  const sameTotal = async (buying: Locator) =>
-    expect(async () => expect(firstUsd(await finishTotal(page).innerText())).toBe(firstUsd(await buying.innerText()))).toPass();
-  await sameTotal(list.getByRole("link", { name: BUY_ON_A_STORE }));
+  const totalOnce = async (buying: Locator) => {
+    await expect(buying).toContainText(/\$\d/);
+    await expect(list.getByText(/^\d+ cards? to buy/)).toHaveCount(0);
+  };
+  await totalOnce(list.getByRole("link", { name: BUY_ON_A_STORE }));
 
   await chevron.click();
   const stores = page.getByRole("menuitemradio");
@@ -1024,7 +1027,7 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   const buy = list.getByRole("link", { name: /^Buy on Card Kingdom/ });
   await expect(buy).toHaveAttribute("href", /^https:\/\/www\.cardkingdom\.com\/builder\?partner=[\w-]+&/);
   await expect(line).toContainText("Card Kingdom price");
-  await sameTotal(buy);
+  await totalOnce(buy);
 
   // The browser remembers the pick: after a reload, the next Buy opens on Card Kingdom.
   expect(await page.evaluate(() => localStorage.getItem("mtg-deck-rec:pref-store"))).toBe("cardkingdom");
@@ -1045,8 +1048,14 @@ function firstUsd(text: string): number {
   return Number(match[1].replace(/,/g, ""));
 }
 
-/** Finish's total line: "80 cards to buy, $254.59 (Nov 16, 2026)". */
-const finishTotal = (page: Page) => page.getByRole("region", SHOPPING_LIST).getByText(/^\d+ cards? to buy, \$/);
+/** The cart's total on Finish: Buy's own ("Buy on Mana Pool · $254.59"), or the line over it where TCGplayer is the only store. */
+const finishTotal = (page: Page) => {
+  const list = page.getByRole("region", SHOPPING_LIST);
+  return list
+    .getByRole("link", { name: /^Buy .*\$\d/ })
+    .or(list.getByText(/^\d+ cards? to buy, \$/))
+    .first();
+};
 
 /** Every Buy on Finish. */
 const recommendationsBuy = (page: Page) =>

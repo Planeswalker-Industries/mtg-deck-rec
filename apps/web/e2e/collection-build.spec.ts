@@ -147,8 +147,9 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await answers.getByRole("button", { name: "Allow buying" }).click();
   await expect(answers.getByRole("button", { name: "Allow buying" })).toHaveAttribute("aria-pressed", "true", { timeout: RECS_WAIT_MS });
   await expect(built.getByText(/^Not owned · /).first()).toBeVisible({ timeout: RECS_WAIT_MS });
-  // The cart leads the actions: what the cards to buy cost, and Buy beside Next Steps (T102), on whichever store is on.
-  await expect(built.getByText(/^\d+ cards? to buy, \$/)).toBeVisible();
+  // The cart leads the actions: how many cards to buy (their total is Buy's), and Buy beside Next Steps (T102), on
+  // whichever store is on.
+  await expect(built.getByText(/^\d+ cards? to buy/)).toBeVisible();
   await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ }).first()).toBeVisible();
 
   // Ignore builds from the collection alone again; the line stays listed so the answer can still change.
@@ -281,8 +282,7 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(built.getByText(/^(Over bracket|Bracket) \d\s*Estimated$/)).toBeVisible();
-  await expect(built.getByText("Estimated", { exact: true })).toBeVisible();
+  await expect(built.getByText(/^(Over bracket|Bracket) \d$/)).toBeVisible();
 
   await built.getByRole("list", { name: "Creatures" }).getByRole("button").first().click();
   const zoom = page.getByRole("dialog", { name: /, enlarged$/ });
@@ -390,8 +390,8 @@ test("Use my collection off builds from every card, and the paste screen shares 
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  // Every card drawn on, and no offer to import what the player has already imported.
-  await expect(built.getByText(/picked from every card in print/)).toBeVisible();
+  // Every card drawn on (no count of the collection's), and no offer to import what the player has already imported.
+  await expect(built.getByText(/^\d+ match(es)?$/)).toHaveCount(0);
   await expect(built.getByRole("link", { name: "Import your collection" })).toHaveCount(0);
 
   // One setting for both start screens.
@@ -471,10 +471,9 @@ test("Finish offers upgrades to a deck built from a collection: a pick swaps in,
   const before = await top();
   await first.getByText("Out", { exact: true }).click();
   await expect(box).toBeChecked();
-  // On the cart with its total and Buy, and swapped in the deck and its changes.
+  // On the cart with its Buy, and swapped in the deck and its changes.
   await expect(cart).toHaveAccessibleName("Cart 1");
   await expect(cart.getByRole("listitem").getByText(into, { exact: true })).toBeVisible();
-  await expect(cart.getByText(/^1 card to buy, \$/)).toBeVisible();
   await expect(cart.getByRole("link", { name: /^Buy/ }).first()).toBeVisible();
   // The cart grows below the tiles, so the one just picked stays under the thumb.
   expect(await top()).toBe(before);

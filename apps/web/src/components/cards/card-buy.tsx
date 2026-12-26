@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import type { CardId, PriceEstimate } from "@mtg/core/contract";
 import type { BuyLine } from "@mtg/core/shop";
+import { AffiliateNote } from "@/components/decks/affiliate-note";
 import { BuyButtons, BuyTotal, type BuyLabel } from "@/components/decks/buy-buttons";
 import { asOfSuffix, fromPrice } from "@/lib/format";
 import { useShownPrice } from "@/lib/shown-prices";
@@ -21,8 +22,8 @@ const cardLabel: BuyLabel = (store, totalUsd) =>
  * A card page's own Buy (owner, 2026-12-20): one copy, the seal, with the store list on its chevron like every Buy. It
  * opens on the store the card's price comes from everywhere (the visitor's, TCGplayer by default, the next that lists
  * the card), and that price's date sits beside it; with no price at any store, "No price". TCGplayer opens the card's product page (`tcgplayerPage`, from the
- * server). A client component, since a server page can't hand Buy its label. The page's footer carries the affiliate
- * disclosure.
+ * server). A client component, since a server page can't hand Buy its label. "Support the site" sits under the
+ * pair, so the date stays level with the seal.
  */
 export function CardBuy({
   cardId,
@@ -40,9 +41,12 @@ export function CardBuy({
   const shown = useShownPrice({ id: cardId, price });
   if (!shown) return <span className="font-mono">{fromPrice(price)}</span>;
   return (
-    <>
-      <BuyButtons seal single placement="cardPage" lines={lines} tcgplayerPage={tcgplayerPage} label={cardLabel} disclose={false} />
-      <span className="font-mono text-muted-foreground">{asOfSuffix(shown.asOf)}</span>
-    </>
+    <div className="flex min-w-0 flex-col gap-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <BuyButtons seal single placement="cardPage" lines={lines} tcgplayerPage={tcgplayerPage} label={cardLabel} disclose={false} />
+        <span className="font-mono text-muted-foreground">{asOfSuffix(shown.asOf)}</span>
+      </div>
+      <AffiliateNote />
+    </div>
   );
 }
