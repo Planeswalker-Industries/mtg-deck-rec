@@ -9,6 +9,11 @@ import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } 
 const DECK_COUNT_KEY = "mtg-deck-rec:home-decks";
 /** The recent decks Home shows. */
 export const HOME_RECENT_DECKS = 3;
+/**
+ * How long a returning Home waits for its scripts or its decks before it stops holding places for them: well past a
+ * slow phone's load, short of a player giving up.
+ */
+export const HOME_GIVE_UP_MS = 10_000;
 
 /** What the check reads, passed to it so the same function also works as the page's inline script. */
 export interface ReturningKeys {
@@ -20,6 +25,7 @@ export interface ReturningKeys {
   rows: number;
   /** Rows held open before the account's count was ever read. */
   unknownRows: number;
+  giveUpMs: number;
 }
 
 export const RETURNING_KEYS: ReturningKeys = {
@@ -31,12 +37,16 @@ export const RETURNING_KEYS: ReturningKeys = {
   rows: HOME_RECENT_DECKS,
   // As many as are shown: an account signed in for the first time here most often has that many.
   unknownRows: HOME_RECENT_DECKS,
+  giveUpMs: HOME_GIVE_UP_MS,
 };
 
 /**
  * Marks `el` with `data-view="back"` for a returning visitor, and says how much room to hold (`data-unsaved`,
  * `data-rows`); clears all three for anyone else. It only looks for the two remembered decks and Supabase's session
  * cookie (readable by scripts by design); what the decks hold is validated when they are drawn.
+ *
+ * As the page's script (nothing has set `data-hydrated` yet) it also takes the mark back after `giveUpMs` if the page's
+ * scripts never arrive, so a returning visitor is left with the public page rather than empty places.
  *
  * Self-contained on purpose: its source is the script Home runs as the browser parses it, so it may use nothing from
  * outside its arguments.
@@ -63,6 +73,11 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
       el.dataset.view = "back";
       el.dataset.unsaved = unsaved ? "1" : "0";
       el.dataset.rows = String(rows);
+      if (!el.dataset.hydrated) {
+        setTimeout(() => {
+          if (!el.dataset.hydrated) delete el.dataset.view;
+        }, keys.giveUpMs);
+      }
     } else {
       delete el.dataset.view;
     }

@@ -1,13 +1,40 @@
 "use client";
 
-import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { listMyDecksAction } from "@/app/decks/actions";
 import { callAction } from "@/lib/api/call-action";
-import { hasSessionCookie, markReturning, RETURNING_KEYS, writeHomeDeckCount } from "@/lib/home-returning";
+import { reportClientError } from "@/lib/client-error-report";
+import { HOME_GIVE_UP_MS, hasSessionCookie, markReturning, RETURNING_KEYS, writeHomeDeckCount } from "@/lib/home-returning";
 import { ReturningSkeleton } from "./returning-skeleton";
 
+/** A view that never arrived says there is nothing to show: the public page, not an error screen. */
+function NoView({ onNothing }: { onNothing: () => void }) {
+  useLayoutEffect(() => {
+    onNothing();
+    // Once: `onNothing` is new every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return null;
+}
+
 /** Only a returning visitor downloads it: the public page carries none of its code. */
-const ReturningView = lazy(() => import("./returning-view"));
+const ReturningView = lazy(() =>
+  import("./returning-view").catch((error: unknown) => {
+    reportClientError("home.returningView", error);
+    return { default: NoView };
+  }),
+);
+
+/** The places held while the view loads, given up for the public page if it takes too long. */
+function Waiting({ onGiveUp }: { onGiveUp: () => void }) {
+  useEffect(() => {
+    const timer = window.setTimeout(onGiveUp, HOME_GIVE_UP_MS);
+    return () => window.clearTimeout(timer);
+    // Counted from when the wait began.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <ReturningSkeleton />;
+}
 
 const RETURNING_SCRIPT = `(${markReturning.toString()})(document.currentScript.parentElement,${JSON.stringify(RETURNING_KEYS)})`;
 
@@ -26,6 +53,8 @@ export function ReturningHome({ children, startAnother }: { children: ReactNode;
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
+    // The scripts are here: the page's own give-up timer leaves the view to this component.
+    el.dataset.hydrated = "1";
     markReturning(el, RETURNING_KEYS);
     const returning = el.dataset.view === "back";
     setBack(returning);
@@ -57,7 +86,7 @@ export function ReturningHome({ children, startAnother }: { children: ReactNode;
       {back !== false && (
         <div className="hidden group-data-[view=back]/home:block">
           {back ? (
-            <Suspense fallback={<ReturningSkeleton />}>
+            <Suspense fallback={<Waiting onGiveUp={showPublic} />}>
               <ReturningView rows={rows} startAnother={startAnother} onNothing={showPublic} />
             </Suspense>
           ) : (

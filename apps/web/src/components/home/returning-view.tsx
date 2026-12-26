@@ -39,7 +39,7 @@ import {
   UPGRADE_DECK_HREF,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import { hasSessionCookie, writeHomeDeckCount } from "@/lib/home-returning";
+import { HOME_GIVE_UP_MS, hasSessionCookie, writeHomeDeckCount } from "@/lib/home-returning";
 import { RESUME_BUILD, RESUME_DECK, RESUME_PARAM } from "@/lib/pending-save";
 import { readRecentDeckCodes } from "@/lib/recent-decks";
 import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
@@ -51,7 +51,8 @@ const NO_ROUND: readonly CardId[] = [];
 function useBuildToBuy(build: ReadyBuild | null): number | null {
   const { source } = useCollectionSource();
   const [copies, setCopies] = useState<ReadonlyMap<CardId, number> | null>(null);
-  const wantsCopies = build?.fromCollection === true && source.kind !== "loading";
+  // Only from a collection that was read: with none (its read failed, say) every card would count as one to buy.
+  const wantsCopies = build?.fromCollection === true && (source.kind === "browser" || source.kind === "account");
   useEffect(() => {
     if (!wantsCopies) return;
     let live = true;
@@ -135,6 +136,17 @@ function State({ icon: Icon, tone, children }: { icon: typeof CircleCheck; tone:
   );
 }
 
+/** True once `waiting` has lasted `HOME_GIVE_UP_MS`. */
+function useGaveUp(waiting: boolean): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setLate(true), HOME_GIVE_UP_MS);
+    return () => window.clearTimeout(timer);
+  }, [waiting]);
+  return waiting && late;
+}
+
 /**
  * What the viewer's collection says of an unbuilt deck, counted and priced as its page's shopping list is: missing
  * cards with their total at the store Buy opens on, or ready to assemble. Without a collection it claims nothing.
@@ -142,7 +154,9 @@ function State({ icon: Icon, tone, children }: { icon: typeof CircleCheck; tone:
 function CollectionState({ deckId }: { deckId: string }) {
   const { entries, missing } = useSavedDeckOwnership();
   const cart = useShoppingCart({ entries, missing, roundIds: NO_ROUND, scopeToggle: false, resetKey: deckId });
-  if (missing === undefined) return <Skeleton className="h-5 w-40" />;
+  const gaveUp = useGaveUp(missing === undefined);
+  // A check that never answers leaves the row saying nothing of the collection, not a placeholder for good.
+  if (missing === undefined) return gaveUp ? null : <Skeleton className="h-5 w-40" />;
   if (missing === null || !cart.list) return null;
   const { count } = cart.list;
   if (count === 0) {
@@ -203,6 +217,7 @@ function HomeDeckRow({ deck, cards }: HomeDeck) {
 }
 
 type Decks = HomeDecks | "loading" | { error: string };
+const DECKS_FAILED = "Couldn't load your decks.";
 
 function YourDecks({ decks, rows, id }: { decks: Decks; rows: number; id: string }) {
   return (
@@ -220,7 +235,12 @@ function YourDecks({ decks, rows, id }: { decks: Decks; rows: number; id: string
       {decks === "loading" ? (
         <DeckRowPlaces rows={rows} />
       ) : "error" in decks ? (
-        <ErrorText>{decks.error}</ErrorText>
+        <div className="flex flex-col items-start gap-1">
+          <ErrorText>{decks.error}</ErrorText>
+          <Link href="/decks" className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm font-semibold")}>
+            Open My decks
+          </Link>
+        </div>
       ) : (
         <ul aria-labelledby={id}>
           {decks.decks.map((entry) => (
@@ -257,7 +277,10 @@ export default function ReturningView({
     setSignedIn(session);
     if (!session) return;
     let live = true;
+    // An answer that comes later still replaces this.
+    const timer = window.setTimeout(() => setDecks({ error: DECKS_FAILED }), HOME_GIVE_UP_MS);
     void callAction(() => getHomeDecksAction({ codes: readRecentDeckCodes() })).then((r) => {
+      window.clearTimeout(timer);
       // A session that has ended reads as signed out.
       if (!live) return;
       if (!r.ok && r.error.code === "UNAUTHENTICATED") {
@@ -265,10 +288,11 @@ export default function ReturningView({
         return;
       }
       if (r.ok) writeHomeDeckCount(r.data.total);
-      setDecks(r.ok ? r.data : { error: r.error.message });
+      setDecks(r.ok ? r.data : { error: DECKS_FAILED });
     });
     return () => {
       live = false;
+      window.clearTimeout(timer);
     };
   }, []);
 

@@ -155,7 +155,12 @@ Home is prerendered and the same for everyone. A returning visitor (an unsaved d
 decks) is told apart in the browser by an inline script before the first paint (`lib/home-returning.ts`), which shows a
 skeleton in place of the public page; `components/home/returning-view.tsx` then reads the recent decks
 (`getHomeDecksAction`) and states each as its deck page would (`SavedDeckOwnershipProvider`, `useShoppingCart`). No part
-of the page is rendered per request.
+of the page is rendered per request. It never waits for good (`HOME_GIVE_UP_MS`): scripts that don't arrive leave the
+public page, and reads that don't answer give way to a line and a link to My decks.
+
+Self-hosted `next start` (local and CI, not Vercel) has a Next 16.3 fault on `/`: a Server Action posted while the
+prerendered page is stale also starts its background revalidation with the same request, the two read one body, and the
+action can answer 500 ("Unexpected end of JSON input").
 
 ## Search
 
