@@ -130,17 +130,17 @@ const NO_ROUND: readonly CardId[] = [];
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 
-/**
- * What the build managed, in a few words: how many slots the collection filled, or the budget when it fell short (the
- * open ones get their own panel).
- */
 /** A card bought to fill a line, as its note says it: "$1.10", or "no price". */
 const notOwnedPrice = (price: ShownPrice | null): string => (price ? formatUsd(price.usd) : "no price");
 
-function summary(result: BuildResult, fromCollection: boolean, budgetShort: boolean): string {
+/**
+ * What the build managed, in a few words: how many slots the collection filled, or the budget when it fell short (the
+ * open ones get their own panel). Null for a full deck picked from every card: nothing to say.
+ */
+function summary(result: BuildResult, fromCollection: boolean, budgetShort: boolean): string | null {
   const { slots, filled } = result.feasibility;
   if (budgetShort) return `${filled} of ${slots} cards`;
-  if (!fromCollection) return `All ${slots} cards picked from every card in print.`;
+  if (!fromCollection) return null;
   return count(filled, "match", "matches");
 }
 
@@ -646,7 +646,6 @@ function BracketEstimate({ asked, estimated, broken }: { asked: Bracket; estimat
     <p className="flex flex-wrap items-center gap-x-2">
       <Icon aria-hidden className={cn("size-5 shrink-0", fits ? "text-success" : "text-destructive")} />
       {fits ? `Bracket ${asked}` : `Over bracket ${asked}`}
-      <span className="text-xs text-muted-foreground">Estimated</span>
       {!fits && broken.length > 0 && <span className="basis-full text-sm">{broken.join(", ")}</span>}
     </p>
   );
@@ -984,6 +983,7 @@ export function BuildView({
   const under = underBracket(result.estimatedBracket, request.bracket, result.bracketSignals, request.competitive);
   const decklist = builtList ?? buildDecklist(result);
   const { open } = result.feasibility;
+  const summaryText = summary(result, fromCollection, budgetShort);
   // Colors and Cost narrow the list (not the fit changes above it); the colour wheel offers only the deck's colours.
   const pips = deckPips([...result.groups.flatMap((group) => group.cards.map((c) => c.card)), ...result.basics.map((b) => b.card)]);
   const matches = (card: CardSummary) => matchesCardFilters(card, "", filters);
@@ -1026,21 +1026,23 @@ export function BuildView({
                   <div className="flex min-w-0 flex-col gap-2">
                     {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
                     <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-                      <p
-                        className={cn(
-                          "flex items-center gap-2",
-                          request.list && "text-sm text-muted-foreground",
-                          // What Buy pays for leads its line, above all a deck it would leave unfinished.
-                          buying && !request.list && "font-semibold",
-                          budgetShort && "text-lg",
-                          // The count is the page's headline; the sentence for a deck from every card isn't.
-                          (fromCollection || budgetShort) && !request.list && BOOK_COUNT_TITLE,
-                        )}
-                      >
-                        {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
-                        {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
-                        {summary(result, fromCollection, budgetShort)}
-                      </p>
+                      {summaryText !== null && (
+                        <p
+                          className={cn(
+                            "flex items-center gap-2",
+                            request.list && "text-sm text-muted-foreground",
+                            // What Buy pays for leads its line, above all a deck it would leave unfinished.
+                            buying && !request.list && "font-semibold",
+                            budgetShort && "text-lg",
+                            // The count is the page's headline.
+                            !request.list && BOOK_COUNT_TITLE,
+                          )}
+                        >
+                          {fromCollection && !collectionShort && <CircleCheck aria-hidden className="size-5 shrink-0 text-success" />}
+                          {(budgetShort || collectionShort) && <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />}
+                          {summaryText}
+                        </p>
+                      )}
                       {!under && (
                         <BracketEstimate
                           asked={request.bracket}
@@ -1065,6 +1067,7 @@ export function BuildView({
                 ) : (
                   <CartTotal
                     cart={cart}
+                    besideBuy="builtPage"
                     className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
                   />
                 )}
