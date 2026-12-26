@@ -390,11 +390,7 @@ export function ReviewPhase({
       </Sheet>
       {offersUpgrades && (
         <Upgrades
-          journey={journey}
-          state={state}
-          analysis={analysis}
-          context={context}
-          choices={choices}
+          round={{ journey, state, analysis, context, choices }}
           topdeck={topdeck}
           cart={cart}
           open={upgradesOpen}

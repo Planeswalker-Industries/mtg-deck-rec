@@ -56,7 +56,6 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(built.getByText(/^\d+ match(es)?$/)).toBeVisible();
   // The collection ran out: a popup asks for a bigger budget (T144). Change budget goes back to the start; Keep this
   // build stays.
   const short = page.getByRole("dialog", { name: "Insufficient Budget" });
@@ -64,9 +63,11 @@ test("a short collection build: Add runs out, offers singles, then basics for th
   await expect(short.getByRole("button", { name: "Change budget" })).toBeVisible();
   await short.getByRole("button", { name: "Keep this build" }).click();
   await expect(short).toBeHidden();
-  // A line the collection couldn't fill asks for an answer before Next Steps opens.
+  // The page leads with what the player has of the deck.
+  await expect(built.getByRole("heading", { name: /^You own \d+ of \d+ cards$/ })).toBeVisible({ timeout: RECS_WAIT_MS });
+  // A line the collection couldn't fill asks for an answer before Tune deck opens.
   await ignoreBuildGaps(page);
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
@@ -134,20 +135,20 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
   await keepShortBuild(page);
 
-  // Next Steps waits for an answer to every line the collection ran out of.
+  // Tune deck waits for an answer to every line the collection ran out of.
   const gaps = built.getByRole("list", { name: "What your collection ran out of" });
   const answers = gaps.getByRole("group").first();
   // The line's name comes once the built deck's stats are in; until then it reads "A Deck stats line".
   await expect(answers).not.toHaveAttribute("aria-label", /^A Deck stats line/, { timeout: RECS_WAIT_MS });
   const label = (await answers.getAttribute("aria-label"))!.replace(/: ignore it or allow buying$/, "");
-  await expect(built.getByRole("button", { name: "Next Steps" })).toBeDisabled();
+  await expect(built.getByRole("button", { name: "Tune deck" })).toBeDisabled();
   await expect(built.getByText("Choose Ignore or Allow buying for each to go on.")).toBeVisible();
 
   // Allow buying builds again with cards the collection lacks, each marked with its price, and the cost to buy them.
   await answers.getByRole("button", { name: "Allow buying" }).click();
   await expect(answers.getByRole("button", { name: "Allow buying" })).toHaveAttribute("aria-pressed", "true", { timeout: RECS_WAIT_MS });
   await expect(built.getByText(/^Not owned · /).first()).toBeVisible({ timeout: RECS_WAIT_MS });
-  // The cart leads the actions: how many cards to buy (their total is Buy's), and Buy beside Next Steps (T102), on
+  // The cart leads the actions: how many cards to buy (their total is Buy's), and Buy beside Tune deck (T102), on
   // whichever store is on.
   await expect(built.getByText(/^\d+ cards? to buy/)).toBeVisible();
   await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ }).first()).toBeVisible();
@@ -162,7 +163,7 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   await expect(built.getByText(/^\d+ cards? to buy/)).toHaveCount(0);
   await expect(built.getByRole("link", { name: /^Buy on (TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveCount(0);
   await ignoreBuildGaps(page);
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
 
   // In Deck stats the ignored line is grey, marked Ignored, and out of the score; a refresh brings the answer back.
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -288,8 +289,15 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  // The estimate's own line, not the bracket picker above it, which reads the same.
-  await expect(built.getByRole("paragraph").filter({ hasText: /^(Over bracket|Bracket) \d$/ })).toBeVisible();
+  // The estimate has its own line, not the bracket picker above it, which reads the same. A commander with targets to
+  // check against (not the mocks') has it among the checks.
+  const line = built.getByRole("paragraph").filter({ hasText: /^(Over bracket|Bracket) \d$/ });
+  const checks = built.getByRole("button", { name: "See the checks" });
+  await expect(line.or(checks)).toBeVisible({ timeout: RECS_WAIT_MS });
+  if (await checks.isVisible()) {
+    await checks.click();
+    await expect(built.getByText(/^(Fits|Over|Under) bracket \d, estimated$/)).toBeVisible();
+  }
 
   await built.getByRole("list", { name: "Creatures" }).getByRole("button").first().click();
   const zoom = page.getByRole("dialog", { name: /, enlarged$/ });
@@ -302,7 +310,7 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
   await expect(zoom).toBeHidden();
 });
 
-test("a refresh after Next Steps offers the deck back with its choices", async ({ page }) => {
+test("a refresh after Tune deck offers the deck back with its choices", async ({ page }) => {
   await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
@@ -313,7 +321,7 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
@@ -398,7 +406,7 @@ test("Use my collection off builds from every card, and the paste screen shares 
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
   // Every card drawn on (no count of the collection's), and no offer to import what the player has already imported.
-  await expect(built.getByText(/^\d+ match(es)?$/)).toHaveCount(0);
+  await expect(built.getByRole("heading", { name: /^You own / })).toHaveCount(0);
   await expect(built.getByRole("link", { name: "Import your collection" })).toHaveCount(0);
 
   // One setting for both start screens.
@@ -423,6 +431,57 @@ const FULL_COLLECTION = [
   "30 Forest",
 ].join("\n");
 
+test("an upgrade picked on the built page is in the deck there, on Finish and after a reload", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+  await ignoreBuildGaps(page);
+
+  // Everything is owned: the page leads with that, offers no Buy and leaves Upgrades closed.
+  await expect(built.getByRole("heading", { name: /^You own all \d+ cards$/ })).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(built.getByRole("link", { name: /^Buy/ })).toHaveCount(0);
+  await built.getByRole("heading", { name: "Upgrades" }).click();
+  await built.getByRole("group", { name: "Total budget" }).getByRole("button", { name: "Any" }).click();
+  const box = built.getByRole("checkbox", { name: "Nature's Lore out, Kodama's Reach in" });
+  await expect(box).toBeVisible({ timeout: RECS_WAIT_MS });
+  // Picking it stays on the built page.
+  await box.check();
+  await expect(page).toHaveURL(/\/build\?resume=build$/);
+  await expect(built.getByRole("heading", { name: /^You own \d+ of \d+ cards$/ })).toBeVisible();
+  await expect(built.getByText("Kodama's Reach is in your deck")).toBeVisible();
+  await expect(built.getByRole("link", { name: /^Buy/ })).toHaveCount(1);
+
+  await page.reload();
+  await expect(box).toBeChecked({ timeout: RECS_WAIT_MS });
+
+  await built.getByRole("button", { name: "Tune deck" }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  // Review, with a $0 budget and every card but the pick owned: the pick is the player's own choice, never over it.
+  await expect(recs.getByRole("button", { name: "Finish deck" }).first()).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(recs.getByText(/in upgrades$/).first()).toBeAttached({ timeout: RECS_WAIT_MS });
+  await expect(recs.getByText("Over budget")).toHaveCount(0);
+  await recs.getByRole("button", { name: "Finish deck" }).first().click();
+  const onFinish = recs.getByRole("checkbox", { name: "Nature's Lore out, Kodama's Reach in" });
+  await expect(onFinish).toBeChecked({ timeout: RECS_WAIT_MS });
+
+  // Unticked there, it is out of the built deck too.
+  await onFinish.uncheck();
+  await page.goBack();
+  await expect(built.getByRole("heading", { name: /^You own all \d+ cards$/ })).toBeVisible({ timeout: RECS_WAIT_MS });
+  await expect(built.getByText("Kodama's Reach is in your deck")).toHaveCount(0);
+});
+
 test("Finish offers upgrades to a deck built from a collection: a pick swaps in, joins the cart and moves its total", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
@@ -439,10 +498,11 @@ test("Finish offers upgrades to a deck built from a collection: a pick swaps in,
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
 
-  // The built page leaves them to the end of the round.
-  await expect(built.getByRole("heading", { name: "Upgrades" })).toHaveCount(0);
+  // The built page offers the same upgrades, closed until asked.
+  await expect(built.getByRole("heading", { name: "Upgrades" })).toBeVisible();
+  await expect(built.getByRole("checkbox")).toHaveCount(0);
   await ignoreBuildGaps(page);
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await recs.getByRole("button", { name: "Finish deck" }).first().click({ timeout: RECS_WAIT_MS });
   await expect(recs.getByRole("heading", { name: "Deck Complete!" })).toBeVisible({ timeout: RECS_WAIT_MS });

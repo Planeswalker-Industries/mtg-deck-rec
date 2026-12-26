@@ -16,7 +16,7 @@ import { displayName } from "@/lib/cards";
 import { bringClear } from "@/lib/bring-clear";
 import { HEADING_RULE } from "@/lib/constants";
 import { formatTotal, formatUsd } from "@/lib/format";
-import { BudgetButton, overBudget, pricesNote, type RoundBudget } from "../deck-stats/budget-row";
+import { BudgetButton, overBudget, pricesNote, UpgradesApart, type RoundBudget } from "../deck-stats/budget-row";
 import { Mark } from "../deck-stats/level";
 import { useStatPreview, type PairOnScreen } from "../deck-stats/stat-preview";
 import { CorrectionHeading } from "../review/correction-heading";
@@ -59,6 +59,7 @@ function BudgetRow({ money }: { money: RoundBudget }) {
             <> to buy · no limit</>
           )}
         </p>
+        <UpgradesApart usd={money.upgradesUsd} />
         {asOf && <p className="text-xs text-muted-foreground">{pricesNote(money)}</p>}
         {overBudget(money) && (
           <p className="flex items-center gap-1.5 text-sm text-destructive">

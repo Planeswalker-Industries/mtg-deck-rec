@@ -332,7 +332,7 @@ test("an ignored check is named apart and not counted as passed", async ({ page 
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
   await keepShortBuild(page);
   await ignoreBuildGaps(page);
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });

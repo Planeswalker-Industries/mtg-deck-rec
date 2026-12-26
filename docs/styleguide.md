@@ -207,7 +207,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
-| Picking some of a list (Finish's Upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
+| Picking some of a list (Upgrades, on Finish and on a deck built from a collection) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
@@ -215,7 +215,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   offers Save changes and Save as copy. No step draws a Save of its own, and Finish is a plain tab. A step's own main
   action is a seal too (Review's "Explore swaps", with "Finish deck" outlined).
 - **Saving a new deck** is [`SaveDeckSheet`](../apps/web/src/components/decks/save-deck-sheet.tsx), a `paper` drawer
-  from the bottom over the page the player is on (the round's Save, the built page's Save for Later): the name, filled
+  from the bottom over the page the player is on (the round's Save, the built page's Save deck): the name, filled
   in, `VisibilityChoice`, one Save, and signed out "You will be asked to sign in to save." under it. It never opens an
   editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
 - **A save lands on the deck's page**, whose heading says "Saved <name>" beside a check (`?saved=1`, the owner's view
@@ -336,7 +336,7 @@ around it uses the shared language.
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
 | [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
-| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on Finish's Upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once over the list, unless the page is that deck (the built page). Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
+| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on Upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once over the list, unless the page is that deck (the built page). Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
@@ -465,6 +465,21 @@ around it uses the shared language.
 
 ## 5. The journey, swipes and tours
 
+- **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is
+  [`BuiltProof`](../apps/web/src/components/deck/build/built-proof.tsx): "15 of 15 checks passed" with the verdict's
+  status icon, whose decks the targets come from, the four counts, and "See the checks", which opens each target range
+  in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
+  decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
+  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
+  line when only their cards keep it under the bracket, pointing at Upgrades. Then **Tune deck** and **Save deck**. Buy
+  is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
+  included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
+- **The built page's Upgrades** are Finish's, with the same picks. Once something is picked,
+  [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
+  what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above.
+- **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the
+  money weighed against Max to spend leaves picks out and names them apart ("Plus $1.88 in upgrades", "+$1.88" in the
+  docked bar).
 - **Finish is a checkout**: the deck done, with its ways out (Copy, Export); Upgrades, the one thing left to decide,
   closed until asked; the cart with its total and the page's one Buy; then what a pick changes (Deck stats, Changes, the
   decklist). From `xl` the cart is the right column, in view while the rest scrolls. While Upgrades is open the cart

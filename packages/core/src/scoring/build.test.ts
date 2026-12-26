@@ -77,7 +77,13 @@ const rules = {
   twoCardComboFromBracket: 1,
 };
 
-const commander = card(COMMANDER, 'Hanna', 'Legendary Creature — Human', { manaCost: '{1}{W}{U}', identity: WU, colorIdentity: 'WU' });
+// Unpriced, so it takes nothing from a budget; the tests of the commander's price give it one.
+const commander = card(COMMANDER, 'Hanna', 'Legendary Creature — Human', {
+  manaCost: '{1}{W}{U}',
+  identity: WU,
+  colorIdentity: 'WU',
+  price: null,
+});
 /** 80 spells, white and blue, scoring from high to low by id; every tenth is ramp. */
 const spells = Array.from({ length: 80 }, (_, i) =>
   card(i + 1, `Spell ${String(i + 1).padStart(2, '0')}`, i % 2 === 0 ? 'Creature — Human' : 'Instant', {
@@ -1342,13 +1348,48 @@ describe('buildDeck with a budget (T091)', () => {
     expect(fromCollection.fillCost).toEqual({ usd: 3, cards: 3, asOf: '2026-10-06T00:00:00Z' });
   });
 
+  describe('pays for the commander', () => {
+    const priced = new Map(cards).set(
+      COMMANDER,
+      card(COMMANDER, 'Hanna', 'Legendary Creature — Human', { manaCost: '{1}{W}{U}', identity: WU, colorIdentity: 'WU' }),
+    );
+
+    it('takes its price off the money to spend when the player has to buy it', () => {
+      // $10 less the commander's $1 places nine $1 cards.
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 10 } }), cards: priced }));
+      expect(deckIds(result)).toHaveLength(9);
+      expect(spent(result)).toBe(9);
+    });
+
+    it('takes nothing for a commander the collection holds', () => {
+      const held = availability({ owned: new Map([...owned, [COMMANDER, 1]]), builtDecks: [] }, new Map());
+      const result = buildDeck(
+        input({ context: collection({ spendLeftUsd: 3 }), cards: priced, availability: held, poolIds: ownedPool, fillIds: openPool }),
+      );
+      expect(result.feasibility.filledByValue).toBe(3);
+    });
+
+    it('takes its price from a collection that lacks it', () => {
+      const result = buildDeck(
+        input({ context: collection({ spendLeftUsd: 3 }), cards: priced, availability: available, poolIds: ownedPool, fillIds: openPool }),
+      );
+      expect(result.feasibility.filledByValue).toBe(2);
+    });
+
+    it('never holds the commander to the card cap, and never spends below nothing', () => {
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 0.5, cardCapUsd: 0.25 } }), cards: priced }));
+      expect(deckIds(result)).toHaveLength(0);
+    });
+  });
+
   describe('is for a whole deck', () => {
     const NONLAND_SLOTS = 63;
     /** The best cards cost $5 and the rest 10 cents, so buying best first runs out of money long before the deck is full. */
     const priced = (usdOf: (id: number) => number | null) =>
       new Map(
         [...cards].map(([id, c]) => {
-          const usd = usdOf(id);
+          // The commander stays unpriced: these are the prices of what the money buys.
+          const usd = id === COMMANDER ? null : usdOf(id);
           return [id, { ...c, summary: { ...c.summary, price: usd === null ? null : { ...c.summary.price!, usd } } }] as const;
         }),
       );

@@ -13,6 +13,10 @@ const replaceAddress = (url: string) => window.history.replaceState(null, "", ur
 
 type ReadyState = Extract<BuildState, { status: "ready" }>;
 
+/** Whether the built deck is what is on screen: not yet left for its round, or back at its own address. */
+export const builtOnScreen = (state: BuildState, parked: boolean, resume: string | null): boolean =>
+  state.status !== "idle" && (!parked || resume === RESUME_BUILD);
+
 /**
  * The built deck across reloads, Back and links. A ready build is kept in this browser and takes its own address
  * (`?resume=build`), which is where it is shown once the player has gone on into the round. A link may also ask for the
@@ -87,7 +91,7 @@ export function useBuiltDeck({
 
   return {
     /** The built deck is what is on screen. */
-    shown: state.status !== "idle" && (!parked || atBuilt),
+    shown: builtOnScreen(state, parked, params.get(RESUME_PARAM)),
     /** A build is on its way to the screen (kept, or asked for by the link), so the form stays out of sight. */
     preparing: restoring || building,
     /** Back to the form from the built deck. */
@@ -120,7 +124,7 @@ export function useSaveOnArrival({
     if (!wanted || state.status !== "ready" || !collectionLoaded || started.current) return;
     started.current = true;
     replaceAddress(`${pathname}?${RESUME_PARAM}=${RESUME_BUILD}`);
-    // As the built page's own Save for Later: unanswered collection lines don't hold a save back.
+    // As the built page's own Save deck: unanswered collection lines don't hold a save back.
     onSave(state.request.choices ?? {});
     // Once per visit, when the built deck is back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
