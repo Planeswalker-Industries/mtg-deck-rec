@@ -16,7 +16,7 @@ import { DeckStatsRail } from "@/components/deck/deck-stats/deck-stats-rail";
 import { useDeckStats } from "@/components/deck/deck-stats/use-deck-stats";
 import { SwapSheet } from "@/components/deck/swap-sheet";
 import { SECTION_TITLE } from "@/lib/constants";
-import { CardSearchPanel, type BuilderCollection } from "./card-search-panel";
+import { CardSearchPanel } from "./card-search-panel";
 import { CardPlate } from "@/components/cards/card-plate";
 import type { DeckBuilderState } from "./use-deck-builder";
 import { CardCount } from "./card-count";
@@ -140,17 +140,11 @@ export function DeckBuilder({
   builder,
   analysis,
   swapContext,
-  showIssues = true,
-  collection,
 }: {
   builder: DeckBuilderState;
   analysis: DeckAnalysis | null;
   /** Bracket and Game Changer choice for replacements; null hides Replace until the deck has been read. */
   swapContext: RecContext | null;
-  /** The deck tool lists the deck's issues above the builder already, so it turns this copy off. */
-  showIssues?: boolean;
-  /** The player's collection, for the search panel's Owned only choice. The deck tool has one; a saved deck's page doesn't. */
-  collection?: BuilderCollection | undefined;
 }) {
   const [tab, setTab] = useState<"deck" | "add">("deck");
   const root = useHistoryKeys(builder);
@@ -178,8 +172,8 @@ export function DeckBuilder({
       <span role="status" className="sr-only">
         {builder.announcement}
       </span>
-      <Sheet as="div" padding="bar" className={cn("text-sm", !(showIssues && issues.length > 0) && "lg:hidden")}>
-        {showIssues && issues.length > 0 && (
+      <Sheet as="div" padding="bar" className={cn("text-sm", issues.length === 0 && "lg:hidden")}>
+        {issues.length > 0 && (
           <details className="min-w-0 flex-1">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 font-semibold text-primary">
               <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
@@ -210,7 +204,7 @@ export function DeckBuilder({
         {/* Unlabelled: the panel inside is the "Add cards" region, and one landmark per job is enough. */}
         <Sheet as="aside" padding="none" className={cn(HALF_SHEET, "min-w-0", tab === "deck" && "max-lg:hidden")}>
           <div className={HALF_SCROLL}>
-            <CardSearchPanel builder={builder} colorIdentity={identity} collection={collection} />
+            <CardSearchPanel builder={builder} colorIdentity={identity} />
           </div>
         </Sheet>
 

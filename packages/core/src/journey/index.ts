@@ -2,6 +2,7 @@ export * from './journey';
 export * from './resume';
 export * from './deck-stats';
 export * from './builder';
+export * from './history';
 export * from './deck-tally';
 export * from './room';
 export * from './compare';

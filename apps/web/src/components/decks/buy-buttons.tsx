@@ -451,25 +451,29 @@ function buyShowsTotal({ store, buyLines, totalUsd }: ShoppingCart, placement: B
  * when there is nothing to buy, or while the collection is checked. `besideBuy`: where a default-label Buy for the same
  * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy · Prices from
  * Nov 16, 2026". `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
- * the total leaves out is said ("2 not in stock").
+ * the total leaves out is said ("2 not in stock"). `as` and `id`: where the line is itself the list's heading.
  */
 export function CartTotal({
   cart,
   besideBuy,
   counted = false,
   className,
+  as: Tag = "p",
+  id,
 }: {
   cart: ShoppingCart;
   besideBuy?: BuyPlacement;
   counted?: boolean;
   className?: string;
+  as?: "p" | "h2";
+  id?: string;
 }) {
   const { list, lacking } = cart;
   if (!list || list.count === 0) return null;
   const onButton = besideBuy !== undefined && buyShowsTotal(cart, besideBuy);
   if (onButton && counted) return lacking && <p className={cn("text-sm text-muted-foreground", className)}>{lacking}</p>;
   return (
-    <p className={cn("text-sm", className)}>
+    <Tag id={id} className={cn("text-sm", className)}>
       {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
       {cart.totalUsd !== null && !onButton && (
         <>
@@ -480,6 +484,6 @@ export function CartTotal({
         {onButton ? cart.asOf && ` · Prices from ${formatAsOf(cart.asOf)}` : asOfSuffix(cart.asOf)}
       </span>
       {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
-    </p>
+    </Tag>
   );
 }

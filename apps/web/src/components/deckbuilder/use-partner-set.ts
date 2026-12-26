@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { CardId, CardSummary, OwnershipInput } from "@mtg/core/contract";
+import type { CardId, CardSummary } from "@mtg/core/contract";
 import { MAX_SEARCH_LIMIT } from "@mtg/core/schemas";
 import { getApis } from "@/lib/api/client";
 
@@ -27,18 +27,17 @@ type PartnerSetState = { key: string; set: PartnerSet };
 
 /**
  * The cards that can share the command zone with `commander`: the partner search's whole answer, read once per
- * commander and collection setting (Owned only lists owned partners). Empty while it loads, when the deck has no single
- * commander, when the commander has no partner kind, and when the search fails (the server logs the failure).
- * `ownedKey` tells a change of `ownedOnly`, an object rebuilt on every render.
+ * commander. Empty while it loads, when the deck has no single commander, when the commander has no partner kind, and
+ * when the search fails (the server logs the failure).
  */
-export function usePartnerSet(commander: CardSummary | undefined, ownedOnly: OwnershipInput | undefined, ownedKey: string): PartnerSet {
+export function usePartnerSet(commander: CardSummary | undefined): PartnerSet {
   const [state, setState] = useState<PartnerSetState | null>(null);
   const commanderId = commander?.partner !== undefined ? commander.id : undefined;
-  const key = commanderId === undefined ? null : `${commanderId}|${ownedKey}`;
+  const key = commanderId === undefined ? null : String(commanderId);
 
   useEffect(() => {
     if (commanderId === undefined || key === null) return;
-    // Cleared when the commander or the collection setting changes, so an answer for the one before never lands.
+    // Cleared when the commander changes, so an answer for the one before never lands.
     let current = true;
     void (async () => {
       const cards: CardSummary[] = [];
@@ -49,7 +48,6 @@ export function usePartnerSet(commander: CardSummary | undefined, ownedOnly: Own
           partnerFor: commanderId,
           limit: PARTNER_PAGE_SIZE,
           offset: page * PARTNER_PAGE_SIZE,
-          ...(ownedOnly ? { ownedOnly } : {}),
         });
         if (!current) return;
         if (!r.ok) break;
@@ -61,9 +59,7 @@ export function usePartnerSet(commander: CardSummary | undefined, ownedOnly: Own
     return () => {
       current = false;
     };
-    // Keyed on the commander and the collection setting; `ownedOnly` is read when the search goes out.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [commanderId, key]);
 
   return key !== null && state?.key === key ? state.set : NO_PARTNERS;
 }

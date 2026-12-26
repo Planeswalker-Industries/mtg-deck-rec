@@ -23,6 +23,8 @@ export interface PortraitArt {
  * 2026-12-10).
  * The saved deck page and its editor open on it (owner, 2026-11-21). No copy sits on the art.
  *
+ * `corner` lies over the plate's top right (`ArtBackLink`); with no plate it leads the copy.
+ *
  * Several arts (partners, a companion: T126) split the plate evenly, each in its own frame with its own credit in its
  * bottom right corner. An art crop carries no artist line of its own, so an art without `credit` is left out: uncredited
  * art is worse than none. With none left there is no plate. Card art crops are hotlinked from Scryfall, so they pass
@@ -33,6 +35,7 @@ export function ArtPortraitHeader({
   labelledBy,
   position = "object-[center_25%]",
   fitCopy = false,
+  corner,
   className,
   children,
 }: {
@@ -43,6 +46,8 @@ export function ArtPortraitHeader({
   position?: string;
   /** From `md`, the plate takes the copy column's height instead of its own 4:3. */
   fitCopy?: boolean;
+  /** A link laid over the plate's top right corner, positioned by itself. */
+  corner?: ReactNode;
   /** Layout of the copy column. */
   className?: string;
   children: ReactNode;
@@ -57,7 +62,7 @@ export function ArtPortraitHeader({
       {shown.length > 0 && (
         <div
           className={cn(
-            "flex aspect-[16/7] gap-1 md:order-last",
+            "relative flex aspect-[16/7] gap-1 md:order-last",
             fitCopy ? "md:aspect-auto md:self-stretch" : "md:aspect-[4/3] md:self-start",
           )}
         >
@@ -73,9 +78,13 @@ export function ArtPortraitHeader({
               className="min-w-0 flex-1"
             />
           ))}
+          {corner}
         </div>
       )}
-      <div className={cn("flex min-w-0 flex-col justify-center", className)}>{children}</div>
+      <div className={cn("flex min-w-0 flex-col justify-center", className)}>
+        {shown.length === 0 && corner && <div className="relative h-11">{corner}</div>}
+        {children}
+      </div>
     </Sheet>
   );
 }

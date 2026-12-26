@@ -127,7 +127,6 @@ export function DeckBar({
   collectionMode,
   onCollectionModeChange,
   onEditDecklist,
-  saveSlot,
   openDeck,
   collectionImportHref = "/collection/import?next=/upgrade",
 }: {
@@ -150,17 +149,11 @@ export function DeckBar({
   onCollectionModeChange: (mode: CollectionMode) => void;
   /** Opens the decklist box. Left out while the box is already open. */
   onEditDecklist?: (() => void) | undefined;
-  /**
-   * The Deckbuilder's bar: the colours move up beside the name, the card count takes the second line, and this (Save)
-   * takes the collection select's place, which moves into the builder's search panel.
-   */
-  saveSlot?: ReactNode;
   /** The saved deck the tool is editing: its save status beside the name, with Deck page and Close deck. */
   openDeck?: { deck: OpenDeck; onClose: () => void } | undefined;
   /** Return to the initiating deck after a successful collection import. */
   collectionImportHref?: Route;
 }) {
-  const building = saveSlot !== undefined;
   const commanders = analysis.commanderKey.commanders;
   const bar = useRef<HTMLDivElement>(null);
 
@@ -207,12 +200,11 @@ export function DeckBar({
         shows more of the picture's height.
       */}
       <CommanderArt commanders={commanders} companion={companion} className={cn("-z-10 lg:w-3/5", BAR_ART_FADE)} artClassName={BAR_ART} />
-      {/* In the Deckbuilder the colours sit beside the name. The companion's name goes under it (T126). */}
+      {/* The companion's name goes under the deck's (T126). */}
       <div className="flex min-w-0 flex-col lg:col-start-1 lg:row-span-2 lg:row-start-1">
         <div className="flex min-w-0 items-center gap-2">
           <DeckName key={deckName} name={deckName} onRename={onRename} />
           {openDeck && <OpenDeckMenu deck={openDeck.deck} onClose={openDeck.onClose} />}
-          {building && pips}
         </div>
         {companion && <CompanionName companion={companion} className="block truncate text-xs text-(--wood-ink)/85 shade-on-art" />}
       </div>
@@ -235,21 +227,15 @@ export function DeckBar({
         </Select>
       </div>
       <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) shade-on-art lg:col-start-2 lg:row-span-2 lg:row-start-1">
-        {!building && (
-          <>
-            {pips}
-            {coverage}
-          </>
-        )}
+        {pips}
+        {coverage}
         {onEditDecklist && (
           <Button type="button" size="icon-sm" variant="ghost" aria-label="Edit decklist" title="Edit decklist" onClick={onEditDecklist}>
             <Pencil aria-hidden className="size-3.5" />
           </Button>
         )}
       </p>
-      {building ? (
-        <div className="justify-self-end lg:col-start-3 lg:row-start-2">{saveSlot}</div>
-      ) : collectionMode === null ? (
+      {collectionMode === null ? (
         <Link
           href={collectionImportHref}
           className={cn(

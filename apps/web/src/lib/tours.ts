@@ -150,11 +150,6 @@ const CUT: readonly TourStep[] = [
   },
 ];
 
-/** The Save Deck form: the one thing it doesn't say itself. */
-const SAVE_DECK: readonly TourStep[] = [
-  welcome("Nice DECK! Saving makes it PUBLIC: anyone with the link can see it. Want it private? Turn PUBLIC off on the DECK's page."),
-];
-
 /**
  * Deck stats, the first time the player taps the docked bar (owner, 2026-11-25): the sheet stays shut and the tour runs
  * instead, ending on the swipe that opens it. Never from Swap, whose bar is Deck impact. The desktop rail has no tour of
@@ -214,7 +209,6 @@ export const TOURS: Record<TourId, readonly TourStep[]> = {
   cut: CUT,
   review: REVIEW,
   swap: SWAP,
-  "save-deck": SAVE_DECK,
   "deck-stats": DECK_STATS,
   assemble: ASSEMBLE,
 };
@@ -228,7 +222,6 @@ const TOUR_TITLES: Record<TourId, string> = {
   cut: "Cut",
   review: "Review",
   swap: "Swap",
-  "save-deck": "Save Deck",
   "deck-stats": "Deck Stats",
   assemble: "Assemble",
 };

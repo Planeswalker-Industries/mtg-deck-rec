@@ -8,11 +8,15 @@ import {
   copiesOf,
   deckSize,
   makeCommander,
+  recordEdit,
   removeCard,
   removeCompanion,
   setCompanion,
   setQuantity,
+  startHistory,
+  stepHistory,
   swapCard,
+  type History,
 } from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
@@ -21,11 +25,6 @@ import type { SwapState } from "@/components/deck/use-deck-tool";
 
 /** Edits Undo can step back through. Each keeps a copy of the whole deck: plenty for a long session, never unbounded. */
 const HISTORY_LIMIT = 100;
-
-type Revision = {
-  deck: DeckInput;
-  edit: string;
-};
 
 /**
  * The deck being built: its cards, the edits, and the replacement sheet. Persistence and analysis belong to whoever
@@ -44,12 +43,12 @@ export function useDeckBuilder({
   // Keep the summaries for all edits, including cards temporarily out of the deck. A search result
   // should never overwrite the art on a card that came from the original list.
   const [cards, setCards] = useState<ReadonlyMap<CardId, CardSummary>>(() => new Map(initialCards.map((c) => [c.id, c])));
-  const [{ revisions, index, announcement }, setHistory] = useState<{ revisions: Revision[]; index: number; announcement: string }>({
-    revisions: [{ deck: initialDeck, edit: "" }],
-    index: 0,
+  const [{ history, announcement }, setEdits] = useState<{ history: History<DeckInput>; announcement: string }>(() => ({
+    history: startHistory(initialDeck),
     announcement: "",
-  });
-  const { deck } = revisions[index]!;
+  }));
+  const { revisions, index } = history;
+  const deck = revisions[index]!.value;
   const [swap, setSwap] = useState<SwapState | null>(null);
   const swapRequest = useRef(0);
 
@@ -57,17 +56,17 @@ export function useDeckBuilder({
     if (next === deck) return;
     const known = seen && !cards.has(seen.id) ? new Map(cards).set(seen.id, seen) : cards;
     if (known !== cards) setCards(known);
-    const kept = revisions.slice(Math.max(0, index + 1 - HISTORY_LIMIT), index + 1);
-    setHistory({ revisions: [...kept, { deck: next, edit }], index: kept.length, announcement: "" });
+    setEdits({ history: recordEdit(history, next, edit, HISTORY_LIMIT), announcement: "" });
     onChange(next, known);
   }
 
   function restore(offset: -1 | 1) {
-    const next = revisions[index + offset];
-    if (!next || swap) return;
+    const stepped = stepHistory(history, offset);
+    if (!stepped || swap) return;
+    const next = stepped.revisions[stepped.index]!;
     const announcement = offset === -1 ? `Undid ${revisions[index]!.edit}` : `Redid ${next.edit}`;
-    setHistory({ revisions, index: index + offset, announcement });
-    onChange(next.deck, cards);
+    setEdits({ history: stepped, announcement });
+    onChange(next.value, cards);
   }
 
   const main: DeckEntry[] = deck.cards.flatMap((c) => {

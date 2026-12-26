@@ -179,6 +179,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
 | A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy | art behind body copy, a square that leaves half the sheet blank |
 | Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
+| The way back to a list from a page that opens on art (the saved deck's "Decks") | [`ArtBackLink`](../apps/web/src/components/ui/art-back-link.tsx), in `ArtPortraitHeader`'s `corner`: a chevron and a word on an onyx label in the plate's top right, 44 px | a text link in the meta line, a bare icon over art |
 | Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
 | A page's parents above its title ("Commanders / A") | [`Breadcrumbs`](../apps/web/src/components/ui/breadcrumbs.tsx) (parents only; the title says where you are) | a hand-built row of links |
@@ -213,6 +214,20 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 - **The round's Save** is one seal at the right of the tab row on every step (`RoundSaveButton`); on an open deck it
   offers Save changes and Save as copy. No step draws a Save of its own, and Finish is a plain tab. A step's own main
   action is a seal too (Review's "Explore swaps", with "Finish deck" outlined).
+- **Saving a new deck** is [`SaveDeckSheet`](../apps/web/src/components/decks/save-deck-sheet.tsx), a `paper` drawer
+  from the bottom over the page the player is on (the round's Save, the built page's Save for Later): the name, filled
+  in, `VisibilityChoice`, one Save, and signed out "You will be asked to sign in to save." under it. It never opens an
+  editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
+- **A save lands on the deck's page**, whose heading says "Saved <name>" beside a check (`?saved=1`, the owner's view
+  only), with buying next and Edit and Upgrade after it.
+- **The saved deck page's Buy sheet leads with what is left to do:** the count is its heading ("72 cards to buy", the
+  prices' date beside it), then what it leaves out ("Basic lands not included."), Buy, a quiet "Own some of these?
+  Import your collection" for a viewer with none, and Assemble outlined. No invitation or slogan over it, and no
+  second way to import in the header. With every card owned the sheet goes and Assemble is the header's seal.
+- **A long list in a drawer scrolls between a head and a foot that hold still** (the save sheet's missing cards), so
+  the ways on are on screen at any length.
+- **A busy label is put back when the page is hidden** ([`useResetWhenHidden`](../apps/web/src/lib/use-reset-when-hidden.ts)).
+  Next keeps a left page mounted, so "Saving…" or "Copying…" set just before leaving is still there on Back.
 - **A press is felt at once.** The seal stands on a 3 px lip and sinks onto it (2 px, foot still); a `Button` and
   `seal-outline` give 1 px. No easing on the way down or up, no movement with reduced motion, and none on a menu's trigger.
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
@@ -235,6 +250,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | --- | --- | --- |
 | A panel sliding in over the page | [`Drawer`](../apps/web/src/components/ui/drawer.tsx): `paper` when it carries a step of the page (the deck lookup), `below` for a top drawer under the header (Recent decks) | a fixed `div` |
 | A question, a confirmation or a long explanation | [`Dialog`](../apps/web/src/components/ui/dialog.tsx) | a Radix `Dialog` styled by hand |
+| Leaving a page with unsaved changes (the round over an open saved deck) | [`LeaveGuard`](../apps/web/src/components/ui/leave-guard.tsx): a `Dialog` (Stay, Leave) for an in-app link, the browser's own question on closing or reloading the tab. Back is left alone, so only use it where Back loses nothing | a handler per link, extra history entries |
 | A short note on a value or an icon (a price's date, a count's meaning) | [`Tip`](../apps/web/src/components/ui/tip.tsx), with `TIP_TEXT` on the value | a Radix `Popover` styled by hand |
 | A control's label that explains the control | [`HintLabel`](../apps/web/src/components/ui/hint-label.tsx) (`HINT_TEXT`: ink, dotted espresso underline) | a `DialogTrigger` with `HINT_TEXT` |
 | Help with no label to hang it on | a (?) icon `Button` opening a `Dialog` | hover-only help |
