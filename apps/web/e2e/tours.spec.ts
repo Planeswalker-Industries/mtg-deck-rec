@@ -17,8 +17,8 @@ import {
   openSwap,
   skipCollectionOffer,
   swipe,
+  openSaveSheet,
   test,
-  toDeckbuilder,
   type Page,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
@@ -440,29 +440,13 @@ test.describe("cut tour by touch", () => {
   });
 });
 
-// The Save Deck page's tour (`save-deck`): the round's Save opens the Deckbuilder with the name form up. One centred step.
-const SAVE_DECK_FIRST = "Saving makes it PUBLIC";
-
-async function openSaveDeckTour(page: Page) {
+// The Save sheet says who can see the deck itself, so it has no tour (`save-deck` is retired).
+test("the Save sheet opens with no tour over it", async ({ page }) => {
   await openAddTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
-  await toDeckbuilder(page);
-  await expect(tour(page)).toContainText(SAVE_DECK_FIRST, { timeout: PAGE_WAIT_MS });
-}
-
-test("save deck tour: one centred step, lighting nothing", async ({ page }) => {
-  await openSaveDeckTour(page);
-  await expect(tour(page)).toContainText("Save Deck");
-  await expectWelcome(page, 1);
-  await expectLastStep(page, 1);
-  await tour(page).getByRole("button", { name: "Done" }).click();
-  await expect(tour(page)).toBeHidden();
-  expect(await seen(page)).toContain("save-deck");
-
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await toDeckbuilder(page);
+  await openSaveSheet(page);
   await page.waitForTimeout(TOUR_SETTLE_MS);
-  await expect(page.getByText(SAVE_DECK_FIRST)).toHaveCount(0);
+  await expect(tour(page)).toHaveCount(0);
 });
 
 // Deck stats' tour (`deck-stats`): on a phone the first time the player taps the bar, and nowhere else. The bar and

@@ -25,6 +25,7 @@ import {
   NO_PLACEMENT,
   appListed as appListedPlacement,
   deckDiff,
+  deckKey,
   deckPrintings,
   deckSize,
   listedPrintings,
@@ -80,10 +81,10 @@ function commanderNameOf(analysis: DeckAnalysis | null): string | null {
 }
 
 /**
- * How a submit goes. `keepOrigin` marks a result the tool produced (a journey commit, a deckbuilder edit), so Start
- * over still goes back to the deck the player brought. `recs: false` leaves the cuts to load later (`ensureCuts`), for
- * the deckbuilder, which shows none. `persist: false` skips writing back to the open deck, for the read that opened it
- * and for a round already written (`saveRoundChanges`).
+ * How a submit goes. `keepOrigin` marks a result the tool produced (a journey commit), so a save still keeps the deck
+ * the player brought as its original. `recs: false` asks for no cuts, for a list that goes on to a build rather than a
+ * round. `persist: false` skips writing back to the open deck, for the read that opened it and for a round already
+ * written (`saveRoundChanges`).
  */
 export interface SubmitOptions {
   keepOrigin?: boolean;
@@ -112,6 +113,11 @@ export interface OpenDeck {
   status: "saved" | "saving" | "dirty" | "error";
   /** Why the last write failed, so the player is told rather than losing work silently. */
   message?: string;
+  /**
+   * The cards the account holds (`deckKey`), as last read or written: a round that has moved on from them is unsaved.
+   * Absent until the opened deck is read.
+   */
+  saved?: string;
 }
 
 /** `original` when `deck` differs from it (commanders or main deck), so a save only keeps an original that means something. */
@@ -256,8 +262,6 @@ export function useDeckTool(
   const [cut, setCut] = useState<Async<CutResult>>({ status: "idle" });
   const [importedFrom, setImportedFrom] = useState<ImportedFrom | null>(null);
   const [openDeck, setOpenDeck] = useState<OpenDeck | null>(null);
-  /** The decklist the player brought, before any journey result replaced it: what Start over goes back to. */
-  const [originText, setOriginText] = useState<string | null>(null);
   /**
    * The remembered deck put back in the box on this visit, with its bracket and Game Changer choices. Analyze replays
    * those choices only while the box still holds that exact text: an edited deck is a new deck.
@@ -313,7 +317,6 @@ export function useDeckTool(
    * handler that may have just set it.
    */
   const originDeckRef = useRef<DeckInput | null>(null);
-  const [originDeck, setOriginDeck] = useState<DeckInput | null>(null);
   /*
    * The open deck is read inside submit(), which the caller may run before a setState from the same handler has been
    * applied, so the ref is what the writes go by and the state is what the screen shows.
@@ -326,7 +329,7 @@ export function useDeckTool(
   const roundDeckRef = useRef<DeckInput | null>(null);
   /**
    * What the tool knows of who placed the deck's cards (T135), which every save sends: a build's picks or a round's
-   * result as given, kept through a deckbuilder edit, the remembered deck's on a replay, and nothing for any other new
+   * result as given, the remembered deck's on a replay, and nothing for any other new
    * deck (a paste, an opened account deck, whose stored marks the server keeps). A ref: submit() persists with it.
    */
   const placementRef = useRef<DeckPlacement>(NO_PLACEMENT);
@@ -401,9 +404,8 @@ export function useDeckTool(
   }
 
   /**
-   * The same deck under new settings: reloads the cuts (unless they're idle: the deckbuilder has them waiting for
-   * Upgrade, or the deck has no Cut step) and tells
-   * whatever builds on the tool.
+   * The same deck under new settings: reloads the cuts (unless they're idle: none were asked for, or the deck has no
+   * Cut step) and tells whatever builds on the tool.
    */
   function reloadFor(ctx: RecContext, collection: CollectionUse | null, change: ContextChange) {
     if (cut.status === "idle") suggestedWith.current = collectionKey(collection);
@@ -478,7 +480,9 @@ export function useDeckTool(
     if (id !== saveRequest.current) return failure;
     const current = openDeckRef.current;
     if (!current || current.deckId !== deck.deckId) return failure;
-    trackOpenDeck(r.ok ? { ...current, status: "saved" } : { ...current, status: "error", message: r.error.message });
+    trackOpenDeck(
+      r.ok ? { ...current, status: "saved", saved: deckKey(cards) } : { ...current, status: "error", message: r.error.message },
+    );
     return failure;
   }
 
@@ -501,13 +505,14 @@ export function useDeckTool(
     trackCompetitive(savedCompetitive);
     if (bracket) setStartBracket(bracket);
     setText(deckText);
-    return {
-      ok: true,
-      data: await submit(
-        { text: deckText, bracketOverride: bracket ?? null, importedFrom: null, statChoices: choices },
-        { persist: false, resume: true },
-      ),
-    };
+    const outcome = await submit(
+      { text: deckText, bracketOverride: bracket ?? null, importedFrom: null, statChoices: choices },
+      { persist: false, resume: true },
+    );
+    const opened = openDeckRef.current;
+    if (opened?.deckId === deckId && opened.saved === undefined && outcome.analysis)
+      trackOpenDeck({ ...opened, saved: deckKey(outcome.analysis.deck) });
+    return { ok: true, data: outcome };
   }
 
   /**
@@ -564,9 +569,7 @@ export function useDeckTool(
     setText(finalText);
     setAnalyzedText(finalText);
     if (!keepOrigin) {
-      setOriginText(finalText);
       originDeckRef.current = r.data.analysis?.deck ?? null;
-      setOriginDeck(originDeckRef.current);
     }
     setImportedFrom(source);
     setParse({ status: "ready", data: null });
@@ -625,14 +628,6 @@ export function useDeckTool(
   }
 
   /**
-   * Loads the cuts a deckbuilder edit left waiting (`recs: false`), for when the player goes back to Upgrade. Does
-   * nothing when they are already loaded or loading, or the deck has no Cut step.
-   */
-  function ensureCuts() {
-    if (analysis && context && cut.status === "idle" && hasCutStep(context.deck)) void loadCuts(context, ownership);
-  }
-
-  /**
    * Puts the deck from the last visit back in the decklist box without analyzing it: opening the tool must not run an
    * old deck on its own. `unsavedOnly` (a fresh visit to the paste screen) passes over a deck saved to the account,
    * which waits in My decks. Returns null when there was none to restore.
@@ -680,17 +675,17 @@ export function useDeckTool(
   }
 
   /**
-   * Puts a decklist the tool produced (a journey's result, a deckbuilder edit) in the box and analyzes it, keeping the
-   * player's settings. `placement`: who placed the result's cards, for a round's result.
+   * Puts a decklist the tool produced (a round's result) in the box and analyzes it, keeping the player's settings.
+   * `placement`: who placed the result's cards.
    */
   function commitText(
     nextText: string,
-    { recs = true, placement, persist }: { recs?: boolean; placement?: DeckPlacement; persist?: boolean } = {},
+    { placement, persist }: { placement?: DeckPlacement; persist?: boolean } = {},
   ): Promise<SubmitOutcome> {
     setText(nextText);
     return submit(
       { text: nextText, bracketOverride, importedFrom: null },
-      { keepOrigin: true, recs, ...(placement ? { placement } : {}), ...(persist === undefined ? {} : { persist }) },
+      { keepOrigin: true, ...(placement ? { placement } : {}), ...(persist === undefined ? {} : { persist }) },
     );
   }
 
@@ -734,9 +729,7 @@ export function useDeckTool(
     setRestored(null);
     setDeckName(null);
     trackStatChoices(NO_CHOICES);
-    setOriginText(null);
     originDeckRef.current = null;
-    setOriginDeck(null);
     // Let go of the account deck rather than emptying it: Clear means "not working on this now", not "delete it".
     trackOpenDeck(null);
     saveRequest.current++;
@@ -894,11 +887,14 @@ export function useDeckTool(
     return failure;
   }
 
-  function trackSavedDeck(saved: Pick<SavedDeckContents, "deckId" | "code" | "name">) {
+  function trackSavedDeck(saved: Pick<SavedDeckContents, "deckId" | "code" | "name">, deck: DeckInput, placement: DeckPlacement) {
     // The save that made it carried the budget and the switch, so the account deck has them.
     storedBudget.current = budgetKey(budgetRef.current);
     storedCompetitive.current = competitiveRef.current;
-    trackOpenDeck({ ...saved, status: "saved" });
+    // The analysis is still of the deck the round started from: later auto-saves write the deck just saved instead.
+    roundDeckRef.current = deck;
+    roundPlacementRef.current = placement;
+    trackOpenDeck({ ...saved, status: "saved", saved: deckKey(deck) });
     updateSavedDeck({ accountCode: saved.code });
   }
 
@@ -913,10 +909,10 @@ export function useDeckTool(
     trackSavedDeck,
     saveRoundDeck,
     saveRoundChanges,
+    /** The deck the player brought, when `deck` differs from it: what a save of `deck` keeps as its original. */
+    originalOf: (deck: DeckInput) => changedOriginal(originDeckRef.current, deck),
     /** What the tool knows of who placed the deck's cards before this round (T135), for a save in an event handler. */
     carriedPlacement: () => placementRef.current,
-    /** That, for the cards of `deck`: what a save of the deck the tool holds sends. */
-    placementFor: (deck: DeckInput) => placementIn(placementRef.current, deck),
     /** The name the player gave a deck not saved yet; null while it goes by its commanders. */
     deckName,
     renameDeck,
@@ -931,9 +927,6 @@ export function useDeckTool(
     commitText,
     pickCommanders,
     fixLines,
-    originText,
-    /** The deck the player brought, when the current deck differs from it: what a save keeps as its original. */
-    original: analysis ? changedOriginal(originDeck, analysis.deck) : undefined,
     clearDeck,
     parse,
     importedFrom,
@@ -976,7 +969,6 @@ export function useDeckTool(
     buildOwnership: collectionMode === "off" ? null : (ownershipFor("only")?.ownership ?? null),
     changeCollectionMode,
     cut,
-    ensureCuts,
   };
 }
 

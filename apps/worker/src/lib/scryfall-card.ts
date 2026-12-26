@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { normalizeName, slugify } from '@mtg/core/parse';
 import { canBeCommander as meetsCommanderRules } from '@mtg/core/commander';
 import { landSearch } from '@mtg/core/journey';
+import { RARITIES } from '@mtg/core/search';
 
 export interface ScryfallImageUris {
   small: string;
@@ -20,6 +21,7 @@ export interface ScryfallFace {
   toughness?: string;
   loyalty?: string;
   defense?: string;
+  colors?: string[];
   color_indicator?: string[];
   flavor_name?: string;
   /** English printings only carry it where the printing renames the card (Secret Lair); other languages translate. */
@@ -370,7 +372,9 @@ export function toCardRows(card: ScryfallCard, pricesAsOf: string): { card: Card
     loyalty: card.loyalty ?? front0?.loyalty ?? null,
     defense: card.defense ?? front0?.defense ?? null,
   };
-  const colors = colorMask(card.colors);
+  // A transforming or modal double-faced card carries its colors on its faces only: the card is every face's.
+  const faceColors = faces.some((f) => f.colors) ? faces.flatMap((f) => f.colors ?? []) : undefined;
+  const colors = colorMask(card.colors ?? faceColors);
   const colorIndicator = colorMask(card.color_indicator);
   const producedMana = card.produced_mana ?? null;
   const finds = landSearch(text);
@@ -477,6 +481,13 @@ export interface ScryfallPrinting extends ScryfallCard {
   digital: boolean;
   tcgplayer_id?: number;
   tcgplayer_etched_id?: number;
+  rarity?: string;
+}
+
+/** A printing's rarity as public.printings holds it, 1 (common) to 6 (bonus); null for one we don't know. */
+export function rarityCode(rarity: string | undefined): number | null {
+  const index = RARITIES.findIndex((known) => known === rarity);
+  return index === -1 ? null : index + 1;
 }
 
 /** Row shape of public.token_printings, without deleted_at. */

@@ -20,7 +20,8 @@ const IMPACT_PATH = /^\/c\/\d+\/\d+\/\d+\/?$/;
 /**
  * Where on the site a TCGplayer link sits, sent as Impact's `subId1` so the partner report shows which page a purchase
  * came from. A fixed word per place in the code, letters and digits only (Impact's rule): never a player, session, deck,
- * commander, card or anything typed.
+ * commander, card or anything typed. The site's own count of presses uses the same words, and `buy_counts.placement`'s
+ * check holds this list (the buy-placements mirror in scripts/check-rules.mjs).
  */
 export const BUY_PLACEMENTS = [
   'builtPage',

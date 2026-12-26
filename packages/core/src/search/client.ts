@@ -1,4 +1,4 @@
-import type { CardDocument, CollectionSchema, TagDocument } from "./documents";
+import type { CardDocument, CollectionSchema, TagDocument } from './documents';
 
 /**
  * Client for the search API (services/search-api), which is the only thing that talks to Typesense.
@@ -21,7 +21,7 @@ import type { CardDocument, CollectionSchema, TagDocument } from "./documents";
  * `serverTiming` is the search API's own account (Typesense, encode) when its headers got here.
  */
 export interface SearchFailureTiming {
-  phase: "response" | "body";
+  phase: 'response' | 'body';
   elapsedMs: number;
   serverTiming?: string;
 }
@@ -33,7 +33,7 @@ export class SearchError extends Error {
     readonly timing?: SearchFailureTiming,
   ) {
     super(message);
-    this.name = "SearchError";
+    this.name = 'SearchError';
   }
 }
 
@@ -58,14 +58,19 @@ export class SearchClient {
   private readonly timeoutMs: number;
 
   constructor({ url, token, timeoutMs = DEFAULT_TIMEOUT_MS }: SearchClientConfig) {
-    this.base = url.replace(/\/+$/, "");
+    this.base = url.replace(/\/+$/, '');
     this.token = token;
     this.timeoutMs = timeoutMs;
   }
 
   private async request<T>(
     path: string,
-    { timeoutMs, body, method = "GET", contentType = "application/json" }: {
+    {
+      timeoutMs,
+      body,
+      method = 'GET',
+      contentType = 'application/json',
+    }: {
       timeoutMs?: number;
       body?: string;
       method?: string;
@@ -79,24 +84,24 @@ export class SearchClient {
         method,
         headers: {
           authorization: `Bearer ${this.token}`,
-          ...(body === undefined ? {} : { "content-type": contentType }),
+          ...(body === undefined ? {} : { 'content-type': contentType }),
         },
         ...(body === undefined ? {} : { body }),
         signal: AbortSignal.timeout(timeoutMs ?? this.timeoutMs),
-        cache: "no-store",
+        cache: 'no-store',
       });
     } catch (err) {
       // A timeout and a refused connection are the same answer to the caller: use Postgres.
-      throw new SearchError(errorMessage(err), null, { phase: "response", elapsedMs: Date.now() - started });
+      throw new SearchError(errorMessage(err), null, { phase: 'response', elapsedMs: Date.now() - started });
     }
-    const serverTiming = response.headers.get("server-timing") ?? undefined;
+    const serverTiming = response.headers.get('server-timing') ?? undefined;
     let text: string;
     try {
       // The timeout covers the download too, and a large answer can run out of it after the headers arrived.
       text = await response.text();
     } catch (err) {
       throw new SearchError(errorMessage(err), null, {
-        phase: "body",
+        phase: 'body',
         elapsedMs: Date.now() - started,
         ...(serverTiming === undefined ? {} : { serverTiming }),
       });
@@ -107,7 +112,7 @@ export class SearchClient {
 
   /** Unauthenticated on the far side, and the one call that says whether the index is usable at all. */
   async health(): Promise<boolean> {
-    const result = await this.request<{ ok: boolean }>("/v1/health");
+    const result = await this.request<{ ok: boolean }>('/v1/health');
     return result?.ok === true;
   }
 
@@ -124,8 +129,8 @@ export class SearchClient {
   async cardsByID<F extends keyof CardDocument>(ids: readonly number[], fields: readonly F[]): Promise<Pick<CardDocument, F>[]>;
   async cardsByID(ids: readonly number[], fields?: readonly (keyof CardDocument)[]): Promise<Partial<CardDocument>[]> {
     if (ids.length === 0) return [];
-    const result = await this.request<{ cards: Partial<CardDocument>[] }>("/v1/cards/by-id", {
-      method: "POST",
+    const result = await this.request<{ cards: Partial<CardDocument>[] }>('/v1/cards/by-id', {
+      method: 'POST',
       body: JSON.stringify(fields === undefined ? { ids: [...ids] } : { ids: [...ids], fields: [...fields] }),
     });
     return result.cards ?? [];
@@ -159,42 +164,58 @@ export class SearchClient {
     manaValues?: readonly number[] | undefined;
     offset?: number | undefined;
     /** Alphabetical either way, in place of the ranking. */
-    sort?: "name_asc" | "name_desc" | undefined;
+    sort?: 'name_asc' | 'name_desc' | undefined;
     builder?: boolean;
   }): Promise<CardDocument[]> {
+    const page = await this.searchCardsPage({ q, commanderOnly, limit, colorIdentity, cardTypes, manaValues, offset, sort, builder });
+    return page.cards;
+  }
+
+  /** `searchCards` with how many cards match in all; null from a search API that doesn't say. */
+  async searchCardsPage({
+    q,
+    commanderOnly = false,
+    limit = 8,
+    colorIdentity,
+    cardTypes,
+    manaValues,
+    offset,
+    sort,
+    builder = false,
+  }: Parameters<SearchClient['searchCards']>[0]): Promise<{ cards: CardDocument[]; found: number | null }> {
     const query = new URLSearchParams({ q, limit: String(limit) });
-    if (commanderOnly) query.set("commanderOnly", "1");
+    if (commanderOnly) query.set('commanderOnly', '1');
     if (colorIdentity !== undefined) {
-      query.set("colors", colorIdentity);
-      if (colorIdentity === "") query.set("colorless", "1");
+      query.set('colors', colorIdentity);
+      if (colorIdentity === '') query.set('colorless', '1');
     }
     // The single-value names of old, so a search API from before lists refuses a list (400, and the app falls back)
     // rather than ignoring an unknown parameter and answering unfiltered.
-    if (cardTypes !== undefined && cardTypes.length > 0) query.set("type", cardTypes.join(","));
-    if (manaValues !== undefined && manaValues.length > 0) query.set("mv", manaValues.join(","));
-    if (offset !== undefined && offset > 0) query.set("offset", String(offset));
-    if (sort !== undefined) query.set("sort", sort);
-    if (builder) query.set("builder", "1");
-    const result = await this.request<{ cards: CardDocument[] }>(`/v1/cards/search?${query}`);
-    return result.cards ?? [];
+    if (cardTypes !== undefined && cardTypes.length > 0) query.set('type', cardTypes.join(','));
+    if (manaValues !== undefined && manaValues.length > 0) query.set('mv', manaValues.join(','));
+    if (offset !== undefined && offset > 0) query.set('offset', String(offset));
+    if (sort !== undefined) query.set('sort', sort);
+    if (builder) query.set('builder', '1');
+    const result = await this.request<{ cards: CardDocument[]; found?: number }>(`/v1/cards/search?${query}`);
+    return { cards: result.cards ?? [], found: result.found ?? null };
   }
 
   /** Whether a slug is a real page. A hit is conclusive; the caller decides what a miss means. */
-  async pageExists(kind: "card" | "commander", slug: string): Promise<boolean> {
+  async pageExists(kind: 'card' | 'commander', slug: string): Promise<boolean> {
     const result = await this.request<{ exists: boolean }>(`/v1/pages/${kind}/${encodeURIComponent(slug)}`);
     return result.exists === true;
   }
 
   /** Every Tagger tag. Paged on the far side, so this is one request rather than nineteen. */
   async allTags(): Promise<TagDocument[]> {
-    const result = await this.request<{ tags: TagDocument[] }>("/v1/tags", { timeoutMs: Math.max(this.timeoutMs, 5_000) });
+    const result = await this.request<{ tags: TagDocument[] }>('/v1/tags', { timeoutMs: Math.max(this.timeoutMs, 5_000) });
     return result.tags ?? [];
   }
 
   /** The cards a commander's decks play most, by shrunk inclusion — ids only; the caller scores them itself. */
   async commanderCardsTop({ keyIds, limit }: { keyIds: readonly number[]; limit: number }): Promise<number[]> {
     if (keyIds.length === 0) return [];
-    const query = new URLSearchParams({ keyIds: keyIds.join(","), limit: String(limit) });
+    const query = new URLSearchParams({ keyIds: keyIds.join(','), limit: String(limit) });
     const result = await this.request<{ cardIds: number[] }>(`/v1/commander-cards/top?${query}`);
     return result.cardIds ?? [];
   }
@@ -202,7 +223,7 @@ export class SearchClient {
   // --- writes (the worker's admin token only) ---
 
   async listCollections(): Promise<{ name: string; numDocuments: number }[]> {
-    const result = await this.request<{ collections: { name: string; numDocuments: number }[] }>("/v1/admin/collections", {
+    const result = await this.request<{ collections: { name: string; numDocuments: number }[] }>('/v1/admin/collections', {
       timeoutMs: WRITE_TIMEOUT_MS,
     });
     return result.collections ?? [];
@@ -213,22 +234,25 @@ export class SearchClient {
   }
 
   async createCollection(schema: CollectionSchema): Promise<void> {
-    await this.request("/v1/admin/collections", { method: "POST", body: JSON.stringify(schema), timeoutMs: WRITE_TIMEOUT_MS });
+    await this.request('/v1/admin/collections', { method: 'POST', body: JSON.stringify(schema), timeoutMs: WRITE_TIMEOUT_MS });
   }
 
   async dropCollection(name: string): Promise<void> {
-    await this.request(`/v1/admin/collections/${encodeURIComponent(name)}`, { method: "DELETE", timeoutMs: WRITE_TIMEOUT_MS });
+    await this.request(`/v1/admin/collections/${encodeURIComponent(name)}`, { method: 'DELETE', timeoutMs: WRITE_TIMEOUT_MS });
   }
 
   /** Bulk upsert as JSONL, which is what the far side hands Typesense unchanged. */
-  async importDocuments(collection: string, documents: readonly Record<string, unknown>[]): Promise<{ imported: number; failures: string[] }> {
+  async importDocuments(
+    collection: string,
+    documents: readonly Record<string, unknown>[],
+  ): Promise<{ imported: number; failures: string[] }> {
     if (documents.length === 0) return { imported: 0, failures: [] };
     const result = await this.request<{ imported: number; failures: string[] }>(
       `/v1/admin/collections/${encodeURIComponent(collection)}/import`,
       {
-        method: "POST",
-        body: documents.map((d) => JSON.stringify(d)).join("\n"),
-        contentType: "application/x-ndjson",
+        method: 'POST',
+        body: documents.map((d) => JSON.stringify(d)).join('\n'),
+        contentType: 'application/x-ndjson',
         timeoutMs: WRITE_TIMEOUT_MS,
       },
     );
@@ -239,7 +263,7 @@ export class SearchClient {
   async deleteDocument(collection: string, id: string): Promise<boolean> {
     const result = await this.request<{ deleted: boolean }>(
       `/v1/admin/collections/${encodeURIComponent(collection)}/documents/${encodeURIComponent(id)}`,
-      { method: "DELETE", timeoutMs: WRITE_TIMEOUT_MS },
+      { method: 'DELETE', timeoutMs: WRITE_TIMEOUT_MS },
     );
     return result.deleted === true;
   }
@@ -255,7 +279,7 @@ export class SearchClient {
   /** Points a stable name at a versioned collection, so a full rebuild is never a window with no index. */
   async upsertAlias(name: string, collectionName: string): Promise<void> {
     await this.request(`/v1/admin/aliases/${encodeURIComponent(name)}`, {
-      method: "PUT",
+      method: 'PUT',
       body: JSON.stringify({ collectionName }),
       timeoutMs: WRITE_TIMEOUT_MS,
     });
@@ -267,7 +291,7 @@ export class SearchClient {
    * turns Fiber's unknown-route 404 into one.
    */
   async snapshot(): Promise<void> {
-    await this.request("/v1/admin/snapshot", { method: "POST", timeoutMs: SNAPSHOT_TIMEOUT_MS });
+    await this.request('/v1/admin/snapshot', { method: 'POST', timeoutMs: SNAPSHOT_TIMEOUT_MS });
   }
 }
 

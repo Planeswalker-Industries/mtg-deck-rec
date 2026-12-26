@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { TOUR_ID_PATTERN } from "../../packages/core/src/tours/ids.ts";
 import { MAX_TOUR_STEPS, stepTargets, TOURS, tourTitle } from "./src/lib/tours.ts";
 
-const RETIRED = ["journey", "finish", "collection", "fix"];
+const RETIRED = ["journey", "finish", "collection", "fix", "save-deck"];
 
 for (const [id, steps] of Object.entries(TOURS)) {
   test(`${id}: no path has more than ${MAX_TOUR_STEPS} steps`, () => {

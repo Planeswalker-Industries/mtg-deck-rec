@@ -1,6 +1,7 @@
 import type { CardId, PlayerStep } from "@mtg/core/contract";
 import { getApis } from "@/lib/api/client";
 import { forgetDiscoverPick, pickedFromDiscover, rememberDiscoverPick } from "@/lib/discover-pick";
+import { claimOnce } from "@/lib/once-per-session";
 
 /**
  * Counts the steps from a collection to a saved deck (v59), each at most once per browser session, so the admin home
@@ -11,20 +12,8 @@ import { forgetDiscoverPick, pickedFromDiscover, rememberDiscoverPick } from "@/
 /** sessionStorage: one key per step and Discover flag already sent. */
 const SENT_KEY_PREFIX = "spellchasm:step:";
 
-/** Marks the step sent, before sending, so two calls at once count once. False when this session already sent it. */
-function claim(step: PlayerStep, fromDiscovery: boolean): boolean {
-  try {
-    const key = `${SENT_KEY_PREFIX}${step}:${fromDiscovery}`;
-    if (sessionStorage.getItem(key) !== null) return false;
-    sessionStorage.setItem(key, "1");
-  } catch {
-    // Storage blocked: count it anyway.
-  }
-  return true;
-}
-
 export function countStep(step: PlayerStep, { fromDiscovery = false }: { fromDiscovery?: boolean } = {}): void {
-  if (!claim(step, fromDiscovery)) return;
+  if (!claimOnce(`${SENT_KEY_PREFIX}${step}:${fromDiscovery}`)) return;
   void getApis()
     .actions.recordStep({ step, fromDiscovery })
     .catch(() => undefined);

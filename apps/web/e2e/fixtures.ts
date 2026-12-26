@@ -207,17 +207,26 @@ export async function clearBuildBudget(page: Page) {
   }
 }
 
+/** A saved deck's own page, as a save lands on it (`?saved=1`) or as any link opens it. */
+export const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}(\?saved=1)?$/;
+
 /**
- * From Upgrade into the deckbuilder: the round's Save is the only way there for a deck that isn't saved yet. It
- * opens with the deck name form up in the deck bar, which the caller may fill or leave. Returns the recommendations
- * region.
+ * The round's Save on a deck that isn't saved yet: the Save sheet over the step, its name filled in for the caller to
+ * change or leave. Returns the sheet.
  */
-export async function toDeckbuilder(page: Page) {
+export async function openSaveSheet(page: Page) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   // One Save for the round, beside the step tabs.
   await recs.getByRole("button", { name: "Save", exact: true }).click({ timeout: STEP_WAIT_MS });
-  await expect(page.getByRole("textbox", { name: "Deck name" })).toBeVisible({ timeout: STEP_WAIT_MS });
-  return recs;
+  const sheet = page.getByRole("dialog", { name: "Save deck" });
+  await expect(sheet.getByRole("textbox", { name: "Name" })).toBeVisible({ timeout: STEP_WAIT_MS });
+  return sheet;
+}
+
+/** The sheet's Save, signed in, with whatever it holds: a new account lands on the deck's page. */
+export async function saveFromRound(page: Page) {
+  const sheet = await openSaveSheet(page);
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
 }
 
 /** The deck tool's import offer, made on every visit by a player with no collection. */
