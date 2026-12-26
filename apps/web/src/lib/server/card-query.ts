@@ -188,7 +188,7 @@ async function commanderPagesAmong(db: PublicClient, ids: readonly number[]): Pr
 }
 
 /** The values of one kind a tree asks for, excluded ones too. */
-function valuesOf(tree: SearchNode, field: "otag" | "set"): string[] {
+function valuesOf(tree: SearchNode, field: "otag" | "set" | "in_set"): string[] {
   if ("op" in tree) return tree.op === "not" ? valuesOf(tree.of, field) : tree.of.flatMap((child) => valuesOf(child, field));
   return tree.f === field ? [tree.v] : [];
 }
@@ -196,7 +196,7 @@ function valuesOf(tree: SearchNode, field: "otag" | "set"): string[] {
 /** A tag or set nobody has finds nothing without saying why, so each one is named. */
 async function unknownValues(db: PublicClient, tree: SearchNode): Promise<string[]> {
   const slugs = [...new Set(valuesOf(tree, "otag"))];
-  const codes = [...new Set(valuesOf(tree, "set"))];
+  const codes = [...new Set([...valuesOf(tree, "set"), ...valuesOf(tree, "in_set")])];
   const [tags, sets] = await Promise.all([
     slugs.length === 0 ? null : db.from("tags").select("slug").in("slug", slugs).eq("disabled", false).is("deleted_at", null),
     codes.length === 0 ? null : db.from("sets").select("code").in("code", codes),

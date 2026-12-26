@@ -46,27 +46,70 @@ export const IS_WORDS = [
   'spell',
   'historic',
   'vanilla',
+  'frenchvanilla',
+  'modal',
+  'hybrid',
+  'phyrexian',
+  'party',
+  'outlaw',
+  'bear',
 ] as const;
 export type IsWord = (typeof IS_WORDS)[number];
 
-/** printings.rarity: a card's rarity is its number here, from 1. */
-export const RARITIES = ['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus'] as const;
-/** Rarities that can be compared with < and >; special and bonus have no place among them. */
-const ORDERED_RARITIES = 4;
+/**
+ * The names deck builders give land cycles, each with the Tagger tags that hold exactly those cards (by id, as tags are
+ * always keyed). A tag of that name alone often holds more: every land that fetches, or every land that gains life.
+ */
+export const LAND_NICKNAMES = {
+  fetchland: { words: 'a fetch land', tags: ['7ee96234-63a9-47f8-940f-7e8c45ca1dd5'] },
+  shockland: { words: 'a shock land', tags: ['55d05953-f418-47d4-8ea0-b2d26328449e'] },
+  dual: { words: 'an original dual land', tags: ['340771f1-b0f6-4db8-99d3-3b65797baf88'] },
+  checkland: { words: 'a check land', tags: ['092b7ada-e36d-48d7-ac9d-3c970ded11ae'] },
+  fastland: { words: 'a fast land', tags: ['9414b763-e2dc-49fa-8aa2-a7cbb1dc5363'] },
+  painland: { words: 'a pain land', tags: ['f658c311-203f-4c92-a500-ce5c10ca3ec3'] },
+  filterland: { words: 'a filter land', tags: ['70f26273-d251-4cdb-b15f-3b7c69c3fb04', 'bab5b996-c5a5-46d0-b81e-a63581d01824'] },
+  bounceland: { words: 'a bounce land', tags: ['7a468894-584e-4ac4-9065-f5340efbea37'] },
+  karoo: { words: 'a bounce land', tags: ['7a468894-584e-4ac4-9065-f5340efbea37'] },
+  gainland: { words: 'a gain land', tags: ['b2d58b9d-c21b-4b47-aa9f-53a77e3d82a6', '46506ea7-aa71-4461-9a45-f1d245396fbc'] },
+  scryland: { words: 'a scry land', tags: ['bfd65956-615f-4ce0-b38f-59cbcb6efb18'] },
+  surveilland: {
+    words: 'a surveil land',
+    tags: ['5e7352cf-37af-49a5-bf31-cf8eb29db12a', '76c4f74a-330d-48d7-87eb-91eea69a2f00', 'da692602-a01a-400c-8365-47b1600dc0da'],
+  },
+  triome: { words: 'a triome', tags: ['ce5f53d6-26b9-42d2-94ac-318e4b508d35', 'ca6fc591-dbed-4bd5-9226-085b44d96849'] },
+  creatureland: { words: 'a creature land', tags: ['b519fddd-6819-486e-83c2-280c45a59263'] },
+  manland: { words: 'a creature land', tags: ['b519fddd-6819-486e-83c2-280c45a59263'] },
+  slowland: { words: 'a slow land', tags: ['9bc730a6-a6ee-4c0d-a90e-dc81b27db385'] },
+  bondland: { words: 'a bond land', tags: ['06b5faea-1043-477d-9c36-f331ee386c24'] },
+  pathway: { words: 'a pathway', tags: ['19828ae2-f6c3-445b-acb5-3b6de5816eba'] },
+  canopyland: { words: 'a canopy land', tags: ['95f4a6d5-880d-4a9d-a6a4-40208e042389'] },
+} as const satisfies Record<string, { words: string; tags: readonly string[] }>;
+export type LandNickname = keyof typeof LAND_NICKNAMES;
+
+/** printings.rarity, lowest first: a card's rarity is its number here, from 1. */
+export const RARITIES = ['common', 'uncommon', 'rare', 'special', 'mythic', 'bonus'] as const;
+
+export type ManaComparison = '=' | '<' | '<=' | '>' | '>=';
 
 export type SearchTerm =
   | { f: 'name'; v: string; exact?: true }
-  | { f: 'type' | 'oracle' | 'keyword' | 'otag' | 'set'; v: string }
+  | { f: 'type' | 'oracle' | 'fulltext' | 'keyword' | 'otag' | 'set' | 'in_set'; v: string }
   /** `v` is a colour mask, W=1 U=2 B=4 R=8 G=16. */
   | { f: 'color' | 'identity'; cmp: Comparison; v: number }
   | { f: 'color_count' | 'identity_count'; cmp: Comparison; v: number }
   | { f: 'mv' | 'usd'; cmp: Comparison; v: number }
   | { f: NumberStat; cmp: Comparison; v: number }
   | { f: NumberStat; cmp: Comparison; other: NumberStat }
+  /** Power and toughness added together. */
+  | { f: 'pt'; cmp: Comparison; v: number }
+  | { f: 'mv_parity'; v: 'even' | 'odd' }
   /** `v` holds one symbol per copy, braces and all; `generic` the numbered mana. */
-  | { f: 'mana'; cmp: '>=' | '='; v: string[]; generic: number }
-  /** `v` is printings.rarity: 1 common to 4 mythic, 5 special, 6 bonus. */
+  | { f: 'mana'; cmp: ManaComparison; v: string[]; generic: number }
+  /** `v` is printings.rarity (`RARITIES`, from 1). `rarity` judges one printing; `in_rarity` any the card has had. */
   | { f: 'rarity'; cmp: Comparison; v: number }
+  | { f: 'in_rarity'; v: number }
+  /** A land nickname: cards under any of these tags. */
+  | { f: 'tags'; v: string[]; nickname: LandNickname }
   | { f: 'is'; v: IsWord }
   | { f: 'produces'; v: string[] }
   | { f: 'legal'; v: 'legal' | 'banned' };
@@ -103,11 +146,14 @@ type Key =
   | 'name'
   | 'type'
   | 'oracle'
+  | 'fulltext'
   | 'identity'
   | 'color'
   | 'mv'
   | 'mana'
   | NumberStat
+  | 'pt'
+  | 'in'
   | 'keyword'
   | 'rarity'
   | 'set'
@@ -125,6 +171,7 @@ const KEYS = new Map<string, Key>(
       ['name', ['name']],
       ['type', ['t', 'type']],
       ['oracle', ['o', 'oracle']],
+      ['fulltext', ['fo', 'fulloracle']],
       ['identity', ['id', 'identity', 'ci']],
       ['color', ['c', 'color', 'colour', 'colors']],
       ['mv', ['mv', 'cmc', 'manavalue']],
@@ -132,6 +179,8 @@ const KEYS = new Map<string, Key>(
       ['power', ['pow', 'power']],
       ['toughness', ['tou', 'toughness']],
       ['loyalty', ['loy', 'loyalty']],
+      ['pt', ['pt', 'powtou']],
+      ['in', ['in']],
       ['keyword', ['kw', 'keyword']],
       ['rarity', ['r', 'rarity']],
       ['set', ['s', 'set', 'e', 'edition']],
@@ -162,7 +211,6 @@ const UNSUPPORTED = new Map<string, string>([
   ['arttag', NO_ART_TAGS],
   ['ft', 'Spell Chasm can’t search flavor text.'],
   ['flavor', 'Spell Chasm can’t search flavor text.'],
-  ['fo', 'Reminder text isn’t searched: use o:.'],
   ['wm', NO_PRINTING_DETAIL],
   ['watermark', NO_PRINTING_DETAIL],
   ['frame', NO_PRINTING_DETAIL],
@@ -187,13 +235,10 @@ const UNSUPPORTED = new Map<string, string>([
   ['dir', SORT_MENU],
   ['unique', ONE_PER_CARD],
   ['prefer', ONE_PER_CARD],
-  ['in', 'Spell Chasm can’t search where a card was printed this way: use s:.'],
   ['include', 'Spell Chasm has nothing extra to include.'],
   ['has', 'Spell Chasm can’t search that.'],
   ['block', 'Spell Chasm can’t search by block: use s:.'],
   ['b', 'Spell Chasm can’t search by block: use s:.'],
-  ['pt', 'Use pow and tou.'],
-  ['powtou', 'Use pow and tou.'],
   ['def', 'Spell Chasm can’t search by defense.'],
   ['defense', 'Spell Chasm can’t search by defense.'],
   ['indicator', 'Spell Chasm can’t search by color indicator.'],
@@ -292,7 +337,7 @@ type Word = Extract<Token, { kind: 'word' }>;
 
 const CODE_AT_START = /^([a-z]+)(:|!=|<=|>=|=|<|>)/i;
 /** Codes whose value may be a /pattern/ on Scryfall. A slash inside {w/u} is a mana symbol, not one of these. */
-const PATTERN_KEYS = new Set(['o', 'oracle', 't', 'type', 'name', 'ft', 'fo']);
+const PATTERN_KEYS = new Set(['o', 'oracle', 'fo', 'fulloracle', 't', 'type', 'name', 'ft']);
 
 /** The index past a quoted stretch starting at `from` (the closing quote included, or the end of the text). */
 function quotedEnd(text: string, from: number): { value: string; end: number } {
@@ -364,8 +409,10 @@ function tokenize(text: string): Token[] {
   return tokens;
 }
 
+/** A code with its operator, or `!` before a name (no card's name starts with one). */
 const isCode = (token: Token): boolean =>
-  token.kind === 'word' && token.key !== null && (KEYS.has(token.key) || UNSUPPORTED.has(token.key));
+  token.kind === 'word' &&
+  ((token.key !== null && (KEYS.has(token.key) || UNSUPPORTED.has(token.key))) || (token.exact && token.value !== ''));
 
 const isJoiner = (token: Token | undefined, joiner: 'and' | 'or'): boolean =>
   token?.kind === 'word' && token.key === null && !token.quoted && !token.exact && token.value.toLowerCase() === joiner;
@@ -397,9 +444,11 @@ function readColor(key: 'color' | 'identity', op: string, value: string): Read {
   return { node: { f: key, cmp: toComparison(op, plain), v: colors.mask } };
 }
 
+const MANA_COMPARISONS: Record<string, ManaComparison> = { ':': '>=', '>=': '>=', '>': '>', '<=': '<=', '<': '<', '=': '=' };
+
 function readMana(op: string, value: string): Read {
-  const cmp = op === '=' ? '=' : op === ':' || op === '>=' ? '>=' : null;
-  if (!cmp) return { reason: 'Use :, >= or = with a mana cost.' };
+  const cmp = MANA_COMPARISONS[op];
+  if (!cmp) return { reason: 'Use :, =, <, <=, > or >= with a mana cost.' };
   const symbols: string[] = [];
   let generic = 0;
   const parts = value.toUpperCase().match(/\{[^{}]*\}|\d+|./g) ?? [];
@@ -417,9 +466,19 @@ function readRarity(op: string, value: string): Read {
   const word = value.toLowerCase();
   const index = RARITIES.findIndex((rarity) => rarity === word || rarity.charAt(0) === word);
   if (index === -1) return { reason: 'Rarities are common, uncommon, rare, mythic, special and bonus.' };
-  const cmp = toComparison(op, '=');
-  if (cmp !== '=' && cmp !== '!=' && index >= ORDERED_RARITIES) return { reason: `Use : with ${RARITIES[index]}.` };
-  return { node: { f: 'rarity', cmp, v: index + 1 } };
+  return { node: { f: 'rarity', cmp: toComparison(op, '='), v: index + 1 } };
+}
+
+/** Where Scryfall also takes a game: we list paper cards alone. */
+const GAMES = new Set(['paper', 'mtgo', 'arena']);
+
+/** `in:` asks about every printing the card has had: a set, or a rarity. */
+function readIn(value: string): Read {
+  const word = value.toLowerCase();
+  const rarity = RARITIES.findIndex((known) => known === word || known.charAt(0) === word);
+  if (rarity !== -1) return { node: { f: 'in_rarity', v: rarity + 1 } };
+  if (GAMES.has(word)) return { reason: 'Only paper cards are listed.' };
+  return SET_CODE.test(word) ? { node: { f: 'in_set', v: word.toUpperCase() } } : { reason: 'Use in: with a set code or a rarity.' };
 }
 
 const STAT_WORDS = new Map<string, NumberStat>([
@@ -431,16 +490,23 @@ const STAT_WORDS = new Map<string, NumberStat>([
   ['loyalty', 'loyalty'],
 ]);
 
-function readNumber(key: 'mv' | 'usd' | NumberStat, op: string, value: string): Read {
+function readNumber(key: 'mv' | 'usd' | 'pt' | NumberStat, op: string, value: string): Read {
   const cmp = toComparison(op, '=');
   const text = key === 'usd' ? value.replace(/^\$/, '') : value;
-  if (key !== 'mv' && key !== 'usd') {
+  const parity = text.toLowerCase();
+  if (key === 'mv' && (parity === 'even' || parity === 'odd')) {
+    if (cmp !== '=' && cmp !== '!=') return { reason: `Use : with ${parity}.` };
+    const other = parity === 'even' ? 'odd' : 'even';
+    return { node: { f: 'mv_parity', v: cmp === '=' ? parity : other } };
+  }
+  if (key !== 'mv' && key !== 'usd' && key !== 'pt') {
     const other = STAT_WORDS.get(text.toLowerCase());
     if (other) return { node: { f: key, cmp, other } };
   }
   if (!NUMBER.test(text)) return { reason: 'That needs a number.' };
   const v = Number(text);
   // Written twice so each branch keeps its own kind of term.
+  if (key === 'pt') return { node: { f: 'pt', cmp, v } };
   return { node: key === 'mv' || key === 'usd' ? { f: key, cmp, v } : { f: key, cmp, v } };
 }
 
@@ -453,6 +519,7 @@ function readValue(key: Key, typed: string, op: string, value: string, exact: bo
       return readColor(key, op, value);
     case 'mv':
     case 'usd':
+    case 'pt':
     case 'power':
     case 'toughness':
     case 'loyalty':
@@ -472,6 +539,7 @@ function readValue(key: Key, typed: string, op: string, value: string, exact: bo
     }
     case 'type':
     case 'oracle':
+    case 'fulltext':
     case 'keyword':
       return { node: { f: key, v: fold(value) } };
     case 'otag': {
@@ -486,10 +554,17 @@ function readValue(key: Key, typed: string, op: string, value: string, exact: bo
     case 'not': {
       const word = value.toLowerCase().replace(/[_-]/g, '');
       const known = IS_WORDS.find((is) => is === word);
-      if (!known) return { reason: `Spell Chasm can’t search ${key}:${value}.` };
-      const node: SearchNode = { f: 'is', v: known };
+      const land = Object.hasOwn(LAND_NICKNAMES, word) ? (word as LandNickname) : null;
+      const node: SearchNode | null = known
+        ? { f: 'is', v: known }
+        : land
+          ? { f: 'tags', v: [...LAND_NICKNAMES[land].tags], nickname: land }
+          : null;
+      if (!node) return { reason: `Spell Chasm can’t search ${key}:${value}.` };
       return { node: key === 'is' ? node : { op: 'not', of: node } };
     }
+    case 'in':
+      return readIn(value);
     case 'produces': {
       const colors =
         value.toLowerCase() === 'c' || value.toLowerCase() === 'colorless'
@@ -641,7 +716,7 @@ const AGAINST: Record<Comparison, string> = {
 const IS_PHRASES: Record<IsWord, [string, string]> = {
   commander: ['can be your commander', 'can’t be your commander'],
   gamechanger: ['is a Game Changer', 'isn’t a Game Changer'],
-  partner: ['has partner', 'doesn’t have partner'],
+  partner: ['can share the command zone', 'can’t share the command zone'],
   background: ['is a Background', 'isn’t a Background'],
   companion: ['is a companion', 'isn’t a companion'],
   reserved: ['is on the Reserved List', 'isn’t on the Reserved List'],
@@ -651,7 +726,24 @@ const IS_PHRASES: Record<IsWord, [string, string]> = {
   spell: ['is a spell', 'isn’t a spell'],
   historic: ['is historic', 'isn’t historic'],
   vanilla: ['has no rules text', 'has rules text'],
+  frenchvanilla: ['has keywords and nothing else', 'has more than keywords'],
+  modal: ['has modes to choose', 'has no modes to choose'],
+  hybrid: ['has hybrid mana in its cost', 'has no hybrid mana in its cost'],
+  phyrexian: ['uses Phyrexian mana', 'uses no Phyrexian mana'],
+  party: ['can join a party', 'can’t join a party'],
+  outlaw: ['is an outlaw', 'isn’t an outlaw'],
+  bear: ['is a 2/2 for mana value 2', 'isn’t a 2/2 for mana value 2'],
 };
+
+const rarityWords = (cmp: Comparison, rarity: string): string =>
+  ({
+    '=': rarity,
+    '!=': `other than ${rarity}`,
+    '<': `below ${rarity}`,
+    '<=': `${rarity} or below`,
+    '>': `above ${rarity}`,
+    '>=': `${rarity} or above`,
+  })[cmp];
 
 function termPhrase(term: SearchTerm, not: boolean): string {
   const either = (yes: string, no: string) => (not ? no : yes);
@@ -664,12 +756,17 @@ function termPhrase(term: SearchTerm, not: boolean): string {
       return either(`type has “${term.v}”`, `type doesn’t have “${term.v}”`);
     case 'oracle':
       return either(`text says “${term.v}”`, `text doesn’t say “${term.v}”`);
+    case 'fulltext':
+      return either(`full text says “${term.v}”`, `full text doesn’t say “${term.v}”`);
     case 'keyword':
       return either(`has ${term.v}`, `doesn’t have ${term.v}`);
     case 'otag':
       return either(`is tagged ${term.v}`, `isn’t tagged ${term.v}`);
+    // Excluding a set or rarity rules out printings, not cards: the card still shows through its others.
     case 'set':
-      return either(`is printed in ${term.v}`, `isn’t printed in ${term.v}`);
+      return either(`is printed in ${term.v}`, `has a printing outside ${term.v}`);
+    case 'in_set':
+      return either(`was printed in ${term.v}`, `was never printed in ${term.v}`);
     case 'color':
     case 'identity': {
       if (term.v === 0 && term.cmp !== '!=') return either('is colorless', 'isn’t colorless');
@@ -702,23 +799,34 @@ function termPhrase(term: SearchTerm, not: boolean): string {
       const value = 'other' in term ? `${AGAINST[term.cmp]} ${term.other}` : amount(term.cmp, String(term.v));
       return either(`${term.f} is ${value}`, `${term.f} isn’t ${value}`);
     }
+    case 'pt': {
+      const value = `power plus toughness is ${amount(term.cmp, String(term.v))}`;
+      return either(value, `not (${value})`);
+    }
+    case 'mv_parity':
+      return either(`mana value is ${term.v}`, `mana value isn’t ${term.v}`);
     case 'mana': {
       const cost = `${term.generic > 0 || term.v.length === 0 ? `{${term.generic}}` : ''}${term.v.join('')}`;
-      return term.cmp === '='
-        ? either(`cost is exactly ${cost}`, `cost isn’t exactly ${cost}`)
-        : either(`cost has ${cost}`, `cost doesn’t have ${cost}`);
+      const words: Record<ManaComparison, string> = {
+        '=': `cost is exactly ${cost}`,
+        '>=': `cost has ${cost}`,
+        '>': `cost has ${cost} and more`,
+        '<=': `cost fits within ${cost}`,
+        '<': `cost is only part of ${cost}`,
+      };
+      return either(words[term.cmp], `not (${words[term.cmp]})`);
     }
     case 'rarity': {
+      const words = rarityWords(term.cmp, RARITIES[term.v - 1] ?? 'common');
+      return either(`is printed as ${words}`, `has a printing that isn’t ${words}`);
+    }
+    case 'in_rarity': {
       const rarity = RARITIES[term.v - 1] ?? 'common';
-      const words: Record<Comparison, string> = {
-        '=': rarity,
-        '!=': `other than ${rarity}`,
-        '<': `below ${rarity}`,
-        '<=': `${rarity} or below`,
-        '>': `above ${rarity}`,
-        '>=': `${rarity} or above`,
-      };
-      return either(`is printed as ${words[term.cmp]}`, `isn’t printed as ${words[term.cmp]}`);
+      return either(`has been printed as ${rarity}`, `has never been printed as ${rarity}`);
+    }
+    case 'tags': {
+      const { words } = LAND_NICKNAMES[term.nickname];
+      return either(`is ${words}`, `isn’t ${words}`);
     }
     case 'is':
       return IS_PHRASES[term.v][not ? 1 : 0];

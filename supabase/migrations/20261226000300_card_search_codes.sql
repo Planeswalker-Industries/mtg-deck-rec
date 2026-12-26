@@ -10,8 +10,8 @@
 -- - They recount the tree's depth, width, nodes, terms and size: the parser's limits are not trusted. What costs a card
 --   the same work in every term (rules text, stats, keywords, mana) is worked out once a card (search_from_sql).
 
--- One printing's rarity, for r: beside s:. 1 common, 2 uncommon, 3 rare, 4 mythic, 5 special, 6 bonus. Filled by
--- sync:printings; null until its next run.
+-- One printing's rarity, for r: beside s:, lowest first: 1 common, 2 uncommon, 3 rare, 4 special, 5 mythic, 6 bonus.
+-- Filled by sync:printings; null until its next run.
 alter table public.printings add column rarity smallint check (rarity between 1 and 6);
 
 -- --- Code search ---------------------------------------------------------------------------------------------------
@@ -52,6 +52,8 @@ declare
   max_text constant integer := 200;
   max_number constant numeric := 100000;
   max_symbols constant integer := 30;
+  -- A land nickname names a few cycles' tags.
+  max_tags constant integer := 10;
   op text;
   field text;
   cmp text;
@@ -62,11 +64,13 @@ declare
   kid jsonb;
   parts text[] := '{}';
   grouped text[] := '{}';
-  excluded text[] := '{}';
-  positive jsonb[] := '{}';
-  negative jsonb[] := '{}';
   plain jsonb[] := '{}';
   symbols text[] := '{}';
+  present text;
+  matching text[] := '{}';
+  within text[] := '{}';
+  held text[] := '{}';
+  seeds text;
   stat text;
   other_stat text;
   subject text;
@@ -81,6 +85,16 @@ begin
     raise exception using errcode = '22023', message = 'bad search';
   end if;
 
+  -- Set and rarity terms are judged on one printing at a time, excluded ones too: -s:lea is a card with a printing
+  -- outside LEA. So anything made of them alone is one test of the card's printings.
+  if not p_printing and jsonb_path_exists(p_node, 'strict $.**.f')
+     and not jsonb_path_exists(p_node, 'strict $.**.f ? (@ != "set" && @ != "rarity")') then
+    select f.p_values, f.p_nodes, f.p_clause into p_values, p_nodes, part
+    from public.search_filter_sql(p_node, p_depth, true, p_values, p_nodes - 1) f;
+    p_clause := 'c.id in (select p.card_id from public.printings p where p.deleted_at is null and (' || part || '))';
+    return;
+  end if;
+
   -- Groups.
   if p_node ? 'op' then
     op := p_node ->> 'op';
@@ -91,8 +105,9 @@ begin
     if op = 'not' then
       select f.p_values, f.p_nodes, f.p_clause into p_values, p_nodes, part
       from public.search_filter_sql(p_node -> 'of', p_depth + 1, p_printing, p_values, p_nodes) f;
-      -- A card with no price or power is not "under $5", so it is among the cards that excluding that keeps.
-      p_clause := 'not coalesce((' || part || '), false)';
+      -- A card with no price or power is not "under $5", so it is among the cards that excluding that keeps. A printing
+      -- whose rarity isn't known yet is left out either way.
+      p_clause := case when p_printing then 'not (' || part || ')' else 'not coalesce((' || part || '), false)' end;
       return;
     end if;
 
@@ -102,41 +117,18 @@ begin
     end if;
 
     -- Set and rarity terms standing side by side name one printing: s:mh3 r:mythic is a card that was mythic in MH3.
-    -- With nothing positive among them, an excluded one means no such printing at all, as it does anywhere else.
     for kid in select value from jsonb_array_elements(p_node -> 'of') loop
       if op = 'and' and not p_printing and jsonb_typeof(kid) = 'object'
          and jsonb_path_exists(kid, 'strict $.**.f')
          and not jsonb_path_exists(kid, 'strict $.**.f ? (@ != "set" && @ != "rarity")') then
-        -- Positive when a term in it stands outside any "not" (which this walk doesn't enter): an "or" of excluded
-        -- sets still excludes.
-        if exists (
-          with recursive bare(node) as (
-            select kid
-            union all
-            select child.value from bare b cross join lateral jsonb_array_elements(
-              case when b.node ->> 'op' in ('and', 'or') and jsonb_typeof(b.node -> 'of') = 'array' then b.node -> 'of'
-                   else '[]'::jsonb end) as child
-          )
-          select 1 from bare where bare.node ? 'f'
-        ) then
-          positive := positive || kid;
-        else
-          negative := negative || kid;
-        end if;
+        select f.p_values, f.p_nodes, f.p_clause into p_values, p_nodes, part
+        from public.search_filter_sql(kid, p_depth + 1, true, p_values, p_nodes) f;
+        grouped := grouped || ('(' || part || ')');
       else
         plain := plain || kid;
       end if;
     end loop;
-
-    if cardinality(positive) = 0 then
-      plain := plain || negative;
-      negative := '{}';
-    else
-      foreach kid in array positive || negative loop
-        select f.p_values, f.p_nodes, f.p_clause into p_values, p_nodes, part
-        from public.search_filter_sql(kid, p_depth + 1, true, p_values, p_nodes) f;
-        grouped := grouped || ('(' || part || ')');
-      end loop;
+    if cardinality(grouped) > 0 then
       parts := parts || ('c.id in (select p.card_id from public.printings p where p.deleted_at is null and '
                          || array_to_string(grouped, ' and ') || ')');
     end if;
@@ -158,7 +150,7 @@ begin
   end if;
 
   -- The terms that take words.
-  if field in ('name', 'type', 'oracle', 'keyword', 'otag', 'set', 'is', 'legal') then
+  if field in ('name', 'type', 'oracle', 'fulltext', 'keyword', 'otag', 'set', 'in_set', 'is', 'legal', 'mv_parity') then
     word := p_node ->> 'v';
     if jsonb_typeof(p_node -> 'v') is distinct from 'string' or length(word) not between 1 and max_text then
       raise exception using errcode = '22023', message = 'bad search';
@@ -166,7 +158,8 @@ begin
   end if;
 
   -- The terms that compare.
-  if field in ('color', 'identity', 'color_count', 'identity_count', 'mv', 'usd', 'power', 'toughness', 'loyalty', 'rarity') then
+  if field in ('color', 'identity', 'color_count', 'identity_count', 'mv', 'usd', 'power', 'toughness', 'loyalty', 'pt',
+               'rarity') then
     cmp := case p_node ->> 'cmp'
       when '=' then '=' when '!=' then '<>' when '<' then '<' when '<=' then '<=' when '>' then '>' when '>=' then '>='
     end;
@@ -176,7 +169,7 @@ begin
   end if;
 
   -- The terms whose value is a number; a stat may compare with another stat instead.
-  if field in ('color', 'identity', 'color_count', 'identity_count', 'mv', 'usd', 'rarity')
+  if field in ('color', 'identity', 'color_count', 'identity_count', 'mv', 'usd', 'pt', 'rarity', 'in_rarity')
      or (field in ('power', 'toughness', 'loyalty') and not p_node ? 'other') then
     if jsonb_typeof(p_node -> 'v') is distinct from 'number' then
       raise exception using errcode = '22023', message = 'bad search';
@@ -207,21 +200,57 @@ begin
       p_clause := format(case when position('~' in word) > 0 then 's.self like $1[%s]' else 'r.rules like $1[%s]' end,
                          cardinality(p_values));
 
+    when 'fulltext' then
+      -- The rules text with its reminder text.
+      p_values := array_append(p_values, '%' || replace(replace(replace(lower(word), '\', '\\'), '%', '\%'), '_', '\_') || '%');
+      p_clause := format(case when position('~' in word) > 0 then 's.whole_self like $1[%s]' else 'r.whole like $1[%s]' end,
+                         cardinality(p_values));
+
     when 'keyword' then
       p_values := array_append(p_values, lower(word));
       p_clause := format('$1[%s] = any(x.words)', cardinality(p_values));
 
-    when 'otag' then
-      p_values := array_append(p_values, lower(word));
-      -- The tag and every tag under it; a disabled tag (the kill switch) takes what is under it with it.
-      p_clause := format(
+    when 'otag', 'tags' then
+      -- The tags named (a slug the player typed, or a nickname's ids) and every tag under them; a disabled tag (the
+      -- kill switch) takes what is under it with it.
+      if field = 'otag' then
+        p_values := array_append(p_values, lower(word));
+        seeds := format('tg.slug = $1[%s]', cardinality(p_values));
+      else
+        if jsonb_typeof(p_node -> 'v') is distinct from 'array' or jsonb_array_length(p_node -> 'v') not between 1 and max_tags then
+          raise exception using errcode = '22023', message = 'bad search';
+        end if;
+        for item in select value from jsonb_array_elements(p_node -> 'v') loop
+          if jsonb_typeof(item) is distinct from 'string'
+             or (item #>> '{}') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+            raise exception using errcode = '22023', message = 'bad search';
+          end if;
+          p_values := array_append(p_values, item #>> '{}');
+          parts := parts || format('$1[%s]::uuid', cardinality(p_values));
+        end loop;
+        seeds := 'tg.id in (' || array_to_string(parts, ', ') || ')';
+      end if;
+      p_clause :=
         'c.id in (select ct.card_id from public.card_tags ct where ct.tag_id in ('
         || 'with recursive under(id) as ('
-        || 'select tg.id from public.tags tg where tg.slug = $1[%s] and tg.deleted_at is null and not tg.disabled '
+        || 'select tg.id from public.tags tg where ' || seeds || ' and tg.deleted_at is null and not tg.disabled '
         || 'union select e.child_id from under u join public.tag_edges e on e.parent_id = u.id '
         || 'join public.tags ch on ch.id = e.child_id where ch.deleted_at is null and not ch.disabled'
-        || ') select under.id from under))',
-        cardinality(p_values));
+        || ') select under.id from under))';
+
+    when 'in_set', 'in_rarity' then
+      -- Any printing the card has had, apart from whatever s: and r: name beside it.
+      if field = 'in_set' then
+        p_values := array_append(p_values, upper(word));
+        part := format('p.set_code = $1[%s]', cardinality(p_values));
+      else
+        if num <> trunc(num) or num not between 1 and 6 then
+          raise exception using errcode = '22023', message = 'bad search';
+        end if;
+        p_values := array_append(p_values, num::integer::text);
+        part := format('p.rarity = $1[%s]::smallint', cardinality(p_values));
+      end if;
+      p_clause := 'c.id in (select p.card_id from public.printings p where p.deleted_at is null and ' || part || ')';
 
     when 'set', 'rarity' then
       if field = 'set' then
@@ -232,12 +261,7 @@ begin
           raise exception using errcode = '22023', message = 'bad search';
         end if;
         p_values := array_append(p_values, num::integer::text);
-        -- Special and bonus have no place among common to mythic, so only = and != see them.
-        p_clause := format(case when cmp in ('=', '<>') then '' else 'p.rarity between 1 and 4 and ' end || 'p.rarity %s $1[%s]::smallint',
-                           cmp, cardinality(p_values));
-      end if;
-      if not p_printing then
-        p_clause := 'c.id in (select p.card_id from public.printings p where p.deleted_at is null and ' || p_clause || ')';
+        p_clause := format('p.rarity %s $1[%s]::smallint', cmp, cardinality(p_values));
       end if;
 
     when 'color', 'identity' then
@@ -264,6 +288,20 @@ begin
     when 'mv' then
       p_values := array_append(p_values, num::text);
       p_clause := format('c.mana_value %s $1[%s]::real', cmp, cardinality(p_values));
+
+    when 'mv_parity' then
+      p_clause := case word
+        when 'even' then 'mod(floor(c.mana_value)::integer, 2) = 0'
+        when 'odd' then 'mod(floor(c.mana_value)::integer, 2) = 1'
+      end;
+      if p_clause is null then
+        raise exception using errcode = '22023', message = 'bad search';
+      end if;
+
+    when 'pt' then
+      p_values := array_append(p_values, num::text);
+      p_clause := format('$1[%s]::numeric %s any(x.pt)', cardinality(p_values),
+                         case cmp when '<' then '>' when '<=' then '>=' when '>' then '<' when '>=' then '<=' else cmp end);
 
     when 'usd' then
       p_values := array_append(p_values, num::text);
@@ -295,7 +333,7 @@ begin
       end if;
 
     when 'mana' then
-      cmp := case p_node ->> 'cmp' when '>=' then '>=' when '=' then '=' end;
+      cmp := case p_node ->> 'cmp' when '>=' then '>=' when '=' then '=' when '<=' then '<=' when '>' then '>' when '<' then '<' end;
       if cmp is null or jsonb_typeof(p_node -> 'v') is distinct from 'array' or jsonb_array_length(p_node -> 'v') > max_symbols
          or jsonb_typeof(p_node -> 'generic') is distinct from 'number' then
         raise exception using errcode = '22023', message = 'bad search';
@@ -310,33 +348,40 @@ begin
         end if;
         symbols := symbols || (item #>> '{}');
       end loop;
+      -- "matching": the cost holds at least what is named, or exactly it. "within": it holds no more than that, and no
+      -- symbol beyond those named. ">" is the first without being exact; "<" the second without being exact.
       for symbol in select t.sym, count(*)::integer as copies from unnest(symbols) as t(sym) group by t.sym order by t.sym loop
         p_values := array_append(p_values, symbol.sym);
         slot := cardinality(p_values);
         p_values := array_append(p_values, symbol.copies::text);
-        parts := parts || format('(length(x.front) - length(replace(x.front, $1[%1$s], ''''))) %2$s $1[%3$s]::integer * length($1[%1$s])',
-                                 slot, cmp, cardinality(p_values));
+        present := format('(length(x.front) - length(replace(x.front, $1[%1$s], ''''))) / length($1[%1$s])', slot);
+        held := held || present;
+        matching := matching || format('%s >= $1[%s]::integer', present, cardinality(p_values));
+        within := within || format('%s <= $1[%s]::integer', present, cardinality(p_values));
+        parts := parts || format('%s = $1[%s]::integer', present, cardinality(p_values));
       end loop;
-      if num > 0 or cmp = '=' then
-        p_values := array_append(p_values, num::integer::text);
-        parts := parts || format('x.generic %s $1[%s]::integer', cmp, cardinality(p_values));
-      end if;
-      if cmp = '=' then
-        -- Exactly: a printed cost, and no symbol beyond those named.
-        total := cardinality(symbols);
-        p_values := array_append(p_values, total::text);
-        parts := parts || format('x.front <> '''' and x.pips = $1[%s]::integer', cardinality(p_values));
-      end if;
-      if cardinality(parts) = 0 then
-        parts := parts || 'x.front <> '''''::text;
-      end if;
-      p_clause := array_to_string(parts, ' and ');
+      p_values := array_append(p_values, num::integer::text);
+      matching := matching || format('x.generic >= $1[%s]::integer', cardinality(p_values));
+      within := within || format('x.generic <= $1[%s]::integer', cardinality(p_values));
+      parts := parts || format('x.generic = $1[%s]::integer', cardinality(p_values));
+      p_values := array_append(p_values, cardinality(symbols)::text);
+      parts := parts || format('x.pips = $1[%s]::integer', cardinality(p_values));
+      within := within || ('x.pips = ' || case when cardinality(held) = 0 then '0' else array_to_string(held, ' + ') end);
+      -- A card with no printed cost (a land) has none to compare.
+      p_clause := 'x.front <> '''' and ' || case cmp
+        when '>=' then array_to_string(matching, ' and ')
+        when '=' then array_to_string(parts, ' and ')
+        when '<=' then array_to_string(within, ' and ')
+        when '>' then array_to_string(matching, ' and ') || ' and not (' || array_to_string(parts, ' and ') || ')'
+        else array_to_string(within, ' and ') || ' and not (' || array_to_string(parts, ' and ') || ')'
+      end;
 
     when 'is' then
       p_clause := case word
         when 'commander' then 'c.can_be_commander and c.legal_commander = ''legal'''
         when 'gamechanger' then 'c.game_changer'
-        when 'partner' then 'coalesce(c.partner_kind in (''partner'', ''partner_with'', ''partner_qualified'', ''friends_forever''), false)'
+        -- Anything that can share the command zone, by any of the ways, Time Lord Doctors included.
+        when 'partner' then 'c.can_be_commander and c.partner_kind is not null'
         when 'background' then 'coalesce(c.partner_kind = ''background'', false)'
         when 'companion' then '''Companion'' = any(c.keywords)'
         when 'reserved' then 'c.reserved'
@@ -346,6 +391,22 @@ begin
         when 'spell' then 'lower(split_part(c.type_line, '' // '', 1)) !~ ''land'''
         when 'historic' then 'lower(c.type_line) ~ ''(legendary|artifact|saga)'''
         when 'vanilla' then 'lower(c.type_line) like ''%creature%'' and coalesce(c.oracle_text, '''') = '''''
+        -- A creature whose every line, or comma-separated part of one, is a keyword of its own. A sentence anywhere
+        -- rules it out, and so does a keyword with a mana cost (cycling, morph), which is an ability paid for; ward's
+        -- cost is the exception.
+        when 'frenchvanilla' then
+          'lower(c.type_line) like ''%creature%'' and r.rules ~ ''\S'' and not exists ('
+          || 'select 1 from regexp_split_to_table(r.rules, ''[\n,;]'') as seg(part) where btrim(seg.part) <> '''' and ('
+          || 'not exists (select 1 from unnest(x.words) as k(word) where btrim(seg.part) = k.word '
+          || 'or btrim(seg.part) like k.word || '' %'' or btrim(seg.part) like k.word || ''—%'') '
+          || 'or (btrim(seg.part) ~ ''[.:"{]'' and btrim(seg.part) !~ ''^ward'')))'
+        -- Modes are the card's bullet points; spree and tiered cards list theirs by cost.
+        when 'modal' then '(coalesce(c.oracle_text, '''') like ''%•%'' and r.rules like ''%choose%'') or c.keywords && array[''Spree'', ''Tiered'']'
+        when 'hybrid' then 'x.costs ~ ''\{[WUBRG2C]/[WUBRG](/P)?\}'''
+        when 'phyrexian' then 'x.costs ~ ''\{[WUBRG](/[WUBRG])?/P\}'' or coalesce(c.oracle_text, '''') ~ ''\{[WUBRG](/[WUBRG])?/P\}'''
+        when 'party' then 'lower(c.type_line) like ''%creature%'' and (lower(c.type_line) ~ ''\m(cleric|rogue|warrior|wizard)\M'' or ''Changeling'' = any(c.keywords))'
+        when 'outlaw' then 'lower(c.type_line) ~ ''\m(assassin|mercenary|pirate|rogue|warlock)\M'' or (lower(c.type_line) like ''%creature%'' and ''Changeling'' = any(c.keywords))'
+        when 'bear' then 'lower(split_part(c.type_line, '' // '', 1)) like ''%creature%'' and c.power = ''2'' and c.toughness = ''2'' and c.mana_value = 2'
       end;
       if p_clause is null then
         raise exception using errcode = '22023', message = 'bad search';
@@ -381,33 +442,45 @@ revoke execute on function public.search_filter_sql(jsonb, integer, boolean, tex
 grant execute on function public.search_filter_sql(jsonb, integer, boolean, text[], integer) to anon, authenticated, service_role;
 
 -- The cards a condition is judged over, with what it reads worked out once a card (offset 0 keeps a lateral from being
--- repeated at each use, and a column nobody reads is not computed). r is the rules text without reminder text, in lower
--- case with plain quotes and minus signs; s the same with the card's own names, and "this creature" and the like,
--- written "~"; x its keywords, the front face's cost (a split card's left half) and every face's stats. p_clause is only
--- looked at, to leave s out of a search that doesn't ask for it: nothing of it is returned.
+-- repeated at each use, and a column nobody reads is not computed). r is the rules text without reminder text (rules)
+-- and with it (whole), in lower case with plain quotes and minus signs; s the same two with the card's own names, and
+-- "this creature" and the like, written "~"; x its keywords, the front face's cost (a split card's left half), every
+-- face's costs, stats and power plus toughness. p_clause is only looked at, to leave s out of a search that doesn't ask
+-- for it: nothing of it is returned.
 create function public.search_from_sql(p_clause text)
 returns text
 language sql
 immutable
 set search_path = ''
 as $$
+  -- "faces" and "own" are pieces the laterals share: the card's faces as rows, and a card's text with its names as "~".
+  with shared as (
+    select
+      'jsonb_array_elements(case when jsonb_typeof(c.card_faces) = ''array'' then c.card_faces else ''[]''::jsonb end) as e(face)' as faces,
+      'regexp_replace(replace(replace(replace(%s, lower(split_part(c.name, '' // '', 1)), ''~''), lower(split_part(c.name, '','', 1)), ''~''), lower(split_part(c.name, '' // '', 2)), ''~''), '
+      || '''\mthis (creature|artifact|land|enchantment|permanent|spell|card|planeswalker|battle|vehicle|equipment|aura|saga|token)\M'', ''~'', ''g'')' as own
+  )
   select
     'from public.cards c '
-    || 'cross join lateral (select lower(translate(regexp_replace(coalesce(c.oracle_text, ''''), ''\([^()]*\)'', '''', ''g''), ''−’'', ''-'''''')) as rules offset 0) r '
-    || case when position('s.self' in p_clause) > 0 then
-         'cross join lateral (select regexp_replace('
-         || 'replace(replace(replace(r.rules, lower(split_part(c.name, '' // '', 1)), ''~''), lower(split_part(c.name, '','', 1)), ''~''), lower(split_part(c.name, '' // '', 2)), ''~''), '
-         || '''\mthis (creature|artifact|land|enchantment|permanent|spell|card|planeswalker|battle|vehicle|equipment|aura|saga|token)\M'', ''~'', ''g'') as self offset 0) s '
+    || 'cross join lateral (select '
+    || 'lower(translate(regexp_replace(coalesce(c.oracle_text, ''''), ''\([^()]*\)'', '''', ''g''), ''−’'', ''-'''''')) as rules, '
+    || 'lower(translate(coalesce(c.oracle_text, ''''), ''−’'', ''-'''''')) as whole offset 0) r '
+    || case when position('s.self' in p_clause) > 0 or position('s.whole_self' in p_clause) > 0 then
+         'cross join lateral (select ' || replace(own, '%s', 'r.rules') || ' as self, '
+         || replace(own, '%s', 'r.whole') || ' as whole_self offset 0) s '
        else '' end
     || 'cross join lateral (select '
     || 'array(select lower(k.word) from unnest(c.keywords) as k(word)) as words, '
     || 'split_part(coalesce(c.mana_cost, ''''), '' // '', 1) as front, '
     || '(select coalesce(sum(g.m[1]::integer), 0) from regexp_matches(split_part(coalesce(c.mana_cost, ''''), '' // '', 1), ''\{([0-9]{1,4})\}'', ''g'') as g(m)) as generic, '
     || '(select count(*) from regexp_matches(split_part(coalesce(c.mana_cost, ''''), '' // '', 1), ''\{[^}]*[^0-9}][^}]*\}'', ''g'')) as pips, '
-    || 'array(select public.search_stat_number(v.stat) from (select c.power union all select face ->> ''power'' from jsonb_array_elements(case when jsonb_typeof(c.card_faces) = ''array'' then c.card_faces else ''[]''::jsonb end) as e(face)) as v(stat) where v.stat is not null) as power, '
-    || 'array(select public.search_stat_number(v.stat) from (select c.toughness union all select face ->> ''toughness'' from jsonb_array_elements(case when jsonb_typeof(c.card_faces) = ''array'' then c.card_faces else ''[]''::jsonb end) as e(face)) as v(stat) where v.stat is not null) as toughness, '
-    || 'array(select public.search_stat_number(v.stat) from (select c.loyalty union all select face ->> ''loyalty'' from jsonb_array_elements(case when jsonb_typeof(c.card_faces) = ''array'' then c.card_faces else ''[]''::jsonb end) as e(face)) as v(stat) where v.stat is not null) as loyalty '
+    || 'coalesce(c.mana_cost, '''') || coalesce((select string_agg(face ->> ''mana_cost'', '''') from ' || faces || '), '''') as costs, '
+    || 'array(select public.search_stat_number(v.stat) from (select c.power union all select face ->> ''power'' from ' || faces || ') as v(stat) where v.stat is not null) as power, '
+    || 'array(select public.search_stat_number(v.stat) from (select c.toughness union all select face ->> ''toughness'' from ' || faces || ') as v(stat) where v.stat is not null) as toughness, '
+    || 'array(select public.search_stat_number(v.stat) from (select c.loyalty union all select face ->> ''loyalty'' from ' || faces || ') as v(stat) where v.stat is not null) as loyalty, '
+    || 'array(select public.search_stat_number(v.p) + public.search_stat_number(v.t) from (select c.power, c.toughness union all select face ->> ''power'', face ->> ''toughness'' from ' || faces || ') as v(p, t) where v.p is not null and v.t is not null) as pt '
     || 'offset 0) x '
+  from shared
 $$;
 
 revoke execute on function public.search_from_sql(text) from public;

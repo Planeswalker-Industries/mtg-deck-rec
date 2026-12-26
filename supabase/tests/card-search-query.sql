@@ -48,7 +48,7 @@ language sql as $$
   select gen_random_uuid(), id, p_set, '1', 'en', array['nonfoil'], false, p_rarity, '\x00'::bytea from fx where key = p_key;
 $$;
 
--- W=1 U=2 B=4 R=8 G=16
+-- W=1 U=2 B=4 R=8 G=16. Rarities: 1 common, 3 rare, 4 special, 5 mythic, 6 bonus.
 select pg_temp.card('dragon', 'zzfx Ember Drake', 'Legendary Creature — Dragon', E'Flying\nWhen zzfx Ember Drake enters, draw a card.', 24, 5,
   '{"mana_cost":"{3}{R}{G}","commander":true,"keywords":["Flying"],"power":"4","toughness":"3","usd":"2.50"}');
 select pg_temp.card('elf', 'zzfx Elder Elf', 'Creature — Elf Druid', 'Add {G}. (Draw a reminder.)', 16, 1,
@@ -59,13 +59,23 @@ select pg_temp.card('percentless', 'zzfx Evens', 'Instant', 'There is a 500 chan
   '{"mana_cost":"{U}{U}"}');
 select pg_temp.card('banned', 'zzfx Forbidden', 'Artifact', 'Add {C}{C}.', 0, 0, '{"mana_cost":"{0}","legal":"banned","produces":["C"]}');
 select pg_temp.card('dfc', 'zzfx Day // zzfx Night', 'Creature — Human // Creature — Insect', E'Transforms.\nFlying', 2, 1,
-  '{"layout":"transform","mana_cost":"{U}","power":"1","toughness":"1","faces":[{"power":"1","toughness":"1"},{"power":"7","toughness":"7"}]}');
+  '{"layout":"transform","mana_cost":"{U}","power":"1","toughness":"1","faces":[{"power":"1","toughness":"1"},{"power":"7","toughness":"7","mana_cost":"{W/U}"}]}');
 select pg_temp.card('background', 'zzfx Old Guard', 'Legendary Enchantment — Background', 'Commander creatures you own have menace.', 4, 2,
-  '{"mana_cost":"{1}{B}","commander":true,"partner":"background"}');
+  '{"mana_cost":"{1}{B/P}","commander":true,"partner":"background"}');
 
-select pg_temp.printing('dragon', 'ZZA', 4);
+select pg_temp.printing('dragon', 'ZZA', 5);
 select pg_temp.printing('dragon', 'ZZB', 3);
 select pg_temp.printing('elf', 'ZZA', 1);
+select pg_temp.printing('dfc', 'ZZC', 4);
+select pg_temp.printing('percent', 'ZZC', 6);
+
+-- A tag of the fixtures' own, for a nickname's ids, and one that is switched off.
+insert into public.tags (id, type, slug, label, content_hash, disabled) values
+  ('00000000-0000-4000-8000-0000000000a1', 'oracle', 'zzfx-nickname', 'zzfx nickname', '\x00', false),
+  ('00000000-0000-4000-8000-0000000000a2', 'oracle', 'zzfx-off', 'zzfx off', '\x00', true);
+insert into public.card_tags (card_id, tag_id, weight_raw, weight)
+  select id, tag, 'strong', 1 from fx, (values ('00000000-0000-4000-8000-0000000000a1'::uuid), ('00000000-0000-4000-8000-0000000000a2')) t(tag)
+  where key = 'elf';
 
 -- --- Helpers ------------------------------------------------------------------------------------------------------
 create or replace function pg_temp.term(p_f text, p_v jsonb default null, p_cmp text default null) returns jsonb
@@ -102,7 +112,7 @@ insert into hostile values
   ('%L'), ('%s'), ('%I'), ('/*'), ('*/'), ('--'), (';'), (')'), ('(('), (E'\n'), (E'\r\n'), ('{}'), ('null'), ('ß…—→');
 
 create temp table text_fields (f text);
-insert into text_fields values ('name'), ('type'), ('oracle'), ('keyword'), ('otag'), ('set');
+insert into text_fields values ('name'), ('type'), ('oracle'), ('fulltext'), ('keyword'), ('otag'), ('set'), ('in_set');
 
 select pg_temp.chk('no hostile value raises, in any text field',
   not exists (select 1 from hostile, text_fields where pg_temp.refused(pg_temp.term(f, to_jsonb(h)))));
@@ -166,11 +176,23 @@ insert into bad values
   ('mana sql symbol', '{"f":"mana","cmp":">=","v":["{G}'') or (''1''=''1"],"generic":0}'),
   ('mana number symbol', '{"f":"mana","cmp":">=","v":[1],"generic":0}'),
   ('mana null symbol', '{"f":"mana","cmp":">=","v":[null],"generic":0}'),
-  ('mana bad cmp', '{"f":"mana","cmp":"<","v":["{G}"],"generic":0}'),
+  ('mana bad cmp', '{"f":"mana","cmp":"~","v":["{G}"],"generic":0}'),
   ('mana no generic', '{"f":"mana","cmp":">=","v":["{G}"]}'),
   ('mana huge generic', '{"f":"mana","cmp":">=","v":[],"generic":1e12}'),
   ('mana too many symbols', jsonb_build_object('f', 'mana', 'cmp', '>=', 'generic', 0,
-    'v', (select jsonb_agg('{G}'::text) from generate_series(1, 31))));
+    'v', (select jsonb_agg('{G}'::text) from generate_series(1, 31)))),
+  ('mana not equal', '{"f":"mana","cmp":"!=","v":["{G}"],"generic":0}'),
+  ('parity unknown', '{"f":"mv_parity","v":"prime"}'), ('parity sql', '{"f":"mv_parity","v":"even or true"}'),
+  ('parity number', '{"f":"mv_parity","v":2}'),
+  ('in rarity zero', '{"f":"in_rarity","v":0}'), ('in rarity seven', '{"f":"in_rarity","v":7}'),
+  ('in rarity text', '{"f":"in_rarity","v":"1"}'), ('pt text', '{"f":"pt","cmp":"=","v":"4"}'),
+  ('pt with other', '{"f":"pt","cmp":"=","other":"power"}'),
+  ('tags not a list', '{"f":"tags","v":"00000000-0000-4000-8000-0000000000a1"}'), ('tags empty', '{"f":"tags","v":[]}'),
+  ('tags not an id', '{"f":"tags","v":["ramp"]}'), ('tags number', '{"f":"tags","v":[1]}'),
+  ('tags null', '{"f":"tags","v":[null]}'),
+  ('tags sql', '{"f":"tags","v":["00000000-0000-4000-8000-0000000000a1'') or true --"]}'),
+  ('tags too many', jsonb_build_object('f', 'tags',
+    'v', (select jsonb_agg('00000000-0000-4000-8000-0000000000a1'::text) from generate_series(1, 11))));
 
 -- Trees built past the limits: nesting, width, node count and total size.
 insert into bad
@@ -262,29 +284,60 @@ select pg_temp.chk('one stat against another',
 select pg_temp.chk('mana symbols contained', pg_temp.among('{"f":"mana","cmp":">=","v":["{U}","{U}"],"generic":0}') = 'percentless');
 select pg_temp.chk('mana cost exactly', pg_temp.among('{"f":"mana","cmp":"=","v":["{U}"],"generic":1}') = 'percent');
 select pg_temp.chk('rarity alone takes any printing', pg_temp.among(pg_temp.term('rarity', '3', '=')) = 'dragon');
+select pg_temp.chk('rarity runs common, rare, special, mythic, bonus',
+  pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
+    pg_temp.term('rarity', '3', '>'), pg_temp.term('rarity', '5', '<')))) = 'dfc'
+  and pg_temp.among(pg_temp.term('rarity', '5', '>')) = 'percent'
+  and pg_temp.among(pg_temp.term('rarity', '4', '<=')) = 'dfc,dragon,elf');
 select pg_temp.chk('set and rarity name one printing',
   pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
     pg_temp.term('set', '"zza"'), pg_temp.term('rarity', '3', '=')))) = '');
 select pg_temp.chk('set and excluded rarity name one printing',
   pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
     pg_temp.term('set', '"zza"'), jsonb_build_object('op', 'not', 'of', pg_temp.term('rarity', '1', '='))))) = 'dragon');
-select pg_temp.chk('excluding a set alone means never printed there',
-  pg_temp.among(jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zzb"'))) = 'background,banned,dfc,elf,percent,percentless');
-select pg_temp.chk('an or of excluded sets beside an excluded set still excludes',
+select pg_temp.chk('excluding a set means a printing outside it',
+  pg_temp.among(jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zzb"'))) = 'dfc,dragon,elf,percent');
+select pg_temp.chk('a card shows through its other printings',
+  pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
+    pg_temp.term('type', '"dragon"'), jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zza"'))))) = 'dragon');
+select pg_temp.chk('excluded sets are judged on one printing',
   pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
     jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zzb"')),
     jsonb_build_object('op', 'or', 'of', jsonb_build_array(
       jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zza"')),
       jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zzq"')))))))
-  = 'background,banned,dfc,elf,percent,percentless');
-select pg_temp.chk('only excluded set and rarity terms mean no such printing',
+  = 'dfc,dragon,elf,percent');
+select pg_temp.chk('excluded set and rarity are judged on one printing',
   pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
     jsonb_build_object('op', 'not', 'of', pg_temp.term('set', '"zzb"')),
-    jsonb_build_object('op', 'not', 'of', pg_temp.term('rarity', '1', '='))))) = 'background,banned,dfc,percent,percentless');
+    jsonb_build_object('op', 'not', 'of', pg_temp.term('rarity', '1', '='))))) = 'dfc,dragon,percent');
 select pg_temp.chk('an or of rarities beside a set names one printing',
   pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
     pg_temp.term('set', '"zza"'),
     jsonb_build_object('op', 'or', 'of', jsonb_build_array(pg_temp.term('rarity', '3', '='), pg_temp.term('rarity', '1', '=')))))) = 'elf');
+select pg_temp.chk('in: asks about every printing',
+  pg_temp.among(pg_temp.term('in_set', '"zza"')) = 'dragon,elf' and pg_temp.among(pg_temp.term('in_rarity', '5')) = 'dragon');
+select pg_temp.chk('excluding in: means never printed there',
+  pg_temp.among(jsonb_build_object('op', 'not', 'of', pg_temp.term('in_set', '"zzb"'))) = 'background,banned,dfc,elf,percent,percentless');
+select pg_temp.chk('in: stands apart from the printing s: names',
+  pg_temp.among(jsonb_build_object('op', 'and', 'of', jsonb_build_array(
+    pg_temp.term('set', '"zza"'), pg_temp.term('in_rarity', '3')))) = 'dragon');
+select pg_temp.chk('a nickname finds its tags, and not a switched-off one',
+  pg_temp.among('{"f":"tags","v":["00000000-0000-4000-8000-0000000000a1"]}') = 'elf'
+  and pg_temp.among('{"f":"tags","v":["00000000-0000-4000-8000-0000000000a2"]}') = '');
+select pg_temp.chk('partner is every way of sharing the command zone', pg_temp.among(pg_temp.term('is', '"partner"')) = 'background');
+select pg_temp.chk('hybrid reads every face''s cost', pg_temp.among(pg_temp.term('is', '"hybrid"')) = 'dfc');
+select pg_temp.chk('phyrexian', pg_temp.among(pg_temp.term('is', '"phyrexian"')) = 'background');
+select pg_temp.chk('power plus toughness, any face',
+  pg_temp.among(pg_temp.term('pt', '14', '>=')) = 'dfc' and pg_temp.among(pg_temp.term('pt', '7', '=')) = 'dragon');
+select pg_temp.chk('even and odd mana values',
+  pg_temp.among('{"f":"mv_parity","v":"even"}') = 'background,banned,percent,percentless'
+  and pg_temp.among('{"f":"mv_parity","v":"odd"}') = 'dfc,dragon,elf');
+select pg_temp.chk('full text keeps reminder text', pg_temp.among(pg_temp.term('fulltext', '"reminder"')) = 'elf');
+select pg_temp.chk('a cost that fits within another',
+  pg_temp.among('{"f":"mana","cmp":"<=","v":["{U}","{U}"],"generic":2}') = 'banned,dfc,percent,percentless'
+  and pg_temp.among('{"f":"mana","cmp":"<","v":["{U}","{U}"],"generic":0}') = 'banned,dfc');
+select pg_temp.chk('a cost with more than another', pg_temp.among('{"f":"mana","cmp":">","v":["{U}"],"generic":0}') = 'percent,percentless');
 select pg_temp.chk('produces', pg_temp.among(pg_temp.term('produces', '["G"]')) = 'elf');
 select pg_temp.chk('banned', pg_temp.among(pg_temp.term('legal', '"banned"')) = 'banned');
 select pg_temp.chk('is:dfc', pg_temp.among(pg_temp.term('is', '"dfc"')) = 'dfc');

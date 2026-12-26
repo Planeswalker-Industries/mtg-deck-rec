@@ -32,6 +32,8 @@ const TIMED = [
   't:dragon id:gruul',
   '-t:creature -o:draw -o:the',
   's:mh3 r>=r',
+  '-s:lea is:frenchvanilla',
+  'is:modal or is:frenchvanilla or is:hybrid or is:phyrexian or is:party or is:outlaw or is:bear or is:vanilla',
   Array.from({ length: 20 }, (_, i) => `o:q${i}`).join(' or '),
 ];
 

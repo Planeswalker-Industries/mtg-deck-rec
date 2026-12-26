@@ -71,7 +71,26 @@ describe('codes', () => {
     ['m=2wu', { f: 'mana', cmp: '=', v: ['{W}', '{U}'], generic: 2 }],
     ['mana:{w/u}', { f: 'mana', cmp: '>=', v: ['{W/U}'], generic: 0 }],
     ['kw:flying', { f: 'keyword', v: 'flying' }],
-    ['r:mythic', { f: 'rarity', cmp: '=', v: 4 }],
+    ['r:mythic', { f: 'rarity', cmp: '=', v: 5 }],
+    ['r:special', { f: 'rarity', cmp: '=', v: 4 }],
+    ['r>special', { f: 'rarity', cmp: '>', v: 4 }],
+    ['r:b', { f: 'rarity', cmp: '=', v: 6 }],
+    ['in:lea', { f: 'in_set', v: 'LEA' }],
+    ['-in:mythic', { op: 'not', of: { f: 'in_rarity', v: 5 } }],
+    ['fo:"Draw a card"', { f: 'fulltext', v: 'draw a card' }],
+    ['fulloracle:flying', { f: 'fulltext', v: 'flying' }],
+    ['!fireball', { f: 'name', v: 'fireball', exact: true }],
+    ['!"Sol Ring"', { f: 'name', v: 'sol ring', exact: true }],
+    ['pt>=8', { f: 'pt', cmp: '>=', v: 8 }],
+    ['powtou:4', { f: 'pt', cmp: '=', v: 4 }],
+    ['mv:even', { f: 'mv_parity', v: 'even' }],
+    ['mv!=even', { f: 'mv_parity', v: 'odd' }],
+    ['m<{2}{g}', { f: 'mana', cmp: '<', v: ['{G}'], generic: 2 }],
+    ['m>{u}', { f: 'mana', cmp: '>', v: ['{U}'], generic: 0 }],
+    ['m<=ww', { f: 'mana', cmp: '<=', v: ['{W}', '{W}'], generic: 0 }],
+    ['is:french_vanilla', { f: 'is', v: 'frenchvanilla' }],
+    ['is:shockland', { f: 'tags', v: ['55d05953-f418-47d4-8ea0-b2d26328449e'], nickname: 'shockland' }],
+    ['not:fetchland', { op: 'not', of: { f: 'tags', v: ['7ee96234-63a9-47f8-940f-7e8c45ca1dd5'], nickname: 'fetchland' } }],
     ['r>=r', { f: 'rarity', cmp: '>=', v: 3 }],
     ['s:mh3', { f: 'set', v: 'MH3' }],
     ['is:gamechanger', { f: 'is', v: 'gamechanger' }],
@@ -161,7 +180,10 @@ describe('what is ignored', () => {
     ['s:m', 'Use the set’s short code, like mh3.'],
     ['id:purple', 'Name colors by letter (wubrg), by name, or as a pair like gruul.'],
     ['m:{q}', 'Write a cost as symbols, like m:{g}{g} or m:2ww.'],
-    ['r>special', 'Use : with special.'],
+    ['mv>even', 'Use : with even.'],
+    ['in:paper', 'Only paper cards are listed.'],
+    ['in:the-set', 'Use in: with a set code or a rarity.'],
+    ['m!={g}', 'Use :, =, <, <=, > or >= with a mana cost.'],
     ['t:', 'Add a value after “t:”.'],
   ])('%s, with why', (text, reason) => {
     const parsed = query(text);
@@ -189,6 +211,14 @@ describe('what is ignored', () => {
 
   it('reads an unclosed quote to the end', () => {
     expect(tree('o:"draw a')).toEqual({ f: 'oracle', v: 'draw a' });
+  });
+});
+
+describe('excluding', () => {
+  it('says an excluded set or rarity rules out printings, and in: the card', () => {
+    expect(query('!"Sol Ring" -s:lea', { allCards: true }).sentence).toBe('Name is “sol ring” and has a printing outside LEA.');
+    expect(query('-r:common', { allCards: true }).sentence).toBe('Has a printing that isn’t common.');
+    expect(query('-in:lea is:dual', { allCards: true }).sentence).toBe('Was never printed in LEA and is an original dual land.');
   });
 });
 

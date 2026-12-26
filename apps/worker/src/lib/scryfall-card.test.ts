@@ -148,7 +148,8 @@ describe('what code search reads from a card', () => {
   });
 
   it('numbers rarities from common', () => {
-    expect(['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus'].map(rarityCode)).toEqual([1, 2, 3, 4, 5, 6]);
+    // Lowest first, so r> and r< compare the numbers: special sits between rare and mythic.
+    expect(['common', 'uncommon', 'rare', 'special', 'mythic', 'bonus'].map(rarityCode)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(rarityCode(undefined)).toBeNull();
     expect(rarityCode('promo')).toBeNull();
   });
