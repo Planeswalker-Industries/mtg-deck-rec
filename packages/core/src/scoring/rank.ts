@@ -46,7 +46,7 @@ import {
 import { deckAffinity, type DeckCardWeight, type PairLifts } from './affinity';
 import { bracketExclusions, comboResultWeight, cutBracketMarks, overBracket, resultWeigher, type DeckBracketFacts } from './combos';
 import { companionCutIds, companionRejects, withCompanionExclusions, type RankCompanion } from './companion';
-import { scoreCuts, type RoleTarget } from './cut';
+import { ILLEGAL_REASONS, scoreCuts, type RoleTarget } from './cut';
 import {
   curveMeanManaValue,
   curveOverloaded,
@@ -559,7 +559,11 @@ export function rankCuts({
     },
   );
 
-  const suggestions = scored.slice(0, limit).flatMap((s): CutSuggestion[] => {
+  // A card every deck runs is never offered to come out, by Cut or by Swap, which deals these, however rarely the
+  // commander's decks play it; one no such deck may hold still does.
+  const everyDeck = new Set(bracketFacts?.cards.everyDeck);
+  const offered = scored.filter((s) => !everyDeck.has(s.cardId) || s.reasons.some((r) => ILLEGAL_REASONS.has(r)));
+  const suggestions = offered.slice(0, limit).flatMap((s): CutSuggestion[] => {
     const card = cards.get(s.cardId);
     if (!card) return [];
     const a = availability?.of(s.cardId, card.isBasicLand) ?? null;

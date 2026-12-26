@@ -322,6 +322,27 @@ describe('nextFixMove and planFixes', () => {
     expect(applied(given, moves).main.get(twice.id)?.quantity).toBe(1);
   });
 
+  it('never takes out a card every deck runs, but a copy too many or one that is not legal', () => {
+    // Too few ramp and too many draw cards: any plain card may go.
+    const built = deck({ ramp: 7, draw: 13 });
+    const given = input(built);
+    const out = nextFixMove(given)!.out;
+    const watched = { ...targets, bracketLimits: { ...targets.bracketLimits, everyDeckIds: [out.id] } };
+    const moves = planFixes({ ...given, targets: watched });
+    expect(moves.length).toBeGreaterThan(0);
+    expect(moves.map((m) => m.out.id)).not.toContain(out.id);
+    expect(nextFixMove({ ...given, targets: watched, illegalIds: [out.id] })).toMatchObject({ line: 'legal', out: { id: out.id } });
+
+    const swapped = built.cards.find((c) => c.card.id !== out.id && c.card.manaValue === out.manaValue && c.roles.length === 0)!;
+    const entries = built.entries
+      .filter((e) => e.card.id !== swapped.card.id)
+      .map((e) => (e.card.id === out.id ? { ...e, quantity: 2 } : e));
+    const twice = { ...given, targets: watched, tally: buildTally(entries, [commander]), copyLimits: new Map([[out.id, 1]]) };
+    const plan = planFixes(twice);
+    expect(plan.filter((m) => m.out.id === out.id)).toHaveLength(1);
+    expect(applied(twice, plan).main.get(out.id)?.quantity).toBe(1);
+  });
+
   it('leaves copies within the limit alone', () => {
     const built = deck();
     const card = built.cards[40]!.card;

@@ -45,6 +45,7 @@ export async function getAdminBuildExplainer(): Promise<AdminBuildExplainer> {
       colourSourceCaps: [...scoring.build.colourSourceCaps],
       // Unset means the Combos step is off, as `buildDeck` reads it.
       extraCombos: scoring.build.extraCombos ?? 0,
+      reachBracket: scoring.build.reachBracket === true,
     },
     priceFloorUsd: scoring.collection.priceFloorUsd,
     corpus: {

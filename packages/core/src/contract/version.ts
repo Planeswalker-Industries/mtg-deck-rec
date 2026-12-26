@@ -271,5 +271,8 @@
  * Before release (owner's delegate, 2026-12-23): `ActionsApi.recordStep` (POST /api/steps) counts a browser session
  * reaching a step from a collection to a saved deck (PlayerStep, StepCount), with no player, commander or card.
  * Additive.
+ *
+ * v60 (2026-12-23): cards every deck runs. `BracketLimits` gains optional `everyDeckIds` (Sol Ring, Command Tower, Arcane Signet), so the
+ * client never offers one to come out when it trims a deck over 100, pairs Fix's moves or prepares Fix Now's swaps. Additive.
  */
-export const CONTRACT_VERSION = 59;
+export const CONTRACT_VERSION = 60;

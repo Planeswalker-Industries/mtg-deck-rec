@@ -1,3 +1,4 @@
+import type { BracketRules } from '../formats/commander/bracket';
 import { describe, expect, it } from 'vitest';
 import { availability, type BuiltDeck } from '../collection/availability';
 import type { CardId, CardSummary, DeckId, IsoDateTime, OracleId, RecContext } from '../contract';
@@ -677,6 +678,49 @@ describe('rankCuts with a collection (T059)', () => {
     expect(reasons.get('Thought Vessel')).toContain('NOT_OWNED');
     expect(reasons.get('Plains') ?? []).not.toContain('NOT_OWNED');
     expect(reasons.get('Evolving Wilds') ?? []).not.toContain('NOT_OWNED');
+  });
+});
+
+const EVERY_DECK_RULES: BracketRules = {
+  massLandDenialTagIds: [],
+  extraTurnTagIds: [],
+  massLandDenialFromBracket: 4,
+  maxExtraTurnCards: {},
+  extraTurnLoopResults: [],
+  extraTurnLoopFromBracket: 4,
+  gameChangerLimits: {},
+  categoryLimits: {},
+};
+
+describe('cards every deck runs (`BracketCards.everyDeck`)', () => {
+  // Thought Vessel stands in for Sol Ring: a card the ranking has every reason to cut.
+  const cuts = (everyDeck: number[], over: Partial<Parameters<typeof rankCuts>[0]> = {}) =>
+    rankCuts({
+      context: context('first', [20, 10, 3]),
+      cards,
+      rates: new Map([[3, rates(0.01)]]),
+      roles: new Map(),
+      corpus,
+      roleTargets: [],
+      scoring: TEST_SCORING,
+      availability: null,
+      bracketFacts: { rules: EVERY_DECK_RULES, cards: { massLandDenial: new Set(), extraTurns: new Set(), everyDeck }, combos: [] },
+      limit: 10,
+      ...over,
+    }).suggestions.map((s) => s.card.id as number);
+
+  it('are never offered to come out, however little the ranking thinks of them', () => {
+    expect(cuts([])).toContain(3);
+    expect(cuts([3])).not.toContain(3);
+    // Nor as a severe misfit, which is mandatory for any other card: Krenko's decks rarely run Command Tower.
+    const severe = { corpus: { ...corpus, settings: { ...corpus.settings, severeSynergyScore: 1 } } };
+    expect(cuts([], severe)).toContain(3);
+    expect(cuts([3], severe)).not.toContain(3);
+  });
+
+  it('still come out when no deck under these commanders may hold them', () => {
+    const illegal = new Map(cards).set(3, { ...cards.get(3)!, legal: false });
+    expect(cuts([3], { cards: illegal })).toContain(3);
   });
 });
 

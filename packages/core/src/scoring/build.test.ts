@@ -189,6 +189,76 @@ describe('Build competitive share', () => {
   });
 });
 
+describe('cards every deck runs (`BracketCards.everyDeck`)', () => {
+  // The worst spell and the worst land of the pool: nothing but the rule would pick them.
+  const RING = 80;
+  const TOWER = lands.at(-1)!.summary.id as number;
+  const everyDeck = [RING, TOWER];
+  const watched = { rules, cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>(), everyDeck }, combos: [] };
+
+  it('go in whatever they score, at every bracket', () => {
+    for (const bracket of [1, 2, 3, 4, 5] as const) {
+      const plain = buildDeck(input({ context: context({ bracket }) }));
+      const result = buildDeck(input({ context: context({ bracket }), bracketFacts: watched }));
+      expect(deckIds(plain)).not.toEqual(expect.arrayContaining(everyDeck));
+      expect(deckIds(result)).toEqual(expect.arrayContaining(everyDeck));
+      expect(result.feasibility).toMatchObject({ open: 0, filled: plain.feasibility.filled });
+      expect(result.basics.reduce((n, b) => n + b.quantity, 0)).toBeLessThanOrEqual(plain.basics.reduce((n, b) => n + b.quantity, 0));
+    }
+  });
+
+  it("leave out what only makes the commander's colours when there are none", () => {
+    // Command Tower and Arcane Signet give a colourless commander nothing; Sol Ring still does.
+    const colourless = new Map(
+      [...cards].map(([id, c]) => {
+        const producedMana = id === RING ? 'C' : id === TOWER ? 'WUBRG' : undefined;
+        return [id, { ...c, colorIdentity: 0, summary: { ...c.summary, ...(producedMana ? { producedMana } : {}) } }] as const;
+      }),
+    );
+    const ids = deckIds(buildDeck(input({ cards: colourless, bracketFacts: watched })));
+    expect(ids).toContain(RING);
+    expect(ids).not.toContain(TOWER);
+  });
+
+  it('never push out a card the player brought, nor take a slot there is none of', () => {
+    const brought = (ids: readonly number[]) =>
+      context({
+        deck: {
+          commanders: [COMMANDER as CardId],
+          cards: ids.map((cardId) => ({ cardId: cardId as CardId, quantity: 1, section: 'main' as const })),
+        },
+      });
+    const plain = buildDeck(input());
+    const nonland = plain.groups.flatMap((g) => g.cards).filter((c) => c.category !== 'land').length;
+    const spellIds = spells.map((c) => c.summary.id as number).filter((id) => id !== RING);
+    // Every spell slot taken: Sol Ring stays out and the lands keep their count.
+    const full = buildDeck(input({ bracketFacts: watched, context: brought(spellIds.slice(0, nonland)) }));
+    expect(deckIds(full)).not.toContain(RING);
+    expect(deckIds(full)).toContain(TOWER);
+    expect(full.feasibility.open).toBe(0);
+    expect(full.feasibility.filled).toBe(99);
+  });
+
+  it('only when the player has them, or can pay for them', () => {
+    const owned = new Map([...cards.keys()].filter((id) => id !== RING).map((id) => [id, 1] as const));
+    const own = availability({ owned, builtDecks: [] }, new Map());
+    const ask = (spendLeftUsd: number) =>
+      deckIds(
+        buildDeck(
+          input({
+            bracketFacts: watched,
+            availability: own,
+            fillIds: [RING],
+            context: context({ budget: { spendLeftUsd } }),
+          }),
+        ),
+      );
+    expect(ask(0)).not.toContain(RING);
+    expect(ask(0)).toContain(TOWER);
+    expect(ask(1000)).toContain(RING);
+  });
+});
+
 describe('manaSymbols and splitBasics', () => {
   it('counts coloured symbols, hybrid split between its colours', () => {
     expect(Object.fromEntries(manaSymbols('{2}{W}{W}'))).toEqual({ W: 2 });
@@ -1586,6 +1656,82 @@ describe('win plans', () => {
       roleTargets: [{ roleId: RAMP, label: 'Ramp', target: 6 }],
     });
     expect(result.winPlan?.kind).toBe('none');
+  });
+
+  describe('a build reaches the bracket asked (`build.reachBracket`)', () => {
+    const switched = (reachBracket = true): ScoringConfig => ({ ...TEST_SCORING, build: { ...TEST_SCORING.build, reachBracket } });
+    // The owner's Gwen Stacy at bracket 4 (2026-12-23), with stand-in cards: a two-card combo the collection holds, that no
+    // deck of the commander plays, whose pieces the ranking would leave out, beside a weak finish Build settled for.
+    const infinite = { ...line, minBracket: 4, results: ['Infinite combat phases', 'Infinite combat damage'] };
+    const tokens = { tokenEngine: new Set([78]), tokenDamage: new Set([77]) };
+    const owned = new Map([...cards.keys()].map((id) => [id, 1] as const));
+    const collection = {
+      availability: availability({ owned, builtDecks: [] }, new Map()),
+      context: context({ bracket: 4, budget: { spendLeftUsd: 0, cardCapUsd: 0 } }),
+      affinity: playedPairs([]),
+      roles: bodies,
+      powerLimit: { cuts: { 2: 0.02, 3: 0.05, 4: 0.08, 5: 0.4 }, ceiling: 0.4, target: 0.08, rate: () => 0 },
+    };
+    /** No card has any tournament play here, so the rules alone decide: 4 with the combo, 2 without. */
+    const at4 = (combo: typeof line, more: Partial<BuildInput> = {}) =>
+      plan(4, combo, { ...collection, bracketFacts: facts([combo], tokens), scoring: switched(), ...more });
+
+    it("completes a combo the collection holds, though the commander's decks don't play it", () => {
+      const before = at4(infinite, { scoring: switched(false) });
+      expect(before.estimatedBracket).toBe(2);
+      expect(deckIds(before)).not.toEqual(expect.arrayContaining([79, 80]));
+      const after = at4(infinite);
+      expect(after.estimatedBracket).toBe(4);
+      expect(deckIds(after)).toEqual(expect.arrayContaining([79, 80]));
+      expect(after.winPlan).toMatchObject({ kind: 'combo', pieces: [79, 80] });
+      // Same size, nothing bought, no slot left open.
+      expect(deckIds(after)).toHaveLength(deckIds(before).length);
+      expect(after.feasibility.open).toBe(before.feasibility.open);
+      expect(after.groups.flatMap((g) => g.cards).every((c) => c.owned)).toBe(true);
+    });
+
+    it('leaves out a combo that needs more than its pieces, or that does nothing by itself', () => {
+      expect(at4({ ...infinite, notableSetup: true }).estimatedBracket).toBe(2);
+      expect(at4({ ...infinite, results: [] }).estimatedBracket).toBe(2);
+    });
+
+    it('never goes over the bracket asked', () => {
+      const three = plan(3, infinite, { ...collection, context: context({ bracket: 3 }), scoring: switched() });
+      expect(three.estimatedBracket).toBeLessThanOrEqual(3);
+      expect(deckIds(three).filter((id) => id === 79 || id === 80).length).toBeLessThan(2);
+    });
+
+    it('keeps every card the player brought', () => {
+      const kept = context({ bracket: 4 }).deck;
+      const brought = [70, 71, 72].map((cardId) => ({ cardId: cardId as CardId, section: 'main' as const, quantity: 1 }));
+      const result = at4(infinite, { context: { ...collection.context, deck: { ...kept, cards: brought } } });
+      expect(result.estimatedBracket).toBe(4);
+      expect(deckIds(result)).toEqual(expect.arrayContaining([70, 71, 72, 79, 80]));
+    });
+
+    it('changes nothing at brackets 1 and 2', () => {
+      for (const bracket of [1, 2] as const) {
+        const ask = (on: boolean) => deckIds(plan(2, infinite, { ...collection, context: context({ bracket }), scoring: switched(on) }));
+        expect(ask(true)).toEqual(ask(false));
+      }
+    });
+
+    it('changes nothing without power data, when nothing calls a deck under its bracket', () => {
+      expect(deckIds(at4(infinite, { powerLimit: undefined }))).toEqual(
+        deckIds(at4(infinite, { powerLimit: undefined, scoring: switched(false) })),
+      );
+    });
+
+    it('gives back what the cards it takes out cost', () => {
+      // Every card costs $1 and none is owned: the money is spent by the time the build falls short, and two cards for two
+      // cost nothing more.
+      const ask = (on: boolean) =>
+        at4(infinite, { availability: null, context: context({ bracket: 4, budget: { spendLeftUsd: 63 } }), scoring: switched(on) });
+      const spent = (result: ReturnType<typeof ask>) => result.groups.flatMap((g) => g.cards).length;
+      expect(spent(ask(false))).toBe(63);
+      expect(ask(true).estimatedBracket).toBe(4);
+      expect(spent(ask(true))).toBeLessThanOrEqual(63);
+    });
   });
 
   describe("Build's order: win route, Game Changers, Combos, then roles (T130)", () => {

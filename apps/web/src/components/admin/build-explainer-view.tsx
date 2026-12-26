@@ -129,9 +129,9 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <div className="grid min-w-0 gap-4 md:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-2">
             <p className={PROSE}>
-              Build fills the deck in order: kept cards; at bracket 3 and up the win condition, Game Changers and Combos; then role quotas,
-              card types, the curve, the remaining spells and the mana base. Each pick is the best card the collection still has. The
-              collection decides what can go in; the score decides the order.
+              Build fills the deck in order: kept cards; Sol Ring, Command Tower and Arcane Signet whenever they are available; at bracket 3
+              and up the win condition, Game Changers and Combos; then role quotas, card types, the curve, the remaining spells and the mana
+              base. Each pick is the best card the collection still has. The collection decides what can go in; the score decides the order.
             </p>
             <p className={PROSE}>
               {d.learned ? (
@@ -316,13 +316,31 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           </li>
         </ol>
         <p className={PROSE}>
-          A combo, as the win route or in Combos, goes in only when this commander&apos;s decks play it: every two of its pieces other than
-          the commander are a pair in the commander&apos;s own pair table, and when the commander is a piece, every other piece has
-          commander synergy above 0. Without the commander&apos;s pairs no combo goes in. Combat and drain finishes don&apos;t need it.
+          In Combos a combo goes in only when this commander&apos;s decks play it: every two of its pieces other than the commander are a
+          pair in the commander&apos;s own pair table, and when the commander is a piece, every other piece has commander synergy above 0.{" "}
+          {d.build.reachBracket
+            ? "As the win route, being played only ranks a combo ahead of the others."
+            : "The same goes for the win route."}{" "}
+          Combat and drain finishes don&apos;t need it.
         </p>
         <p className={PROSE}>
-          These go in before the role quotas, so the fills after them can&apos;t crowd them out, and they count toward every line after
-          them. Brackets 1 and 2 skip this step.
+          <b>Reaching the bracket</b>:{" "}
+          {d.build.reachBracket ? (
+            <>
+              when the finished spells still read under the bracket asked, at 3 and 4, Build makes the smallest change that lands on it: a
+              complete combo that needs nothing beyond its pieces or enough Game Changers, whichever keeps Deck stats closest to where they
+              were and then gives up least score; else extra turns; else stronger cards for weaker ones. It never spends past the budget,
+              takes out a kept card or goes over the bracket.
+            </>
+          ) : (
+            <>
+              off. <Num>scoring.build.reachBracket</Num> is unset or false, so a build that lands under the bracket asked stays there.
+            </>
+          )}
+        </p>
+        <p className={PROSE}>
+          The win route, Game Changers and Combos go in before the role quotas, so the fills after them can&apos;t crowd them out, and they
+          count toward every line after them. Brackets 1 and 2 skip this step.
         </p>
       </section>
 

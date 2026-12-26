@@ -153,6 +153,8 @@ export function powerCalibration(input: {
   const isNonland = (id: number) => data.nonland.has(id);
   const isGameChanger = (id: number) => data.gameChangers.has(id);
   const rates = clock.time('cedh', () => cedhRates(input.topdeckBase, (id) => data.facts.get(id)?.identity));
+  // As `bracket_power_rates` serves them: a card every deck runs says nothing about one.
+  for (const id of brackets.cards.everyDeck ?? []) rates.delete(id);
   const cedhRate = (id: number) => rates.get(id) ?? 0;
   const shareOf = (cardIds: readonly number[]) => competitiveShare(cardIds.filter(isNonland), cedhRate);
   const rulesOf = (cardIds: readonly number[], commanderIds: readonly number[]) =>

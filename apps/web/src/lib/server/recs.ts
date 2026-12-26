@@ -502,6 +502,13 @@ export async function getAddSuggestions(
   };
 }
 
+/** The same request with nothing said about money. */
+function withoutBudget(context: RecContext): RecContext {
+  const rest = { ...context };
+  delete rest.budget;
+  return rest;
+}
+
 /**
  * A deck built for the context's commanders and bracket (T063): from the collection's cards with one (owned only, and
  * with `fill: 'value'` unowned cards by value for what it can't fill), from every card without one. The context's main
@@ -558,7 +565,9 @@ export async function getBuild(
   const run = (source: typeof served, gradeInputs: GradeInputsOf | null, unrestricted = false) =>
     buildDeck({
       includeWinPlan: true,
-      context,
+      // The comparison asks what these commanders could reach, whatever it costs: held to the player's budget it would
+      // buy nothing at $0 and say so of every bracket.
+      context: unrestricted ? withoutBudget(context) : context,
       poolIds: source.poolIds,
       fillIds: source.fillIds,
       cards: rankCards(source.cards.rows),
@@ -593,6 +602,8 @@ export async function getBuild(
       gradeInputs,
     });
   const { winPlan, ...built } = run(served, await gradeInputsOf(served, gradedBuild(scoring, mode)));
+  // How the build got to its bracket is for the evaluations.
+  delete built.reachedBy;
   let shortfall: BuildResult["shortfall"];
   if (underBracket(built.estimatedBracket, context.bracket, built.bracketSignals, context.competitive)) {
     // Without the collection's limit, scored as the collection's mode is: its scorer, and the grade when it reads it.

@@ -707,6 +707,8 @@ export interface AdminBuildExplainer {
     qualityFloor: number;
     colourSourceCaps: (number | null)[];
     extraCombos: number;
+    /** Whether a build under its bracket is changed until it lands on it. */
+    reachBracket: boolean;
   };
   /** The price a value fill divides by for cards under it. */
   priceFloorUsd: number;

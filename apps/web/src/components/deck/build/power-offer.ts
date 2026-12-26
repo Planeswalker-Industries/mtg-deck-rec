@@ -20,16 +20,18 @@ const cents = (card: CardSummary) => Math.round((card.price?.usd ?? 0) * 100);
 /**
  * The deck Fix Now proposes: the build as it stands with its weakest spells swapped for the lift cards (owner,
  * 2026-12-15). Rebuilding around the lifts instead cut whatever Build would have picked last, Gwen's best cards among
- * them. A card the player kept is never cut, nor one that alone fills a role the deck was short on. Null when there
+ * them. A card the player kept is never cut, nor one every deck runs, nor one that alone fills a role the deck was short on. Null when there
  * aren't enough spells to swap.
  */
-export function swapIn(before: BuildResult, lifts: readonly CardId[]): CardId[] | null {
+export function swapIn(before: BuildResult, lifts: readonly CardId[], everyDeck: readonly CardId[] = []): CardId[] | null {
   const cards = before.groups.flatMap((g) => g.cards);
   const roleHolders = new Map<string, number>();
   for (const c of cards) for (const role of c.fillsRoles) roleHolders.set(role.id, (roleHolders.get(role.id) ?? 0) + 1);
   const soleRole = (c: BuildCard) => c.fillsRoles.some((role) => roleHolders.get(role.id) === 1);
   const cut = cards
-    .filter((c) => c.category !== "land" && c.origin !== "kept" && !lifts.includes(c.card.id) && !soleRole(c))
+    .filter(
+      (c) => c.category !== "land" && c.origin !== "kept" && !lifts.includes(c.card.id) && !everyDeck.includes(c.card.id) && !soleRole(c),
+    )
     .sort((a, b) => a.score.total - b.score.total || a.card.id - b.card.id)
     .slice(0, lifts.length);
   if (cut.length < lifts.length) return null;
@@ -42,7 +44,12 @@ export function swapIn(before: BuildResult, lifts: readonly CardId[]): CardId[] 
  * exactly that deck. The lift cards are a one-list exception. They must count toward the cart and round spend,
  * unlike the cards the player actually kept from a pasted list.
  */
-export async function preparePowerOffer(before: BuildResult, context: RecContext, analysisIds: CardId[]): Promise<PowerOffer | null> {
+export async function preparePowerOffer(
+  before: BuildResult,
+  context: RecContext,
+  analysisIds: CardId[],
+  everyDeck: readonly CardId[] = [],
+): Promise<PowerOffer | null> {
   const { liftIds, competitiveShare } = before.bracketSignals;
   // Both lists are sized to a bracket's window, so they are never added together: that pushed the share past the
   // window (Gwen at 3, 2026-12-15). The analysis's list, which reaches outside the spending cap, stands in when the
@@ -61,7 +68,7 @@ export async function preparePowerOffer(before: BuildResult, context: RecContext
       ? { ...context.budget, spendLeftUsd: Math.max(0, Math.round(spendLeft * 100) - spentCents) / 100 }
       : context.budget;
   const rebuild = async (lifts: readonly CardId[]) => {
-    const deck = swapIn(before, lifts);
+    const deck = swapIn(before, lifts, everyDeck);
     if (!deck) return null;
     const reserved = deck.map((cardId) => ({ cardId, section: "main" as const, quantity: 1 }));
     const response = await getApis().recs.build({

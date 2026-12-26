@@ -155,7 +155,7 @@ export function comboWinRoute(
 ): (WinPlan & { weight: number }) | null {
   const config = rules.winRoutes;
   if (!config) return null;
-  // Setup Spellbook lists beyond the pieces can't be promised by a deck list.
+  // Setup beyond the pieces and an ordinary board (`winRoutes.setupFreeLines`) can't be promised by a deck list.
   if (!combo.pieces.length || combo.pieces.length > config.maxComboPieces || combo.notableSetup) return null;
   const patterns = routePatterns(config);
   const attackers = heldCreatures.some((id) => !combo.pieces.includes(id)) || combo.pieces.some(isCreature);

@@ -156,6 +156,8 @@ export interface BracketLimits {
    * counts a category as cards move, a card added this session included.
    */
   gameChangerCategories: GameChangerCategory[];
+  /** Cards every deck runs (Sol Ring, Command Tower, Arcane Signet), never offered to come out (v60); absent: none named. */
+  everyDeckIds?: CardId[];
 }
 
 /** An official Game Changer category (`game_changer_categories`) and its cards (`game_changer_cards`). */
