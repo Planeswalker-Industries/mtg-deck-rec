@@ -22,16 +22,19 @@ import {
   deleteDeck,
   duplicateDeck,
   listMyDecks,
+  loadHomeDecks,
   openSavedDeck,
   renameDeck,
   saveDeck,
   setDeckBuilt,
   setDeckVisibility,
   type DeckRefusal,
+  type HomeDecks,
 } from "@/lib/server/saved-decks";
 import { createPublicClient } from "@/lib/server/supabase";
 import { visitorKey } from "@/lib/server/visitor";
 import { logError } from "@/lib/server/error-log";
+import { HOME_RECENT_DECKS } from "@/lib/home-returning";
 
 const failure = (code: ApiError["code"], message: string): Result<never> => ({ ok: false, error: { code, message } });
 
@@ -84,6 +87,24 @@ export async function listMyDecksAction(): Promise<Result<SavedDeckSummary[]>> {
     return { ok: true, data: await listMyDecks(await createAuthClient(), user.id) };
   } catch (err) {
     return failed("decks.listMyDecks", err, "Couldn't load your decks. Try again in a moment.");
+  }
+}
+
+/** More opened-deck codes than this say nothing new about which decks are recent: the browser keeps ten. */
+const MAX_OPENED_CODES = 10;
+
+/** Home's recent decks for a returning player: a read of the caller's own decks, ordered by what their browser opened. */
+export async function getHomeDecksAction(input: { codes: string[] }): Promise<Result<HomeDecks>> {
+  // Only deck codes get through, by the schema that guards opening one.
+  const codes = (Array.isArray(input?.codes) ? input.codes.slice(0, MAX_OPENED_CODES) : []).filter(
+    (code) => parseInput(openSavedDeckInputSchema, { code }).ok,
+  );
+  try {
+    const user = await getCurrentUser();
+    if (!user) return refusals.NOT_SIGNED_IN;
+    return { ok: true, data: await loadHomeDecks(await createAuthClient(), user.id, codes, HOME_RECENT_DECKS) };
+  } catch (err) {
+    return failed("decks.getHomeDecks", err, "Couldn't load your decks. Try again in a moment.");
   }
 }
 

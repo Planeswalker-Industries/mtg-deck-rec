@@ -93,13 +93,13 @@ export default function PrivacyPage() {
           <Item term="How often you use the deck tool">
             Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
             and, if you are signed in, a running count on your account. Nothing about the deck goes with it. We also count how far visits
-            get from a collection to a saved deck: opening Discover, starting a collection import, finishing one, seeing commander matches,
-            picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
+            get from a collection to a saved deck: opening Discover Decks, starting a collection import, finishing one, seeing commander
+            matches, picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
             collection kept in your browser. All each count holds is the day, the step, whether the visitor was signed in, whether it began
-            from Discover, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts once in a
-            browser tab, or twice if you do it both from Discover and on your own, unless your browser blocks storage. For accounts, we also
-            work out from dates we already keep how many came back a week or a month after their first collection import or saved deck, as
-            numbers without names. The site&apos;s admins see these counts.
+            from Discover Decks, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts
+            once in a browser tab, or twice if you do it both from Discover Decks and on your own, unless your browser blocks storage. For
+            accounts, we also work out from dates we already keep how many came back a week or a month after their first collection import
+            or saved deck, as numbers without names. The site&apos;s admins see these counts.
           </Item>
           <Item term="Store links you follow">
             When you follow a link to TCGplayer, Mana Pool or Card Kingdom, from a Buy button or a card&apos;s price, we add one to a daily
@@ -146,8 +146,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           So that the steps and store links above are counted once, your browser also notes, until you close the tab, which ones it has
-          reported and which commander you picked from Discover. A collection kept in your browser notes that your return to it has been
-          counted, for as long as the collection is there. The notes themselves are not sent to us, only the counts.
+          reported and which commander you picked from Discover Decks. A collection kept in your browser notes that your return to it has
+          been counted, for as long as the collection is there. The notes themselves are not sent to us, only the counts.
         </p>
         <p>
           The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no

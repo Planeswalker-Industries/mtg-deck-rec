@@ -272,6 +272,15 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
 
+**A deck's state is words with an icon** (Home's recent decks): "Built" or "Ready to assemble" in green with a check,
+"Missing 11 cards" in amber with a dashed circle and under it the total at the store Buy opens on with its date,
+"Not saved" with a ⚠. Without a collection nothing is claimed. Counts and totals come from the deck page's own shopping
+list (`SavedDeckOwnershipProvider`, `useShoppingCart`), never a second count.
+
+**Home has two faces.** The public page is the same for everyone; a returning visitor's "Pick up where you left off"
+takes its place before the first paint, with room held for what is still loading (`ReturningSkeleton`), so nothing
+moves under a thumb. Feature "Discover Decks" goes by that name everywhere the site says it.
+
 When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
 is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined
 button ("Add another export"); what didn't match, and any choice still open, stay on screen.
@@ -322,7 +331,7 @@ around it uses the shared language.
 | --- | --- |
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
-| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover) |
+| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover Decks, Home's unsaved deck) |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |

@@ -43,7 +43,8 @@ import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/colle
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
 import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
-import { clearSavedDeck, loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
+import { discardRememberedDeck } from "@/lib/built-deck";
+import { loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 
 /** Mock mode's card pool only covers the mock sample, so real data gets a sample with play-rate data behind it. */
@@ -272,6 +273,8 @@ export function useDeckTool(
    * it is saved; null keeps the commanders' names. An open account deck goes by its own name instead.
    */
   const [deckName, setDeckName] = useState<string | null>(null);
+  /** The player chose Private for this unsaved deck (`SavedDeck.isPublic`). A ref: only handlers read it. */
+  const privateRef = useRef(false);
   /**
    * The player's choices for Deck stats lines the deck can't bring in line (ignore it, or allow buying for it): kept
    * with the remembered deck in this browser, and written to an open account deck. A ref beside the state, like the
@@ -528,6 +531,15 @@ export function useDeckTool(
     return NO_PLACEMENT;
   }
 
+  /** Whether a deck analyzed from the box stays private, by the rule its placement follows (`boxPlacement`). */
+  function boxPrivate(commanderName: string | null): boolean {
+    const held = privateRef.current || restored?.isPublic === false;
+    // No commander read yet (unmatched lines): keep what was said until the deck is known.
+    if (commanderName === null) return held;
+    if (analysis) return commanderNameOf(analysis) === commanderName && privateRef.current;
+    return restored?.commanderName === commanderName && restored.isPublic === false;
+  }
+
   /**
    * Parses (or imports) the decklist and loads recommendations, then remembers the deck in this browser. `restore`
    * replays a given deck with its bracket and Game Changer choices; without it, the remembered deck put back in the
@@ -592,6 +604,7 @@ export function useDeckTool(
     // deck; a new paste is a new deck.
     const name = keepOrigin ? deckName : (replay?.deckName ?? null);
     setDeckName(name);
+    privateRef.current = keepOrigin ? privateRef.current : replay !== undefined ? replay.isPublic === false : boxPrivate(commanderName);
     // A list analyzed over an open account deck is still that deck: its choices stay with it.
     const sameDeck = keepOrigin || (replay === undefined && openDeckRef.current !== null);
     const choices = sameDeck ? statChoicesRef.current : (replay?.statChoices ?? NO_CHOICES);
@@ -603,12 +616,17 @@ export function useDeckTool(
       importedFrom: source,
       commanderName,
       deckName: name,
+      ...(privateRef.current ? { isPublic: false } : {}),
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
       competitive: competitiveRef.current,
       placement: placementRef.current,
       // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
       ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
+      // What Home shows an unsaved deck with; a list with no commander read yet has nothing to show.
+      ...(r.data.analysis && r.data.analysis.commanderKey.commanders.length > 0
+        ? { deck: r.data.analysis.deck, commanders: r.data.analysis.commanderKey.commanders }
+        : {}),
     });
     if (r.data.analysis) {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
@@ -716,6 +734,7 @@ export function useDeckTool(
         bracketOverride,
         importedFrom,
         deckName,
+        ...(privateRef.current ? { isPublic: false } : {}),
         statChoices: statChoicesRef.current,
         placement: placementRef.current,
       },
@@ -723,11 +742,15 @@ export function useDeckTool(
     );
   }
 
-  /** Forgets the deck here and in this browser's storage. */
-  function clearDeck() {
-    clearSavedDeck();
+  /**
+   * Forgets the deck here and in this browser's storage. `keepRemembered` empties the tool alone, for leaving a built
+   * deck for the commander picker: what the browser remembers stays until another deck replaces it.
+   */
+  function clearDeck({ keepRemembered = false }: { keepRemembered?: boolean } = {}) {
+    if (!keepRemembered) discardRememberedDeck();
     setRestored(null);
     setDeckName(null);
+    privateRef.current = false;
     trackStatChoices(NO_CHOICES);
     originDeckRef.current = null;
     // Let go of the account deck rather than emptying it: Clear means "not working on this now", not "delete it".
@@ -916,6 +939,14 @@ export function useDeckTool(
     /** The name the player gave a deck not saved yet; null while it goes by its commanders. */
     deckName,
     renameDeck,
+    /** Whether the player chose Private for this unsaved deck; read in the handler that saves or opens the sheet. */
+    keptPrivate: () => privateRef.current,
+    /** Keeps the Save sheet's name and visibility with the remembered deck, as the player is sent to sign in. */
+    keepSaveChoice(name: string, isPublic: boolean) {
+      setDeckName(name);
+      privateRef.current = !isPublic;
+      updateSavedDeck({ deckName: name, isPublic });
+    },
     restoreLastDeck,
     /** The remembered deck put back in the box on this visit, until it is analyzed or cleared. */
     restoredDeck: restored,

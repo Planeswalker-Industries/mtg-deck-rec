@@ -47,3 +47,8 @@ export function takePendingSave(): PendingSave | null {
     return null;
   }
 }
+
+/** The built deck's own address once it is built (`?resume=build`), so a reload and Back show it rather than the form. */
+export const RESUME_BUILD = "build";
+/** Home's Continue on a deck only this browser holds: it is read and its round opens, with no question first. */
+export const RESUME_DECK = "deck";

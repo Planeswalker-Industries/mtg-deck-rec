@@ -10,14 +10,12 @@ import { useCollectionSource, type CollectionSource } from "@/components/collect
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
-import { PageHero } from "@/components/ui/page-hero";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
 import {
   BUILD_DECK_HREF,
-  DISCOVER_EXAMPLE_HREF,
   DISCOVER_HREF,
   DISCOVER_IMPORT_HREF,
   PAGE_TITLE,
@@ -28,7 +26,6 @@ import {
   TEXT_LINK,
   TIP_TEXT,
 } from "@/lib/constants";
-import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
 import { CommanderMatchItem } from "./commander-match";
@@ -45,19 +42,22 @@ const CollectionImport = lazy(() =>
   import("@/components/collection/collection-import").then((module) => ({ default: module.CollectionImport })),
 );
 
-const HEADING = "Build Discovery Queue";
+const HEADING = "Discover Decks";
+/** What the page does, in one line, for a visitor who has nothing on it yet. */
+const WHAT_IT_DOES = "See which Commander decks you can build from the cards you own.";
 const SIGN_IN_HREF = `/sign-in?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 
 /** Why the order isn't the count of cards owned: opened from the heading over the matches. */
 const HOW_RANKED = "Commanders ranked by the cards in your collection typically found among their decks.";
 
 /**
- * Discover: the commanders the visitor's collection suits. Until there are results, the page's opening sheet says what
- * so (it is in the server's HTML) with the next step under it; with them, a short heading gives way to the list.
+ * Discover Decks: the commanders the visitor's collection suits. Until there are results, the page's opening sheet says
+ * what it does (in the server's HTML) with the next step under it; with them, a short heading gives way to the list.
  * The import opens in place and stays until the player goes on from it, while the results load behind it.
- * `topdeck`: TopDeck.gg's tournament decks are counted, so it is credited.
+ * `topdeck`: TopDeck.gg's tournament decks are counted, so it is credited. `example`: what it finds, under the first
+ * screen of a visitor with no collection.
  */
-export function Discover({ topdeck }: { topdeck: boolean }) {
+export function Discover({ topdeck, example }: { topdeck: boolean; example: ReactNode }) {
   const { source, setSource } = useCollectionSource();
   const { state, retry } = useDiscover(source);
   const [importing, setImporting] = useState(false);
@@ -69,7 +69,7 @@ export function Discover({ topdeck }: { topdeck: boolean }) {
     if (hasMatches) countStep("matches_viewed");
   }, [hasMatches]);
 
-  /** "Discover builds" was pressed and is gone: the heading takes its focus, once there is an answer under it. */
+  /** The import's "Discover Decks" was pressed and is gone: the heading takes its focus, once there is an answer under it. */
   const goingOn = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const waiting = state.status === "loading" || state.status === "moving";
@@ -101,7 +101,7 @@ export function Discover({ topdeck }: { topdeck: boolean }) {
   if (state.status === "ready" && hasMatches) {
     return <Results key={state.key} heading={heading} result={state.result} source={state.source} topdeck={topdeck} />;
   }
-  return <Opening heading={heading} state={state} retry={retry} onImport={() => setImporting(true)} />;
+  return <Opening heading={heading} state={state} retry={retry} onImport={() => setImporting(true)} example={example} />;
 }
 
 /** The opening sheet, its foot by what stands in the way of results. */
@@ -110,60 +110,71 @@ function Opening({
   state,
   retry,
   onImport,
+  example,
 }: {
   heading: RefObject<HTMLHeadingElement | null>;
   state: DiscoverState;
   retry: () => void;
   onImport: () => void;
+  example: ReactNode;
 }) {
   const [, startOpening] = useTransition();
   const client = useIsClient();
   const waiting = state.status === "loading" || state.status === "moving";
   return (
-    <PageHero id="discover-heading" headingRef={heading} heading={HEADING} vista={COLLECTION_VISTA} slimArt landscapeArt>
-      {waiting && (
-        <>
-          <Skeleton className="h-11 w-full sm:w-56" />
-          {/* Browser only: in the server's HTML it would cover the page's own words for a visitor without script. */}
-          {client && (
-            <ShuffleDeck
-              label={state.status === "moving" ? "Saving your collection to your account" : "Looking through your collection"}
-              hold
-            />
-          )}
-        </>
-      )}
-      {state.status === "none" && (
-        <div className="flex flex-col items-start gap-3">
-          <div className="flex flex-wrap items-center gap-3 max-sm:self-stretch">
-            <button type="button" className={`${SEAL_BUTTON} max-sm:w-full`} onClick={() => startOpening(onImport)}>
-              Import your collection
-            </button>
-            <Link href={DISCOVER_EXAMPLE_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
-              See an example
-            </Link>
-          </div>
-          {!state.signedIn && (
-            <p className="text-sm text-muted-foreground">
-              Saved one to your account?{" "}
-              <Link href={SIGN_IN_HREF} className={TEXT_LINK}>
-                Sign in
+    <div className={SHEET_STACK}>
+      <Sheet padding="wide" aria-labelledby="discover-heading" className="flex flex-col gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 id="discover-heading" ref={heading} tabIndex={-1} className={cn(PAGE_TITLE, "outline-none")}>
+            {HEADING}
+          </h1>
+          <p>{WHAT_IT_DOES}</p>
+        </div>
+        {waiting && (
+          <>
+            <Skeleton className="h-11 w-full sm:w-56" />
+            {/* Browser only: in the server's HTML it would cover the page's own words for a visitor without script. */}
+            {client && (
+              <ShuffleDeck
+                label={state.status === "moving" ? "Saving your collection to your account" : "Looking through your collection"}
+                hold
+              />
+            )}
+          </>
+        )}
+        {state.status === "none" && (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className={`${SEAL_BUTTON} max-sm:w-full`} onClick={() => startOpening(onImport)}>
+                Import your collection
+              </button>
+              <Link href={BUILD_DECK_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
+                No collection? Choose a commander
               </Link>
-              .
-            </p>
-          )}
-        </div>
-      )}
-      {state.status === "error" && (
-        <div className="flex flex-col items-start gap-3">
-          <ErrorText>{state.message}</ErrorText>
-          <Button type="button" size="lg" variant="outline" onClick={retry}>
-            Try again
-          </Button>
-        </div>
-      )}
-      {state.status === "ready" && <NothingToShow />}
-    </PageHero>
+            </div>
+            {!state.signedIn && (
+              <p className="text-sm text-muted-foreground">
+                Saved one to your account?{" "}
+                <Link href={SIGN_IN_HREF} className={TEXT_LINK}>
+                  Sign in
+                </Link>
+                .
+              </p>
+            )}
+          </>
+        )}
+        {state.status === "error" && (
+          <div className="flex flex-col items-start gap-3">
+            <ErrorText>{state.message}</ErrorText>
+            <Button type="button" size="lg" variant="outline" onClick={retry}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {state.status === "ready" && <NothingToShow />}
+      </Sheet>
+      {state.status === "none" && example}
+    </div>
   );
 }
 
