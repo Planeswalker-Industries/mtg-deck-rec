@@ -236,13 +236,21 @@ function writeCollectionMode(mode: CollectionMode) {
  *
  * `useCollection` starts with the collection applied even where the player last turned it off (a Discover result's
  * Build link). It is this visit's setting only: nothing is remembered until they change it themselves.
+ * `initialBracket` and `initialCompetitive` are what the address asks the start form to open at.
  */
 export function useDeckTool(
   source: CollectionSource,
   {
     onContextChange,
     useCollection = false,
-  }: { onContextChange?: (context: RecContext, change: ContextChange) => Promise<void>; useCollection?: boolean } = {},
+    initialBracket = null,
+    initialCompetitive = false,
+  }: {
+    onContextChange?: (context: RecContext, change: ContextChange) => Promise<void>;
+    useCollection?: boolean;
+    initialBracket?: Bracket | null;
+    initialCompetitive?: boolean;
+  } = {},
 ) {
   const [text, setText] = useState("");
   const [parse, setParse] = useState<Async<null>>({ status: "idle" });
@@ -290,7 +298,7 @@ export function useDeckTool(
    * The start form's Bracket (T091): the bracket a pasted deck aims for, 3 until the player picks another, in place of
    * the estimated one.
    */
-  const [startBracket, setStartBracket] = useState<Bracket>(DEFAULT_START_BRACKET);
+  const [startBracket, setStartBracket] = useState<Bracket>(initialBracket ?? DEFAULT_START_BRACKET);
   /**
    * The player's budget (T091), from the start form or the Deck stats sheet: kept with the remembered deck and, for its
    * owner, with an account deck. A ref beside the state, like the choices.
@@ -307,8 +315,8 @@ export function useDeckTool(
    * The Tournament (cEDH) switch (v49): at bracket 5, suggestions follow tournament decks. Off by default; kept like the
    * start form's Bracket, with the remembered deck and with an account deck. A ref beside the state, like the budget.
    */
-  const [competitive, setCompetitive] = useState(false);
-  const competitiveRef = useRef(false);
+  const [competitive, setCompetitive] = useState(initialCompetitive);
+  const competitiveRef = useRef(initialCompetitive);
   /** The switch the open account deck has stored, so an auto-save sends it only when it changed. */
   const storedCompetitive = useRef(false);
   function trackCompetitive(next: boolean) {

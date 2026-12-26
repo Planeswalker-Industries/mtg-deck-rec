@@ -84,7 +84,7 @@ const budget = (tour: string) =>
     text: "A $0 BUDGET means we only use your COLLECTION. An empty field means NO LIMIT.",
   }) as const satisfies AreaStep;
 
-/** The build start (Choose commander). */
+/** The build start (Build a deck). Like the built deck's below, it opens only when asked for (`TourHelp`). */
 const BUILD_START: readonly TourStep[] = [
   welcome(
     "Welcome to BUILD! Here you'll choose your COMMANDER, BRACKET, & BUDGET. Then, we'll build a deck before customizing it to your preference.",
@@ -94,7 +94,12 @@ const BUILD_START: readonly TourStep[] = [
     prompt: "read",
     text: "Fill the info out here. If you don't know what brackets are, we recommend 3!",
   },
-  { ...budget("build-start"), otherwise: [{ target: "build-start.budget-any", text: "An empty BUDGET field means NO LIMIT." }] },
+  // With "Cards I own" chosen and no collection yet there is no budget to light: the import stands there instead.
+  {
+    ...budget("build-start"),
+    optional: true,
+    otherwise: [{ target: "build-start.budget-any", text: "An empty BUDGET field means NO LIMIT." }],
+  },
 ];
 
 /** The paste screen (Upgrade a deck). */

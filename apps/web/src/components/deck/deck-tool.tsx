@@ -37,7 +37,7 @@ import {
   type StatLine,
 } from "@mtg/core/journey";
 import { pendingSaveInput, SHARE_SITE_NAMES, type LineFixes, type PendingSave } from "@mtg/core/parse";
-import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
+import { capBlocksSpend, ownedModeFor, ownedOnlyBudget } from "@mtg/core/scoring";
 import { expectedMissing, learnMissing, missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
 import { CardPrintings } from "@/components/cards/card-printings";
@@ -51,12 +51,10 @@ import { DeckCoverage } from "./deck-coverage";
 import { DecklistInput, useDecklistInput } from "./decklist-input";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { PanelError } from "./panel-state";
-import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { LineFixList } from "./line-fix-list";
 import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
-import { CollectionOfferDialog } from "./collection-offer-dialog";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
@@ -66,7 +64,10 @@ import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ShuffleDeck } from "./shuffle-deck";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageTour } from "@/components/tour/page-tour";
-import { SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
+import { TourHelp } from "@/components/tour/tour-help";
+import { CollectionImportInPlace } from "@/components/collection/collection-import";
+import { BuildFrom, NoneOwned, PickedNotOwned, Spending, type BuildSource } from "./build-from";
+import { BracketRow, BudgetGroup, SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
 import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
 import { isBudgeted } from "./deck-stats/budget-row";
@@ -105,6 +106,9 @@ import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import {
+  BUILD_BRACKET_PARAM,
+  BUILD_CEDH_ON,
+  BUILD_CEDH_PARAM,
   BUILD_COLLECTION_ON,
   BUILD_COLLECTION_PARAM,
   BUILD_DECK_HREF,
@@ -118,6 +122,8 @@ import {
 } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
+import { collectionTotals } from "@/lib/collection-store";
+import { bracketOfParam, buildReturnHref } from "@/lib/build-return";
 import { getApis } from "@/lib/api/client";
 import { countCommanderPick } from "@/lib/steps";
 import { DECK_TOOL_RETURN_HREF, RESUME_DECK, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
@@ -127,9 +133,6 @@ import { ErrorText } from "@/components/ui/error-text";
 
 /** Basic lands' type lines start so ("Basic Land", "Basic Snow Land"): a fitted list keeps them, as every player owns them. */
 const BASIC_TYPE_PREFIX = "Basic ";
-
-/** Owned results read to find a linked commander by its full name: the picker's own page size, so its match is there. */
-const PREFILL_OWNED_SEARCH_LIMIT = 8;
 
 /** The journey's steps column, which a correction (Review's Find, Deck stats' "Fix") scrolls back to. */
 const STEPS_ID = "deck-journey-steps";
@@ -270,7 +273,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
   // ?resume=deck is Home's Continue: the remembered deck is read and its round opens, with no question first.
   const continuing = searchParams.get(RESUME_PARAM) === RESUME_DECK;
-  const { source, refresh: refreshCollection, refreshing: collectionRefreshing } = useCollectionSource();
+  const { source, setSource, refresh: refreshCollection, refreshing: collectionRefreshing } = useCollectionSource();
   const collectionLoaded = source.kind !== "loading";
   /**
    * The journey as of the latest render. The tool is created first (the journey is built on its analysis) but tells
@@ -280,6 +283,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const tool = useDeckTool(source, {
     onContextChange: (ctx) => journeyRef.current?.reload(ctx) ?? Promise.resolve(),
     useCollection: collectionAsked,
+    initialBracket: buildStart ? bracketOfParam(searchParams.get(BUILD_BRACKET_PARAM)) : null,
+    initialCompetitive: buildStart && searchParams.get(BUILD_CEDH_PARAM) === BUILD_CEDH_ON,
   });
   // The art each card shows (v51): the decklist's own printing, else the collection's.
   const printings = useDeckPrintings(source, tool.listed);
@@ -289,55 +294,32 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     ? `${UPGRADE_DECK_HREF}?deck=${encodeURIComponent(collectionDeckCode)}`
     : DECK_TOOL_RETURN_HREF;
   const collectionImportHref = `/collection/import?next=${encodeURIComponent(collectionReturnPath)}` as Route;
-  /** The build start's own import link returns to the commander picker. */
-  const buildImportHref = `/collection/import?next=${encodeURIComponent(BUILD_DECK_HREF)}` as Route;
   const deckBuild = useDeckBuild(tool.buildOwnership);
-  /** With a collection, the build start lists owned commanders unless the player asks for any. */
-  const [pickFrom, setPickFrom] = useState<"owned" | "any">("owned");
   /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
   const [picked, setPicked] = useState<CardSummary[] | null>(prefill && prefill.length > 0 ? prefill : null);
   // Every way of picking lands here: the picker, a tile, a link. One opened from Discover stays Discover's.
   useEffect(() => {
     if (picked) countCommanderPick(picked.map((card) => card.id));
   }, [picked]);
-  /** The last commanders a link picked: the `?commander=` prefill, or a Popular commanders tile. */
-  const linkedPick = useRef<CardSummary[] | null>(prefill);
-  /**
-   * A linked commander the collection doesn't hold switches the picker to Any commander for this pick, so the plate
-   * isn't left under "From my collection". The collection setting itself stays as it is. Checked once per linked pick,
-   * when the collection is known.
-   */
-  const prefillChecked = useRef(false);
+  /** The next thing to press is Build deck: focus goes there once it takes a press. */
+  const focusBuildAfterPick = useRef(false);
+  function focusBuildNext() {
+    focusBuildAfterPick.current = true;
+  }
   /** A Popular commanders tile picks its commanders as its link would have, without loading the page again. */
   function pickLinked(commanders: CardSummary[]) {
-    linkedPick.current = commanders;
-    prefillChecked.current = false;
-    focusBuildAfterPick.current = true;
+    focusBuildNext();
     setPicked(commanders);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
   /** The tile that was pressed unmounts with the grid; focus goes on to Build deck, the next step, not the page. */
   const buildButton = useRef<HTMLButtonElement>(null);
-  const focusBuildAfterPick = useRef(false);
   useEffect(() => {
-    if (!focusBuildAfterPick.current || !picked) return;
+    // A button waiting on the collection takes focus once it lands.
+    if (!focusBuildAfterPick.current || !picked || buildButton.current?.disabled) return;
     focusBuildAfterPick.current = false;
     buildButton.current?.focus({ preventScroll: true });
-  }, [picked]);
-  useEffect(() => {
-    if (prefillChecked.current || !picked || picked !== linkedPick.current || !tool.ownedOnly) return;
-    prefillChecked.current = true;
-    const ownedOnly = tool.ownedOnly;
-    void Promise.all(
-      picked.map((card) =>
-        getApis()
-          .catalog.searchCards({ q: card.name, commanderEligible: true, ownedOnly, limit: PREFILL_OWNED_SEARCH_LIMIT })
-          .then((r) => r.ok && r.data.some((c) => c.id === card.id)),
-      ),
-    ).then((owned) => {
-      if (owned.some((o) => !o)) setPickFrom("any");
-    });
-  }, [picked, tool.ownedOnly]);
+  }, [picked, source.kind]);
   /** Builds the picked commander with the form's settings; false when there's nothing picked or the budget forbids it. */
   function buildPicked(budget: DeckBudget | undefined): boolean {
     if (!picked || capBlocksSpend(budget)) return false;
@@ -352,6 +334,16 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   }
   /** "Use my collection", one setting for both start screens and the round after them; off without a collection. */
   const collectionOn = tool.collectionMode !== null && tool.collectionMode !== "off";
+  /** "Build from" without a collection: the player's choice on this visit. With one, it is the collection setting. */
+  const [askedOwned, setAskedOwned] = useState(collectionAsked);
+  const buildFrom: BuildSource = (tool.collectionMode === null ? askedOwned : collectionOn) ? "owned" : "any";
+  /** The import is open in the form: "Cards I own" with no collection. It stays to say what it left out. */
+  const [importOpen, setImportOpen] = useState(false);
+  /** "Up to an amount" once the player chose a Spending or typed an amount; null follows the budget. */
+  const [amountChosen, setAmountChosen] = useState<boolean | null>(null);
+  const spendingAmount = amountChosen ?? (!ownedOnlyBudget(tool.budget) || capBlocksSpend(tool.budget));
+  /** The amounts they had before "Only my cards", put back when they ask to spend again. */
+  const lastAmounts = useRef<DeckBudget | undefined>(undefined);
   /**
    * The paste screen's "Use my collection". Off sets the collection aside; on applies it (T091): owned cards only at a
    * $0 budget, owned cards first otherwise, then cards they don't own within the budget. The budget moves with the
@@ -452,13 +444,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    */
   const [resumeAnswered, setResumeAnswered] = useState(false);
   const signedIn = source.kind === "account" || (source.kind !== "loading" && source.signedIn);
-  /**
-   * The import offer below comes back on every visit while the player has no collection: the suggestions lean on it.
-   * Answering or waving it away settles it for this visit only. Next keeps a page's state while it is hidden behind
-   * another route, so leaving the page (to the import, say) asks again on the way back.
-   */
-  const [collectionOfferAnswered, setCollectionOfferAnswered] = useState(false);
-  useLayoutEffect(() => () => setCollectionOfferAnswered(false), []);
   const { analysis, context } = tool;
   /**
    * The collection's copies (T091): the round's spend counts only cards the player doesn't own. Read whenever there is
@@ -803,16 +788,12 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * opening the picker or switching lists fills the fields with that list's budget. Waits until the collection is
    * known, so the fields don't flash the Any commander budget first.
    */
-  const budgetPrefMode: BudgetPrefMode | null =
-    !showPicker || !collectionLoaded || ((source.kind === "browser" || source.kind === "account") && tool.ownedOnly === null)
-      ? null
-      : tool.ownedOnly && pickFrom === "owned"
-        ? "collection"
-        : "any";
+  const budgetPrefMode: BudgetPrefMode | null = !showPicker || !collectionLoaded ? null : collectionOn ? "collection" : "any";
   const appliedBudgetPref = useRef<BudgetPrefMode | null>(null);
   /** A budget typed before the list was known: kept for that list once it is, rather than replaced by its stored one. */
   const typedBudget = useRef<{ budget: DeckBudget | undefined } | null>(null);
-  useEffect(() => {
+  // Before paint, so Spending never shows the other list's amounts for a frame.
+  useLayoutEffect(() => {
     if (budgetPrefMode === null) {
       // The picker closed: opening it again fills the fields afresh.
       if (!showPicker) appliedBudgetPref.current = null;
@@ -829,18 +810,41 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   }, [budgetPrefMode, showPicker, tool]);
   /** A budget typed on the build start: used now and remembered for the list it was typed under. */
   function chooseBuildBudget(budget: DeckBudget | undefined) {
+    // Typing keeps the fields open, a $0 on the way to $0.50 included.
+    if (budgetPrefMode === "collection") setAmountChosen(true);
     tool.changeBudget(budget, { keepSavedDeck: true });
     if (budgetPrefMode) writeBudgetPref(budgetPrefMode, budget);
     else typedBudget.current = { budget };
   }
   /**
-   * The build start's "Use my collection": off builds from every card, with the budget covering every card (a deck for
-   * a friend). The commander list stays as the player set it (owner, 2026-12-11). A budget the setting moves (a $0 one
-   * lifted) is remembered for the list, as a typed one is.
+   * "Build from" on the build start. With a collection it is the collection setting, and the budget follows to the list's
+   * own (the effect above); without one, "Cards I own" opens the import. The commander and Bracket stay as they are.
    */
-  function chooseBuildCollection(on: boolean) {
-    const budget = tool.changeCollectionMode(on ? ownedModeFor(tool.budget) : "off", { keepSavedDeck: true });
-    if (budgetPrefMode) writeBudgetPref(budgetPrefMode, budget);
+  function chooseBuildFrom(from: BuildSource) {
+    if (from === buildFrom) return;
+    setAskedOwned(from === "owned");
+    setAmountChosen(null);
+    if (from === "any") setImportOpen(false);
+    if (tool.collectionMode === null) return;
+    tool.changeCollectionMode(from === "owned" ? ownedModeFor(readBudgetPref("collection")) : "off", { keepSavedDeck: true });
+  }
+  /** Building from their cards: spend nothing ($0 each), or up to the two amounts, which start where they left them. */
+  function chooseSpending(amount: boolean) {
+    if (amount === spendingAmount) return;
+    setAmountChosen(amount);
+    if (!amount) lastAmounts.current = tool.budget;
+    let budget = tool.changeCollectionMode(amount ? "first" : "only", { keepSavedDeck: true });
+    const last = lastAmounts.current;
+    if (amount && last && !ownedOnlyBudget(last)) {
+      tool.changeBudget(last, { keepSavedDeck: true });
+      budget = last;
+    }
+    writeBudgetPref("collection", budget);
+  }
+  /** The import in the form landed: the build draws on it, and focus goes on to Build deck. */
+  function importedInPlace() {
+    tool.changeCollectionMode(ownedModeFor(readBudgetPref("collection")), { keepSavedDeck: true });
+    if (picked) focusBuildNext();
   }
   /** The built deck across reloads, Back and the links that ask for it (Home, Discover's Build Now). */
   const builtDeck = useBuiltDeck({
@@ -858,25 +862,46 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     },
     onBuild: () => buildPicked(budgetPrefMode ? readBudgetPref(budgetPrefMode) : tool.budget),
   });
+  const buildForm = showPicker && !builtDeck.shown && !builtDeck.preparing;
+  if (!importOpen && buildForm && buildFrom === "owned" && source.kind === "none") setImportOpen(true);
+  if (importOpen && !buildForm) setImportOpen(false);
+  /**
+   * The commander box takes focus on arrival and after Change, but not on arrival where focusing it lists the
+   * collection's commanders over the form.
+   */
+  const [focusPicker, setFocusPicker] = useState<boolean | null>(null);
+  if (focusPicker === null && collectionLoaded) setFocusPicker(buildFrom !== "owned");
+  /** The collection as the commander fields search it, while the build draws on it. */
+  const ownedSearch = buildFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined;
+  const ownedCount = useMemo(() => {
+    if (buildFrom !== "owned") return null;
+    if (source.kind === "account") return source.totals.uniqueCards;
+    return source.kind === "browser" ? collectionTotals(source.collection).uniqueCards : null;
+  }, [buildFrom, source]);
+  /** Picked commanders the collection doesn't hold, said while the build draws on it. */
+  const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
+  // The way through the import and back keeps the commander, the Bracket and that the build is from their cards.
+  const builtRequest = deckBuild.state.status === "idle" ? null : deckBuild.state.request;
+  const buildImportHref = `/collection/import?next=${encodeURIComponent(
+    buildReturnHref(
+      builtRequest?.commanders ?? picked ?? [],
+      builtRequest?.bracket ?? tool.startBracket,
+      builtRequest ? (builtRequest.competitive ?? false) : tool.competitive,
+    ),
+  )}` as Route;
   /** Home's "Save deck": saving starts once the deck it continued has its round. */
   const saveAfterRound = useRef(false);
-  // On the opening screens a player with no collection is offered an import first; the resume question waits for the
-  // collection to load and the offer to be answered, so the two never stack and the offer never pops up mid-analysis.
-  // The start pages' tours wait until it is known whether the collection offer opens: a welcome shown first would be
-  // covered by it a moment later.
+  // The paste screen's tour waits for the collection, which decides what its budget step lights.
   const startTourReady = collectionLoaded && !collectionRefreshing && !continuing;
   /** A built deck, or a deck being brought back, is on screen in place of the opening forms: nothing is asked over it. */
   const broughtBack = builtDeck.shown || builtDeck.preparing || continuing;
-  const offersCollection =
-    !broughtBack && source.kind === "none" && !collectionRefreshing && !collectionOfferAnswered && (showPicker || showInput);
   const asksResume =
     !broughtBack &&
     tool.restoredDeck !== null &&
     tool.showsRestoredDeck &&
     !resumeAnswered &&
     !analysis &&
-    !collectionRefreshing &&
-    !offersCollection;
+    !collectionRefreshing;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
   const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
@@ -1507,11 +1532,13 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               else {
                 dropRound();
                 setPicked(null);
+                setFocusPicker(true);
               }
               builtDeck.leave();
             }}
             // The picked commander stays, so the build start opens on it with the budget fields.
             onChangeBudget={() => {
+              setAmountChosen(true);
               dropRound();
               builtDeck.leave();
             }}
@@ -1519,48 +1546,39 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
         ) : builtDeck.preparing ? (
           <ShuffleDeck label="Building your deck" />
         ) : showPicker ? (
-          <PageHero
-            id="deck-build-heading"
-            heading="Choose commander"
-            slimArt
-            intro={
-              source.kind === "none" && (
-                <p className="text-sm text-muted-foreground">
-                  <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
-                    Import your collection
-                  </Link>
-                </p>
-              )
-            }
-          >
-            {startTourReady && <PageTour id="build-start" />}
-            <div className="flex flex-col gap-3">
+          <PageHero id="deck-build-heading" heading="Build a deck" noBanner action={<TourHelp id="build-start" />}>
+            <div className="flex flex-col gap-4">
               {/* All there is to fill in, for the tour. */}
-              <div data-tour="build-start.form" className="flex flex-col gap-3">
-                {tool.ownedOnly && (
-                  <div>
-                    <SegmentedControl
-                      label="Which commanders to list"
-                      options={[
-                        { value: "owned", label: "From my collection" },
-                        { value: "any", label: "Any commander" },
-                      ]}
-                      value={pickFrom}
-                      onChange={(value) => {
-                        // The pick came from the other list; a fresh list starts a fresh pick.
+              <div data-tour="build-start.form" className="flex flex-col gap-4">
+                {picked ? (
+                  <div className="flex flex-col gap-2">
+                    <SelectedCommander
+                      commanders={picked}
+                      onChange={() => {
                         setPicked(null);
-                        setPickFrom(value);
+                        setFocusPicker(true);
                       }}
                     />
+                    {notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />}
                   </div>
-                )}
-                {picked ? (
-                  <SelectedCommander commanders={picked} onChange={() => setPicked(null)} />
                 ) : (
-                  // The collection offer takes focus while it is up; off again, the cursor goes back into the box.
                   <CommanderPicker
-                    autoFocus={!offersCollection}
-                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                    autoFocus={focusPicker === true}
+                    ownedOnly={ownedSearch}
+                    none={
+                      ownedSearch
+                        ? (query) => (
+                            <NoneOwned
+                              query={query}
+                              onBuild={(card) => {
+                                chooseBuildFrom("any");
+                                focusBuildNext();
+                                setPicked([card]);
+                              }}
+                            />
+                          )
+                        : undefined
+                    }
                     onPick={(card) => setPicked([card])}
                   />
                 )}
@@ -1571,19 +1589,35 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                     partnerFor={picked[0]}
                     label={partnerFieldLabel[picked[0].partner].label}
                     placeholder={partnerFieldLabel[picked[0].partner].placeholder}
-                    ownedOnly={pickFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined}
+                    ownedOnly={ownedSearch}
                     onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
                   />
                 )}
-                <StartSettings
+                <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom} ownedCount={ownedCount}>
+                  {importOpen && <CollectionImportInPlace source={source} setSource={setSource} onImported={importedInPlace} />}
+                </BuildFrom>
+                {buildFrom === "any" ? (
+                  <BudgetGroup
+                    budget={tool.budget}
+                    onBudget={chooseBuildBudget}
+                    importHref={tool.ownedOnly ? null : buildImportHref}
+                    tour="build-start"
+                  />
+                ) : (
+                  tool.collectionMode !== null && (
+                    <Spending
+                      amount={spendingAmount}
+                      onAmount={chooseSpending}
+                      budget={tool.budget}
+                      onBudget={chooseBuildBudget}
+                      tour="build-start"
+                    />
+                  )
+                )}
+                <BracketRow
                   bracket={tool.startBracket}
                   onBracket={tool.setStartBracket}
                   competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
-                  budget={tool.budget}
-                  onBudget={chooseBuildBudget}
-                  importHref={tool.ownedOnly ? null : buildImportHref}
-                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseBuildCollection } })}
-                  tour="build-start"
                 />
               </div>
               {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
@@ -1591,7 +1625,12 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                 type="button"
                 ref={buildButton}
                 className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
-                disabled={picked === null || capBlocksSpend(tool.budget)}
+                disabled={
+                  picked === null ||
+                  !collectionLoaded ||
+                  (buildFrom === "owned" && tool.collectionMode === null) ||
+                  capBlocksSpend(tool.budget)
+                }
                 onClick={() => buildPicked(tool.budget)}
               >
                 Build deck
@@ -1613,7 +1652,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             }
           >
             <div className="flex flex-col gap-4">
-              {startTourReady && <PageTour id="deck-start" />}
+              {startTourReady && <PageTour id="deck-start" afterFirstDeck />}
               {tool.collectionMode === null && source.kind === "none" && (
                 <p className="text-sm text-muted-foreground">
                   <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
@@ -2060,12 +2099,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               clearAll();
             }}
             onDismiss={() => setResumeAnswered(true)}
-          />
-        )}
-        {offersCollection && (
-          <CollectionOfferDialog
-            importHref={(showPicker ? buildImportHref : collectionImportHref) as Route}
-            onDismiss={() => setCollectionOfferAnswered(true)}
           />
         )}
         {/* Last, so it sits over the step's own loading shuffle: one shuffle from Next Steps to the step's first card. */}

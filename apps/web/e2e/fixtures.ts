@@ -1,4 +1,4 @@
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export * from "@playwright/test";
 
@@ -196,10 +196,15 @@ export async function ignoreBuildGaps(page: Page) {
 }
 
 /**
- * Clears the build start's budget, for tests about something other than the budget: the picker fills in a default (or
- * the last one typed) once it knows about the collection, so this waits for that before clearing both fields.
+ * Clears the build start's budget, for tests about something other than the budget: the form fills in a default (or
+ * the last one typed) once it knows about the collection, so this waits for that before clearing both fields. Building
+ * from a collection the fields are closed until "Up to an amount".
  */
 export async function clearBuildBudget(page: Page) {
+  // Neither side of Build from is chosen until the collection has been looked for.
+  await expect(page.getByRole("group", { name: "Build from" }).locator('[aria-pressed="true"]')).toBeVisible({ timeout: STEP_WAIT_MS });
+  const upTo = page.getByRole("button", { name: "Up to an amount" });
+  if (await upTo.isVisible()) await upTo.click();
   for (const name of ["Max per card", "Max to spend"]) {
     const field = page.getByRole("textbox", { name });
     await expect(field).not.toHaveValue("", { timeout: STEP_WAIT_MS });
@@ -228,24 +233,6 @@ export async function saveFromRound(page: Page) {
   const sheet = await openSaveSheet(page);
   await sheet.getByRole("button", { name: "Save", exact: true }).click();
 }
-
-/** The deck tool's import offer, made on every visit by a player with no collection. */
-const COLLECTION_OFFER = { name: "Hold up — got cards already?" } as const;
-
-/** Answers the deck tool's collection offer with Continue whenever it covers the page, so a check can go on. */
-export async function skipCollectionOffer(page: Page) {
-  await page.addLocatorHandler(page.getByRole("dialog", COLLECTION_OFFER), async (dialog) => {
-    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-  });
-}
-
-/** `test` from Playwright, with the collection offer waved away on the default page. */
-export const test = base.extend({
-  page: async ({ page }, provide) => {
-    await skipCollectionOffer(page);
-    await provide(page);
-  },
-});
 
 /** A card list's filters (the collection, Assemble): on a phone they open from the floating button; from sm up they are on the page. */
 export async function openCollectionFilters(page: Page) {

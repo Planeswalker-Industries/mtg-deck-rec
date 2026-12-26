@@ -223,7 +223,7 @@ test("owned suggestions carry the corner marker where they mix with cards to buy
   await expect(adds.getByRole("img", { name: "Owned" })).toHaveCount(0);
 });
 
-test("the build start's budget starts at each list's default and remembers what was typed under it", async ({ page }) => {
+test("building from a collection spends nothing until asked, and each side of Build from keeps its own budget", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
@@ -232,22 +232,36 @@ test("the build start's budget starts at each list's default and remembers what 
   await page.goto("/build");
   const perCard = page.getByRole("textbox", { name: "Max per card" });
   const spend = page.getByRole("textbox", { name: "Max to spend" });
-  const lists = page.getByRole("group", { name: "Which commanders to list" });
-  // From my collection: $0 each, so the build sticks to owned cards until the player says otherwise.
-  await expect(perCard).toHaveValue("0", { timeout: COLLECTION_WAIT_MS });
-  await expect(spend).toHaveValue("0");
-  // Any commander: $10 a card, $100 in all.
-  await lists.getByRole("button", { name: "Any commander" }).click();
+  const from = page.getByRole("group", { name: "Build from" });
+  const spending = page.getByRole("group", { name: "Spending" });
+  const anyCard = from.getByRole("button", { name: "Any card" });
+  const owned = from.getByRole("button", { name: "Cards I own" });
+  const onlyMine = spending.getByRole("button", { name: "Only my cards" });
+  const upTo = spending.getByRole("button", { name: "Up to an amount" });
+  // With a collection the build is from it, and spends nothing until the player says otherwise.
+  await expect(owned).toHaveAttribute("aria-pressed", "true", { timeout: COLLECTION_WAIT_MS });
+  await expect(onlyMine).toHaveAttribute("aria-pressed", "true");
+  await expect(spend).toHaveCount(0);
+  // Any card: $10 a card, $100 in all.
+  await anyCard.click();
   await expect(perCard).toHaveValue("10");
   await expect(spend).toHaveValue("100");
   await perCard.fill("25");
-  await lists.getByRole("button", { name: "From my collection" }).click();
-  await expect(perCard).toHaveValue("0");
+  // Back to their cards, spending nothing again; an amount starts from any card's.
+  await owned.click();
+  await expect(onlyMine).toHaveAttribute("aria-pressed", "true");
+  await upTo.click();
+  await expect(perCard).toHaveValue("25");
+  await spend.fill("40");
+  await onlyMine.click();
+  await expect(spend).toHaveCount(0);
+  await upTo.click();
+  await expect(spend).toHaveValue("40");
 
-  // A later visit gets back what was typed under each list.
+  // A later visit gets back what was chosen on each side.
   await page.reload();
-  await expect(perCard).toHaveValue("0", { timeout: COLLECTION_WAIT_MS });
-  await lists.getByRole("button", { name: "Any commander" }).click();
+  await expect(spend).toHaveValue("40", { timeout: COLLECTION_WAIT_MS });
+  await anyCard.click();
   await expect(perCard).toHaveValue("25");
   await expect(spend).toHaveValue("100");
 });
@@ -374,26 +388,23 @@ test("a refresh after Next Steps offers the deck back with its choices", async (
   await addCount();
 });
 
-test("Use my collection off builds from every card, and the paste screen shares the setting", async ({ page }) => {
+test("Any card builds from every card, and the paste screen shares the setting", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(SMALL_COLLECTION);
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
 
   await page.goto("/build");
-  const useCollection = page.getByRole("switch", { name: "Use my collection" });
-  await expect(useCollection).toBeChecked({ timeout: COLLECTION_WAIT_MS });
-  await useCollection.click();
-  await expect(useCollection).not.toBeChecked();
-  // The commander list is its own choice: still the collection's.
-  await expect(page.getByRole("button", { name: "From my collection" })).toHaveAttribute("aria-pressed", "true");
+  const from = page.getByRole("group", { name: "Build from" });
+  await expect(from.getByRole("button", { name: "Cards I own" })).toHaveAttribute("aria-pressed", "true", { timeout: COLLECTION_WAIT_MS });
+  await from.getByRole("button", { name: "Any card" }).click();
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
     .getByRole("option", { name: /Chulane/ })
     .first()
     .click({ timeout: COLLECTION_WAIT_MS });
-  // Off lifts the collection list's $0 budget, which would leave nothing to buy (`budgetForSetting`).
-  for (const name of ["Max per card", "Max to spend"]) await expect(page.getByRole("textbox", { name })).toHaveValue("");
+  // Any card's own budget, not the collection's $0, which would leave nothing to buy.
+  await expect(page.getByRole("textbox", { name: "Max to spend" })).toHaveValue(String(ANY_COMMANDER_SPEND_USD));
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });

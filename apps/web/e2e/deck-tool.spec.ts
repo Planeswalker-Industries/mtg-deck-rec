@@ -1,10 +1,9 @@
-import { test as withoutOfferSkip } from "@playwright/test";
 import { BUILD_POPULAR_TILES } from "../src/lib/constants";
 import { clearBuildBudget, expect, fillDecklist, keepShortBuild, openSaveSheet, openSwap, test, type Page } from "./fixtures";
 
 /** One try at the first budget value waits this long for its error before filling again. */
 const BUDGET_TRY_MS = 1_000;
-/** The tries at the first budget value give up after this long: the collection offer opens within it. */
+/** The tries at the first budget value give up after this long: the page has hydrated within it. */
 const BUDGET_RETRY_MS = 15_000;
 
 test("a list led by a card that can't be a commander asks for one, and the pick starts the round", async ({ page }) => {
@@ -529,7 +528,7 @@ test("with a collection, Popular commanders lists the ones it owns, as the setti
   await expect(mine.getByRole("link", { name: /Edgar Markov/ })).toBeVisible();
   await expect(mine.getByRole("link", { name: /Kratos/ })).toHaveCount(0);
   // Turning the collection off leaves the tiles as the page load chose them; the next load follows the setting.
-  await page.getByRole("switch", { name: "Use my collection" }).click();
+  await page.getByRole("group", { name: "Build from" }).getByRole("button", { name: "Any card" }).click();
   await expect(mine).toBeVisible();
   await page.reload();
   await expect(
@@ -639,22 +638,75 @@ test("a full deck has nothing to add or cut: the round opens on Review", async (
   await expect(steps.getByRole("button")).toHaveText(["Review", "Swap", "Finish"], { timeout: 60_000 });
 });
 
-// The plain Playwright test: the fixture's handler would answer the offer before this check could see it.
-withoutOfferSkip("offers a collection import on every visit until there is one", async ({ page }) => {
-  const offer = page.getByRole("dialog", { name: "Hold up — got cards already?" });
+test("Cards I own imports inside the form, and the commander and Bracket stay", async ({ page }) => {
   await page.goto("/build");
-  await expect(offer).toBeVisible({ timeout: 30_000 });
-  await offer.getByRole("button", { name: "Continue", exact: true }).click();
-  await expect(offer).toBeHidden();
-  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
+  const from = page.getByRole("group", { name: "Build from" });
+  const build = page.getByRole("button", { name: "Build deck" });
+  // No collection: any card, and nothing is asked over the form.
+  await expect(from.getByRole("button", { name: "Any card" })).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
+  await page.getByRole("combobox", { name: "Bracket" }).click();
+  await page.getByRole("option", { name: /^2/ }).click();
 
-  // Going to the import and back without importing anything asks again.
-  await page.reload();
-  await expect(offer).toBeVisible({ timeout: 30_000 });
-  await offer.getByRole("link", { name: "Add collection" }).click();
-  await expect(page).toHaveURL(/\/collection\/import\?next=/);
-  await page.goBack();
-  await expect(offer).toBeVisible({ timeout: 30_000 });
+  // Until the cards are in there is nothing to build from, and no budget to ask about.
+  await from.getByRole("button", { name: "Cards I own" }).click();
+  await expect(build).toBeDisabled();
+  await expect(page.getByRole("textbox", { name: "Max to spend" })).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Your collection" }).fill("1 Chulane, Teller of Tales\n1 Sol Ring");
+  await page.getByRole("button", { name: "Add my cards" }).click();
+
+  await expect(page.getByText(/different cards? in your collection/)).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(/\/build$/);
+  await expect(page.getByRole("group", { name: "Spending" }).getByRole("button", { name: "Only my cards" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByRole("combobox", { name: "Bracket" })).toHaveText(/^2/);
+  await expect(build).toBeEnabled();
+  // Their commanders are offered before a letter is typed.
+  await page.getByRole("button", { name: "Change" }).click();
+  await expect(page.getByRole("option", { name: /Chulane/ })).toBeVisible({ timeout: 30_000 });
+});
+
+test("a commander they don't own is said, with a build from any card", async ({ page }) => {
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
+
+  await page.goto("/build");
+  const from = page.getByRole("group", { name: "Build from" });
+  await expect(from.getByRole("button", { name: "Cards I own" })).toHaveAttribute("aria-pressed", "true", { timeout: 30_000 });
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await expect(page.getByText("You don't own Chulane, Teller of Tales.")).toBeVisible({ timeout: 30_000 });
+  await page.getByRole("button", { name: "Build Chulane, Teller of Tales from any card" }).click();
+  await expect(from.getByRole("button", { name: "Any card" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("textbox", { name: "Max to spend" })).toHaveValue("100");
+  await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled();
+
+  // Back on their cards the pick stays, and is still said not to be theirs.
+  await from.getByRole("button", { name: "Cards I own" }).click();
+  await expect(page.getByText("You don't own Chulane, Teller of Tales.")).toBeVisible();
+});
+
+test("the import page sends a player back to their commander, by name", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "the commander is read from the database, which holds no cards in CI");
+  const next = "/build?commander=krenko-mob-boss&collection=on&bracket=2";
+  await page.goto(`/collection/import?next=${encodeURIComponent(next)}`);
+  await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await page.getByRole("link", { name: "Build Krenko from my cards" }).click({ timeout: 30_000 });
+  await expect(page.getByText("Krenko, Mob Boss").first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("combobox", { name: "Bracket" })).toHaveText(/^2/);
+  await expect(page.getByRole("group", { name: "Build from" }).getByRole("button", { name: "Cards I own" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 test("the start form's budget validates", async ({ page }) => {

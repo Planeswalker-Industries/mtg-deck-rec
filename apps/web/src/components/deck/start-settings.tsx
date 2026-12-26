@@ -13,7 +13,7 @@ import { HintLabel } from "@/components/ui/hint-label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { TEXT_LINK, LABEL_TITLE, PHONE_HIT_AREA } from "@/lib/constants";
+import { TEXT_LINK, PHONE_HIT_AREA } from "@/lib/constants";
 import { BRACKETS, bracketLabel } from "@/lib/labels";
 
 /** The most a budget field takes: "$100,000.00" plus a stray space. */
@@ -27,14 +27,14 @@ type Field = "cardCapUsd" | "spendUsd";
 
 const FIELDS: readonly { key: Field; label: string; help: string }[] = [
   {
-    key: "cardCapUsd",
-    label: "Max per card",
-    help: "No card you don't own comes in above this. Cards you own and basic lands always can.",
-  },
-  {
     key: "spendUsd",
     label: SPEND_FIELD_LABEL,
     help: "The cards to buy add up to no more than this: the ones you don't own. Cards you own cost nothing.",
+  },
+  {
+    key: "cardCapUsd",
+    label: "Max per card",
+    help: "No card you don't own comes in above this. Cards you own and basic lands always can.",
   },
 ];
 
@@ -87,6 +87,22 @@ export function TournamentSwitch({ on, onChange, compact = false }: { on: boolea
 const COLLECTION_LABEL = "Use my collection";
 const COLLECTION_HELP =
   "On: cards you own come first, and the budget counts only the cards you'd buy. Off: we pick from every card as if you owned none, handy for building a friend's deck.";
+
+/** Whose prices a budget counts, said on its heading and opened from it. */
+const BUDGET_TITLE = "Budget, TCGplayer estimates";
+const BUDGET_HELP = "Budgets count TCGplayer's estimated prices. What you pay at a store can differ.";
+
+/** A budget's heading: what the fields under it are, and whose prices they count. */
+export function BudgetTitle({ id }: { id?: string }) {
+  return (
+    <h3 id={id} className="flex">
+      {/* A heading over two labelled fields: no row height of its own, so it sits close to them. */}
+      <HintLabel title="Budget" explanation={BUDGET_HELP} className={cn(PHONE_HIT_AREA, "min-h-0")}>
+        {BUDGET_TITLE}
+      </HintLabel>
+    </h3>
+  );
+}
 
 /** The text a budget field starts with. */
 const textOf = (usd: number | undefined) => (usd === undefined ? "" : String(usd));
@@ -185,90 +201,110 @@ export function BudgetFields({
   );
 }
 
-/**
- * The start form's settings (T091), on the paste screen and Choose commander: the Bracket to aim for (3 until the player
- * picks another) and an optional budget, always shown. With a collection, "Use my collection" sits beside Budget: off,
- * suggestions come from every card and the budget covers every card (a build for a friend).
- */
-export function StartSettings({
+/** The Bracket to aim for (3 until the player picks another), with the cEDH switch at bracket 5. */
+export function BracketRow({
   bracket,
   onBracket,
   competitive,
-  budget,
-  onBudget,
-  importHref,
   bracketRef,
-  collection,
-  tour,
 }: {
   bracket: Bracket;
   onBracket: (bracket: Bracket) => void;
   /** Bracket 5's Tournament (cEDH) switch; shown only at bracket 5. */
-  competitive?: { on: boolean; onChange: (on: boolean) => void };
+  competitive?: { on: boolean; onChange: (on: boolean) => void } | undefined;
+  /** The Bracket select, for the above-bracket warning's Cancel to bring the player back to it. */
+  bracketRef?: Ref<HTMLButtonElement> | undefined;
+}) {
+  const id = useId();
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <HintLabel title="Bracket" describes={`${id}-bracket`} explanation={BRACKET_HELP}>
+        Bracket
+      </HintLabel>
+      <Select value={String(bracket)} onValueChange={(value) => onBracket(Number(value) as Bracket)}>
+        <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-40">
+          <SelectValue>{bracketLabel[bracket]}</SelectValue>
+        </SelectTrigger>
+        <SelectContent position="popper" align="start">
+          {BRACKETS.map((b) => (
+            <SelectItem key={b} value={String(b)}>
+              {bracketLabel[b]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {competitive && bracket === CEDH_BRACKET && <TournamentSwitch on={competitive.on} onChange={competitive.onChange} />}
+    </div>
+  );
+}
+
+/**
+ * The budget under its heading. With a collection on the paste screen, "Use my collection" sits beside it: off,
+ * suggestions come from every card and the budget covers every card (a deck for a friend). The build start asks what to
+ * build from in its own control (`BuildFrom`).
+ */
+export function BudgetGroup({
+  budget,
+  onBudget,
+  importHref,
+  collection,
+  tour,
+}: {
   budget: DeckBudget | undefined;
   onBudget: (budget: DeckBudget | undefined) => void;
   /** The collection import, offered beside a $0 spend; null when the player has a collection. */
   importHref: Route | null;
-  /** The Bracket select, for the above-bracket warning's Cancel to bring the player back to it. */
-  bracketRef?: Ref<HTMLButtonElement>;
   /** The "Use my collection" switch; absent without a collection to use. */
-  collection?: { on: boolean; onChange: (on: boolean) => void };
+  collection?: { on: boolean; onChange: (on: boolean) => void } | undefined;
   /**
    * The screen's tour id: the budget carries `<tour>.budget` while cards come from the collection, where $0 means only
    * those, and `<tour>.budget-any` otherwise.
    */
-  tour?: string;
+  tour?: string | undefined;
 }) {
   const id = useId();
+  return (
+    <div
+      role="group"
+      aria-labelledby={`${id}-budget`}
+      data-tour={tour && `${tour}.${collection?.on ? "budget" : "budget-any"}`}
+      className="flex flex-col gap-2"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <BudgetTitle id={`${id}-budget`} />
+        {collection && (
+          <div className="flex min-h-11 items-center gap-3">
+            <HintLabel title={COLLECTION_LABEL} describes={`${id}-collection`} explanation={COLLECTION_HELP}>
+              {COLLECTION_LABEL}
+            </HintLabel>
+            <Switch
+              id={`${id}-collection`}
+              aria-label={COLLECTION_LABEL}
+              // The switch's own hit area, 44 px tall now that its label opens the explanation (as `DeckToggle` does).
+              className="after:-inset-y-3.5"
+              checked={collection.on}
+              onCheckedChange={collection.onChange}
+            />
+          </div>
+        )}
+      </div>
+      <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
+    </div>
+  );
+}
 
+/** The paste screen's settings (T091): the Bracket to aim for and an optional budget, always shown. */
+export function StartSettings({
+  bracket,
+  onBracket,
+  competitive,
+  bracketRef,
+  ...budget
+}: Parameters<typeof BracketRow>[0] & Parameters<typeof BudgetGroup>[0]) {
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <HintLabel title="Bracket" describes={`${id}-bracket`} explanation={BRACKET_HELP}>
-          Bracket
-        </HintLabel>
-        <Select value={String(bracket)} onValueChange={(value) => onBracket(Number(value) as Bracket)}>
-          <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-40">
-            <SelectValue>{bracketLabel[bracket]}</SelectValue>
-          </SelectTrigger>
-          <SelectContent position="popper" align="start">
-            {BRACKETS.map((b) => (
-              <SelectItem key={b} value={String(b)}>
-                {bracketLabel[b]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {competitive && bracket === CEDH_BRACKET && <TournamentSwitch on={competitive.on} onChange={competitive.onChange} />}
-      </div>
-      <div
-        role="group"
-        aria-labelledby={`${id}-budget`}
-        data-tour={tour && `${tour}.${collection?.on ? "budget" : "budget-any"}`}
-        className="flex flex-col gap-1"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-x-4">
-          <h3 id={`${id}-budget`} className={LABEL_TITLE}>
-            Budget
-          </h3>
-          {collection && (
-            <div className="flex min-h-11 items-center gap-3">
-              <HintLabel title={COLLECTION_LABEL} describes={`${id}-collection`} explanation={COLLECTION_HELP}>
-                {COLLECTION_LABEL}
-              </HintLabel>
-              <Switch
-                id={`${id}-collection`}
-                aria-label={COLLECTION_LABEL}
-                // The switch's own hit area, 44 px tall now that its label opens the explanation (as `DeckToggle` does).
-                className="after:-inset-y-3.5"
-                checked={collection.on}
-                onCheckedChange={collection.onChange}
-              />
-            </div>
-          )}
-        </div>
-        <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
-      </div>
+      <BracketRow bracket={bracket} onBracket={onBracket} competitive={competitive} bracketRef={bracketRef} />
+      <BudgetGroup {...budget} />
     </div>
   );
 }

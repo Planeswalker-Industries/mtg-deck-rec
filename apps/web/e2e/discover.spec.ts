@@ -15,7 +15,7 @@ const COLLECTION = [
   "1 Counterspell",
   "1 Swords to Plowshares",
 ].join("\n");
-/** The deck tool's "Use my collection", remembered in this browser. */
+/** The collection setting ("Build from" on Build, "Use my collection" on Upgrade), remembered in this browser. */
 const COLLECTION_MODE_KEY = "mtg-deck-rec:owned-only";
 
 async function importCollection(page: Page, text: string) {
@@ -93,10 +93,11 @@ test("a Discover build uses the collection for that visit only, whatever the swi
   await importCollection(page, COLLECTION);
   await page.evaluate((key) => localStorage.setItem(key, "off"), COLLECTION_MODE_KEY);
 
+  const from = page.getByRole("group", { name: "Build from" });
   await page.goto("/build?commander=chulane-teller-of-tales&collection=on");
-  await expect(page.getByRole("switch", { name: "Use my collection" })).toBeChecked({ timeout: READ_WAIT_MS });
+  await expect(from.getByRole("button", { name: "Cards I own" })).toHaveAttribute("aria-pressed", "true", { timeout: READ_WAIT_MS });
   await page.goto("/build");
-  await expect(page.getByRole("switch", { name: "Use my collection" })).not.toBeChecked({ timeout: READ_WAIT_MS });
+  await expect(from.getByRole("button", { name: "Any card" })).toHaveAttribute("aria-pressed", "true", { timeout: READ_WAIT_MS });
 });
 
 test("a player who imports for a deck goes back to it first, and can still discover", async ({ page }) => {

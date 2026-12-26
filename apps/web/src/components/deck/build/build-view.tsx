@@ -33,7 +33,7 @@ import { TopDeckLink } from "@/components/cards/deck-sources";
 import { TournamentSwitch } from "../start-settings";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
-import { PageTour } from "@/components/tour/page-tour";
+import { TourHelp } from "@/components/tour/tour-help";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { BRACKETS, bracketLabel, cardCategoryLabel } from "@/lib/labels";
@@ -1083,7 +1083,6 @@ export function BuildView({
           Buy is the page's seal when there is anything to buy, full width on phones; Next Steps is its partner then, and
           the seal itself when the collection supplies every card. Save for Later is the partner of both.
         */}
-                <PageTour id="build-result" />
                 <div
                   data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
                   className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
@@ -1118,11 +1117,14 @@ export function BuildView({
                   </div>
                 </div>
               </div>
-              {offersImport && (
-                <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "self-start text-sm font-semibold")}>
-                  Import your collection
-                </Link>
-              )}
+              <div className="flex items-center justify-between gap-3">
+                {offersImport && (
+                  <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm font-semibold")}>
+                    Import your collection
+                  </Link>
+                )}
+                <TourHelp id="build-result" className="ml-auto" />
+              </div>
             </Sheet>
           </>
         }
