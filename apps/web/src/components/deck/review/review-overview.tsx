@@ -14,7 +14,7 @@ import { HardToCast, listedHardToCast } from "./hard-to-cast";
 import { ManaSources } from "./mana-sources";
 import { ReviewBracket } from "./review-bracket";
 import { ReviewCurve } from "./review-curve";
-import { ReviewIssues } from "./review-issues";
+import { ReviewIssues, type PreviewAction } from "./review-issues";
 
 /**
  * Review's overview in two parts, for the caller's two sheets (about 68/32 from `lg`, one column below): `ReviewMain`
@@ -77,7 +77,7 @@ export function ReviewMain({
   combosAction?: { label: string; onSelect: () => void } | null;
   /** Opens a correction at a stat line's key, `CURVE_LINE`, `BRACKET_LINE` or the legal line; null without corrections. */
   find: Finder | null;
-  preview: { open: () => void; disabled: boolean } | null;
+  preview: PreviewAction | null;
   /** Why the cards to trade couldn't be loaded. */
   error: string | null;
 }) {

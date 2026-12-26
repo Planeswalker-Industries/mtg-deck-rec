@@ -1,5 +1,16 @@
 // packages/core/src/journey/deck-tally.ts
-import type { Bracket, BracketSignals, CardId, CardSummary, ComboRef, DeckCombo, StatChoices, StatTargets } from '../contract';
+import type {
+  Bracket,
+  BracketSignals,
+  CardId,
+  CardSummary,
+  ComboRef,
+  DeckCombo,
+  DeckIssue,
+  DeckIssueCode,
+  StatChoices,
+  StatTargets,
+} from '../contract';
 import {
   askedBandOf,
   bracketLimitUse,
@@ -68,6 +79,29 @@ export interface TallyEntry {
 }
 
 /**
+ * The issues that keep a card out of this deck, whatever else is in it. The commander problems that replace the round
+ * with a commander pick are not among them: those decks are never graded.
+ */
+const BARRING: ReadonlySet<DeckIssueCode> = new Set(['NOT_LEGAL', 'OUTSIDE_COLOR_IDENTITY', 'COMPANION_CONDITION']);
+
+/**
+ * How many copies of a card may count, by card, for the cards the validator says can't be in the deck as it is: none of
+ * a banned or off-color card, and the limit of one held too many times. A card that can't be in the deck counts toward
+ * no line and no bracket (owner, 2026-12-26). Cards not named count in full.
+ */
+export function countableCopies(issues: readonly Pick<DeckIssue, 'code' | 'cardId' | 'limit'>[]): Map<CardId, number> {
+  const allowed = new Map<CardId, number>();
+  for (const { code, cardId, limit } of issues) {
+    if (cardId === undefined) continue;
+    if (BARRING.has(code)) allowed.set(cardId, 0);
+    else if (code === 'SINGLETON_VIOLATION' && limit !== undefined) allowed.set(cardId, Math.min(limit, allowed.get(cardId) ?? limit));
+  }
+  return allowed;
+}
+
+const EVERY_COPY: ReadonlyMap<CardId, number> = new Map();
+
+/**
  * A deck's counts, changed card by card. Commanders count toward Game Changers and the bracket, never toward the
  * main deck's lands, curve, types or roles (the corpus profiles count the 99 the same way).
  */
@@ -82,8 +116,10 @@ export interface DeckTally {
   /** Nonland copies per counted card type (`statCardType`). */
   types: Map<string, number>;
   gameChangers: number;
-  /** The main deck as the tally last saw it: what `syncTally` diffs against. */
+  /** The main deck as the tally last saw it: what `syncTally` diffs against. Every copy, counted or not. */
   main: Map<CardId, TallyEntry>;
+  /** How many copies of a card count, where not all of them may (`countableCopies`). */
+  allowed: ReadonlyMap<CardId, number>;
   commanderIds: Set<CardId>;
   /** The commanders as passed in: their costs count toward the mana base, their mana doesn't. */
   commanders: TallyCard[];
@@ -140,17 +176,42 @@ const emptyTally = (): DeckTally => ({
   types: new Map(),
   gameChangers: 0,
   main: new Map(),
+  allowed: EVERY_COPY,
   commanderIds: new Set(),
   commanders: [],
 });
 
-/** Moves the counts by `quantity` copies of a card (negative to take them out). Mutates `tally`. */
-export function applyCard(tally: DeckTally, card: TallyCard, quantity: number): void {
-  if (quantity === 0) return;
-  const held = (tally.main.get(card.id)?.quantity ?? 0) + quantity;
+/** The copies of a main-deck card that count, of the `quantity` the deck holds. */
+const countedOf = (tally: DeckTally, id: CardId, quantity: number) => Math.min(quantity, tally.allowed.get(id) ?? quantity);
+
+/** Whether the deck holds the card in a way that counts: a commander, or a main-deck copy that may be there. */
+export const holdsCounted = (tally: DeckTally, id: CardId): boolean =>
+  tally.commanderIds.has(id) || countedOf(tally, id, tally.main.get(id)?.quantity ?? 0) > 0;
+
+/** The main deck as it counts: without the copies that can't be in it. */
+export function countedMain(tally: DeckTally): TallyEntry[] {
+  const entries: TallyEntry[] = [];
+  for (const entry of tally.main.values()) {
+    const quantity = countedOf(tally, entry.card.id, entry.quantity);
+    if (quantity === entry.quantity) entries.push(entry);
+    else if (quantity > 0) entries.push({ card: entry.card, quantity });
+  }
+  return entries;
+}
+
+/**
+ * Moves the deck by `copies` of a card (negative to take them out), and the counts by as many of those as may count.
+ * Mutates `tally`.
+ */
+export function applyCard(tally: DeckTally, card: TallyCard, copies: number): void {
+  if (copies === 0) return;
+  const had = tally.main.get(card.id)?.quantity ?? 0;
+  const held = had + copies;
   if (held > 0) tally.main.set(card.id, { card, quantity: held });
   else tally.main.delete(card.id);
-  tally.cards += quantity;
+  tally.cards += copies;
+  const quantity = countedOf(tally, card.id, Math.max(0, held)) - countedOf(tally, card.id, had);
+  if (quantity === 0) return;
   if (isFrontLand(card.typeLine)) {
     tally.lands += quantity;
     if (isBasicLand(card)) tally.basicLands += quantity;
@@ -176,8 +237,12 @@ export const cloneTally = (tally: DeckTally): DeckTally => ({
 });
 
 /** A full count: only when the deck the round starts from changes (a new analysis). */
-export function buildTally(main: readonly TallyEntry[], commanders: readonly TallyCard[]): DeckTally {
-  const tally = emptyTally();
+export function buildTally(
+  main: readonly TallyEntry[],
+  commanders: readonly TallyCard[],
+  allowed: ReadonlyMap<CardId, number> = EVERY_COPY,
+): DeckTally {
+  const tally = { ...emptyTally(), allowed };
   for (const { card, quantity } of main) applyCard(tally, card, quantity);
   for (const c of commanders) {
     tally.commanderIds.add(c.id);
@@ -318,15 +383,13 @@ export const towardTarget = (value: number, target: number, delta: number, minim
 const levelOf = (okCount: number, total: number): DeckStatsLevel =>
   okCount === total ? 'ok' : okCount >= total * STAT_MILD_SHARE ? 'mild' : 'urgent';
 
-const inDeck = (tally: DeckTally, id: CardId) => tally.main.has(id) || tally.commanderIds.has(id);
-
 /** No line ignored. */
 const NO_CHOICES: StatChoices = {};
 
 export function tallyShare(tally: DeckTally, rates: Record<number, number>) {
   let sum = 0,
     count = 0;
-  for (const { card, quantity } of tally.main.values()) {
+  for (const { card, quantity } of countedMain(tally)) {
     if (isFrontLand(card.typeLine)) continue;
     sum += (rates[card.id] ?? card.competitiveRate ?? 0) * quantity;
     count += quantity;
@@ -335,7 +398,7 @@ export function tallyShare(tally: DeckTally, rates: Record<number, number>) {
 }
 
 function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput) {
-  const combos = input.combos.filter((c) => c.pieceIds.every((id) => inDeck(tally, id)));
+  const combos = input.combos.filter((c) => c.pieceIds.every((id) => holdsCounted(tally, id)));
   const checked = combos.filter((c) => c.alsoNeeded.length === 0);
   const limits = targets.bracketLimits;
   const comboBracket = checked.reduce<number | null>((max, c) => Math.max(max ?? 0, c.minBracket), null);
@@ -346,10 +409,10 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
     gameChangerCount: tally.gameChangers,
     // Every Game Changer's category is in the limits, so a card added this session counts in its category too.
     gameChangerCategoryIds: Object.fromEntries(
-      limits.gameChangerCategories.map((category) => [category.key, category.cardIds.filter((id) => inDeck(tally, id))]),
+      limits.gameChangerCategories.map((category) => [category.key, category.cardIds.filter((id) => holdsCounted(tally, id))]),
     ),
-    massLandDenialIds: input.signals.massLandDenialIds.filter((id) => inDeck(tally, id)),
-    extraTurnIds: input.signals.extraTurnIds.filter((id) => inDeck(tally, id)),
+    massLandDenialIds: input.signals.massLandDenialIds.filter((id) => holdsCounted(tally, id)),
+    extraTurnIds: input.signals.extraTurnIds.filter((id) => holdsCounted(tally, id)),
     comboBracket: comboBracket === null ? null : (comboBracket as Bracket),
     extraTurnLoop: checked.some((c) => c.results.some((r) => limits.extraTurnLoopResults.includes(r))),
   };
@@ -359,16 +422,28 @@ function bracketFits(tally: DeckTally, targets: StatTargets, input: BracketInput
   const comboOver = (c: ComboRef) =>
     c.minBracket > input.chosen ||
     (input.chosen < limits.extraTurnLoopFromBracket && c.results.some((r) => limits.extraTurnLoopResults.includes(r)));
-  const overBracketAdd = [...input.overBracketAdds].some(([id, refs]) => inDeck(tally, id) && refs.some(comboOver));
+  const overBracketAdd = [...input.overBracketAdds].some(([id, refs]) => holdsCounted(tally, id) && refs.some(comboOver));
   const estimate = estimateBracket(signals, rules);
   const ok = fitsBracket(signals, input.chosen, rules) && !overBracketAdd;
   const uses = bracketLimitUse(
-    (id) => inDeck(tally, id),
+    (id) => holdsCounted(tally, id),
     { gameChangers: tally.gameChangers, massLandDenial: signals.massLandDenialIds.length, extraTurns: signals.extraTurnIds.length },
     input.chosen,
     limits,
   );
   return { ok, under: ok && underBracket(estimate, input.chosen, signals, input.competitive), estimate, combos, limits: uses };
+}
+
+/**
+ * Whether the deck reads below the bracket asked, as `gradeDeck` fails its bracket check for it. The power reading is
+ * taken first, which settles most decks without reading the limits: a deck whose reading reaches the bracket is never
+ * under it.
+ */
+export function underAsked(tally: DeckTally, targets: StatTargets, input: BracketInput): boolean {
+  const power = input.signals.power;
+  const reading = power ? powerBracket(tallyShare(tally, power.rates), power.cuts) : input.signals.powerBracket;
+  if (reading == null || reading >= input.chosen) return false;
+  return bracketFits(tally, targets, input).under;
 }
 
 function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'start' | 'state'>[] {
@@ -429,7 +504,7 @@ export function gradeDeck(
   const stateOf = (key: string, ok: boolean): StatState => (choices[key] === 'ignore' ? 'ignored' : ok ? 'ok' : 'off');
   const startLines = new Map(statLines(start, targets).map((s) => [s.key, s.value]));
   const deck: ManaDeck = {
-    main: [...tally.main.values()],
+    main: countedMain(tally),
     commanders: [...tally.commanders],
     deckColours: deckColoursOf(tally),
     colourSourceCap: targets.colourSourceCap ?? null,
@@ -437,7 +512,7 @@ export function gradeDeck(
   const mana = manaBase(deck.main, deck.commanders, deck.deckColours);
   const stats: StatLine[] = [
     ...statLines(tally, targets).map((s) => ({ ...s, start: startLines.get(s.key) ?? s.value })),
-    ...colourLines(mana, start === tally ? null : [...start.main.values()], deck.deckColours, deck.colourSourceCap ?? null),
+    ...colourLines(mana, start === tally ? null : countedMain(start), deck.deckColours, deck.colourSourceCap ?? null),
   ].map((s) => ({ ...s, state: stateOf(s.key, s.ok) }));
   const bars = targets.curve.map((target, manaValue) => {
     const value = tally.curve[manaValue] ?? 0;
@@ -559,11 +634,13 @@ export function tallyCache() {
       bracket: BracketInput,
       startEntries?: readonly TallyEntry[],
       choices?: StatChoices,
+      /** `countableCopies` of the base's issues: one set per base. */
+      allowed?: ReadonlyMap<CardId, number>,
     ): DeckStatsReport {
       if (nextBase !== base || !tally) {
         base = nextBase;
-        tally = buildTally(main, commanders);
-        start = startEntries ? buildTally(startEntries, commanders) : null;
+        tally = buildTally(main, commanders, allowed);
+        start = startEntries ? buildTally(startEntries, commanders, allowed) : null;
       } else {
         syncTally(tally, main);
       }

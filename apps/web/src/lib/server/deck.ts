@@ -31,6 +31,7 @@ import type {
   ResolveVia,
   StatTargets,
 } from "@mtg/core/contract";
+import { countableCopies } from "@mtg/core/journey";
 import { normalizeName, parseDecklist, settleHeadings } from "@mtg/core/parse";
 import { resultWeigher, statTargetsFor, type ScoringConfig } from "@mtg/core/scoring";
 import { commanderShortName } from "../cards";
@@ -260,12 +261,31 @@ export function analyzeDeck(
   const commanderRows = deck.commanders.map(row);
   const commanders = commanderRows.map(toCommanderFacts);
   const entries = deck.cards.map((e) => ({ card: toCommanderFacts(row(e.cardId)), quantity: e.quantity, section: e.section }));
-  const deckCardIds = [...new Set([...deck.commanders, ...deck.cards.filter((c) => c.section === "main").map((c) => c.cardId)])];
+  // The companion's condition reads type lines, costs and keywords (and rules text, where loaded) of the starting deck.
+  const companionFacts = deck.cards.some((c) => c.section === "companion")
+    ? new Map(startingDeckIds(deck).map((id) => [id as CardId, toCompanionFacts(row(id), rulesText.get(id))] as const))
+    : undefined;
+  if (companionFacts) {
+    for (const e of deck.cards.filter((c) => c.section === "companion")) companionFacts.set(e.cardId, toCompanionFacts(row(e.cardId)));
+  }
+  // A card that can't be in the deck counts toward no bracket, as it counts toward no Deck stats line. Which cards those
+  // are doesn't depend on the bracket (only the Game Changer limit does), so they are found before it is estimated.
+  const allowed = countableCopies(validateCommanderDeck(commanders, entries, CEDH_BRACKET, bracket.rules, companionFacts));
+  const held = new Map<CardId, number>();
+  for (const e of deck.cards) if (e.section === "main") held.set(e.cardId, (held.get(e.cardId) ?? 0) + e.quantity);
+  const counted = [...held].flatMap(([id, quantity]) => {
+    const copies = Math.min(quantity, allowed.get(id) ?? quantity);
+    return copies > 0 ? [{ id, copies }] : [];
+  });
+  const commanderIds = new Set(deck.commanders);
+  const deckCardIds = [...new Set([...deck.commanders, ...counted.map((c) => c.id)])];
+  const barred = (id: number) => allowed.get(id as CardId) === 0 && !commanderIds.has(id as CardId);
+  const combos = bracket.combos.filter((c) => !c.pieces.some(barred));
   const gameChangerIds = deckCardIds.filter((id) => row(id).game_changer);
-  let signals = bracketSignals(deckCardIds, (id) => row(id).game_changer, bracket.cards, bracket.combos, bracket.rules);
+  let signals = bracketSignals(deckCardIds, (id) => row(id).game_changer, bracket.cards, combos, bracket.rules);
   const { catalog, rules } = bracket;
   if (catalog && rules.powerCuts) {
-    const main = deck.cards.flatMap((e) => (e.section === "main" ? Array<number>(e.quantity).fill(e.cardId) : []));
+    const main = counted.flatMap((c) => Array<number>(c.copies).fill(c.id));
     const rate = (id: number) => catalog.get(id)?.rate ?? 0;
     const spells = main.filter((id) => !catalog.get(id)?.land);
     signals = readPower(signals, spells, rules.powerCuts, rate);
@@ -284,13 +304,6 @@ export function analyzeDeck(
     );
   }
   const estimatedBracket = estimateBracket(signals, bracket.rules);
-  // The companion's condition reads type lines, costs and keywords (and rules text, where loaded) of the starting deck.
-  const companionFacts = deck.cards.some((c) => c.section === "companion")
-    ? new Map(startingDeckIds(deck).map((id) => [id as CardId, toCompanionFacts(row(id), rulesText.get(id))] as const))
-    : undefined;
-  if (companionFacts) {
-    for (const e of deck.cards.filter((c) => c.section === "companion")) companionFacts.set(e.cardId, toCompanionFacts(row(e.cardId)));
-  }
   const commanderLabel = commanderShortName(commanderRows);
   const colourCount = maskToIdentity(deckIdentityMask(commanders)).length;
 

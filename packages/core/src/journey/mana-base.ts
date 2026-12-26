@@ -103,10 +103,17 @@ export interface ManaBaseReport {
 const byColourOrder = (a: string, b: string) => COLOUR_ORDER.indexOf(a) - COLOUR_ORDER.indexOf(b);
 /** Letters in WUBRGC order, each once; anything else dropped. */
 export const manaLetters = (letters: Iterable<string>): string =>
-  [...new Set(letters)].filter((c) => c.length === 1 && COLOUR_ORDER.includes(c)).sort(byColourOrder).join('');
+  [...new Set(letters)]
+    .filter((c) => c.length === 1 && COLOUR_ORDER.includes(c))
+    .sort(byColourOrder)
+    .join('');
 
 const faces = (typeLine: string) => typeLine.split(' // ');
-const hasBackLand = (typeLine: string) => !isFrontLand(typeLine) && faces(typeLine).slice(1).some((f) => /\bLand\b/.test(f));
+const hasBackLand = (typeLine: string) =>
+  !isFrontLand(typeLine) &&
+  faces(typeLine)
+    .slice(1)
+    .some((f) => /\bLand\b/.test(f));
 /** A spell/land MDFC: its land face can be played from hand. */
 const isBackLand = (card: Pick<ManaCard, 'typeLine' | 'layout'>) =>
   hasBackLand(card.typeLine) && (card.layout === undefined || card.layout === 'modal_dfc');
@@ -117,10 +124,25 @@ const isInstantOrSorcery = (typeLine: string) => /\b(Instant|Sorcery)\b/.test(fa
 /** The turn a spell is cast on curve. */
 const turnOf = (manaValue: number) => Math.max(1, Math.floor(manaValue));
 
+/**
+ * Each cost's castable halves once read: the colour rows ask for every card on every read, and Fix reads them for each
+ * pair it weighs. Bounded by the catalog's distinct costs.
+ */
+const halvesByCost = new Map<string, readonly CastingHalf[]>();
+
 /** A cost's castable halves: coloured needs, and the half's mana value for split cards (the card's own otherwise). */
-export function castingHalves(card: Pick<ManaCard, 'manaCost' | 'manaValue'>): CastingHalf[] {
+export function castingHalves(card: Pick<ManaCard, 'manaCost' | 'manaValue'>): readonly CastingHalf[] {
   const cost = card.manaCost ?? '';
   if (cost === '') return [];
+  const key = `${card.manaValue}|${cost}`;
+  const known = halvesByCost.get(key);
+  if (known) return known;
+  const read = readHalves(cost, card.manaValue);
+  halvesByCost.set(key, read);
+  return read;
+}
+
+function readHalves(cost: string, cardManaValue: number): CastingHalf[] {
   const halves = cost.split(' // ');
   return halves
     .map((half) => {
@@ -141,14 +163,20 @@ export function castingHalves(card: Pick<ManaCard, 'manaCost' | 'manaValue'>): C
       }
       return {
         needs: [...needs].sort(([a], [b]) => byColourOrder(a[0]!, b[0]!)).map(([colours, pips]) => ({ colours, pips })),
-        manaValue: halves.length === 1 ? card.manaValue : manaValue,
+        manaValue: halves.length === 1 ? cardManaValue : manaValue,
       };
     })
     .filter((h) => h.needs.length > 0);
 }
 
 /** The colours a card counts for: colourless always, coloured ones only inside the deck's colours. */
-const usable = (letters: string | undefined, deckColours: string) => [...(letters ?? '')].filter((c) => c === 'C' || deckColours.includes(c));
+const counts = (letter: string, deckColours: string) => letter === 'C' || deckColours.includes(letter);
+/** Whether any of a card's mana `letters` is one of `colours` it counts for. No arrays: asked for every card, often. */
+function paysAny(letters: string | undefined, colours: string, deckColours: string, colourless = true): boolean {
+  if (letters === undefined) return false;
+  for (const c of letters) if (colours.includes(c) && counts(c, deckColours) && (c !== 'C' || colourless)) return true;
+  return false;
+}
 
 /** Rocks and ramp: credit only for spells cast after them. */
 const earlyCredit = (manaValue: number, spellManaValue: number, cheap: number, three: number) =>
@@ -171,9 +199,9 @@ export function sourceCredit(
   deckColours: string,
   colourless: ColourlessLands = NO_COLOURLESS_LANDS,
 ): number {
-  const makes = usable(card.producedMana, deckColours).some((c) => colours.includes(c));
+  const makes = paysAny(card.producedMana, colours, deckColours);
   const findsColourless = card.findsBasicOnly === true ? colourless.basic : colourless.any;
-  const finds = usable(card.findsMana, deckColours).some((c) => colours.includes(c) && (c !== 'C' || findsColourless));
+  const finds = paysAny(card.findsMana, colours, deckColours, findsColourless);
   if ((!makes && !finds) || flipsToLand(card)) return 0;
   if (isFrontLand(card.typeLine)) {
     const partial = !makes && card.findsBasicOnly === true && deckColours.length >= BASIC_FETCH_PARTIAL_FROM_COLOURS;
@@ -204,7 +232,10 @@ export function creditedSources(
   deckColours: string,
   colourless: ColourlessLands = colourlessLandsIn(main),
 ): number {
-  return main.reduce((n, { card, quantity }) => n + sourceCredit(card, colours, spellManaValue, deckColours, colourless) * quantity, 0);
+  // A plain loop: the sum is taken for every colour and mana value on every read, and Fix reads once per pair.
+  let total = 0;
+  for (const { card, quantity } of main) total += sourceCredit(card, colours, spellManaValue, deckColours, colourless) * quantity;
+  return total;
 }
 
 /**
@@ -218,13 +249,24 @@ const isGold = (needs: readonly PipNeed[]): boolean => {
   return singles.size === 1 && hybrids.some((h) => ![...h.colours].some((c) => singles.has(c)));
 };
 
+/** The mana values Karsten's table lists for each pip count, ascending: sorted once, asked for card by card. */
+const KARSTEN_MANA_VALUES = new Map(
+  Object.entries(KARSTEN_SOURCES_99).map(([pips, row]) => [
+    Number(pips),
+    Object.keys(row)
+      .map(Number)
+      .sort((a, b) => a - b),
+  ]),
+);
+
 /** Karsten's sources for `pips` of one colour at `manaValue`, clamped to his table; one more for a gold card. */
 export function sourcesNeeded(pips: number, manaValue: number, gold: boolean): number {
-  const row = KARSTEN_SOURCES_99[Math.min(pips, KARSTEN_MAX_PIPS)]!;
-  const listed = Object.keys(row)
-    .map(Number)
-    .sort((a, b) => a - b);
-  const at = listed.filter((mv) => mv <= turnOf(manaValue)).at(-1) ?? listed[0]!;
+  const held = Math.min(pips, KARSTEN_MAX_PIPS);
+  const row = KARSTEN_SOURCES_99[held]!;
+  const listed = KARSTEN_MANA_VALUES.get(held)!;
+  const turn = turnOf(manaValue);
+  let at = listed[0]!;
+  for (const mv of listed) if (mv <= turn) at = mv;
   return row[at]! + (gold ? GOLD_EXTRA_SOURCES : 0);
 }
 
@@ -301,10 +343,10 @@ export function landsByTurnChance(library: number, pool: number, turn: number): 
 }
 
 /**
- * The mana base of a deck: per colour, its requirement and credited sources; cards under target, worst first; and
- * the chance of 3, 4 and 6 mana on time. Commanders are cast, never drawn: their needs count, their mana doesn't.
+ * The mana base's reading of one deck: its cards' chances of being cast on curve, and the colour rows. The rows alone
+ * work out a chance only where a card's halves have to be told apart.
  */
-export function manaBase(main: readonly ManaEntry[], commanders: readonly ManaCard[], deckColours: string): ManaBaseReport {
+function readDeck(main: readonly ManaEntry[], deckColours: string) {
   const library = main.reduce((n, e) => n + e.quantity, 0);
   const colourless = colourlessLandsIn(main);
   const sums = new Map<string, number>();
@@ -336,20 +378,23 @@ export function manaBase(main: readonly ManaEntry[], commanders: readonly ManaCa
         ),
       1,
     );
-
-  const hardToCast: HardToCast[] = [];
   const worst = new Map<string, { need: ColourNeed; gap: number }>();
-  const castable = [...main.map((e) => ({ card: e.card, commander: false })), ...commanders.map((c) => ({ card: c, commander: true }))];
   // A half needing a colour outside the deck's is off-identity, already flagged as illegal elsewhere: it isn't counted.
-  const inColours = (half: CastingHalf) => half.needs.every((n) => usable(n.colours, deckColours).length > 0);
-  for (const { card, commander } of castable) {
+  const inColours = (half: CastingHalf) => half.needs.every((n) => [...n.colours].some((c) => counts(c, deckColours)));
+  /** The half a card is read by (the likeliest), and the colour rows it sets. Null for a card that sets none. */
+  const read = (card: ManaCard): { half: CastingHalf; chance: () => number } | null => {
     // A spell/land card counts as a land (above), so its spell face sets no requirement.
-    if (isBackLand(card)) continue;
+    if (isBackLand(card)) return null;
     const halves = castingHalves(card).filter(inColours);
-    if (halves.length === 0) continue;
-    const best = halves.map((half) => ({ half, chance: halfChance(half) })).reduce((a, b) => (b.chance > a.chance ? b : a));
-    const target = consistencyTarget(best.half.manaValue);
-    if (best.chance < target) hardToCast.push({ cardId: card.id, chance: best.chance, turn: turnOf(best.half.manaValue), target, commander });
+    const [first] = halves;
+    if (!first) return null;
+    const best =
+      halves.length === 1
+        ? { half: first, chance: () => halfChance(first) }
+        : halves
+            .map((half) => ({ half, value: halfChance(half) }))
+            .map(({ half, value }) => ({ half, value, chance: () => value }))
+            .reduce((a, b) => (b.value > a.value ? b : a));
     const gold = isGold(best.half.needs);
     for (const need of best.half.needs) {
       if (need.colours.length !== 1) continue;
@@ -361,12 +406,43 @@ export function manaBase(main: readonly ManaEntry[], commanders: readonly ManaCa
         worst.set(need.colours, { need: { colour: need.colours, sources, needed, cardId: card.id, manaValue: best.half.manaValue }, gap });
       }
     }
+    return best;
+  };
+  const rows = () => [...worst.values()].map((w) => w.need).sort((a, b) => byColourOrder(a.colour, b.colour));
+  return { library, credited, read, rows };
+}
+
+/** The colour rows of `manaBase` alone, for a caller that weighs many decks and needs nothing else (Fix). */
+export function colourNeedsOf(main: readonly ManaEntry[], commanders: readonly ManaCard[], deckColours: string): ColourNeed[] {
+  const deck = readDeck(main, deckColours);
+  for (const { card } of main) deck.read(card);
+  for (const card of commanders) deck.read(card);
+  return deck.rows();
+}
+
+/**
+ * The mana base of a deck: per colour, its requirement and credited sources; cards under target, worst first; and
+ * the chance of 3, 4 and 6 mana on time. Commanders are cast, never drawn: their needs count, their mana doesn't.
+ */
+export function manaBase(main: readonly ManaEntry[], commanders: readonly ManaCard[], deckColours: string): ManaBaseReport {
+  const deck = readDeck(main, deckColours);
+  const hardToCast: HardToCast[] = [];
+  const castable = [...main.map((e) => ({ card: e.card, commander: false })), ...commanders.map((c) => ({ card: c, commander: true }))];
+  for (const { card, commander } of castable) {
+    const best = deck.read(card);
+    if (!best) continue;
+    const chance = best.chance();
+    const target = consistencyTarget(best.half.manaValue);
+    if (chance < target) hardToCast.push({ cardId: card.id, chance, turn: turnOf(best.half.manaValue), target, commander });
   }
   hardToCast.sort((a, b) => a.chance - b.chance || a.cardId - b.cardId);
   return {
-    colours: [...worst.values()].map((w) => w.need).sort((a, b) => byColourOrder(a.colour, b.colour)),
+    colours: deck.rows(),
     hardToCast,
-    byTurn: MANA_BY_TURN_CHECKS.map((turn) => ({ turn, chance: landsByTurnChance(library, Math.round(credited('', turn)), turn) })),
+    byTurn: MANA_BY_TURN_CHECKS.map((turn) => ({
+      turn,
+      chance: landsByTurnChance(deck.library, Math.round(deck.credited('', turn)), turn),
+    })),
   };
 }
 
@@ -381,7 +457,12 @@ export interface ColourShortfall {
 }
 
 /** The deck's colours short of their (capped) source targets, in WUBRG order. */
-export function shortColours(main: readonly ManaEntry[], commanders: readonly ManaCard[], deckColours: string, cap: number | null): ColourShortfall[] {
+export function shortColours(
+  main: readonly ManaEntry[],
+  commanders: readonly ManaCard[],
+  deckColours: string,
+  cap: number | null,
+): ColourShortfall[] {
   return manaBase(main, commanders, deckColours).colours.flatMap((need) => {
     const short = colourTarget(need.needed, cap) - need.sources;
     return deckColours.includes(need.colour) && short > 0 ? [{ colour: need.colour, manaValue: need.manaValue, short }] : [];
