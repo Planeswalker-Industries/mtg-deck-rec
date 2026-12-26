@@ -535,9 +535,18 @@ html[data-shuffling] [data-under-shroud] * {
     inset 0 -1px 0 color-mix(in oklch, var(--paper-raised) 70%, transparent);
 }
 
-@utility text-on-art {
-  /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. */
+@utility shade-on-art {
+  /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. Never
+     named `text-…`: `cn` would take it for a text colour and drop it beside one. */
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+}
+
+@utility shade-on-bright-art {
+  /* The same over art that is barely dimmed (`CommanderPlate` with `bright`): a dark halo stands in for the dimming. */
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 1),
+    0 0 6px rgb(0 0 0 / 0.9),
+    0 0 16px rgb(0 0 0 / 0.8);
 }
 
 @utility lit {
@@ -616,6 +625,60 @@ html[data-shuffling] [data-under-shroud] * {
 }
 
 /*
+ * An open book on the table: a leather cover round two pages (`BookSpread`), the edges of the pages under them showing
+ * outside, and the paper falling away into the fold between the two. Its pages are `sheet`s.
+ */
+@utility book {
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background-color: var(--espresso-deep);
+  background-image: linear-gradient(
+    to right,
+    color-mix(in oklch, var(--espresso) 70%, transparent),
+    transparent 6% 94%,
+    color-mix(in oklch, var(--espresso) 70%, transparent)
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, var(--brass) 45%, transparent),
+    0 4px 8px -2px color-mix(in oklch, var(--wood-bar) 60%, transparent),
+    0 24px 40px -14px var(--wood-bar);
+
+  & > * {
+    --edge: 1px;
+    box-shadow:
+      var(--edge) 1px 0 var(--paper-recessed),
+      calc(var(--edge) * 2) 2px 0 var(--brass-deep),
+      calc(var(--edge) * 3) 3px 0 var(--paper-recessed),
+      calc(var(--edge) * 4) 4px 0 var(--brass-deep);
+  }
+  & > :first-child {
+    --edge: -1px;
+  }
+  & > *::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    z-index: -1;
+    width: 3rem;
+    pointer-events: none;
+    background-image: linear-gradient(
+      to var(--fold),
+      transparent,
+      color-mix(in oklch, var(--ink) 5%, transparent) 55%,
+      color-mix(in oklch, var(--ink) 16%, transparent)
+    );
+  }
+  & > :first-child::after {
+    --fold: right;
+    right: 0;
+  }
+  & > :last-child::after {
+    --fold: left;
+    left: 0;
+  }
+}
+
+/*
  * A gilded edge: gold leaf along a window's border, dark brass turning to a bright glint and back. The caller sets the
  * border's width and sides. A border image ignores rounded corners, so only for a square box.
  */
@@ -676,7 +739,11 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   pointer-events: none;
 }
 
-/* The wax-seal button: espresso with a brass rim. */
+/*
+ * The wax-seal button: espresso with a brass rim, standing 3 px proud of the paper. A press sinks it onto its lip at
+ * once, foot and all still where they were; with reduced motion only the lip closes. A press on a menu's trigger inside
+ * it (Buy's store list) leaves it be, as `Button` does, so the menu opens from a button that stands still.
+ */
 @utility seal {
   background-color: var(--primary);
   color: var(--primary-foreground);
@@ -688,6 +755,16 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
     0 6px 14px -6px color-mix(in oklch, var(--wood-bar) 70%, transparent);
   &:hover {
     background-color: var(--primary-hover);
+  }
+  &:active:not(:has([aria-haspopup]:active)) {
+    box-shadow:
+      inset 0 0 0 2px var(--primary),
+      inset 0 0 0 3px color-mix(in oklch, var(--brass-light) 55%, transparent),
+      0 1px 0 var(--espresso-deep),
+      0 3px 6px -4px color-mix(in oklch, var(--wood-bar) 70%, transparent);
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 2px;
+    }
   }
 }
 
@@ -701,5 +778,11 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   background-color: transparent;
   &:hover {
     background-color: color-mix(in oklch, var(--paper-raised) 60%, transparent);
+  }
+  /* It lies flat on the sheet, so it gives as little as a `Button` does. */
+  &:active:not(:has([aria-haspopup]:active)) {
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 1px;
+    }
   }
 }

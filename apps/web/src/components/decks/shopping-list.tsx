@@ -13,6 +13,7 @@ import { displayName } from "@/lib/cards";
 import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { cardCategoryLabel } from "@/lib/labels";
+import type { BuyPlacement } from "@mtg/core/shop";
 import { BuyButtons, type BuyLabel, type BuySaveState } from "./buy-buttons";
 import type { CartScope, ShoppingCart } from "./use-shopping-cart";
 
@@ -104,7 +105,7 @@ export function ShoppingList({
   partnerAction,
   onBuy,
   saved,
-  buy = true,
+  buy,
   foldAt,
 }: {
   title?: string;
@@ -129,8 +130,8 @@ export function ShoppingList({
   onBuy?: () => void;
   /** What became of that save. */
   saved?: BuySaveState;
-  /** Show Buy here; false where the page already leads with its own Buy and total (Finish). */
-  buy?: boolean;
+  /** Where this list's Buy sits; false where the page already leads with its own Buy and total (Finish). */
+  buy: BuyPlacement | false;
   /** From this many cards, open on the first group with "Show all" (Finish, where the Decklist repeats a long list). */
   foldAt?: number;
 }) {
@@ -174,7 +175,7 @@ export function ShoppingList({
 
   const cardsWord = list.count === 1 ? "card" : "cards";
   // The prices' as-of date rides on the total (owner, 2026-11-16); where they come from is on /privacy.
-  const asOf = asOfSuffix(list.asOf);
+  const asOf = asOfSuffix(cart.asOf);
   const emptyText =
     removed.length > 0
       ? "You removed every card."
@@ -226,7 +227,12 @@ export function ShoppingList({
                 onSwipeAway={() => remove(card.id)}
                 trailing={
                   <>
-                    <PriceTag price={card.price} cardId={card.id} className="mx-1 text-xs whitespace-nowrap text-muted-foreground" />
+                    <PriceTag
+                      price={card.price}
+                      cardId={card.id}
+                      store={cart.store}
+                      className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
+                    />
                     <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
                   </>
                 }
@@ -259,9 +265,9 @@ export function ShoppingList({
   );
 
   const partner = folded ? partnerAction : undefined;
-  const showBuy = partner || (buy && buyLines.length > 0 && list.count > 0);
+  const showBuy = partner || (Boolean(buy) && buyLines.length > 0 && list.count > 0);
   // With no Buy and no note (Finish, everything priced) there is nothing to keep in view: no empty sticky band.
-  const actions = (showBuy || list.unpriced > 0 || (folded && buyLabel && list.asOf)) && (
+  const actions = (showBuy || cart.lacking || (folded && buyLabel && cart.asOf)) && (
     // In Finish's aside (a scroll box from xl) Buy stays in view at its top while the lines scroll under it.
     <div className={cn("flex flex-col gap-3", pinActions && "xl:sticky xl:top-0 xl:z-10 xl:bg-background xl:pt-1 xl:pb-2")}>
       {/*
@@ -270,15 +276,17 @@ export function ShoppingList({
       */}
       {showBuy ? (
         <div className="flex flex-wrap items-start gap-2">
-          {buy && list.count > 0 && <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal={folded} label={buyLabel} />}
+          {buy && list.count > 0 && (
+            <BuyButtons placement={buy} lines={buyLines} onBuy={onBuy} saved={saved} seal={folded} label={buyLabel} />
+          )}
           {partner?.(false)}
         </div>
       ) : null}
 
       <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         {/* A total shown on the button still carries its prices' date. */}
-        {folded && buyLabel && list.asOf && <p>Prices from {formatAsOf(list.asOf)}.</p>}
-        {list.unpriced > 0 && <p>{list.unpriced} unpriced.</p>}
+        {folded && buyLabel && cart.asOf && <p>Prices from {formatAsOf(cart.asOf)}.</p>}
+        {cart.lacking && <p>{cart.lacking}.</p>}
       </div>
     </div>
   );
@@ -295,7 +303,7 @@ export function ShoppingList({
               ? emptyText
               : summary
                 ? summary(list.count)
-                : `${list.count} ${cardsWord}, about ${formatUsd(list.totalUsd)}${asOf}`}
+                : `${list.count} ${cardsWord}${cart.totalUsd === null ? "" : `, about ${formatUsd(cart.totalUsd)}${asOf}`}`}
           </p>
         </div>
         {/* Nothing to buy: no Buy button at all, so nothing reads as broken; the partner action takes the seal. */}

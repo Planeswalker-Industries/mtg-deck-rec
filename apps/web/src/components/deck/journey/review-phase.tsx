@@ -21,7 +21,6 @@ import { blockedWords } from "./blocked-words";
 import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
-import { Upgrades } from "./upgrades";
 import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
 import { Sheet } from "@/components/ui/sheet";
@@ -302,8 +301,6 @@ export function ReviewPhase({
   const leftoverByLine = new Map(leftovers.filter((l) => statKeys.has(l.line)).map((l) => [l.line, l]));
   const otherLeftovers = leftovers.filter((l) => !statKeys.has(l.line));
   const blocked = busy || stale;
-  /** Nothing to buy because the collection supplies every card (not because the player removed them). */
-  const offerUpgrades = cart.fromCollection && cart.list?.count === 0 && cart.removed.length === 0;
   // The shopping list shows unless it would only repeat the top sheet's "You own every card." (its scope toggle and a
   // removal's empty state still have a use there).
   const listed = !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
@@ -376,18 +373,18 @@ export function ReviewPhase({
         )}
         {/*
           With nothing to buy the total and Buy say nothing worth a row (owner, 2026-12-10); a collection that supplies
-          every card still says so, ahead of its upgrades.
+          every card still says so.
         */}
         {(toBuy || cart.fromCollection) && <CartTotal cart={cart} emptyText={nothingToBuy} />}
-        {/*
-          A deck the collection fully supplies has nothing to buy, so Finish offers what would improve it instead (T102),
-          with its own Buy in the seal's place.
-        */}
-        {offerUpgrades && journey.workingContext && (
-          <Upgrades context={journey.workingContext} onBuy={onBuy} saved={buySaved} className="border-t border-seam pt-3" />
-        )}
         {toBuy && (
-          <BuyButtons lines={cart.buyLines} onBuy={onBuy} saved={buySaved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+          <BuyButtons
+            placement="finish"
+            lines={cart.buyLines}
+            onBuy={onBuy}
+            saved={buySaved}
+            seal
+            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
+          />
         )}
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">

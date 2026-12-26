@@ -108,17 +108,7 @@ export function CardRater({ initialCommanderSlug }: { initialCommanderSlug: stri
 
   if (deal.status === "idle") {
     return (
-      <PageHero
-        id="rate-heading"
-        heading="Rate replacements"
-        aside="Would you make this swap?"
-        intro={
-          <p>
-            Pick a commander to see cards its decks play and replacements that do the same job. Swipe right when a replacement is a good
-            fit, left when it isn&apos;t. Your votes help everyone&apos;s suggestions.
-          </p>
-        }
-      >
+      <PageHero id="rate-heading" heading="Rate replacements" intro={<p>Swipe right if the replacement fits, left if it doesn&apos;t.</p>}>
         <CommanderPicker onPick={(card) => void startDeal({ commanderIds: [card.id] })} />
       </PageHero>
     );
@@ -214,11 +204,6 @@ function RaterSummary({
       <h2 id="rater-summary-heading" className={SECTION_TITLE}>
         {rated === 0 ? "Nothing rated this round" : `${rated} replacement${rated === 1 ? "" : "s"} rated`}
       </h2>
-      <p className="max-w-prose text-sm text-muted-foreground">
-        {rated === 0
-          ? "Deal another round, or pick a different commander."
-          : "Your ratings are saved. Once enough come in, they'll help decide which replacements show up first."}
-      </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="lg" onClick={onKeepRating}>
           Keep rating

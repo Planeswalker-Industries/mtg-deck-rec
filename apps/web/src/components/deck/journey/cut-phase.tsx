@@ -207,10 +207,7 @@ export function CutPhase({
     const suggested = new Set<number>(trimQueue.slice(0, trimOwed).map((c) => c.id));
     return (
       <div className="flex flex-col gap-3">
-        <PhaseIntro title="Cut">
-          Crossed-out cards break a rule for this deck. Tap any card to cut it, or a crossed-out one to keep it. Basic lands count down with
-          − and +. Cut stops at 100.
-        </PhaseIntro>
+        <PhaseIntro title="Cut">Crossed-out cards break a rule. Tap a card to cut or keep it.</PhaseIntro>
         {statusLine}
         {basics.length > 0 && (
           <section aria-labelledby="cut-basic-lands" className="flex flex-col gap-2">
@@ -282,9 +279,7 @@ export function CutPhase({
 
   return (
     <div className="flex flex-col gap-3">
-      <PhaseIntro title="Cut" brief="Tap ✂ to cut, ✓ to keep. Swipe to browse.">
-        Cards that break a rule, then the weakest cards in the roles above their target range, until the deck is at 100.
-      </PhaseIntro>
+      <PhaseIntro title="Cut" brief="Tap ✂ to cut, ✓ to keep. Swipe to browse." />
       {statusLine}
       {/* Cut's tour, once its swipe card is dealt. */}
       {next && <PageTour id="cut" />}

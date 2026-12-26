@@ -87,6 +87,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | A page's title | `PAGE_TITLE` (Cormorant 2xl, 3xl from sm) | `h1`, one per page |
 | A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
+| The built deck's count on the book's left page | `BOOK_COUNT_TITLE` (Cormorant xl from lg) | `p` |
 | A small label over a list | `LABEL_TITLE` (Alegreya sm bold), muted where secondary | `h3`/`h4` |
 | Review's verdict | `VERDICT_TITLE` (Cormorant 700, 2xl, 3xl from xl) | `h2` |
 | A compared pair's heading (Swap's job, a correction's problem) and "Deck impact" | `FOCAL_TITLE` (Cormorant xl, 2xl from lg) | `h2` |
@@ -174,12 +175,13 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A page section | [`Sheet`](../apps/web/src/components/ui/sheet.tsx), its `padding` named for the job (the steps are listed in the file) | the raw `sheet` class, a bordered `div` |
 | A sheet inside a column that keeps the wood beside it | `Sheet` with `inset` | negative margins |
 | The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
-| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx) | art behind body copy |
+| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy | art behind body copy, a square that leaves half the sheet blank |
 | Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
 | Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
 | A page's parents above its title ("Commanders / A") | [`Breadcrumbs`](../apps/web/src/components/ui/breadcrumbs.tsx) (parents only; the title says where you are) | a hand-built row of links |
 | Site chrome | [`SiteHeader`](../apps/web/src/components/layout/site-header.tsx), [`SiteFooter`](../apps/web/src/components/layout/site-footer.tsx), [`SiteAlert`](../apps/web/src/components/layout/site-alert.tsx) | a second bar |
+| A thing on the left, its contents on the right, from `lg` (the built page: the commander, its status and actions; the decklist) | [`BookSpread`](../apps/web/src/components/ui/book-spread.tsx), an open book: its sheets lose their own paper and lie on the page's, separated by `border-seam` rules. The left page stays in view. `CommanderPlate` opens it with `onPage`. Below `lg` it is the plain stack | two sheets side by side, a page inside another sheet |
 | Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
 
 In the deck workspace (a round on screen, `DeckWorkspaceMark`) the site alert's News is hidden, and Heads up and
@@ -192,7 +194,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 
 | Need | Use | Not |
 | --- | --- | --- |
-| A page's main action | `SEAL_BUTTON`; the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape | a filled `Button` |
+| A page's main action | `SEAL_BUTTON`, a form's submit included (faded and flat, `disabled:opacity-50 disabled:shadow-none`, until there is something to send); the actions beside it `SEAL_OUTLINE_BUTTON`, same height and shape. Stacked on a phone, `gap-3`: the seal's lip takes 3 px of it | a filled `Button`, a `Button` beside a seal |
 | Any other button | [`Button`](../apps/web/src/components/ui/button.tsx); `buttonVariants({ variant, size })` on a link or a Radix trigger | a `button` with its own classes |
 | Buying a cart or a card (every Buy: decks, a card page's [`CardBuy`](../apps/web/src/components/cards/card-buy.tsx), a grid's [`PriceLink`](../apps/web/src/components/cards/price-link.tsx), `compact`) | [`BuyButtons`](../apps/web/src/components/decks/buy-buttons.tsx): with more than one store on, one seal (or solid button) split by a brass seam, the label on the left and a square chevron on the right; the chevron opens the store list, laid out as the commander picker's list (seamed rows, the store's logo in a 64×44 box, a bold name, the total in `font-mono`, "—" when unknown). Its label is "Buy on <store> · <total>", or "Buy <store> · <total>" when that doesn't fit on one line | a second row of store links, a `Select` |
 | An icon action with its word under it (Undo, Start over, Copy, Export, Filter) | a ghost `Button` with `LABELLED_ICON` | an icon alone |
@@ -202,17 +204,20 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
+| Picking some of a list (the built page's upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring); on a book's page it has no border and is tinted (`bg-muted/70`) under its ticked box, a hairline between it and the next. A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
 - **The round's Save** is one seal at the right of the tab row on every step (`RoundSaveButton`); on an open deck it
   offers Save changes and Save as copy. No step draws a Save of its own, and Finish is a plain tab. A step's own main
   action is a seal too (Review's "Explore swaps", with "Finish deck" outlined).
+- **A press is felt at once.** The seal stands on a 3 px lip and sinks onto it (2 px, foot still); a `Button` and
+  `seal-outline` give 1 px. No easing on the way down or up, no movement with reduced motion, and none on a menu's trigger.
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
   button, the Colors/Cost wheel triggers included, one height: 44 px on phones), `ghost` (quiet and icon actions),
   `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg`; 44 px everywhere: `icon-xl`
   (the header and the bars). Check for an existing style before adding a kind of button.
-- **Selected state**: an espresso edge, never a fill. `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
+- **Selected state**: an espresso edge, never a fill (the built page's swaps in the book excepted: a tint, a ticked box and "Picked"). `TOGGLE_ON` and `PILL_ON` draw an inset ring; `SegmentedControl`
   draws the chosen option on a lighter paper patch with a thick espresso bar along its foot. The journey stepper's
   tabs (Add or Cut, Review, Swap, Finish) are slim: icon and word, from the left from `sm`, the current one on a 3 px
   espresso bar, one that can't be opened yet in soft ink; on phones they share the row in equal parts, without icons, and wrap only at very large text.
@@ -241,12 +246,17 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | Public or Private for a deck that isn't saved yet | [`VisibilityChoice`](../apps/web/src/components/decks/deck-visibility.tsx); a saved deck's page has the `DeckVisibility` switch, in the same words | a choice that leaves out that a private deck still counts toward play rates |
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
+| A short row that answers a wait (Discover's signature cards) | `DealtCard` with `turnAfterMs`: face down until the row is on screen, then turned over left to right, 60 ms apart, once. The text and buttons around it are there from the start | a fade or slide on the whole result, a row that deals again |
 | A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in (at once with Card animations off) | a shuffle, a grey block |
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
 | Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
+
+When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
+is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined
+button ("Add another export"); what didn't match, and any choice still open, stay on screen.
 
 Explanations open on tap, click and keyboard; hover is a desktop convenience, never the only way in. An empty state says
 what the result means and offers the next action when there is one.
@@ -294,11 +304,12 @@ around it uses the shared language.
 | --- | --- |
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
-| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name |
+| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover) |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
 | [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
+| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on the built page's upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once over the list, unless the page is that deck (the built page). Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
@@ -323,9 +334,10 @@ around it uses the shared language.
 - **Art never sits behind body copy at full strength**: use the art primitives (Layout, above).
 - **Never stretch art.** A Scryfall art crop is about 626 px wide, so a framed plate is never wider than 24rem. Only
   `ArtHeader`, laid thin and faded, runs art across a whole sheet.
-- Light text over art: `text-(--wood-ink) text-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
+- Light text over art: `text-(--wood-ink) shade-on-art` on `bg-(--wood-bar)`; a red or green chip there gets `paper`.
 - Artist credits are muted (`CREDIT_LINK` on paper, [`ArtCredit`](../apps/web/src/components/ui/art-credit.tsx) over
-  art), never espresso, in the bottom right corner of the art they credit.
+  art, on its own onyx label so it passes AA over a bright sky), never espresso, in the bottom right corner of the art
+  they credit.
 - Recommendations wear their job's colour: Cut red, Add green, Replace slate.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
@@ -359,13 +371,18 @@ around it uses the shared language.
   or "You gain …" only when one card is verified to have it and the other verified not to; with the other uncertain, only
   what the named card has ("Blasphemous Act can cost less for each creature on the battlefield."); with neither certain,
   nothing. A missing tag is never proof, a board wipe is only a card the coverage count holds as one (above), and text
-  that should be there and isn't (a face the card is named for included) is not text that says nothing.
+  that should be there and isn't (a face the card is named for included) is not text that says nothing. A card Tagger tags
+  with a job is never said to lack it, however its text words it.
+  The jobs come first (removal, counterspells, draw, land ramp, mana, tutors, tokens, sacrifice outlets, team boosts,
+  equipment, a creature's keywords), then how it is cast, then the rest. Small things (a little life, life paid, scry,
+  vigilance) are `minor`: they take a line only when there is room, losses included. Five at most in all; type, mana
+  value and body only when there is nothing else to say.
 - **Their wording** is how one player would tell another: one sentence per property, the suggested card as the subject
   ("It" or "This one" where a long name would push past about 70 characters), never "X, where Y does Z". Card types are
   said as what each card removes ("Shatter removes artifacts. Murder removes creatures."), never as what one can't: types
   overlap.
 - **"What changes"** is a box in a thin brass line, broken by its heading, one column wide: the sentences as
-  plain bullets, then "Why it's suggested" on a strip of the `well` hollow that fades out to the right. From `lg` all of it shows; below, up to three sentences do and the box's heading opens the rest.
+  plain bullets, then "Why it's suggested" on a strip of the `well` hollow that fades out to the right. Up to three sentences show; below `lg` the box's heading opens the rest, and from `lg` they are left out, so Keep and Swap stay on a laptop's screen.
 - **"Why it's suggested"** holds the shared jobs the heading doesn't already name, in plain words
   ("removes creatures", not Tagger's "removal creature"; `sharedJobWords`), and why the deck's card is up for a swap.
 - **Card plates are painted in** with an ink brush as they come into view (`usePlateInk`): the outline in calligraphy
@@ -475,6 +492,16 @@ around it uses the shared language.
 - US spelling on screen ("Color sources"); code and comments may differ.
 - **What a part measures is not said under its heading.** Where it is worth knowing, it opens from the heading or the value
   (`Tip` with `TIP_TEXT`): Mana sources, Hard to cast, the curve's status, what being short or over can cost.
+- **One line under a control, the rest behind it.** Where several small lines would follow a control (a Buy's disclosure,
+  shipping and tax, whose estimates), the one that must be seen stays, with a dotted underline (`Tip`, `TIP_TEXT`), and
+  opens the others. What a player needs before acting is never behind it: an error, why nothing is recommended, what Buy
+  costs.
+- **No sublines.** A line stays only if a player who has never seen the site would do something differently without it.
+  Nothing under a heading, a button or a count says again what it, or the layout, already shows, and it doesn't move into
+  a tip either. Bad: "Optional upgrades" over "Cards Gonti decks play that you don't own, with how many play each". Good:
+  "Upgrades" over the cards. What /privacy explains (sources, permissions) isn't repeated: where deck data shows, its
+  sources are named as links on a line that is already there, never in a sentence (`SourceLinks`: "From 83 decks ·
+  Archidekt").
 - Keep copy short: a meaningful heading, an action label a player recognises, plain feedback, the credits required.
   - Headings and buttons are a few words: "CUT Lands?", not "Make room with lands?".
   - A warning is a short title with its icon, then one line and the choices: "Insufficient budget".
@@ -498,9 +525,13 @@ around it uses the shared language.
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
-  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer. Anything weighed against a budget
-  (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's estimates
-  (`budgetTotalUsd`; `PriceTag` without `cardId`). No "~" before a price (it reads as a minus in DM
+  (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer.
+- **One total per cart.** A total shown with a Buy is the one Buy shows, at the store Buy opens on, and so are the lines'
+  prices (`useListOffer`; `PriceTag` with `store`): never one store's total over another store's Buy. Anything weighed
+  against a budget (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's
+  estimates (`budgetTotalUsd`; `PriceTag` without `cardId`) and says so ("$2.25 of $10, TCGplayer estimate"); the Buy
+  beside it names its store with no total (`showTotal={false}`), and Finish leaves it out. Only Buy's store list compares
+  stores. No "~" before a price (it reads as a minus in DM
   Mono). Never "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.

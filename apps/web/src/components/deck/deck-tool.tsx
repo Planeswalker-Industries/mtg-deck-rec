@@ -65,6 +65,7 @@ import { PageTour } from "@/components/tour/page-tour";
 import { SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
 import { updateSavedDeck } from "@/lib/saved-deck";
+import { isBudgeted } from "./deck-stats/budget-row";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
 import type { BuildPopular } from "@/lib/server/commander-index";
@@ -187,6 +188,13 @@ const builtPlacement = (result: Pick<BuildResult, "groups">): DeckPlacement => (
   playerChosen: [],
 });
 
+type DeckToolProps = {
+  prefill: CardSummary[] | null;
+  popular: BuildPopular | null;
+  /** TopDeck.gg's decks count in the play rates, for the built page's credit line. */
+  topdeck: boolean;
+};
+
 /**
  * Next keeps this page alive while the player is elsewhere (Activity), so a link to the tool would land back on the
  * deck they were working on. A fresh link to it (a push, not Back) starts a new tool instead: the paste screen, the
@@ -194,7 +202,7 @@ const builtPlacement = (result: Pick<BuildResult, "groups">): DeckPlacement => (
  * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
  * decklist box, and a saved one stays in their account.
  */
-export function DeckTool({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
+export function DeckTool({ prefill, popular, topdeck }: DeckToolProps) {
   const { bfcacheId } = useRouter();
   const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
   const [session, setSession] = useState(bfcacheId);
@@ -203,14 +211,14 @@ export function DeckTool({ prefill, popular }: { prefill: CardSummary[] | null; 
     setSeenNavigation(bfcacheId);
     if (!resumeRound) setSession(bfcacheId);
   }
-  return <DeckToolSession key={session} prefill={prefill} popular={popular} />;
+  return <DeckToolSession key={session} prefill={prefill} popular={popular} topdeck={topdeck} />;
 }
 
 /**
  * `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one.
  * `popular`: Build's Popular commanders (`PopularCommanders`); null on Upgrade.
  */
-function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; popular: BuildPopular | null }) {
+function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
   // /build builds a deck for a commander picked by name (from the collection when there is one); there,
@@ -576,6 +584,10 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
   /** Buy from Deck stats: Finish's cart, once the round is under way and the collection is checked. */
   const roundBuy: RoundBuy | null =
     journey.state && cart.list !== null ? { lines: cart.buyLines, onBuy: () => void saveForBuy(), saved: buySaveState() } : null;
+  // Under a budget the round's money is in TCGplayer's estimates, the prices the build and suggestions keep to; without
+  // one it is what Buy shows. Finish leads with Buy's own total, so a budget's estimate isn't shown there beside it.
+  const budgeted = isBudgeted(tool.budget);
+  const showsMoney = !(budgeted && journey.state?.phase === "review");
   const statsPanel = deckStats
     ? {
         report: deckStats,
@@ -585,17 +597,19 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         bracketAction,
         combosAction,
         after: previewReport,
-        money: {
-          // The budget is judged in TCGplayer's estimates, the prices the build and suggestions keep to.
-          totalUsd: cart.budgetTotalUsd,
-          asOf: cart.budgetAsOf,
-          lines: cart.lines,
-          buy: roundBuy,
-          budget: tool.budget,
-          unpricedSkipped: journey.add.state.status === "ready" ? journey.add.state.data.unpricedSkipped : undefined,
-          onBudget: tool.changeBudget,
-          importHref: tool.collectionMode === null ? collectionImportHref : null,
-        },
+        money: showsMoney
+          ? {
+              totalUsd: budgeted ? cart.budgetTotalUsd : cart.totalUsd,
+              asOf: budgeted ? cart.budgetAsOf : cart.asOf,
+              store: cart.store,
+              lines: cart.lines,
+              buy: roundBuy,
+              budget: tool.budget,
+              unpricedSkipped: journey.add.state.status === "ready" ? journey.add.state.data.unpricedSkipped : undefined,
+              onBudget: tool.changeBudget,
+              importHref: tool.collectionMode === null ? collectionImportHref : null,
+            }
+          : null,
       }
     : null;
 
@@ -1271,6 +1285,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
         {tool.openDeck && !deckBarShown && <OpenDeckBar deck={tool.openDeck} onClose={tool.closeSavedDeck} />}
         {deckBuild.state.status !== "idle" ? (
           <BuildView
+            topdeck={topdeck}
             state={deckBuild.state}
             collectionImportHref={buildImportHref}
             collectionSetAside={tool.collectionMode !== null && !collectionOn}
@@ -1307,18 +1322,14 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
             id="deck-build-heading"
             heading="Choose commander"
             slimArt
-            aside="Pick any commander. Get a 100-card deck at your bracket and budget."
             intro={
-              <>
-                {source.kind === "none" && (
-                  <p className="text-sm text-muted-foreground">
-                    <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
-                      Import your collection
-                    </Link>{" "}
-                    to pick from commanders you own and build from your cards.
-                  </p>
-                )}
-              </>
+              source.kind === "none" && (
+                <p className="text-sm text-muted-foreground">
+                  <Link href={buildImportHref} className={cn(TEXT_LINK, "font-semibold")}>
+                    Import your collection
+                  </Link>
+                </p>
+              )
             }
           >
             {startTourReady && <PageTour id="build-start" />}
@@ -1399,18 +1410,13 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
           <PageHero
             id="deck-input-heading"
             heading="Upgrade a deck"
-            aside="Paste a Commander decklist. Get cards to add, cut and swap."
             intro={
               <>
                 {/* Phones go straight to the choice and the box: the heading says enough there. */}
-                <p className="max-sm:hidden">
-                  A link to a public deck on {LINK_SITES_TEXT} works too. We&apos;ll go through the deck a card at a time.
+                <p data-wide-only className="max-sm:hidden">
+                  Links to public decks on {LINK_SITES_TEXT} work too.
                 </p>
-                {tool.showsRestoredDeck && (
-                  <p className="text-sm text-muted-foreground">
-                    Your last decklist is back in the box. Analyze it to pick up where you left off, or clear it to start a new one.
-                  </p>
-                )}
+                {tool.showsRestoredDeck && <p className="text-sm text-muted-foreground">Your last decklist is still here.</p>}
               </>
             }
           >
@@ -1420,8 +1426,7 @@ function DeckToolSession({ prefill, popular }: { prefill: CardSummary[] | null; 
                 <p className="text-sm text-muted-foreground">
                   <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
                     Import your collection
-                  </Link>{" "}
-                  to upgrade with cards you own.
+                  </Link>
                 </p>
               )}
               <form

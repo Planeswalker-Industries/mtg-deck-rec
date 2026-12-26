@@ -3,7 +3,7 @@
 import { useId } from "react";
 import type { Route } from "next";
 import { Settings, TriangleAlert } from "lucide-react";
-import type { CardSummary, DeckBudget, IsoDateTime } from "@mtg/core/contract";
+import type { AffiliateStore, CardSummary, DeckBudget, IsoDateTime } from "@mtg/core/contract";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
@@ -12,20 +12,23 @@ import { BuyButtons, type RoundBuy } from "@/components/decks/buy-buttons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Tip } from "@/components/ui/tip";
-import { asOfSuffix, formatUsd } from "@/lib/format";
+import { asOfSuffix, formatTotal, formatUsd } from "@/lib/format";
 import { BudgetFields } from "../start-settings";
 import { Mark } from "./level";
 import { LABEL_TITLE } from "@/lib/constants";
 
 /**
- * The round's money (T091), for the Deck stats footer and the summary's Budget gear. Its total is the round's cart total
- * (T102), the number Finish's shopping list shows and Buy sends, so the two never disagree.
+ * The round's money (T091), for the Deck stats footer and the summary's Budget gear. Without a budget its total is the
+ * cart's at the store Buy opens on (T102), the number Finish and Buy show. With one it is TCGplayer's estimate, the
+ * prices the budget is kept to, and Buy beside it names no total.
  */
 export interface RoundBudget {
-  /** The cart total: every line the shopping list holds now (`cartTotal`). */
-  totalUsd: number;
+  /** The cart total: every line the shopping list holds now. Null while its store's prices are unknown. */
+  totalUsd: number | null;
   /** The newest price date among those lines. */
   asOf: IsoDateTime | null;
+  /** The store Buy opens on. */
+  store: AffiliateStore;
   /** The cart's lines, the cards that total is on. */
   lines: readonly ShoppingLine[];
   budget: DeckBudget | undefined;
@@ -38,9 +41,16 @@ export interface RoundBudget {
   buy?: RoundBuy | null;
 }
 
+/** Whether the player set either limit: the money is then in TCGplayer's estimates. */
+export const isBudgeted = (budget: DeckBudget | undefined): boolean => budget?.spendUsd !== undefined || budget?.cardCapUsd !== undefined;
+
+/** Whose prices the money's total is in, over its date: "TCGplayer estimate (Dec 20, 2026)" under a budget. */
+export const pricesNote = ({ budget, asOf }: Pick<RoundBudget, "budget" | "asOf">) =>
+  `${isBudgeted(budget) ? "TCGplayer estimate" : "Prices"}${asOfSuffix(asOf)}`;
+
 /** Whether the cart costs more than the budget allows: only after the player lowered it. */
 export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | "budget">) =>
-  budget?.spendUsd !== undefined && totalUsd > budget.spendUsd;
+  budget?.spendUsd !== undefined && totalUsd !== null && totalUsd > budget.spendUsd;
 
 /**
  * The footer's money slot: "$23/$50" with a spend budget, "$23" without one, nothing while the cart is empty. Amber
@@ -49,7 +59,7 @@ export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | 
  */
 export function MoneySlot({ money }: { money: RoundBudget }) {
   const { totalUsd, asOf, budget } = money;
-  if (totalUsd <= 0) return <span />;
+  if (totalUsd === null || totalUsd <= 0) return <span />;
   const over = overBudget(money);
   return (
     <span className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}>
@@ -108,14 +118,15 @@ function OverCapMark() {
  * amber, never taken out.
  */
 export function BudgetButton({ money }: { money: RoundBudget }) {
-  const { totalUsd, asOf, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
+  const { totalUsd, asOf, store, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
+  const budgeted = isBudgeted(budget);
   const cardsHeading = useId();
   const spend = budget?.spendUsd;
   const over = overBudget(money);
   // A $0 budget means cards the player owns only: nothing to spend, so it is never "spent".
-  const spent = !over && spend !== undefined && spend > 0 && totalUsd >= spend;
+  const spent = !over && spend !== undefined && spend > 0 && totalUsd !== null && totalUsd >= spend;
   const status = over ? "Over budget" : spent ? "Budget spent" : null;
-  const amount = spend !== undefined ? `${formatUsd(totalUsd)} of ${formatUsd(spend)}` : `${formatUsd(totalUsd)}, no limit`;
+  const amount = spend !== undefined ? `${formatTotal(totalUsd)} of ${formatUsd(spend)}` : `${formatTotal(totalUsd)}, no limit`;
   // The gear's name: what it opens and where the money stands, in the order the dialog shows them.
   const name = `Budget: ${amount} to buy${asOfSuffix(asOf)}${status ? `, ${status.toLowerCase()}` : ""}`;
   return (
@@ -140,7 +151,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex flex-col gap-1">
             <DialogDescription className="text-base text-foreground">
-              <span className="font-mono">{formatUsd(totalUsd)}</span>
+              <span className="font-mono">{formatTotal(totalUsd)}</span>
               {spend !== undefined ? (
                 <>
                   {" "}
@@ -150,7 +161,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                 <span className="text-muted-foreground"> · no limit</span>
               )}
             </DialogDescription>
-            {asOf && <span className="text-xs text-muted-foreground">Prices{asOfSuffix(asOf)}</span>}
+            {asOf && <span className="text-xs text-muted-foreground">{pricesNote(money)}</span>}
             {status && (
               <span className={cn("inline-flex items-center gap-1.5 text-sm", over ? "text-destructive" : "text-muted-foreground")}>
                 <Mark state={over ? "off" : "ok"} />
@@ -158,7 +169,9 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
               </span>
             )}
           </div>
-          {buy && lines.length > 0 && <BuyButtons lines={buy.lines} onBuy={buy.onBuy} saved={buy.saved} align="end" />}
+          {buy && lines.length > 0 && (
+            <BuyButtons placement="deckStats" lines={buy.lines} onBuy={buy.onBuy} saved={buy.saved} showTotal={!budgeted} align="end" />
+          )}
         </div>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-t border-seam pt-4">
           <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
@@ -184,11 +197,15 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                       overCap(card, budget) ? (
                         <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
                           <OverCapMark />
-                          {/* The Budget dialog speaks in TCGplayer's estimates throughout, the prices its cap and total use. */}
+                          {/* Under a budget the dialog speaks in TCGplayer's estimates throughout, the prices its cap and total use. */}
                           <PriceTag price={card.price} className="text-warning" />
                         </span>
                       ) : (
-                        <PriceTag price={card.price} className="mx-1 text-xs whitespace-nowrap" />
+                        <PriceTag
+                          price={card.price}
+                          {...(budgeted ? {} : { cardId: card.id, store })}
+                          className="mx-1 text-xs whitespace-nowrap"
+                        />
                       )
                     }
                   />

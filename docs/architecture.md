@@ -40,7 +40,7 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 
 | Job (`apps/worker/src/jobs/`) | Writes |
 | --- | --- |
-| `aggregate-corpus.ts` | The full rebuild: `commander_keys`, `commander_stats`, `commander_band_stats`, `commander_card_stats`, `card_global_stats`, `corpus_identity_stats`, then every score |
+| `aggregate-corpus.ts` | The full rebuild: `commander_keys`, `commander_stats`, `commander_band_stats`, `commander_card_stats`, `commander_card_lists`, `card_global_stats`, `corpus_identity_stats`, then every score |
 | `precompute-commanders.ts` | The same per-commander rows for dirty commanders, then their scores; nightly, the baseline (`card_global_stats`, `corpus_identity_stats`) |
 | `precompute-scores.ts` | `commander_card_scores`, `commander_card_priors`, `commander_pair_pool`, `commander_sets`, `partner_card_totals` |
 | `precompute-pairs.ts` | `card_pairs`, `commander_card_pairs` |
@@ -48,6 +48,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 | `precompute-substitutes.ts` | `card_substitutes`, `substitute_targets` |
 | `precompute-tables.ts` | `card_roles`, `spellbook_combo_details`, `spellbook_combo_pieces` |
 
+  `commander_card_lists` is `commander_card_stats` with one row a commander, for the reads that take a commander's cards
+  together (Discover so far). `mergeCardLists` copies it in the transaction that changes the rows, and nightly for all.
   Each writes only the rows that changed; the scores, pairs, substitutes and tables jobs record their progress in
   `precompute_state`.
 - **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
@@ -61,7 +63,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   keyed on `auth.uid()`.
 - **Step counts** (`step_counts`) are daily session counts of the way from a collection to a saved deck, with no player
   in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
-  `admin_step_counts` for the admin home.
+  `admin_step_counts` for the admin home. The home's weekly returning deck builders are worked out from `rec_events` and
+  `decks` when read (`admin_weekly_builders`): nothing is stored for them.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.
@@ -96,10 +99,23 @@ ranks in TypeScript with `@mtg/core/scoring`.
 The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
 Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 
+The built page's Upgrades don't use `upgrades`: they send `add` and `cut` together and pair them in the browser (`playedUpgrades`, `@mtg/core/shop`): a card comes in only when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often than the one it replaces and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces, mass removal and removal are never taken out (`keptCards`). The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`).
+
+The collection import's check of a saved deck (`components/collection/new-card-decks.tsx`, `lib/new-card-check.ts`,
+after cards are added to an account collection) pairs the same way, one deck at a time when asked: `add` over a session
+collection holding only the added cards and `cut` without a collection, sent together, then deck coverage with the
+account's collection, which drops a card whose copies other built decks hold. No total is set, and one Game Changer may
+come in where the bracket has room.
+
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
 (`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and
 derives `scoring.discover`'s numbers.
+
+`/discover/example` shows the same ranking, and a `build` for its best match, over a fixed collection
+(`lib/discover-example.ts` names the set). It reads a file in the repo (`lib/server/discover-example.json`), no database and
+nothing of the visitor's, so it can't be slow or fail. `scripts/build-discover-example.ts` writes the file from the real
+ranking and build; run it by hand when either changes what the page should say.
 
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for

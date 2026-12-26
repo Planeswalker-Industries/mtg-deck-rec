@@ -37,6 +37,11 @@ type DealtCardProps = CardImageProps & {
    * and with no script it stays so. Ignored for `eager` cards.
    */
   deferUntilNear?: boolean;
+  /**
+   * For a short row dealt one after another: null holds the card face down, and a number lets it turn that long after
+   * it is set (its place in the row). A cached face still shows at once, as does any face with the turn switched off.
+   */
+  turnAfterMs?: number | null;
 };
 
 /** The image URL a `CardImage` with these props loads, or null where it shows its dashed placeholder. */
@@ -87,7 +92,15 @@ export function DealtCard({ frameClassName, ...props }: DealtCardProps) {
   return <FaceDown key={src} frameClassName={frameClassName} {...props} />;
 }
 
-function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, deferUntilNear = false, ...props }: DealtCardProps) {
+function FaceDown({
+  className,
+  frameClassName,
+  sizes,
+  alwaysTurn = false,
+  deferUntilNear = false,
+  turnAfterMs = 0,
+  ...props
+}: DealtCardProps) {
   const image = useRef<HTMLImageElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const near = useNearViewport(frame, !deferUntilNear || props.eager === true);
@@ -103,8 +116,19 @@ function FaceDown({ className, frameClassName, sizes, alwaysTurn = false, deferU
     if (img?.complete && img.naturalWidth > 0) setState(alwaysTurn && !reduceMotion && cardAnimationsEnabled() ? "turning" : "up");
   }, [alwaysTurn, near, reduceMotion]);
 
+  /** The face is in and waits only for its place in the row (`turnAfterMs`). */
+  const [ready, setReady] = useState(false);
   // A face that fails to load turns over too, so its alt text shows rather than a back that never turns.
-  const turn = () => setState((s) => (s === "down" ? (reduceMotion || !cardAnimationsEnabled() ? "up" : "turning") : s));
+  const turn = () => {
+    const still = reduceMotion || !cardAnimationsEnabled();
+    if (!still && turnAfterMs !== 0) setReady(true);
+    else setState((s) => (s === "down" ? (still ? "up" : "turning") : s));
+  };
+  useEffect(() => {
+    if (!ready || turnAfterMs === null) return;
+    const timer = window.setTimeout(() => setState((s) => (s === "down" ? "turning" : s)), turnAfterMs);
+    return () => window.clearTimeout(timer);
+  }, [ready, turnAfterMs]);
 
   // The card is 3D only while it turns: a flat card is no compositor layer of its own, so a grid of a thousand cards
   // stays cheap to draw (each 3D card re-layered every frame while a collection's grid filled in). Face down, the back

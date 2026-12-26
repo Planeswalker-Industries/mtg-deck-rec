@@ -5,7 +5,7 @@ import { ToolAbout } from "@/components/deck/tool-about";
 import { SHEET_STACK } from "@/components/ui/sheet";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
-import { getBuildPopular, getCommanderPage } from "@/lib/server/recs-cache";
+import { getBuildPopular, getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
 import { RESUME_PARAM } from "@/lib/pending-save";
 import { shareMetadata } from "@/lib/share-metadata";
@@ -107,7 +107,7 @@ async function DeckToolEntry({ searchParams }: Pick<PageProps<"/deck">, "searchP
   const query = await searchParams;
   const commander = query[BUILD_COMMANDER_PARAM];
   const build = toolOf(query) === TOOLS.build;
-  const [page, popular] = await Promise.all([
+  const [page, popular, credits] = await Promise.all([
     build && typeof commander === "string"
       ? getCommanderPage(commander).catch((error: unknown) => {
           logError({ area: "deck.page.buildPrefill", error, level: "warning", context: { commander } });
@@ -120,6 +120,11 @@ async function DeckToolEntry({ searchParams }: Pick<PageProps<"/deck">, "searchP
           return null;
         })
       : null,
+    // A failed read credits TopDeck.gg anyway: a credit too many is harmless, a missing one isn't.
+    getCorpusCredits().catch((error: unknown) => {
+      logError({ area: "deck.page.credits", error, level: "warning" });
+      return { topdeck: true };
+    }),
   ]);
-  return <DeckTool prefill={page?.key.commanders ?? null} popular={popular} />;
+  return <DeckTool prefill={page?.key.commanders ?? null} popular={popular} topdeck={credits.topdeck} />;
 }

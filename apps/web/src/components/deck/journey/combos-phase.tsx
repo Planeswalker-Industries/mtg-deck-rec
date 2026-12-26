@@ -132,7 +132,7 @@ export function CombosPhase({ journey, uploadHref, nextLabel }: { journey: DeckJ
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        <PhaseIntro title="Combos">Cards that finish a combo your deck is one card short of.</PhaseIntro>
+        <PhaseIntro title="Combos" />
         <button type="button" onClick={showCards} className={cn(TEXT_LINK, PHONE_HIT_AREA, "shrink-0 text-sm")}>
           Back to cards
         </button>

@@ -33,6 +33,7 @@ import { SiteAlertSection } from "./site-alert-form";
 import { JOB_LABEL, LATEST_RUNS_QUERY, RunStatusPill, isLive, isStuck } from "./sync-runs";
 import { Stat } from "./stat";
 import { StepPanel } from "./step-panel";
+import { WeeklyBuilders } from "./weekly-builders";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 
 /** Placeholder tiles while the site numbers load: one per stat. */
@@ -135,6 +136,7 @@ export function AdminHome() {
       <NeedsAttention poll={poll} />
       <SiteAlertSection className={SECTION} />
       <SiteSection />
+      <WeeklyBuilders className={SECTION} />
       <StepPanel className={SECTION} />
       <WorkerSection poll={poll} />
       <SourcesSection poll={poll} />

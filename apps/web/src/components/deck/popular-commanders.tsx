@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { Sheet } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
@@ -138,7 +138,7 @@ export function PopularCommanders({
       />
       {/* The deck counts are corpus data: its sources are credited wherever it shows. */}
       <p className="text-xs text-muted-foreground">
-        <DeckSources topdeck={popular.topdeck} />
+        Decks: <SourceLinks topdeck={popular.topdeck} />
       </p>
     </Sheet>
   );

@@ -49,6 +49,8 @@ export const buildFromCollectionHref = (slug: string) =>
   `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}` as Route;
 /** Discover: the Commander decks the player's collection is closest to. */
 export const DISCOVER_HREF = "/discover";
+/** Discover's and Build's real results over a fixed collection, for a visitor who hasn't imported one. */
+export const DISCOVER_EXAMPLE_HREF = `${DISCOVER_HREF}/example` as Route;
 /** The collection import that comes back to Discover once the cards are in. */
 export const DISCOVER_IMPORT_HREF = `/collection/import?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 /** The build start's Popular commanders tiles: whole rows at three, four and six across. */
@@ -104,6 +106,8 @@ export const PAGE_TITLE = "font-heading text-2xl leading-tight font-semibold tra
 export const SECTION_TITLE = "font-heading text-xl leading-tight font-semibold tracking-tight";
 export const SUBSECTION_TITLE = "font-heading text-lg leading-tight font-semibold";
 export const LABEL_TITLE = "text-sm font-semibold";
+/** The built deck's count ("99 matches") on the book's left page, as large as a section's title; plain text below `lg`. */
+export const BOOK_COUNT_TITLE = "lg:font-heading lg:text-xl lg:leading-tight lg:font-semibold lg:tracking-tight";
 /** The homepage hero's headline, the site's one display heading. */
 export const DISPLAY_TITLE = "font-heading text-3xl font-semibold tracking-tight xl:text-4xl";
 /** A seal's label in the heading face, for a seal-shaped link that lays out its own label and the line under it. */
@@ -210,6 +214,9 @@ export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-pr
 /** The site's name as link previews and the title template show it. */
 export const SITE_NAME = "Spell Chasm";
 
+/** The owner's Ko-fi page: voluntary, for the servers. A plain link, never a widget, and nothing on the site depends on it. */
+export const SUPPORT_URL = "https://ko-fi.com/spellchasm";
+
 /** Identifies the app honestly on every outbound request; defined once in core, which the worker reads too. */
 export { USER_AGENT } from "@mtg/core";
 
@@ -282,3 +289,6 @@ export const DECK_BUILT_COPY_VALUE = "copy";
 
 /** The longest site alert: one line a phone can scroll through in a few seconds. Kept in step with admin_set_site_alert. */
 export const SITE_ALERT_MAX_CHARS = 120;
+
+/** Adds asked for per card type when picking upgrades: the server's most, since only some of them are candidates. */
+export const ADDS_PER_TYPE = 30;

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DiscoverResult, OwnershipInput, Result } from "@mtg/core/contract";
-import { useCollectionSource, type CollectionSource } from "@/components/collection/use-collection-source";
+import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { offline } from "@/lib/api/call-action";
 import { getApis } from "@/lib/api/client";
 import { reportClientError } from "@/lib/client-error-report";
@@ -44,8 +44,7 @@ function collectionVersion(source: CollectionSource): string {
  * changes, and not while it stays the same. An answer is only ever shown for the collection it was read from, and one
  * that arrives after a newer read started is dropped.
  */
-export function useDiscover(): { state: DiscoverState; retry: () => void } {
-  const { source } = useCollectionSource();
+export function useDiscover(source: CollectionSource): { state: DiscoverState; retry: () => void } {
   const ownership = useMemo(() => ownershipOf(source), [source]);
   const moving = isMoving(source);
   const collection = useMemo(

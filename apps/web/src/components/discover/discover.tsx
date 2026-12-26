@@ -1,19 +1,33 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { lazy, useCallback, useEffect, useRef, useState, useTransition, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import type { Route } from "next";
+import { cn } from "cn";
 import type { CommanderMatch, DiscoverResult } from "@mtg/core/contract";
-import { DeckSources } from "@/components/cards/deck-sources";
-import type { CollectionSource } from "@/components/collection/use-collection-source";
+import { SourceLinks } from "@/components/cards/deck-sources";
+import { useCollectionSource, type CollectionSource } from "@/components/collection/use-collection-source";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { PageHero } from "@/components/ui/page-hero";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tip } from "@/components/ui/tip";
 import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
-import { BUILD_DECK_HREF, DISCOVER_HREF, DISCOVER_IMPORT_HREF, PAGE_TITLE, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import {
+  BUILD_DECK_HREF,
+  DISCOVER_EXAMPLE_HREF,
+  DISCOVER_HREF,
+  DISCOVER_IMPORT_HREF,
+  PAGE_TITLE,
+  SEAL_BUTTON,
+  SEAL_OUTLINE_BUTTON,
+  PHONE_HIT_AREA,
+  SECTION_TITLE,
+  TEXT_LINK,
+  TIP_TEXT,
+} from "@/lib/constants";
 import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
@@ -23,49 +37,90 @@ import { useDiscover, type DiscoverState } from "./use-discover";
 /** Results before "Show more": three rows of two on a desktop, and a phone's first few screens. */
 const FIRST_MATCHES = 6;
 
-const HEADING = "What can you build?";
-const ASIDE = "Let's see what's in the binder.";
+/**
+ * Loaded on the press that opens it: most visits never import. `lazy` in a transition, not `next/dynamic`, which would
+ * blank the sheet while it loads; this way the button stays until the panel is there.
+ */
+const CollectionImport = lazy(() =>
+  import("@/components/collection/collection-import").then((module) => ({ default: module.CollectionImport })),
+);
+
+const HEADING = "Build Discovery Queue";
 const SIGN_IN_HREF = `/sign-in?next=${encodeURIComponent(DISCOVER_HREF)}` as Route;
 
-const LEAD = "See which Commander decks your own cards are closest to, among the commanders you own.";
-const ESTIMATES = "These are estimates from deck statistics. Build makes the actual deck.";
+/** Why the order isn't the count of cards owned: opened from the heading over the matches. */
+const HOW_RANKED = "Commanders ranked by the cards in your collection typically found among their decks.";
 
 /**
  * Discover: the commanders the visitor's collection suits. Until there are results, the page's opening sheet says what
- * it does (it is in the server's HTML) with the next step under it; with them, a short heading gives way to the list.
+ * so (it is in the server's HTML) with the next step under it; with them, a short heading gives way to the list.
+ * The import opens in place and stays until the player goes on from it, while the results load behind it.
  * `topdeck`: TopDeck.gg's tournament decks are counted, so it is credited.
  */
 export function Discover({ topdeck }: { topdeck: boolean }) {
-  const { state, retry } = useDiscover();
-  const hasMatches = state.status === "ready" && (state.result.matches.length > 0 || state.result.built.length > 0);
+  const { source, setSource } = useCollectionSource();
+  const { state, retry } = useDiscover(source);
+  const [importing, setImporting] = useState(false);
+  // A page left with the import open comes back to what the collection, perhaps imported elsewhere since, suits.
+  useEffect(() => () => setImporting(false), []);
+  const hasMatches = !importing && state.status === "ready" && (state.result.matches.length > 0 || state.result.built.length > 0);
   useEffect(() => countStep("discover_opened"), []);
   useEffect(() => {
     if (hasMatches) countStep("matches_viewed");
   }, [hasMatches]);
-  if (state.status === "ready" && hasMatches) {
-    return <Results key={state.key} result={state.result} source={state.source} topdeck={topdeck} />;
+
+  /** "Discover builds" was pressed and is gone: the heading takes its focus, once there is an answer under it. */
+  const goingOn = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const waiting = state.status === "loading" || state.status === "moving";
+  useEffect(() => {
+    if (!goingOn.current || importing || waiting) return;
+    goingOn.current = false;
+    heading.current?.focus({ preventScroll: true });
+  }, [importing, waiting]);
+  const showBuilds = () => {
+    goingOn.current = true;
+    setImporting(false);
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+
+  if (importing) {
+    return (
+      <CollectionImport
+        heading={HEADING}
+        source={source}
+        setSource={setSource}
+        signInHref={SIGN_IN_HREF}
+        fromDiscovery
+        deckHref={null}
+        onDiscover={showBuilds}
+        topdeck={topdeck}
+      />
+    );
   }
-  return <Opening state={state} retry={retry} />;
+  if (state.status === "ready" && hasMatches) {
+    return <Results key={state.key} heading={heading} result={state.result} source={state.source} topdeck={topdeck} />;
+  }
+  return <Opening heading={heading} state={state} retry={retry} onImport={() => setImporting(true)} />;
 }
 
 /** The opening sheet, its foot by what stands in the way of results. */
-function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) {
+function Opening({
+  heading,
+  state,
+  retry,
+  onImport,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>;
+  state: DiscoverState;
+  retry: () => void;
+  onImport: () => void;
+}) {
+  const [, startOpening] = useTransition();
   const client = useIsClient();
   const waiting = state.status === "loading" || state.status === "moving";
   return (
-    <PageHero
-      id="discover-heading"
-      heading={HEADING}
-      aside={ASIDE}
-      vista={COLLECTION_VISTA}
-      slimArt
-      intro={
-        <>
-          <p>{LEAD}</p>
-          <p className="text-sm">{ESTIMATES}</p>
-        </>
-      }
-    >
+    <PageHero id="discover-heading" headingRef={heading} heading={HEADING} vista={COLLECTION_VISTA} slimArt landscapeArt>
       {waiting && (
         <>
           <Skeleton className="h-11 w-full sm:w-56" />
@@ -80,9 +135,14 @@ function Opening({ state, retry }: { state: DiscoverState; retry: () => void }) 
       )}
       {state.status === "none" && (
         <div className="flex flex-col items-start gap-3">
-          <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:self-stretch`}>
-            Import your collection
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 max-sm:self-stretch">
+            <button type="button" className={`${SEAL_BUTTON} max-sm:w-full`} onClick={() => startOpening(onImport)}>
+              Import your collection
+            </button>
+            <Link href={DISCOVER_EXAMPLE_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
+              See an example
+            </Link>
+          </div>
           {!state.signedIn && (
             <p className="text-sm text-muted-foreground">
               Saved one to your account?{" "}
@@ -112,14 +172,12 @@ function NothingToShow() {
   return (
     <div className="flex flex-col gap-3">
       <h2 className={SECTION_TITLE}>No commanders to compare yet</h2>
-      <p className="text-muted-foreground">
-        None of the commanders in your collection has enough decks to compare. Import more of your cards, or build around any commander.
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
+      <p className="text-muted-foreground">None of the commanders in your collection has enough decks to compare.</p>
+      <div className="flex flex-wrap items-center gap-3">
         <Link href={DISCOVER_IMPORT_HREF} className={`${SEAL_BUTTON} max-sm:w-full`}>
           Import more cards
         </Link>
-        <Link href={BUILD_DECK_HREF} className={buttonVariants({ size: "lg", variant: "outline", className: "max-sm:w-full" })}>
+        <Link href={BUILD_DECK_HREF} className={cn(SEAL_OUTLINE_BUTTON, "max-sm:w-full")}>
           Search commanders
         </Link>
       </div>
@@ -156,7 +214,7 @@ function Matches({ label, matches, focusAt }: { label: string; matches: readonly
   // "Show more" goes away once pressed: focus moves on to the first result it added.
   const focusAdded = useCallback((item: HTMLLIElement | null) => item?.focus({ preventScroll: true }), []);
   return (
-    <ul aria-label={label} className="grid items-start gap-x-8 gap-y-6 lg:grid-cols-2">
+    <ul aria-label={label} className="grid items-start gap-x-8 gap-y-3 md:grid-cols-2">
       {matches.map((match) => (
         <CommanderMatchItem key={match.slug} match={match} {...(match.slug === focusAt ? { ref: focusAdded } : {})} />
       ))}
@@ -164,55 +222,79 @@ function Matches({ label, matches, focusAt }: { label: string; matches: readonly
   );
 }
 
-function Group({ heading, children }: { heading: string; children: ReactNode }) {
+/** `ranked`: how the order is made opens from the heading. */
+function Group({ heading, ranked = false, children }: { heading: string; ranked?: boolean; children: ReactNode }) {
   return (
     <Sheet padding="wide" className="flex flex-col gap-3">
-      <h2 className={SECTION_TITLE}>{heading}</h2>
+      <h2 className={SECTION_TITLE}>
+        {ranked ? (
+          <Tip content={HOW_RANKED} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+            {heading}
+          </Tip>
+        ) : (
+          heading
+        )}
+      </h2>
       {children}
     </Sheet>
   );
 }
 
-function Results({ result, source, topdeck }: { result: DiscoverResult; source: CollectionSource; topdeck: boolean }) {
+function Results({
+  heading,
+  result,
+  source,
+  topdeck,
+}: {
+  heading: RefObject<HTMLHeadingElement | null>;
+  result: DiscoverResult;
+  source: CollectionSource;
+  topdeck: boolean;
+}) {
   const [all, setAll] = useState(false);
-  const { matches, built, considered } = result;
+  const { matches, built } = result;
   const shown = all ? matches : matches.slice(0, FIRST_MATCHES);
   // The server sends those that stand out first, so splitting keeps its order.
   const focusAt = all ? matches[FIRST_MATCHES]?.slug : undefined;
   const standouts = shown.filter((m) => m.standsOut);
   const closest = shown.filter((m) => !m.standsOut);
   const more = matches.length > shown.length && (
-    <Button type="button" size="lg" variant="outline" className="self-center max-sm:self-stretch" onClick={() => setAll(true)}>
+    <button type="button" className={cn(SEAL_OUTLINE_BUTTON, "self-center max-sm:self-stretch sm:min-w-56")} onClick={() => setAll(true)}>
       Show more
-    </Button>
+    </button>
   );
   return (
     <div className={SHEET_STACK}>
       <Sheet padding="wide" aria-labelledby="discover-heading" className="flex flex-col gap-2">
-        <h1 id="discover-heading" className={PAGE_TITLE}>
-          {HEADING}
-        </h1>
-        <p className="text-muted-foreground">The commanders you own, best match for your cards first.</p>
-        <p className="text-sm text-muted-foreground">{considered.toLocaleString("en-US")} of your commanders compared with real decks.</p>
-        <CollectionNote source={source} />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <h1 id="discover-heading" ref={heading} tabIndex={-1} className={cn(PAGE_TITLE, "outline-none")}>
+            {HEADING}
+          </h1>
+          <Link href={DISCOVER_IMPORT_HREF} className={buttonVariants({ size: "lg", variant: "outline" })}>
+            Add cards
+          </Link>
+        </div>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+          <CollectionNote source={source} />
+          <p className="text-sm text-muted-foreground">
+            Decks: <SourceLinks topdeck={topdeck} />
+          </p>
+        </div>
       </Sheet>
       {standouts.length > 0 && (
-        <Group heading="Best matches">
+        <Group heading="Best matches" ranked>
           <Matches label="Best matches" matches={standouts} focusAt={focusAt} />
           {closest.length === 0 && more}
         </Group>
       )}
       {closest.length > 0 &&
         (standouts.length > 0 ? (
-          <Group heading="Also close">
-            <Matches label="Also close" matches={closest} focusAt={focusAt} />
+          <Group heading="More commanders to try">
+            <Matches label="More commanders to try" matches={closest} focusAt={focusAt} />
             {more}
           </Group>
         ) : (
-          <Group heading="No distinctive matches yet">
-            <p className="text-muted-foreground">
-              Your cards don&apos;t point clearly to one commander. These are the closest, and you can build any of them.
-            </p>
+          <Group heading="Closest matches" ranked>
             <Matches label="Closest matches" matches={closest} focusAt={focusAt} />
             {more}
           </Group>
@@ -222,12 +304,6 @@ function Results({ result, source, topdeck }: { result: DiscoverResult; source: 
           <Matches label="Commanders you've built" matches={built} />
         </Group>
       )}
-      {/* The deck counts are corpus data: its sources are credited wherever it shows. */}
-      <Sheet as="footer" padding="note" className="text-xs text-muted-foreground">
-        <p>
-          <DeckSources topdeck={topdeck} />
-        </p>
-      </Sheet>
     </div>
   );
 }

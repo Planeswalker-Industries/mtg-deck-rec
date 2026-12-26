@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { LetterIndex } from "@/components/commanders/letter-index";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
@@ -80,7 +80,7 @@ async function CommanderLists() {
       </Sheet>
       <Sheet as="footer" padding="note" className="text-xs text-muted-foreground">
         <p>
-          <DeckSources topdeck={credits.topdeck} />
+          Decks: <SourceLinks topdeck={credits.topdeck} />
         </p>
       </Sheet>
     </>

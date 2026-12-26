@@ -41,23 +41,32 @@ test("a new visitor goes from home through an import and a match to a built deck
   const steps = stepsOf(page);
   await page.goto("/");
   await page
-    .getByRole("link", { name: /^Discover from Collection/ })
-    .first()
+    .getByRole("region", { name: /^Build better decks/ })
+    .getByRole("link", { name: "Discover Decks", exact: true })
     .click();
-  await expect(page.getByRole("heading", { level: 1, name: "What can you build?" })).toBeVisible();
-  await page.getByRole("link", { name: "Import your collection" }).click();
-  await importCollection(page, COLLECTION);
+  await expect(page.getByRole("heading", { level: 1, name: "Build Discovery Queue" })).toBeVisible();
+  // The import opens where the button was: the same page, with focus on the form.
+  await page.getByRole("button", { name: "Import your collection" }).click();
+  await expect(page.locator("form", { has: page.getByLabel("Collection import", { exact: true }) })).toBeFocused();
+  await importCollection(page, `${COLLECTION}\n1 Old Unknown Card`);
+  await expect(page).toHaveURL(/\/discover$/);
 
-  // Back to Discover is the one way on: no "Back to your deck" for a player who came from no deck.
+  // The results load behind the news, which stays until the player goes on. Discover is the one way on: no "Back to your
+  // deck" for a player who came from no deck.
   const summary = page.getByRole("region", { name: "Saved collection" });
   await expect(summary.getByRole("link", { name: "Back to your deck" })).toHaveCount(0);
-  await summary.getByRole("link", { name: "See what you can build" }).click();
+  await expect(summary.getByText("1 line didn't match a card")).toBeVisible();
+  const goOn = summary.getByRole("button", { name: "Discover builds", exact: true });
+  await expect(goOn).toBeFocused();
+  await goOn.click();
 
   const match = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: "Chulane, Teller of Tales", exact: true }) });
   await expect(match).toBeVisible({ timeout: READ_WAIT_MS });
-  await expect(match.getByText(/^\d+ of \d+ typical nonland cards owned$/)).toBeVisible();
+  await expect(match.getByText(/^\d+% collection match$/)).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Build Discovery Queue" })).toBeFocused();
+  await expect(summary).toHaveCount(0);
 
-  await match.getByRole("link", { name: "Build this deck" }).click();
+  await match.getByRole("link", { name: "Build Now: Chulane" }).click();
   await expect(page).toHaveURL(/\/build\?commander=chulane-teller-of-tales&collection=on$/);
   // The linked commander is looked up in the database, which holds no cards in CI: there the picker opens empty.
   if (!process.env.E2E_LOCAL_DATA) return;
@@ -91,8 +100,38 @@ test("a player who imports for a deck goes back to it first, and can still disco
   const summary = page.getByRole("region", { name: "Saved collection" });
   const ways = await summary.getByRole("link").allInnerTexts();
   expect(ways.indexOf("Back to your deck")).toBeGreaterThanOrEqual(0);
-  expect(ways.indexOf("See what you can build")).toBe(ways.indexOf("Back to your deck") + 1);
-  await expect(summary.getByRole("link", { name: "See what you can build" })).toHaveAttribute("href", "/discover");
+  expect(ways.indexOf("Discover builds")).toBe(ways.indexOf("Back to your deck") + 1);
+  await expect(summary.getByRole("link", { name: "Discover builds", exact: true })).toHaveAttribute("href", "/discover");
+});
+
+test("a visitor with no collection can look at an example, which stores nothing and counts no step", async ({ page }) => {
+  const steps = stepsOf(page);
+  await page.goto("/discover");
+  await page.getByRole("link", { name: "See an example" }).click();
+  await expect(page).toHaveURL(/\/discover\/example$/);
+  await expect(page.getByRole("heading", { level: 1, name: "An example collection" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "The best fit" })).toBeVisible();
+  // The result first, then its cards, then the other commanders.
+  const sections = await page.getByRole("heading", { level: 2 }).allInnerTexts();
+  expect(sections.slice(0, 3)).toEqual(["The best fit", "The decklist", "Other matches"]);
+  // The best fit isn't listed again among the others.
+  const best = await page.getByRole("region", { name: "The best fit" }).getByRole("heading", { level: 3 }).innerText();
+  const others = page.getByRole("list", { name: "Other matches" });
+  await expect(others.getByRole("listitem").first()).toBeVisible();
+  await expect(others.getByRole("link", { name: best, exact: true })).toHaveCount(0);
+
+  const deck = page.getByRole("region", { name: "The decklist" });
+  await expect(deck.getByRole("list", { name: "Some of the deck's cards" })).toBeVisible();
+  await deck.getByRole("button", { name: "Show the whole deck" }).click();
+  await expect(deck.getByRole("heading", { level: 3 }).first()).toBeVisible();
+  await expect(deck.getByRole("button", { name: "Show fewer" })).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("region", { name: "Other matches" }).getByRole("link", { name: /^Build / })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Import your collection" }).first()).toHaveAttribute(
+    "href",
+    "/collection/import?next=%2Fdiscover",
+  );
+  // Nothing past the discover page's own opening (which a mock build reports nowhere): the example counts no step.
+  expect(steps.filter((step) => step !== "discover_opened")).toEqual([]);
 });
 
 test("a collection without a commander says so and leads to more cards or the commander search", async ({ page }) => {

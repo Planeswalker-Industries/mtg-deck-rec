@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { FeedbackLink } from "@/components/feedback/feedback-link";
-import { TEXT_LINK } from "@/lib/constants";
+import { SUPPORT_URL, TEXT_LINK } from "@/lib/constants";
 
 /**
  * One row of links and the Wizards notice, kept to two lines: the data credits and the full Fan Content wording live
@@ -25,6 +25,9 @@ export function SiteFooter() {
             Privacy policy
           </Link>
           <FeedbackLink />
+          <a href={SUPPORT_URL} target="_blank" rel="noreferrer" className={TEXT_LINK}>
+            Support the site
+          </a>
         </p>
         <p>Unofficial Fan Content. Not approved/endorsed by Wizards. ©Wizards of the Coast LLC.</p>
       </div>

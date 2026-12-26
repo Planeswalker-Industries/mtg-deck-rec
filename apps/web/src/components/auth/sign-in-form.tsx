@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { safeNextPath } from "@/lib/safe-path";
-import { TEXT_LINK } from "@/lib/constants";
+import { SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { forgetToursAccount } from "@/lib/tour-store";
 
 /** The longest email address SMTP allows. */
@@ -129,9 +129,14 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
     <div className="flex flex-col gap-4">
       {googleEnabled && (
         <>
-          <Button type="button" size="lg" disabled={pending} onClick={() => void continueWithGoogle()} className="w-full">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => void continueWithGoogle()}
+            className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50")}
+          >
             {pending ? "Opening Google…" : "Continue with Google"}
-          </Button>
+          </button>
           <div className="flex items-center gap-3 text-sm text-muted-foreground" aria-hidden="true">
             <span className="h-px flex-1 bg-seam" />
             or

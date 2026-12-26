@@ -868,7 +868,10 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const cards = [...kept.map((c) => scored(c, 'kept')), ...picks, ...fills.map((s) => ({ ...s, origin: 'fill' as const }))];
         const collectionGaps = owned && unownedLeft.some((s) => isRamp(s) && !fills.includes(s)) ? [MOCK_RAMP_ROLE] : [];
         const basicCards = mockCards.filter((c) => isBasicLand(c) && withinIdentity(c, identity));
-        const basicTotal = Math.min(MOCK_BUILD_LANDS, slots - cards.length);
+        // The mock catalog can't fill 99 slots. A collection that lists a basic land fills every one with basics, so the
+        // app has a build the collection supplies in full to show.
+        const basicsFillAll = basicCards.some((c) => owned?.has(c.id));
+        const basicTotal = basicsFillAll ? slots - cards.length : Math.min(MOCK_BUILD_LANDS, slots - cards.length);
         const basics = basicCards.map((card, i) => ({
           card,
           quantity: Math.floor(basicTotal / basicCards.length) + (i < basicTotal % basicCards.length ? 1 : 0),

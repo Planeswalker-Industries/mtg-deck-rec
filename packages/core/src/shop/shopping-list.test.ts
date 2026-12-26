@@ -111,7 +111,7 @@ describe('cartTotal', () => {
       quantity: 1,
     }));
     const list = shoppingList({ entries: many, missing: null, roundIds: [], scope: 'deck' });
-    expect(splitIntoCarts(cartLines(list), null, SHORT_CART_CHARS).length).toBeGreaterThan(1);
+    expect(splitIntoCarts(cartLines(list), null, 'finish', SHORT_CART_CHARS).length).toBeGreaterThan(1);
     const sum = many.reduce((cents, l) => cents + Math.round((l.card.price?.usd ?? 0) * 100), 0) / 100;
     expect(cartTotal(list)).toBe(sum);
   });
@@ -120,31 +120,6 @@ describe('cartTotal', () => {
     const list = shoppingList({ entries, missing: null, roundIds: [], scope: 'deck' });
     // Elf Lord 3.50, Elf 0.25, Bolt 1.10, Dryad Arbor 0.60, Grove 2.00; the 30 Forests (3.00) and unpriced Ring add nothing.
     expect(cartTotal(list)).toBe(7.45);
-  });
-});
-
-describe('shoppingList priceOf', () => {
-  it('totals the prices the cards show, and counts a card no store prices as unpriced', () => {
-    const shown = new Map<CardId, number>([
-      [bolt.id, 0.5],
-      [elf.id, 0.1],
-    ]);
-    const missing = new Map<CardId, number>([
-      [bolt.id, 2],
-      [elf.id, 1],
-    ]);
-    const list = shoppingList({
-      entries,
-      missing,
-      roundIds: [],
-      scope: 'deck',
-      priceOf: (card) => {
-        const usd = shown.get(card.id);
-        return usd === undefined ? null : { usd, asOf: '2026-12-20T00:00:00.000Z' };
-      },
-    });
-    expect(list.totalUsd).toBe(1.1);
-    expect(list.asOf).toBe('2026-12-20T00:00:00.000Z');
   });
 });
 
