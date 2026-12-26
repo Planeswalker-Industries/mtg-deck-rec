@@ -1,7 +1,9 @@
 import type { ActionsApi, CardId, CardSearchPage, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
 import { startWarmUp } from "./warm-up";
+import { markDeckSaved } from "@/lib/built-deck";
 import { pickedFromDiscover } from "@/lib/discover-pick";
+import { noteDeckSaved } from "@/lib/home-returning";
 import { countStep } from "@/lib/steps";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
@@ -166,7 +168,12 @@ export const realActions: ActionsApi = {
   saveDeck: async (input) => {
     const result = await callAction(() => saveDeckAction(input));
     // Here, so that every screen's save counts once it is stored; a save over an open deck is an edit, not a new deck.
-    if (result.ok && !input.deckId) countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
+    if (result.ok && !input.deckId) {
+      countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
+      // Here for the same reason: a deck just saved is no longer one this browser alone holds (Home, the built page).
+      markDeckSaved(input.deck.commanders, result.data.code);
+      noteDeckSaved();
+    }
     return result;
   },
   openSavedDeck: (input) => callAction(() => openSavedDeckAction(input)),

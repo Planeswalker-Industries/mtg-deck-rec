@@ -15,6 +15,8 @@ import { cardAsPrinting, printingImages } from "@mtg/core/collection";
 import { deckSaveRows, savedSection } from "@mtg/core/journey";
 import { deckBudgetSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { decklistText } from "@mtg/core/parse";
+import type { ShoppingLine } from "@mtg/core/shop";
+import { pickRecentDecks } from "@/lib/recent-decks";
 import { fetchCardsById, toCardSummary } from "./cards";
 import type { createAuthClient } from "./auth";
 import { logError } from "./error-log";
@@ -485,5 +487,44 @@ export async function loadDeckForEdit(db: AuthClient, code: string, userId: stri
           return [r.card_id, printing ? printing.artist : (found.get(r.card_id)?.artist ?? null)];
         }),
     ),
+  };
+}
+
+/** One of the caller's recent decks on Home: its tile's summary, and the 99 (or fewer) its state is worked out from. */
+export interface HomeDeck {
+  deck: SavedDeckSummary;
+  /** Empty for a deck marked built, whose state needs no cards. */
+  cards: ShoppingLine[];
+}
+
+export interface HomeDecks {
+  /** Every deck the caller has saved. */
+  total: number;
+  decks: HomeDeck[];
+}
+
+/** The decks Home shows a returning player: those opened last in their browser, then those changed last. */
+export async function loadHomeDecks(db: AuthClient, userId: string, openedCodes: readonly string[], count: number): Promise<HomeDecks> {
+  const all = await listMyDecks(db, userId);
+  const picked = pickRecentDecks(all, openedCodes, count);
+  // Ids from the caller's own list, so row-level security is not what keeps other decks out.
+  const open = picked.filter((deck) => !deck.isBuilt).map((deck) => deck.id);
+  const { data: rows, error } =
+    open.length === 0
+      ? { data: [], error: null }
+      : await db.from("deck_cards").select("deck_id, card_id, section, quantity").in("deck_id", open);
+  if (error) throw new Error(`Loading the decks' cards failed: ${error.message}`);
+  // The commanders and companion are already on the summaries, in the art their deck was saved with.
+  const main = (rows ?? []).filter((row) => savedSection(row.section) === "main");
+  const found = await fetchCardsById(db, [...new Set(main.map((row) => row.card_id))]);
+  return {
+    total: all.length,
+    decks: picked.map((deck) => ({
+      deck,
+      cards: main.flatMap((row) => {
+        const card = row.deck_id === deck.id ? found.get(row.card_id) : undefined;
+        return card ? [{ card: toCardSummary(card), quantity: row.quantity }] : [];
+      }),
+    })),
   };
 }

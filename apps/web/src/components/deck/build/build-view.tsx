@@ -813,6 +813,7 @@ export function BuildView({
   onSave,
   onPickAnother,
   onChangeBudget,
+  seenBefore = false,
   ownedCopies,
   onRetryOwnedCopies = null,
   onBuy,
@@ -843,6 +844,8 @@ export function BuildView({
   onPickAnother: () => void;
   /** Back to the build start, the commander kept, to set another budget. */
   onChangeBudget: () => void;
+  /** The build was brought back (Back from its round, a reload, a link): the popups it opened with stay closed. */
+  seenBefore?: boolean;
 }) {
   const [view, setView] = useDeckView("build");
   const [sort, setSort] = useCardSort("build");
@@ -1226,7 +1229,7 @@ export function BuildView({
           </>
         }
       />
-      <Dialog open={budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
+      <Dialog open={!seenBefore && budgetShort && budgetSeen !== result} onOpenChange={(isOpen) => !isOpen && setBudgetSeen(result)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -1247,7 +1250,7 @@ export function BuildView({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={collectionShort && shortSeen !== shortKey} onOpenChange={(isOpen) => !isOpen && setShortSeen(shortKey)}>
+      <Dialog open={!seenBefore && collectionShort && shortSeen !== shortKey} onOpenChange={(isOpen) => !isOpen && setShortSeen(shortKey)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">

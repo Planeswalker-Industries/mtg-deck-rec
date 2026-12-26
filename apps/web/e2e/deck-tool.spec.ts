@@ -1,6 +1,6 @@
 import { test as withoutOfferSkip } from "@playwright/test";
 import { BUILD_POPULAR_TILES } from "../src/lib/constants";
-import { clearBuildBudget, expect, fillDecklist, openSaveSheet, openSwap, test, type Page } from "./fixtures";
+import { clearBuildBudget, expect, fillDecklist, keepShortBuild, openSaveSheet, openSwap, test, type Page } from "./fixtures";
 
 /** One try at the first budget value waits this long for its error before filling again. */
 const BUDGET_TRY_MS = 1_000;
@@ -434,6 +434,38 @@ test("a tournament build under bracket 5 says it is as close as it gets, with Di
   await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
 });
 
+test("a built deck survives Back from its round and a reload", async ({ page }) => {
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
+  await clearBuildBudget(page);
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: 90_000 });
+  await expect(page).toHaveURL(/\/build\?resume=build$/);
+
+  await built.getByRole("button", { name: "Next Steps" }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(recs).toBeVisible({ timeout: 90_000 });
+  await expect(page).toHaveURL(/\/upgrade$/);
+  await page.goBack();
+  await expect(built).toBeVisible();
+  await expect(recs).toBeHidden();
+  await page.goForward();
+  await expect(recs).toBeVisible();
+
+  await page.goBack();
+  await page.reload();
+  await expect(built).toBeVisible({ timeout: 30_000 });
+  // Changing commander is back to the form, and stays there over a reload.
+  await built.getByRole("button", { name: "Change commander" }).click();
+  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/build$/);
+});
+
 test("commander page builds its commander", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "commander pages need the corpus (E2E_LOCAL_DATA)");
   await page.goto("/commander/liesa-forgotten-archangel");
@@ -459,7 +491,13 @@ test("Build's Popular commanders are links to Build, and a tap picks the command
   }
   // A pair's tile: the first commander's name, then "with" its partner.
   const pair = tiles.filter({ has: page.getByText(/^with /) }).first();
-  const [lead, partner] = (await pair.innerText()).split("\n");
+  // The collection offer can open over the tiles at any moment; an assertion waves it away, a bare read waits on it.
+  let names: string[] = [];
+  await expect(async () => {
+    await expect(pair).toBeVisible({ timeout: 1_000 });
+    names = (await pair.innerText({ timeout: 1_000 })).split("\n");
+  }).toPass();
+  const [lead, partner] = names;
   await pair.click();
   await expect(page.getByRole("button", { name: "Build deck" })).toBeEnabled();
   await expect(page).toHaveURL(/\/build$/);
@@ -486,14 +524,17 @@ test("with a collection, Popular commanders lists the ones it owns, as the setti
   await page.goto("/build");
   const mine = page.getByRole("region", { name: "Popular in your collection" });
   await expect(mine).toBeVisible({ timeout: 30_000 });
-  await expect(mine.getByRole("link")).toHaveCount(6);
+  // The tiles alone: the section also links to Discover and credits its deck sources.
+  await expect(mine.getByRole("list", { name: "Most built commanders you own" }).getByRole("link")).toHaveCount(6);
   await expect(mine.getByRole("link", { name: /Edgar Markov/ })).toBeVisible();
   await expect(mine.getByRole("link", { name: /Kratos/ })).toHaveCount(0);
   // Turning the collection off leaves the tiles as the page load chose them; the next load follows the setting.
   await page.getByRole("switch", { name: "Use my collection" }).click();
   await expect(mine).toBeVisible();
   await page.reload();
-  await expect(page.getByRole("region", { name: "Popular commanders" }).getByRole("link")).toHaveCount(BUILD_POPULAR_TILES);
+  await expect(
+    page.getByRole("region", { name: "Popular commanders" }).getByRole("list", { name: "Most built commanders" }).getByRole("link"),
+  ).toHaveCount(BUILD_POPULAR_TILES);
   await expect(mine).toHaveCount(0);
 });
 
@@ -574,7 +615,9 @@ test("fits a pasted list to the collection: owned cards stay, the rest comes fro
   await page.getByRole("button", { name: "Use sample deck" }).click();
   await page.getByRole("button", { name: "Fit it to my collection" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
-  await expect(built).toBeVisible({ timeout: 90_000 });
+  // Three owned cards leave the build short, and its popup covers the page it says so on.
+  await expect(built.or(page.getByRole("dialog", { name: "Insufficient Budget" })).first()).toBeVisible({ timeout: 90_000 });
+  await keepShortBuild(page);
   await expect(built.getByText(/^Kept \d+ of the list's \d+ cards\./)).toBeVisible();
   // Sol Ring is in the sample list but not the collection, so it goes out.
   await expect(built.getByRole("list", { name: "Cards from the list you don't own" }).getByText("Sol Ring", { exact: true })).toBeVisible();

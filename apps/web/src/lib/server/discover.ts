@@ -111,7 +111,7 @@ async function readFits(
 const readFailed = (what: string, error: { code: string; message: string }): Error =>
   error.code === MISSING_FUNCTION ? new NotFoundError(NOT_SET_UP) : new Error(`${what} failed: ${error.message}`);
 
-const NOT_SET_UP = "Discover isn't available yet. Build works with your collection meanwhile.";
+const NOT_SET_UP = "Discover Decks isn't available yet. Build works with your collection meanwhile.";
 
 /** The commanders of the signed-in player's saved decks, as `commandersKey`s; empty when nobody is signed in. */
 async function savedCommanders(): Promise<Set<string>> {
