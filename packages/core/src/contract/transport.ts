@@ -47,6 +47,9 @@ import type {
   RecEvent,
   RaterDeal,
   RecContext,
+  SwappedCard,
+  SwapPairsPurpose,
+  SwapPairsResult,
   SwapResult,
   UpgradesResult,
   VoteContext,
@@ -55,11 +58,19 @@ import type {
 import type { OwnershipInput } from './recs';
 
 /**
- * Recommendation reads. Transport: Route Handlers POST /api/recs/{swap,add,cut,build,fix,upgrades,discover}
+ * Recommendation reads. Transport: Route Handlers POST /api/recs/{swap,swaps,add,cut,build,fix,upgrades,discover}
  * (parallel requests, WAF rate-limited). Not Server Actions — those are dispatched serially.
  */
 export interface RecsApi {
   swap(input: { context: RecContext; targetCardId: CardId; limit?: number }): Promise<Result<SwapResult>>;
+  /**
+   * The deck's weaker cards with their replacements, in one request (v63). 'swap': the Swap step's pairs, under the
+   * context's budget and collection rules; a card whose every replacement is clearly less played is left out, and the
+   * rest lead with one that isn't. `context.deck` is the deck as it stands and `swapped` the swaps already in it, so the
+   * weaker cards are read without them. 'upgrades': for each weaker card, the unowned cards that do its job in more of
+   * the commander's decks.
+   */
+  swaps(input: { context: RecContext; purpose: SwapPairsPurpose; swapped?: SwappedCard[] }): Promise<Result<SwapPairsResult>>;
   /** `excludeCardIds`: cards the player has already passed on, left out like the deck's own cards (v17). */
   add(input: { context: RecContext; limitPerCategory?: number; excludeCardIds?: CardId[] }): Promise<Result<AddResult>>;
   cut(input: { context: RecContext; limit?: number }): Promise<Result<CutResult>>;

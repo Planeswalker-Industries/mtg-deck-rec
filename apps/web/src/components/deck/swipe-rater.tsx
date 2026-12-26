@@ -83,6 +83,7 @@ export function SwipeRater({
   onFinish,
   finishButton = true,
   onNothingDealt,
+  load,
   viewRef,
   facts,
   headingSlot,
@@ -115,6 +116,8 @@ export function SwipeRater({
   finishButton?: boolean;
   /** The sitting ended without dealing a replacement (see useSwipeRater). */
   onNothingDealt?: () => void;
+  /** Deck tool: where a card's replacements come from (see useSwipeRater). */
+  load?: Parameters<typeof useSwipeRater>[0]["load"];
   /** Receives the view's element once it shows cards (not while the deck is still shuffling), e.g. to scroll it into place. */
   viewRef?: (element: HTMLElement | null) => void;
   /** Deck tool: what the heading and the sentences read about the deck. */
@@ -139,6 +142,7 @@ export function SwipeRater({
     skipEmpty,
     onFinish,
     onNothingDealt,
+    load,
   });
   /** When the last answer landed, for SWIPE_COOLDOWN_MS. */
   const lastAt = useRef(0);

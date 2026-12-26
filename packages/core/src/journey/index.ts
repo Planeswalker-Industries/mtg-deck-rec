@@ -30,3 +30,4 @@ export * from './impact';
 export * from './swap-lead';
 export * from './correction-reason';
 export * from './population';
+export * from './swap-pairs';

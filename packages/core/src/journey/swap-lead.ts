@@ -7,17 +7,23 @@
  */
 import type { CorpusEvidence } from '../contract';
 import { commanderEvidence, playedMore } from '../shop/upgrades';
+import { PLAY_MARK_MIN_SHARE } from './compare';
 
 /** Replacements Swap shows for a card when a request names no limit: the list the lead is chosen from. */
 export const DEFAULT_SWAP_LIMIT = 10;
 
 /**
- * Whether the decks play `target` more than `replacement` by the gap that reads "Played more" (`PLAY_MARK_MIN_SHARE`).
- * Only rates from the commander's own decks, with enough of them, say so: without them on both sides nothing is held
- * back.
+ * How strict the rule is: a replacement played this much less than the card going out, or more, never leads. The gap that
+ * reads "Played more", as approved on the leads it changed (owner, 2026-12-26).
+ */
+export const SWAP_LEAD_HOLD_SHARE = PLAY_MARK_MIN_SHARE;
+
+/**
+ * Whether the decks play `target` more than `replacement` by `SWAP_LEAD_HOLD_SHARE` or more. Only rates from the
+ * commander's own decks, with enough of them, say so: without them on both sides nothing is held back.
  */
 export const clearlyLessPlayed = (target: CorpusEvidence | null, replacement: CorpusEvidence | null): boolean =>
-  commanderEvidence(target) && commanderEvidence(replacement) && playedMore(target, replacement);
+  commanderEvidence(target) && commanderEvidence(replacement) && playedMore(target, replacement, SWAP_LEAD_HOLD_SHARE);
 
 /**
  * The replacements as Swap deals them for the card going out: the first that isn't clearly less played leads, the rest

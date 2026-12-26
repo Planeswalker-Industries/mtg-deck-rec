@@ -287,7 +287,11 @@ export function FixPhase({
           blocked: (key) => (key === LEGAL_LINE && !overview.illegal.swappable ? "Change it in your decklist." : fix.blocked(key)),
           addCards: journey.stepper.canOpen("add") ? () => journey.stepper.select("add") : undefined,
         };
-  const actions = { onExploreSwaps: () => journey.stepper.select("replace"), onFinish: journey.finishFromReview };
+  const actions = {
+    onExploreSwaps: () => journey.stepper.select("replace"),
+    onFinish: journey.finishFromReview,
+    swaps: journey.replace.offer,
+  };
   /** The correction on screen: the cards that may not be in the deck, now and with its pair, and what else is listed. */
   const correctionFacts = ((): CorrectionFacts | null => {
     const line = fix.correction;

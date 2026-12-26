@@ -168,7 +168,7 @@ const asCards = (data: unknown) => (data ?? []) as ServingCard[];
 type ComboRow = Database["public"]["Functions"]["serving_deck_combos"]["Returns"][number];
 
 /** How many combo rows a read asks for: under PostgREST's row cap, complete combos first. */
-const COMBO_ROW_LIMIT = 600;
+export const COMBO_ROW_LIMIT = 600;
 
 /** Combo rows as the bracket rules and the combo group read them. */
 const comboFactsOf = (rows: readonly Omit<ComboRow, "card">[]): ComboFacts[] =>
@@ -640,80 +640,103 @@ export async function loadServedCuts(
  * tag matches (names included), card row and play rates, then the looser rungs when those are too few (T088), plus the
  * target's row. Null when the target isn't in the catalog.
  */
-export async function loadServedSwapPool(
+export async function loadServedSwapPool(db: PublicClient, input: ServedSwapInput & { targetCardId: number }): Promise<SwapPool | null> {
+  const pools = await loadServedSwapPools(db, { ...input, targetCardIds: [input.targetCardId] });
+  return pools.get(input.targetCardId) ?? null;
+}
+
+/** What a swap pool is read under, whatever the card it replaces. */
+export interface ServedSwapInput {
+  commanderIds: readonly number[];
+  includeGameChangers: boolean;
+  excludeIds: readonly number[];
+  ownedIds: readonly number[] | null;
+  poolSize: number;
+  identityMask?: number | undefined;
+}
+
+/**
+ * The pools for several cards of one deck, in one round: the commanders' decks, the price date and the cards replaced are
+ * read once, the candidates once a card (`serving_swap_candidates` takes one). A card that isn't in the catalog has none.
+ */
+export async function loadServedSwapPools(
   db: PublicClient,
-  input: {
-    targetCardId: number;
-    commanderIds: readonly number[];
-    includeGameChangers: boolean;
-    excludeIds: readonly number[];
-    ownedIds: readonly number[] | null;
-    poolSize: number;
-    identityMask?: number | undefined;
-  },
-): Promise<SwapPool | null> {
+  input: ServedSwapInput & { targetCardIds: readonly number[] },
+): Promise<Map<number, SwapPool>> {
+  const targetCardIds = [...new Set(input.targetCardIds)];
+  const pools = new Map<number, SwapPool>();
+  if (targetCardIds.length === 0) return pools;
   const commanderIds = [...input.commanderIds];
-  const [candidatesResult, corpus, targetResult, identityMonths, checkedAt] = await Promise.all([
-    db.rpc("serving_swap_candidates", {
-      p_target: input.targetCardId,
-      p_commander_ids: commanderIds,
-      p_exclude: [...input.excludeIds],
-      p_allow_game_changers: input.includeGameChangers,
-      p_limit: input.poolSize,
-      ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
-      ...(input.identityMask !== undefined ? { p_identity_mask: input.identityMask } : {}),
-    }),
+  const [candidateResults, corpus, targetResult, identityMonths, checkedAt] = await Promise.all([
+    Promise.all(
+      targetCardIds.map((target) =>
+        db.rpc("serving_swap_candidates", {
+          p_target: target,
+          p_commander_ids: commanderIds,
+          p_exclude: [...input.excludeIds],
+          p_allow_game_changers: input.includeGameChangers,
+          p_limit: input.poolSize,
+          ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
+          ...(input.identityMask !== undefined ? { p_identity_mask: input.identityMask } : {}),
+        }),
+      ),
+    ),
     loadCommanderCorpus(db, commanderIds),
-    db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: [input.targetCardId] }),
+    db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: targetCardIds }),
     loadIdentityMonths(db),
     pricesCheckedAt(db),
   ]);
-  if (candidatesResult.error) throw new Error(`Swap candidates failed: ${candidatesResult.error.message}`);
   if (targetResult.error) throw new Error(`Loading the card failed: ${targetResult.error.message}`);
-  const targetRow = servedCards(asCards(targetResult.data), corpus, identityMonths, checkedAt).rows.get(input.targetCardId);
-  if (!targetRow) return null;
+  const targetRows = servedCards(asCards(targetResult.data), corpus, identityMonths, checkedAt).rows;
 
-  const rows = candidatesResult.data ?? [];
-  const tags = new Map<string, TagRef>();
-  for (const r of rows) {
-    for (const t of (r.match_tags ?? []) as { id: string; slug: string; label: string }[]) {
-      tags.set(t.id, { id: t.id as TagId, slug: t.slug, label: t.label });
+  for (const [at, targetCardId] of targetCardIds.entries()) {
+    const candidatesResult = candidateResults[at]!;
+    if (candidatesResult.error) throw new Error(`Swap candidates failed: ${candidatesResult.error.message}`);
+    const targetRow = targetRows.get(targetCardId);
+    if (!targetRow) continue;
+    const rows = candidatesResult.data ?? [];
+    const tags = new Map<string, TagRef>();
+    for (const r of rows) {
+      for (const t of (r.match_tags ?? []) as { id: string; slug: string; label: string }[]) {
+        tags.set(t.id, { id: t.id as TagId, slug: t.slug, label: t.label });
+      }
     }
+    const cards = servedCards(
+      rows.map((r) => r.card),
+      corpus,
+      identityMonths,
+      checkedAt,
+    );
+    pools.set(targetCardId, {
+      target: rankCardOf(targetRow),
+      corpus,
+      candidates: rows.flatMap((r): SwapPoolCandidate[] => {
+        const cardId = r.card.card_id;
+        const row = cardId === null ? undefined : cards.rows.get(cardId);
+        if (cardId === null || !row) return [];
+        const matches = (r.matches ?? []) as unknown as RawMatch[];
+        return [
+          {
+            cardId,
+            card: rankCardOf(row),
+            tagSimilarity: r.tag_similarity,
+            stapleScore: r.staple_score,
+            functionalTwin: r.is_functional_twin,
+            match: SWAP_MATCH_BY_RUNG[r.rung] ?? "tags",
+            matchedTags: matches.flatMap((m) => {
+              const targetTag = tags.get(m.targetTagId);
+              const candidateTag = tags.get(m.candidateTagId);
+              if (!targetTag || !candidateTag) return [];
+              return [{ targetTag, candidateTag, via: m.viaTagId ? (tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
+            }),
+            rates: cards.rates.get(cardId) ?? null,
+            roles: cards.roles.get(cardId) ?? [],
+          },
+        ];
+      }),
+    });
   }
-  const cards = servedCards(
-    rows.map((r) => r.card),
-    corpus,
-    identityMonths,
-    checkedAt,
-  );
-  return {
-    target: rankCardOf(targetRow),
-    corpus,
-    candidates: rows.flatMap((r): SwapPoolCandidate[] => {
-      const cardId = r.card.card_id;
-      const row = cardId === null ? undefined : cards.rows.get(cardId);
-      if (cardId === null || !row) return [];
-      const matches = (r.matches ?? []) as unknown as RawMatch[];
-      return [
-        {
-          cardId,
-          card: rankCardOf(row),
-          tagSimilarity: r.tag_similarity,
-          stapleScore: r.staple_score,
-          functionalTwin: r.is_functional_twin,
-          match: SWAP_MATCH_BY_RUNG[r.rung] ?? "tags",
-          matchedTags: matches.flatMap((m) => {
-            const targetTag = tags.get(m.targetTagId);
-            const candidateTag = tags.get(m.candidateTagId);
-            if (!targetTag || !candidateTag) return [];
-            return [{ targetTag, candidateTag, via: m.viaTagId ? (tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
-          }),
-          rates: cards.rates.get(cardId) ?? null,
-          roles: cards.roles.get(cardId) ?? [],
-        },
-      ];
-    }),
-  };
+  return pools;
 }
 
 /**

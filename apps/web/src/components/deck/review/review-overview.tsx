@@ -4,10 +4,11 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import type { CoverageCounts, DeckStatsReport, ReviewIssue } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, LoaderCircle } from "lucide-react";
 import { cn } from "cn";
 import { bringClear } from "@/lib/bring-clear";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
+import type { SwapOffer } from "../journey/use-deck-journey";
 import type { Finder } from "./find-button";
 import { Fundamentals, type CardsFor } from "./fundamentals";
 import { HardToCast, listedHardToCast } from "./hard-to-cast";
@@ -117,17 +118,39 @@ export function ReviewMain({
 interface ActionProps {
   onExploreSwaps: () => void;
   onFinish: () => void;
+  /** Whether there is anything to swap: still being looked up, nothing, or some. */
+  swaps: SwapOffer;
 }
 
-/** The two ways on from Review, stacked in the side sheet or in one row in the bar. One of the two shows at a width. */
-function ReviewActions({ onExploreSwaps, onFinish, row = false, className }: ActionProps & { row?: boolean; className?: string }) {
+/**
+ * The ways on from Review, stacked in the side sheet or in one row in the bar. One of the two shows at a width. Explore
+ * swaps is busy while the pairs are looked up, at the size it keeps; with nothing to swap, Finish deck is the one way on.
+ */
+function ReviewActions({ onExploreSwaps, onFinish, swaps, row = false, className }: ActionProps & { row?: boolean; className?: string }) {
+  const main = cn("cursor-pointer", row ? "flex-1" : "lg:min-h-14");
   return (
     <div className={cn("flex gap-2", !row && "flex-col", className)}>
-      <button type="button" className={cn(SEAL_BUTTON, "cursor-pointer", row ? "flex-1" : "lg:min-h-14")} onClick={onExploreSwaps}>
-        Explore swaps
-        <ArrowRight aria-hidden className="size-4" />
-      </button>
-      <button type="button" className={cn(SEAL_OUTLINE_BUTTON, "cursor-pointer")} onClick={onFinish}>
+      {swaps !== "none" && (
+        <button
+          type="button"
+          className={cn(SEAL_BUTTON, main, "disabled:cursor-default disabled:opacity-60")}
+          disabled={swaps === "busy"}
+          aria-busy={swaps === "busy"}
+          onClick={onExploreSwaps}
+        >
+          Explore swaps
+          {swaps === "busy" ? (
+            <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
+          ) : (
+            <ArrowRight aria-hidden className="size-4" />
+          )}
+        </button>
+      )}
+      <button
+        type="button"
+        className={swaps === "none" ? cn(SEAL_BUTTON, main) : cn(SEAL_OUTLINE_BUTTON, "cursor-pointer")}
+        onClick={onFinish}
+      >
         Finish deck
       </button>
     </div>
@@ -135,7 +158,7 @@ function ReviewActions({ onExploreSwaps, onFinish, row = false, className }: Act
 }
 
 /**
- * The two ways on below `lg`, stuck to the foot of the window while the overview scrolls. It sits in the flow as the
+ * The ways on below `lg`, stuck to the foot of the window while the overview scrolls. It sits in the flow as the
  * last part of Review, so at the end of the overview it rests under the sheets and covers nothing. No safe-area inset, for
  * the docked bar's reason (`DeckStatsFooter`).
  */
@@ -160,6 +183,7 @@ export function ReviewSide({
   find,
   onExploreSwaps,
   onFinish,
+  swaps,
   actionSlot,
 }: ActionProps & {
   report: DeckStatsReport | null;
@@ -198,7 +222,12 @@ export function ReviewSide({
           held && "paper-ground",
         )}
       >
-        <ReviewActions onExploreSwaps={onExploreSwaps} onFinish={onFinish} className={stats ? "border-t border-seam pt-4" : undefined} />
+        <ReviewActions
+          onExploreSwaps={onExploreSwaps}
+          onFinish={onFinish}
+          swaps={swaps}
+          className={stats ? "border-t border-seam pt-4" : undefined}
+        />
       </div>
       {actionSlot && <div className={cn(stats && "max-lg:mt-4 max-lg:border-t max-lg:border-seam max-lg:pt-4")}>{actionSlot}</div>}
     </div>

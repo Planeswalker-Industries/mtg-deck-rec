@@ -13,7 +13,8 @@ const NO_LIFTS: CardId[] = [];
 /**
  * Deck stats for a built deck: the decklist is read like a pasted one, so the build page grades it with the analysis,
  * targets and tally Review uses after Tune deck. `result` is the deck as the page shows it, its picked upgrades in;
- * `decklist` is the build's own, as the round starts from it. Null until the analysis is in, or when it fails.
+ * `decklist` is the build's own, as the round starts from it. Null until the analysis is in, or when it fails. The
+ * analysis comes back too: Upgrades reads it before there is a round.
  */
 export function useBuildStats(
   result: BuildResult | null,
@@ -55,5 +56,5 @@ export function useBuildStats(
   // The analysis is still out; and where its targets come from once in ('typical': nothing from this commander).
   const pending = decklist !== null && analysed?.text !== decklist;
   const targetSource = analysis?.statTargets?.source ?? null;
-  return { stats, pending, targetSource, liftIds, bracketLimits };
+  return { stats, pending, targetSource, liftIds, bracketLimits, analysis };
 }

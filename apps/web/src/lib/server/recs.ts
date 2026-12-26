@@ -1,4 +1,4 @@
-import type { CollectionCopies } from "@mtg/core/collection";
+import type { Availability, CollectionCopies } from "@mtg/core/collection";
 import type {
   AddResult,
   AddSuggestion,
@@ -63,7 +63,7 @@ import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, rankCardOf, toCardSummary, type CardRow } from "./cards";
 import { availabilityFor, loadStandIns } from "./collection-availability";
 import { cachedConfig } from "./config-cache";
-import { changeGuard, companionRule, isTournament, maskToIdentity, underBracket } from "@mtg/core/commander";
+import { changeGuard, companionRule, isTournament, maskToIdentity, underBracket, type ComboFacts } from "@mtg/core/commander";
 import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
@@ -277,8 +277,74 @@ export function loadSwapPool(
 }
 
 /** The pool every deck with these commanders shares: what 'only' mode's buy list is drawn from. */
-const openSwapPool = (db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
+export const openSwapPool = (db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
   loadSwapPool(db, { targetCardId, commanderIds, includeGameChangers, excludeIds: [], ownedIds: null, poolSize: SHARED_SWAP_POOL });
+
+/** What a card's replacements read besides its own pool: the same for every card of one deck. */
+export async function loadSwapInputs(db: PublicClient, context: RecContext, available: Availability | null) {
+  const mainIds = mainDeckIds(context);
+  const [standIns, ownedBoost, settings, bracket, deckAffinity, companion] = await Promise.all([
+    loadStandIns(db, available),
+    loadOwnedBoost(db, context),
+    loadDeckScoringConfig(),
+    loadBracketBasics(db),
+    loadDeckAffinity(db, mainIds, context.deck.commanders),
+    loadCompanion(db, context),
+  ]);
+  return { context, available, mainIds, standIns, ownedBoost, settings, bracket, deckAffinity, companion };
+}
+
+export type SwapInputs = Awaited<ReturnType<typeof loadSwapInputs>>;
+
+/** One card's replacements ranked for this deck, from its pool and what the deck read once. */
+export async function rankServedSwap(
+  db: PublicClient,
+  { context, available, mainIds, standIns, ownedBoost, settings, bracket, deckAffinity, companion: deckCompanion }: SwapInputs,
+  {
+    targetCardId,
+    pool,
+    open = null,
+    limit,
+    canSwap,
+  }: {
+    targetCardId: number;
+    pool: SwapPool;
+    /** 'only' mode: the pool everyone gets, for the buy list. */
+    open?: SwapPool | null;
+    limit: number;
+    canSwap: (id: number) => boolean;
+  },
+): Promise<SwapResult> {
+  const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
+  // A shared pool knows no deck, so a companion's condition is applied here, after it.
+  const companion = await withCandidateRulesText(
+    db,
+    deckCompanion,
+    [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
+  );
+  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
+  return swapWithRoles(
+    rankSwaps(pool, {
+      catalog: bracket.catalog,
+      canSwap,
+      context,
+      limit,
+      ownedBoost,
+      scoring,
+      availability: available,
+      standIns,
+      buyPool: open,
+      excluded,
+      affinity: deckAffinity.affinity,
+      learned: scoring.learned,
+      month: monthOf(new Date()),
+      easeFor,
+      companion,
+    }),
+    pool,
+    open,
+  );
+}
 
 /**
  * Replacements for one card, computed for this deck alone. The swap route caches through getCachedSwapSuggestions
@@ -303,8 +369,7 @@ export async function getSwapSuggestions(
 ): Promise<SwapResult> {
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const mainIds = mainDeckIds(context);
-  const [pool, open, standIns, ownedBoost, settings, bracket, deckAffinity, deckCompanion] = await Promise.all([
+  const [pool, open, inputs] = await Promise.all([
     loadSwapPool(db, {
       targetCardId,
       commanderIds: context.deck.commanders,
@@ -314,42 +379,11 @@ export async function getSwapSuggestions(
       poolSize: SWAP_POOL_SIZE,
     }),
     only ? buyPool(db, targetCardId, context.deck.commanders, context.includeGameChangers) : Promise.resolve(null),
-    loadStandIns(db, available),
-    loadOwnedBoost(db, context),
-    loadDeckScoringConfig(),
-    loadBracketBasics(db),
-    loadDeckAffinity(db, mainIds, context.deck.commanders),
-    loadCompanion(db, context),
+    loadSwapInputs(db, context, available),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
-  const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
-  const companion = await withCandidateRulesText(
-    db,
-    deckCompanion,
-    [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
-  );
-  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
-  return swapWithRoles(
-    rankSwaps(pool, {
-      catalog: bracket.catalog,
-      canSwap: await swapGuard(db, context, targetCardId, bracket),
-      context,
-      limit,
-      ownedBoost,
-      scoring,
-      availability: available,
-      standIns,
-      buyPool: open,
-      excluded,
-      affinity: deckAffinity.affinity,
-      learned: scoring.learned,
-      month: monthOf(new Date()),
-      easeFor,
-      companion,
-    }),
-    pool,
-    open,
-  );
+  const canSwap = await swapGuard(db, context, targetCardId, inputs.bracket);
+  return rankServedSwap(db, inputs, { targetCardId, pool, open, limit, canSwap });
 }
 
 export async function getCutSuggestions(
@@ -807,7 +841,7 @@ export async function getFix(
     illegalIds: fixIllegalIds(cut.suggestions),
   };
 }
-function mainCopies(context: RecContext) {
+export function mainCopies(context: RecContext) {
   return context.deck.cards.flatMap((c) => (c.section === "main" ? Array<number>(c.quantity).fill(c.cardId) : []));
 }
 export async function swapGuard(
@@ -815,11 +849,16 @@ export async function swapGuard(
   context: RecContext,
   targetCardId: number,
   bracket: Awaited<ReturnType<typeof loadBracketBasics>>,
+  /**
+   * The whole deck's combos, one card short included, when already read for several cards. What is one card short of the
+   * deck without the target is one short of the whole deck or completes one of its combos, so they ban the same cards.
+   */
+  deckCombos?: readonly ComboFacts[],
 ) {
   const main = mainCopies(context);
   const rest = [...main];
   const at = rest.indexOf(targetCardId);
   if (at >= 0) rest.splice(at, 1);
-  const combos = await loadDeckCombos(db, rest, context.deck.commanders, true);
+  const combos = deckCombos ?? (await loadDeckCombos(db, rest, context.deck.commanders, true));
   return changeGuard(main, context.deck.commanders, context.bracket, { ...bracket, combos }, targetCardId);
 }

@@ -488,3 +488,26 @@ export interface CutResult {
   confidence: CorpusConfidence;
   suggestions: CutSuggestion[];
 }
+
+/** What a request for pairs is for (v63): the round's Swap step, or the cards Upgrades may offer to buy. */
+export type SwapPairsPurpose = 'swap' | 'upgrades';
+
+/** A swap the round has made: `replacementId` went in for `targetId`. */
+export interface SwappedCard {
+  targetId: CardId;
+  replacementId: CardId;
+}
+
+/** One of the deck's weaker cards with the replacements found for it (v63). */
+export interface SwapPairing {
+  cut: CutSuggestion;
+  /** Never empty. 'swap': the one to lead with first, the rest as ranked. */
+  replacements: SwapSuggestion[];
+}
+
+/** The pairs worth a decision (v63), weakest card first. A card with nothing better is left out. */
+export interface SwapPairsResult {
+  mode: RecMode;
+  confidence: CorpusConfidence;
+  pairs: SwapPairing[];
+}
