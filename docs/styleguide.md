@@ -1,4 +1,4 @@
-# Spell Chasm: design system
+# SpellChasm: design system
 
 **Theme:** sitting at a walnut kitchen table, sorting a Magic collection with a friend. Cream paper, dark ink, warm
 espresso, restrained brass, familiar cards and practical controls. The interface gives the player room to think, makes

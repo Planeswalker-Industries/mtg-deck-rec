@@ -169,13 +169,13 @@ describe('codes', () => {
 
 describe('what is ignored', () => {
   it.each([
-    ['art:squirrel', 'Spell Chasm can’t search by what the art shows.'],
+    ['art:squirrel', 'SpellChasm can’t search by what the art shows.'],
     ['o:/draw (a|two)/', 'Patterns between slashes aren’t supported.'],
-    ['f:modern', 'Spell Chasm is Commander only.'],
+    ['f:modern', 'SpellChasm is Commander only.'],
     ['order:name', 'Use the Sort menu.'],
     ['mv:big', 'That needs a number.'],
     ['mv<1000000000', 'That needs a number.'],
-    ['is:shiny', 'Spell Chasm can’t search is:shiny.'],
+    ['is:shiny', 'SpellChasm can’t search is:shiny.'],
     ['t<elf', 'Use : with t.'],
     ['s:m', 'Use the set’s short code, like mh3.'],
     ['id:purple', 'Name colors by letter (wubrg), by name, or as a pair like gruul.'],
@@ -196,7 +196,7 @@ describe('what is ignored', () => {
   it('keeps what it can use', () => {
     const parsed = query('t:elf foo:bar');
     expect(parsed.tree).toEqual({ f: 'type', v: 'elf' });
-    expect(parsed.ignored).toEqual([{ text: 'foo:bar', reason: 'Spell Chasm has no “foo” code.' }]);
+    expect(parsed.ignored).toEqual([{ text: 'foo:bar', reason: 'SpellChasm has no “foo” code.' }]);
   });
 
   it('leaves an ignored term out of its group', () => {

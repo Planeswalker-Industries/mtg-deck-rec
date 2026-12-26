@@ -1,4 +1,4 @@
-# Spell Chasm
+# SpellChasm
 
 A Commander deck helper at [spellchasm.com](https://www.spellchasm.com). Paste or import a decklist, or pick a commander,
 and get cards to add, cards to cut and functional substitutes, with estimated prices. It works without a collection

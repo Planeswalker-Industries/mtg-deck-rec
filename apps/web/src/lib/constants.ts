@@ -219,7 +219,7 @@ export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;
 
 /** The site's name as link previews and the title template show it. */
-export const SITE_NAME = "Spell Chasm";
+export const SITE_NAME = "SpellChasm";
 
 /** The owner's Ko-fi page: voluntary, for the servers. A link behind their button image, never a widget, and nothing on the site depends on it. */
 export const SUPPORT_URL = "https://ko-fi.com/spellchasm";

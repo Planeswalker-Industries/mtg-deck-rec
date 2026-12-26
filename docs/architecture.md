@@ -1,6 +1,6 @@
 # Architecture
 
-A map of how Spell Chasm fits together: where data comes from, which code writes each layer, and what a request runs.
+A map of how SpellChasm fits together: where data comes from, which code writes each layer, and what a request runs.
 The rules live in the root `CLAUDE.md` (and `apps/web/CLAUDE.md`, `supabase/CLAUDE.md`); this file only says where
 things are. When it and the code disagree, the code wins and this file is fixed in the same change.
 
