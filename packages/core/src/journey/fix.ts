@@ -14,10 +14,15 @@ import {
   SOURCES_PREFIX,
   tallyShare,
   applyCard,
+  buildTally,
   cloneTally,
+  countedMain,
+  holdsCounted,
+  stateFlips,
   toTallyCard,
   underAsked,
   type BracketInput,
+  type DeckStatsReport,
   type DeckTally,
   type TallyCard,
 } from './deck-tally';
@@ -30,15 +35,21 @@ import { colourlessLandsIn, colourNeedsOf, colourTarget, manaLetters, sourceCred
  *   the sources it is short, for the curve per bar). An ignored line counts nothing.
  * - A move is *valid* when it lowers the distance, lowers the gap of the line it is for, and pushes no line that was
  *   in its band out of it. The bracket is such a line both ways: a deck over its limits is out of it, and so is one that
- *   read at the bracket asked and no longer does (`floorHeld`).
- * - Where no move is valid for a line, a *detour* may take it: one move that lowers the line's gap and puts something
- *   else off, then at most `MAX_DETOUR_RESTORES` valid moves that bring back what it put off, each taking out the next
- *   weakest card. A detour is taken only when the deck passes more checks after it than before, counted as Deck stats
- *   counts them. Rules, budgets, the collection, ignored lines and kept cards hold in a detour as everywhere else.
+ *   read at the bracket asked and no longer does.
+ * - A card that can't be in the deck (banned, off color, a copy too many) counts toward no line and no bracket
+ *   (`countableCopies`), so taking it out costs nothing. A move for it need only bring a legal card in that breaks no
+ *   passing line; the ones that also bring a failing check back are tried first. Where none can, it may be taken out
+ *   with nothing in its place (`legalTakeOut`).
+ * - **A move made one at a time never costs anything** (owner, 2026-12-26): no pair offered or browsed to leaves a
+ *   passing check failing or drops the deck below its bracket, graded as Review grades it. A line with no such pair has
+ *   no trade offered.
+ * - **Preview fixes** (`planFixes`) alone chains moves through a setback: where no move is valid for a line, a *detour*
+ *   may take it, one move that lowers the line's gap and puts something else off, then at most `MAX_DETOUR_RESTORES`
+ *   valid moves that bring back what it put off, each taking out the next weakest card. A detour is taken only when the
+ *   deck passes more checks after it than before. Rules, budgets, the collection, ignored lines and kept cards hold in a
+ *   detour as everywhere else.
  * - A plan is cut back to where it passes the most checks (and breaks the fewest rules), and is empty when that is no
  *   better than the deck as it stands: Deck stats' score never falls, however far a move lowers the distance.
- * - Lines are taken in order: not legal, bracket, lands, basic lands, colour sources, roles, card types, curve; inside
- *   a group the largest gap first.
  * - A line under its band: the in cards that help it, in the pool's order (best first), each against the out cards,
  *   weakest first. A
  *   line over it: the out cards on the line, weakest first, each against the in cards that help a short line, then
@@ -94,11 +105,6 @@ export interface FixInput {
   focusLine?: string | undefined;
   /** Money left to spend this round (T091); absent without a spend budget. An unpriced card to buy never fits it. */
   spendLeftUsd?: number | undefined;
-  /**
-   * Whether falling below the bracket asked is something to put right: true when the deck wasn't under it before Fix's
-   * own moves. Left out, it is read from the deck as given. A deck that was already under is left as it is.
-   */
-  floorHeld?: boolean | undefined;
 }
 
 /** Why a line that is out of its band has no move left. */
@@ -194,8 +200,10 @@ interface Work {
   everyDeck: Set<CardId>;
   /** Money left to spend; undefined without a spend budget. */
   spendLeft: number | undefined;
-  /** Whether dropping below the bracket asked counts as off (`FixInput.floorHeld`). */
+  /** Whether dropping below the bracket asked counts as off: the deck as given isn't under it. */
   floorHeld: boolean;
+  /** For a move made one at a time: the deck as graded now, which no pair offered may leave worse in any check. */
+  now: DeckStatsReport | null;
   /** Pairs left to check looking for detours, shared by every copy of this deck. */
   detourBudget: { checks: number };
 }
@@ -224,6 +232,11 @@ const bought = (c: Candidate) => (c.fix.buyFor === undefined ? 0 : 1);
 const byName = (a: Candidate, b: Candidate) => a.fix.card.name.localeCompare(b.fix.card.name) || a.fix.card.id - b.fix.card.id;
 
 const inDeck = (tally: DeckTally, id: CardId) => tally.main.has(id) || tally.commanderIds.has(id);
+/** Whether taking a copy of the card out moves the counts: not where it is one that never counted. */
+const countsWhenTaken = (tally: DeckTally, id: CardId) => {
+  const held = tally.main.get(id)?.quantity ?? 0;
+  return held > 0 && held <= (tally.allowed.get(id) ?? held);
+};
 
 /** Whether a combo is over the line for the chosen bracket, as Deck stats reads it. */
 export const comboOver = (combo: ComboRef, chosen: Bracket, limits: StatTargets['bracketLimits']) =>
@@ -248,7 +261,7 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
   const limits = targets.bracketLimits;
   const offenders = new Set<CardId>();
   const blame = (ids: readonly CardId[]) => {
-    for (const id of ids) if (tally.main.has(id)) offenders.add(id);
+    for (const id of ids) if (tally.main.has(id) && holdsCounted(tally, id)) offenders.add(id);
   };
   let gap = 0;
   const power = bracket.signals.power;
@@ -259,17 +272,25 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
       // The boundary itself is already over. Strict reductions are useful
       // even when several moves are needed to get below it.
       gap += 1 + share - ceiling;
-      blame([...tally.main.values()].filter((e) => (power.rates[e.card.id] ?? e.card.competitiveRate ?? 0) >= share).map((e) => e.card.id));
+      blame(
+        countedMain(tally)
+          .filter((e) => (power.rates[e.card.id] ?? e.card.competitiveRate ?? 0) >= share)
+          .map((e) => e.card.id),
+      );
     }
   }
   const gameChangersOver = tally.gameChangers - gameChangerLimit(bracket.chosen, limits);
   if (gameChangersOver > 0) {
     gap += gameChangersOver;
-    blame([...tally.main.values()].filter((e) => e.card.gameChanger).map((e) => e.card.id));
+    blame(
+      countedMain(tally)
+        .filter((e) => e.card.gameChanger)
+        .map((e) => e.card.id),
+    );
   }
   // Every Game Changer's category is in the limits, so a card Fix brings in counts in its category too.
   for (const category of limits.gameChangerCategories) {
-    const held = category.cardIds.filter((id) => inDeck(tally, id));
+    const held = category.cardIds.filter((id) => holdsCounted(tally, id));
     const over = held.length - categoryLimit(category.key, bracket.chosen, limits);
     if (over > 0) {
       gap += over;
@@ -277,24 +298,24 @@ function bracketGap(tally: DeckTally, targets: StatTargets, bracket: BracketInpu
     }
   }
   if (bracket.chosen < limits.massLandDenialFromBracket) {
-    const denial = bracket.signals.massLandDenialIds.filter((id) => inDeck(tally, id));
+    const denial = bracket.signals.massLandDenialIds.filter((id) => holdsCounted(tally, id));
     gap += denial.length;
     blame(denial);
   }
-  const extraTurns = bracket.signals.extraTurnIds.filter((id) => inDeck(tally, id));
+  const extraTurns = bracket.signals.extraTurnIds.filter((id) => holdsCounted(tally, id));
   const turnLimit = limits.maxExtraTurnCards[String(bracket.chosen) as keyof typeof limits.maxExtraTurnCards] ?? Number.POSITIVE_INFINITY;
   if (extraTurns.length > turnLimit) {
     gap += extraTurns.length - turnLimit;
     blame(extraTurns);
   }
   for (const combo of bracket.combos) {
-    if (combo.alsoNeeded.length > 0 || !combo.pieceIds.every((id) => inDeck(tally, id))) continue;
+    if (combo.alsoNeeded.length > 0 || !combo.pieceIds.every((id) => holdsCounted(tally, id))) continue;
     if (!comboOver(combo, bracket.chosen, limits)) continue;
     gap += 1;
     blame(combo.pieceIds);
   }
   for (const [id, refs] of bracket.overBracketAdds) {
-    if (!inDeck(tally, id) || !refs.some((c) => comboOver(c, bracket.chosen, limits))) continue;
+    if (!holdsCounted(tally, id) || !refs.some((c) => comboOver(c, bracket.chosen, limits))) continue;
     gap += 1;
     blame([id]);
   }
@@ -363,7 +384,7 @@ function countLines(work: Work, offenders: Set<CardId>, curveOk: boolean): Line[
 function colourLines(work: Work, needs?: Map<string, number>): Line[] {
   const cap = work.targets.colourSourceCap ?? null;
   const lines: Line[] = [];
-  for (const need of colourNeedsOf([...work.tally.main.values()], work.tally.commanders, work.deckColours)) {
+  for (const need of colourNeedsOf(countedMain(work.tally), work.tally.commanders, work.deckColours)) {
     const line = `${SOURCES_PREFIX}${need.colour}`;
     needs?.set(need.colour, need.manaValue);
     if (ignored(work, line)) continue;
@@ -385,7 +406,7 @@ function snapshot(work: Work): Snapshot {
     colourTotal,
     needs,
     offenders,
-    colourless: colourlessLandsIn([...work.tally.main.values()]),
+    colourless: colourlessLandsIn(countedMain(work.tally)),
     curveInLine: curveOk,
   };
 }
@@ -451,7 +472,7 @@ const costOf = (c: Candidate): number => (c.fix.owned !== null || isBasicLand(c.
 const liveOuts = (work: Work): Candidate[] =>
   work.outs.filter(
     ({ card: { id } }) =>
-      work.tally.main.has(id) && !work.added.has(id) && !work.kept.has(id) && (!work.everyDeck.has(id) || breaksRule(work, id)),
+      work.tally.main.has(id) && !work.added.has(id) && ((!work.kept.has(id) && !work.everyDeck.has(id)) || breaksRule(work, id)),
   );
 
 /** Runs `read` on the deck with one copy of `cardIn` in and one of `cardOut` out, and puts the deck back. */
@@ -469,20 +490,20 @@ function withPair<T>(work: Work, cardIn: TallyCard, cardOut: TallyCard, read: ()
   }
 }
 
-/**
- * What a move may put off: nothing; the bracket's floor, not read at all (a rule comes first: the last resort for a card
- * that breaks one, or for a deck over its bracket); or any line but the rules and the bracket's limits (a detour's first
- * move, which also need not lower the distance).
- */
-type Loosened = 'none' | 'floor' | 'detour';
+/** What a move may put off: nothing, or any line but the rules and the bracket's limits (a detour's first move). */
+type Loosened = 'none' | 'detour';
 
 /**
  * Whether the pair lowers the distance and the line's own gap, and pushes no line that was in its band out of it
- * (`loose` says what it may put off). The banded lines are read from the two cards alone; the bracket is read again only
- * for a card its rules watch, and the mana base only for a pair the counts allow.
+ * (`loose` says what it may put off). Taking out a card that breaks a rule need not lower the distance: the card coming
+ * in only has to break nothing. The banded lines are read from the two cards alone; the bracket is read again only for a
+ * card its rules watch, and the mana base only for a pair the counts allow.
  */
 function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOut: Candidate, loose: Loosened = 'none'): boolean {
   if (cardIn.card.id === cardOut.card.id || work.illegal.has(cardIn.card.id)) return false;
+  const rule = line.key === LEGAL_LINE;
+  /** The lines the card going out leaves; none for a card that counted toward none. */
+  const lost = countsWhenTaken(work.tally, cardOut.card.id) ? cardOut.keys : [];
   let counts = snap.total - snap.colourTotal;
   let lineGap = line.gap;
   const move = (key: string, gap: number, mayPutOff = loose === 'detour'): boolean => {
@@ -504,8 +525,8 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
     }
     return !before || move(key, cardsOutsideBand(before.value + delta, before.target));
   };
-  for (const key of cardIn.keys) if (!cardOut.keys.includes(key) && !band(key, 1)) return false;
-  for (const key of cardOut.keys) if (!cardIn.keys.includes(key) && !band(key, -1)) return false;
+  for (const key of cardIn.keys) if (!lost.includes(key) && !band(key, 1)) return false;
+  for (const key of lost) if (!cardIn.keys.includes(key) && !band(key, -1)) return false;
   if (curveMoves.size > 0) {
     const bars = work.targets.curve.map((target, bar) => ({ value: (work.tally.curve[bar] ?? 0) + (curveMoves.get(bar) ?? 0), target }));
     if (curveCardsOff(bars) > CURVE_CARDS_OFF_MAX && loose !== 'detour') return false;
@@ -514,13 +535,14 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
   if (cardIn.bracket || cardOut.bracket) {
     const [over, under] = withPair(work, cardIn.card, cardOut.card, () => {
       const gap = bracketGap(work.tally, work.targets, work.bracket).gap;
-      return [gap, gap > 0 || loose === 'floor' ? 0 : floorGap(work, work.tally)];
+      // A detour takes a deck over its limits to under them first, and its next moves bring it back up.
+      return [gap, gap > 0 || loose === 'detour' ? 0 : floorGap(work, work.tally)];
     });
     // A limit is a rule of the bracket: not even a detour's first move goes over one.
     if (!move(BRACKET, over + under, over === 0 && loose === 'detour')) return false;
   }
   // The colour rows can only add to the distance: a pair the counts already rule out needs no mana base.
-  if (counts >= snap.total - GAP_EPSILON && loose !== 'detour') return false;
+  if (counts >= snap.total - GAP_EPSILON && loose !== 'detour' && !rule) return false;
   const colourLine = line.key.startsWith(SOURCES_PREFIX);
   if (!colourLine && lineGap >= line.gap - GAP_EPSILON) return false;
 
@@ -554,21 +576,13 @@ function valid(work: Work, snap: Snapshot, line: Line, cardIn: Candidate, cardOu
     colourTotal += l.gap;
     if (l.key === line.key) lineGap = l.gap;
   }
-  return (loose === 'detour' || counts + colourTotal < snap.total - GAP_EPSILON) && lineGap < line.gap - GAP_EPSILON;
+  return (loose === 'detour' || rule || counts + colourTotal < snap.total - GAP_EPSILON) && lineGap < line.gap - GAP_EPSILON;
 }
 
 interface Pair {
   in: Candidate;
   out: Candidate;
 }
-
-/** A pair `moveFor` found, with what it had to put off to be valid. */
-interface Found extends Pair {
-  loose: Loosened;
-}
-
-/** The lines a rule stands behind: fixed even where the deck falls below its bracket for it. */
-const RULE_LINES: ReadonlySet<string> = new Set([LEGAL_LINE, BRACKET]);
 
 /**
  * The cards a line's pairs are made from, in the order Fix tries them. A line under its band: the in cards on it, each
@@ -587,18 +601,57 @@ function pairOrder(work: Work, snap: Snapshot, line: Line): { ins: Candidate[]; 
   }
   const short = brokenLines(snap).filter((l) => !l.over);
   const helps = (c: Candidate) => short.some((l) => onLine(c, l.key, work, snap));
+  const ordered = [...ins.filter(helps), ...ins.filter((c) => !helps(c))];
   return {
-    ins: [...ins.filter(helps), ...ins.filter((c) => !helps(c))],
+    ins: line.key === LEGAL_LINE ? restoringFirst(work, snap, ordered) : ordered,
     outs: outs.filter((c) => onLine(c, line.key, work, snap)),
     outMajor: true,
   };
 }
 
-/** Whether Fix may offer a pair for a line: valid, and not passed on unless `withSkipped`. */
+/** How many failing checks one more copy of a card would bring to passing. */
+function checksRestored(work: Work, snap: Snapshot, c: Candidate, under: boolean): number {
+  const failing = brokenLines(snap);
+  applyCard(work.tally, c.card, 1);
+  try {
+    let restored = under && !underAsked(work.tally, work.targets, work.bracket) ? 1 : 0;
+    for (const l of failing) {
+      if (l.band && l.line !== CURVE && c.keys.includes(l.key) && cardsOutsideBand(l.band.value + 1, l.band.target) === 0) restored += 1;
+    }
+    if (!snap.curveInLine && !isFrontLand(c.card.typeLine) && curveInLine(work.tally, work.targets)) restored += 1;
+    const makesMana = !!(c.card.producedMana || c.card.findsMana);
+    if (makesMana && failing.some((l) => l.key.startsWith(SOURCES_PREFIX))) {
+      const after = colourLines(work);
+      restored += failing.filter((l) => after.some((a) => a.key === l.key && a.gap <= GAP_EPSILON)).length;
+    }
+    return restored;
+  } finally {
+    applyCard(work.tally, c.card, -1);
+  }
+}
+
+/** The cards that bring a failing check back ahead of the rest, the most checks first; otherwise in the order given. */
+function restoringFirst(work: Work, snap: Snapshot, ins: readonly Candidate[]): Candidate[] {
+  const under = underAsked(work.tally, work.targets, work.bracket);
+  return ins
+    .map((c) => ({ c, restored: checksRestored(work, snap, c, under) }))
+    .sort((a, b) => b.restored - a.restored)
+    .map(({ c }) => c);
+}
+
+/** Whether a pair leaves every check that passes now passing, and the deck at its bracket, graded as Review grades it. */
+function costsNothing(work: Work, now: DeckStatsReport, cardIn: TallyCard, cardOut: TallyCard): boolean {
+  const after = withPair(work, cardIn, cardOut, () => gradeDeck(work.tally, work.targets, work.bracket, work.tally, work.choices));
+  return !(after.bracket.under && !now.bracket.under) && [...stateFlips(now, after).values()].every((state) => state === 'ok');
+}
+
+/** Whether Fix may offer a pair for a line: valid, not passed on unless `withSkipped`, and one at a time, costing nothing. */
 const pairCheck =
   (work: Work, snap: Snapshot, line: Line, withSkipped: boolean, loose: Loosened = 'none') =>
   (cardIn: Candidate, cardOut: Candidate): boolean =>
-    (withSkipped || !work.skipped.has(pairKey(cardIn.card.id, cardOut.card.id))) && valid(work, snap, line, cardIn, cardOut, loose);
+    (withSkipped || !work.skipped.has(pairKey(cardIn.card.id, cardOut.card.id))) &&
+    valid(work, snap, line, cardIn, cardOut, loose) &&
+    (work.now === null || costsNothing(work, work.now, cardIn.card, cardOut.card));
 
 /** A line's pairs, in the order Fix tries them. */
 function* pairsOf(work: Work, snap: Snapshot, line: Line): Generator<Pair> {
@@ -607,19 +660,12 @@ function* pairsOf(work: Work, snap: Snapshot, line: Line): Generator<Pair> {
   else for (const cardIn of ins) for (const out of outs) yield { in: cardIn, out };
 }
 
-/**
- * The first valid pair for a line; with `withSkipped`, the pairs the player passed on count too. A rule comes first: a
- * card that breaks one, or one over the bracket's limits, goes out even where every replacement drops the deck below
- * its bracket. `budget` caps the pairs checked.
- */
-function moveFor(work: Work, snap: Snapshot, line: Line, withSkipped = false, budget?: { checks: number }): Found | null {
-  const rule = RULE_LINES.has(line.key) && line.over;
-  for (const loose of rule ? (['none', 'floor'] as const) : (['none'] as const)) {
-    const check = pairCheck(work, snap, line, withSkipped, loose);
-    for (const pair of pairsOf(work, snap, line)) {
-      if (budget && budget.checks-- <= 0) return null;
-      if (check(pair.in, pair.out)) return { ...pair, loose };
-    }
+/** The first valid pair for a line; with `withSkipped`, the pairs the player passed on count too. `budget` caps the pairs checked. */
+function moveFor(work: Work, snap: Snapshot, line: Line, withSkipped = false, budget?: { checks: number }): Pair | null {
+  const check = pairCheck(work, snap, line, withSkipped);
+  for (const pair of pairsOf(work, snap, line)) {
+    if (budget && budget.checks-- <= 0) return null;
+    if (check(pair.in, pair.out)) return pair;
   }
   return null;
 }
@@ -660,7 +706,10 @@ interface Step {
 /** The lines outside their bands `after` that weren't `before`, by key. */
 const putOffKeys = (before: Snapshot, after: Snapshot): string[] =>
   brokenLines(after)
-    .filter((l) => (before.lines.get(l.key)?.gap ?? 0) <= GAP_EPSILON)
+    .filter((l) => {
+      const was = before.lines.get(l.key);
+      return (was?.gap ?? 0) <= GAP_EPSILON || (l.key === BRACKET && was?.over === true && !l.over);
+    })
     .map((l) => l.key);
 
 /**
@@ -704,7 +753,7 @@ function detour(work: Work, snap: Snapshot, line: Line): Step[] | null {
   return null;
 }
 
-function start(input: FixInput): Work {
+function start(input: FixInput, oneAtATime = false): Work {
   const power = input.pool.power ?? input.bracket.signals.power;
   const bracket = power ? { ...input.bracket, signals: { ...input.bracket.signals, power } } : input.bracket;
   // The cards the bracket rules watch: Game Changers, mass land denial, extra turns and combo pieces.
@@ -719,12 +768,17 @@ function start(input: FixInput): Work {
     return { fix, card, keys: bandKeys(card), bracket: !!power || card.gameChanger || watched.has(card.id) };
   };
   const once = (cards: readonly FixCard[]) => [...new Map(cards.map((c) => [c.card.id, c])).values()].map(candidate);
-  const floorHeld = input.floorHeld ?? !underAsked(input.tally, input.targets, bracket);
+  // The cards that may not be in the deck count toward nothing, whether or not the tally was built knowing them.
+  const allowed = new Map(input.tally.allowed);
+  for (const id of input.illegalIds) allowed.set(id, 0);
+  for (const [id, limit] of input.copyLimits ?? []) allowed.set(id, Math.min(limit, allowed.get(id) ?? limit));
+  const tally = buildTally([...input.tally.main.values()], input.tally.commanders, allowed);
   return {
-    floorHeld,
+    floorHeld: !underAsked(tally, input.targets, bracket),
+    now: oneAtATime ? gradeDeck(tally, input.targets, bracket, tally, input.choices) : null,
     detourBudget: { checks: MAX_DETOUR_CHECKS },
     pool: input.pool,
-    tally: cloneTally(input.tally),
+    tally,
     targets: input.targets,
     bracket,
     choices: input.choices,
@@ -770,56 +824,24 @@ function nextDetour(work: Work, snap: Snapshot): Step[] | null {
   return null;
 }
 
-/** `moveFor` on the deck as it stands, each line looked through once however often it is asked for. */
-function finder(work: Work, snap: Snapshot): (line: Line) => Found | null {
-  const found = new Map<Line, Found | null>();
-  return (line) => {
-    let pair = found.get(line);
-    if (pair === undefined) found.set(line, (pair = moveFor(work, snap, line)));
-    return pair;
-  };
-}
-
-/** A detour for the line asked for, where no valid pair is left for it (for the curve, on any of its bars). */
-function focusDetour(work: Work, snap: Snapshot, focusLine: string | undefined, find = finder(work, snap)): Step[] | null {
-  const focused = brokenLines(snap).filter((l) => l.line === focusLine);
-  if (focused.some((l) => find(l))) return null;
-  for (const line of focused) {
-    const steps = detour(work, snap, line);
-    if (steps) return steps;
-  }
-  return null;
-}
-
-/**
- * The next move: the first line, in order (`focusLine` first), that has a valid pair; `focusLine` itself may take a
- * detour, and so may any line when none has a valid pair. Null when there is neither.
- */
+/** The next move made one at a time: the first line, in order (`focusLine` first), with a pair that costs nothing. */
 export function nextFixMove(input: FixInput): FixMove | null {
-  const work = start(input);
-  const snap = snapshot(work);
-  const step = focusDetour(work, snap, input.focusLine)?.[0] ?? nextStep(work, snap, input.focusLine) ?? nextDetour(work, snap)?.[0];
+  const work = start(input, true);
+  const step = nextStep(work, snapshot(work), input.focusLine);
   return step ? toMove(step) : null;
 }
 
 /**
- * A pair that had to drop the deck below its bracket (a rule comes first), with the trade that brings it back; null when
- * it drops nothing or nothing brings it back.
+ * The card a correction for illegal cards takes out with nothing in its place: one that breaks a rule, where no card can
+ * take its place without costing a check, a basic land included, and every pair that could was passed on. Null where one
+ * can, or no such card is in the main deck.
  */
-function floorSteps(work: Work, line: Line, found: Found): Step[] | null {
-  if (found.loose !== 'floor') return null;
-  const trial = fork(work);
-  commit(trial, found);
-  const after = snapshot(trial);
-  const bracket = after.lines.get(BRACKET);
-  if (!bracket || bracket.over || bracket.gap <= GAP_EPSILON) return null;
-  const restore = moveFor(trial, after, bracket);
-  return restore
-    ? [
-        { line: line.line, pair: found },
-        { line: BRACKET, pair: restore },
-      ]
-    : null;
+export function legalTakeOut(input: FixInput): CardSummary | null {
+  const work = start(input, true);
+  const snap = snapshot(work);
+  const line = snap.lines.get(LEGAL_LINE);
+  if (!line || line.gap <= GAP_EPSILON || moveFor(work, snap, line)) return null;
+  return liveOuts(work).find((c) => breaksRule(work, c.card.id))?.fix.card ?? null;
 }
 
 /**
@@ -830,11 +852,6 @@ function floorSteps(work: Work, line: Line, found: Found): Step[] | null {
 export interface FixBrowser {
   /** The line the pairs are for, as `nextFixMove` names it. */
   readonly line: string;
-  /**
-   * For a detour, the lines the trades after its first bring back, in order; empty for a trade that puts nothing off.
-   * A detour offers its one pair.
-   */
-  readonly restores: readonly string[];
   /** The card to take out at `outIndex`; 0 is `nextFixMove`'s. Null past the last one. */
   out(outIndex: number): CardSummary | null;
   /** The card to bring in at `inIndex` for the card to take out at `outIndex`; (0, 0) is `nextFixMove`'s. Null past the last one. */
@@ -866,19 +883,13 @@ interface OutSlot {
  * Fix tries them (best first). Null when no line has a pair.
  */
 export function fixBrowser(input: FixInput): FixBrowser | null {
-  const work = start(input);
+  const work = start(input, true);
   const snap = snapshot(work);
-  const find = finder(work, snap);
-  // The line asked for takes a detour before Fix moves on to another.
-  const asked = focusDetour(work, snap, input.focusLine, find);
-  if (asked) return detourBrowser(asked);
   for (const line of linesInOrder(snap, input.focusLine)) {
-    const first = find(line);
+    const first = moveFor(work, snap, line);
     if (!first) continue;
-    const dropped = floorSteps(work, line, first);
-    if (dropped) return detourBrowser(dropped);
     const { ins, outs, outMajor } = pairOrder(work, snap, line);
-    const check = pairCheck(work, snap, line, false, first.loose);
+    const check = pairCheck(work, snap, line, false);
     // No in ahead of the first pair's fits its out (over the band it is the out's first valid in; under it, an earlier
     // in fits no out at all), so its search goes on after it.
     const slots: OutSlot[] = [{ out: first.out, ins: [first.in], from: ins.indexOf(first.in) + 1, ended: false }];
@@ -922,7 +933,6 @@ export function fixBrowser(input: FixInput): FixBrowser | null {
 
     return {
       line: line.line,
-      restores: [],
       out: (outIndex) => slotAt(outIndex)?.out.fix.card ?? null,
       in: (outIndex, inIndex) => {
         const slot = slotAt(outIndex);
@@ -932,19 +942,7 @@ export function fixBrowser(input: FixInput): FixBrowser | null {
       },
     };
   }
-  const steps = nextDetour(work, snap);
-  return steps ? detourBrowser(steps) : null;
-}
-
-/** A detour as a browser over its first pair alone. */
-function detourBrowser(steps: readonly Step[]): FixBrowser {
-  const [first, ...restores] = steps as [Step, ...Step[]];
-  return {
-    line: first.line,
-    restores: restores.map((step) => step.line),
-    out: (outIndex) => (outIndex === 0 ? first.pair.out.fix.card : null),
-    in: (outIndex, inIndex) => (outIndex === 0 && inIndex === 0 ? first.pair.in.fix.card : null),
-  };
+  return null;
 }
 
 /**
@@ -1005,12 +1003,14 @@ export function planFixes(input: FixInput): FixMove[] {
  * none is, why: every pair left was skipped, no card to bring in, or no card that is safe to take out.
  */
 export function fixLines(input: FixInput): FixLine[] {
-  const work = start(input);
+  const work = start(input, true);
   const snap = snapshot(work);
   const out = new Map<string, FixLine>();
   for (const line of brokenLines(snap)) {
     let blocked: FixBlock | null = null;
-    if (!moveFor(work, snap, line) && !detour(work, snap, line)) {
+    // A card that breaks a rule can at least be taken out (`legalTakeOut`).
+    const takeOut = line.key === LEGAL_LINE && liveOuts(work).some((c) => breaksRule(work, c.card.id));
+    if (!takeOut && !moveFor(work, snap, line)) {
       if (moveFor(work, snap, line, true)) blocked = 'skipped';
       else if (line.over) blocked = liveOuts(work).some((c) => onLine(c, line.key, work, snap)) ? 'noCardIn' : 'noCardOut';
       else blocked = liveIns(work, line).some((c) => onLine(c, line.key, work, snap)) ? 'noCardOut' : 'noCardIn';
@@ -1037,6 +1037,7 @@ export function fixSelectionAllowed(input: FixInput, moves: readonly FixMove[]):
   const work = start(input);
   const now = standing(work);
   const overNow = bracketGap(work.tally, work.targets, work.bracket).gap;
+  const underNow = underAsked(work.tally, work.targets, work.bracket);
   for (const move of moves) {
     const incoming = work.ins.find((c) => c.card.id === move.in.id);
     const outgoing = liveOuts(work).find((c) => c.card.id === move.out.id);
@@ -1048,5 +1049,7 @@ export function fixSelectionAllowed(input: FixInput, moves: readonly FixMove[]):
     if (work.pool.forbidden?.some((ids) => ids.includes(incoming.card.id) && ids.every((id) => inDeck(work.tally, id)))) return false;
   }
   const after = standing(work);
+  // Leaving out the move that brought the bracket back would leave the deck under it.
+  if (!underNow && underAsked(work.tally, work.targets, work.bracket)) return false;
   return after.passed >= now.passed && after.breaks <= now.breaks && bracketGap(work.tally, work.targets, work.bracket).gap <= overNow;
 }

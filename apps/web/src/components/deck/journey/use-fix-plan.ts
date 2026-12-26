@@ -104,7 +104,6 @@ export function useFixPlan(input: FixInput | null, wanted: boolean) {
   }, [input, wanted, noWorker, answered]);
 
   // The worker goes with the page. `stop` reads only refs, so the one from the first render serves.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => stop, []);
 
   /** The plan made here and now, for a page without a worker; null when it can't be made. */

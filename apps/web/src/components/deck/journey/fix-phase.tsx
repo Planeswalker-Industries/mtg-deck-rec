@@ -6,6 +6,7 @@ import { isTournament } from "@mtg/core/commander";
 import type { CardSummary, DeckAnalysis } from "@mtg/core/contract";
 import { correctionReason, ILLEGAL_ISSUE, toTallyCard, type DeckStatsReport, type FixMove } from "@mtg/core/journey";
 import { cn } from "cn";
+import { DealtCard } from "@/components/cards/dealt-card";
 import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { PageTour } from "@/components/tour/page-tour";
 import { Button } from "@/components/ui/button";
@@ -76,6 +77,23 @@ function BudgetRow({ money }: { money: RoundBudget }) {
 type CorrectionFacts = NonNullable<PairOnScreen["correction"]>;
 
 /**
+ * A card that can't be in the deck, where none can take its place without costing a check: it comes out on its own,
+ * and its slot is Add's to fill.
+ */
+function TakeOut({ card, onTakeOut }: { card: CardSummary; onTakeOut: () => void }) {
+  // Narrow enough that the button under the card stays above the docked bar on a phone.
+  return (
+    <section aria-label="Review: one card to take out" className="mx-auto flex w-full max-w-50 flex-col items-center gap-3">
+      <DealtCard card={card} variant="normal" alt="" sizes="200px" className="w-full" />
+      <p className="text-center font-semibold">{displayName(card)}</p>
+      <Button type="button" size="lg" className="w-full" aria-label={`Take out ${displayName(card)}`} onClick={onTakeOut}>
+        Take it out
+      </Button>
+    </section>
+  );
+}
+
+/**
  * A correction: one paired move at a time, the deck's card beside the suggested one as Swap shows them (`PairView`), for
  * the Deck stats line it was opened for, which heads the screen. Swap cards makes the move and Skip passes on the pair
  * (either card may come back in another); the pair stays on its line until the line is in range or nothing is left to
@@ -138,6 +156,7 @@ function FixPair({ fix, hasCollection, correction }: { fix: Fix; hasCollection: 
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  if (fix.takeOut) return <TakeOut card={fix.takeOut} onTakeOut={fix.removeCard} />;
   // No pair and still here: the cards to trade are on their way (a correction with none left has closed).
   if (!move) return <ShuffleDeck label="Finding a trade" />;
 
@@ -273,7 +292,8 @@ export function FixPhase({
     const line = fix.correction;
     if (line === null) return null;
     const { count, cards } = overview.illegal;
-    const mends = fix.move !== null && cards.some((e) => e.card.id === fix.move!.out.id);
+    const leaving = fix.takeOut ?? fix.move?.out ?? null;
+    const mends = leaving !== null && cards.some((e) => e.card.id === leaving.id);
     const issueKey = line === LEGAL_LINE ? ILLEGAL_ISSUE : line;
     return {
       line,
@@ -286,13 +306,15 @@ export function FixPhase({
     ...toTallyCard(card, card.roles ?? analysis.cardRoles[card.id] ?? []),
     name: displayName(card),
   });
+  // The pair on screen, or the one card to take out, read as both its sides: the legal line reads the card going alone.
+  const pairOnScreen = fix.takeOut ? { out: fix.takeOut, in: fix.takeOut } : fix.move;
   const reason =
-    fix.correction !== null && fix.move && report && analysis.statTargets
+    fix.correction !== null && pairOnScreen && report && analysis.statTargets
       ? correctionReason({
           line: fix.correction,
           report,
-          outgoing: reasonCard(fix.move.out),
-          incoming: reasonCard(fix.move.in),
+          outgoing: reasonCard(pairOnScreen.out),
+          incoming: reasonCard(pairOnScreen.in),
           limits: analysis.statTargets.bracketLimits,
           signals: analysis.bracketSignals,
           issues: analysis.issues,
@@ -351,8 +373,7 @@ export function FixPhase({
                 report={report}
                 issues={overview.issues}
                 fallback={fix.lineLabel(fix.correction).label}
-                // Why the pair is part of the problem, then what its trade puts off, brings back or costs.
-                reason={[reason, fix.detourWords ?? fix.costWords].filter(Boolean).join(" ") || null}
+                reason={reason}
               />
             ) : (
               <ReviewVerdictHeader verdict={overview.verdict} report={report} headingRef={headingRef} />

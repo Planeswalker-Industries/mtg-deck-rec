@@ -207,11 +207,19 @@ export function ReviewIssues({
   error: string | null;
 }) {
   const heading = useId();
-  if (issues.length === 0) return null;
-  const tradable = issues.some((issue) => issueAction(issue) !== null);
+  // An optional difference that nothing can act on, neither a trade of its own nor Preview fixes, isn't listed. Under
+  // bracket stays: the verdict's count includes it, and changing the bracket answers it.
+  const noPlan = !preview || (!preview.busy && preview.disabled);
+  const listed = issues.filter((issue) => {
+    const action = issueAction(issue);
+    const optional = issue.optional || issue.group === "optional";
+    return !(optional && noPlan && action && find && !find.pending && find.blocked(action.lineKey) !== null);
+  });
+  if (listed.length === 0) return null;
+  const tradable = listed.some((issue) => issueAction(issue) !== null);
   /** Preview fixes while there are moves to show, or while they are being worked out. */
   const fixes = tradable && preview && (preview.busy || !preview.disabled) ? preview : null;
-  const groups = issueGroups(issues);
+  const groups = issueGroups(listed);
   const list = { lines, limits, illegalCards, find };
   return (
     <section

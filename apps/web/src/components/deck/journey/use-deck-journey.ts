@@ -20,6 +20,7 @@ import {
   addBreaksBand,
   buildTally,
   copiesInDeck,
+  countableCopies,
   cutsNeeded,
   deckBeforeSwaps,
   deckKey,
@@ -154,6 +155,7 @@ function tallyOf(analysis: DeckAnalysis, entries: readonly DeckEntry[]): DeckTal
   return buildTally(
     entries.filter((e) => !commanderIds.has(e.card.id)).map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity })),
     analysis.commanderKey.commanders.map((c) => toTallyCard(c, rolesOf(c))),
+    countableCopies(analysis.issues),
   );
 }
 
