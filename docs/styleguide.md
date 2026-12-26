@@ -369,7 +369,8 @@ around it uses the shared language.
 - Progress bars are ink. A stat takes a colour only as section 2's change table says.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
   1 card), drawn as a solid band of the passing check's green and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
-  sources) has a mark at the minimum, no band, and reads "need 19". The diamond is brass in an ink edge in range, red
+  sources) has a mark at the minimum, no band, and reads "need 19". Under To review and on a correction, a
+  short minimum doesn't name its need: "6 short" beside its count says it (owner, 2026-12-26). The diamond is brass in an ink edge in range, red
   below, amber above and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
@@ -474,10 +475,11 @@ around it uses the shared language.
   line when only their cards keep it under the bracket, pointing at Upgrades. Then **Tune deck** and **Save deck**. Buy
   is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
   included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
-- **The built page's Upgrades** are Finish's, with the same picks. They are open from the moment the page shows, so
-  nothing moves for them later, with face-down tiles until the look-up is in. The tiles' room is kept while anything under
-  it is in the window (`KeepRoom`), so fewer cards than tiles move nothing on screen. Closed by the player, they stay
-  closed for that deck. Once something is picked,
+- **The built page's Upgrades** are Finish's, with the same picks. With room, its total and credit share the heading's row,
+  title left and tools right as the Decklist's are, so no row stands mostly empty; a seam closes both header rows (owner,
+  2026-12-26). They are open from the moment the page shows, with one row of face-down tiles until the look-up is in:
+  never more, since an answer with fewer would leave blank paper. Closed by the player, they stay closed for that deck.
+  Once something is picked,
   [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
   what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above.
 - **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the

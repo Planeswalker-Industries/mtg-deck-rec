@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import type { CardId, CardSummary, CorpusEvidence, DeckAnalysis, DeckInput, RecContext, Result, StatChoices } from "@mtg/core/contract";
@@ -157,7 +157,7 @@ export function Upgrades({
 
   return (
     <Sheet as="div" id={id} padding="compact" inset className="scroll-mt-4 xl:col-start-1">
-      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades">
+      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades @container">
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
         >
@@ -165,8 +165,10 @@ export function Upgrades({
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {open && (
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <div className="flex w-full flex-col gap-1 sm:w-fit">
+          // With room, the heading's own row holds these, laid over it: a summary can't hold controls of its own. The row
+          // lets a press through to the heading everywhere but on them, and keeps clear of its chevron.
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 @xl:pointer-events-none @xl:relative @xl:-mt-11 @xl:min-h-11 @xl:flex-nowrap @xl:items-center @xl:justify-end @xl:pr-11 @xl:*:pointer-events-auto">
+            <div className="flex w-full flex-col gap-1 sm:w-fit @xl:flex-row @xl:items-center @xl:gap-3">
               <p className="text-sm font-semibold">
                 <Tip
                   content={budgetNote(capUsd !== undefined, round?.context.budget?.cardCapUsd)}
@@ -189,7 +191,7 @@ export function Upgrades({
           </div>
         )}
         {open && (
-          <KeepRoom className="mt-4">
+          <div className="mt-3 border-t border-seam pt-4">
             <div className="@container flex flex-col gap-4">
               {round ? (
                 <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onLeft={onLeft} />
@@ -199,65 +201,11 @@ export function Upgrades({
                 <UpgradesLoading />
               )}
             </div>
-          </KeepRoom>
+          </div>
         )}
       </details>
       {foot && picked.length > 0 && foot(picked, capUsd)}
     </Sheet>
-  );
-}
-
-/**
- * Keeps the room its tallest content took for as long as giving it up would move something the player is looking at: the
- * face-down tiles' room, when fewer cards than tiles come back. It lets go once nothing under it is in the window.
- */
-function KeepRoom({ className, children }: { className: string; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const room = ref.current;
-    const content = room?.firstElementChild;
-    if (!room || !(content instanceof HTMLElement)) return;
-    let held = 0;
-    function settle() {
-      const height = content instanceof HTMLElement ? content.offsetHeight : 0;
-      if (!room || height === held) return;
-      const { bottom } = room.getBoundingClientRect();
-      const above = bottom <= 0;
-      // Smaller, with what is under it in the window: the room stays.
-      if (height < held && !above && bottom < window.innerHeight) return;
-      const given = held - height;
-      held = height;
-      room.style.minHeight = `${height}px`;
-      // Above the window the browser holds the page still by itself where it anchors the scroll; Safari doesn't.
-      if (above && given > 0 && !CSS.supports("overflow-anchor: auto")) window.scrollBy(0, -given);
-    }
-    // Another width is another layout: its own room.
-    function anew() {
-      held = 0;
-      if (room) room.style.minHeight = "";
-      settle();
-    }
-    // Told after layout and before paint, so content that shrank is never drawn without its room.
-    const resized = new ResizeObserver(settle);
-    resized.observe(content);
-    let width = window.innerWidth;
-    function onResize() {
-      if (window.innerWidth !== width) anew();
-      width = window.innerWidth;
-    }
-    window.addEventListener("scroll", settle, { passive: true });
-    window.addEventListener("resize", onResize);
-    settle();
-    return () => {
-      resized.disconnect();
-      window.removeEventListener("scroll", settle);
-      window.removeEventListener("resize", onResize);
-    };
-  }, []);
-  return (
-    <div ref={ref} className={className}>
-      {children}
-    </div>
   );
 }
 
@@ -639,13 +587,19 @@ function UpgradeOffers({
   );
 }
 
-/** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
+/** One row of tiles while loading, whatever the width: the second and third show where `TILES` has a column for them. */
+const LOADING_TILES = ["flex", "hidden @min-[35rem]:flex", "hidden @min-[53rem]:flex"];
+
+/**
+ * The upgrades while they are looked for: one row of tiles, the cards face down until they are known. Only one, so an
+ * answer never leaves blank paper where more were promised.
+ */
 function UpgradesLoading() {
   return (
     <div role="status" aria-label="Looking for upgrades">
       <ul aria-hidden className={TILES}>
-        {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
-          <li key={i} className="flex">
+        {LOADING_TILES.map((shown) => (
+          <li key={shown} className={shown}>
             <div className={TILE}>
               <SwapPairLoading />
               <span className={TILE_FOOT}>

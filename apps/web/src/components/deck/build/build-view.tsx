@@ -1278,7 +1278,7 @@ export function BuildView({
           One toolbar row: taking the list away on the left, Colors and Cost in the middle, how the cards show on the
           right. On phones and in a narrow book the two filter buttons take a row of their own under it.
         */}
-              <div className="flex flex-wrap items-center justify-between gap-2 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-seam pb-3 sm:max-lg:grid sm:max-lg:grid-cols-[1fr_auto_1fr]">
                 <h2 className={cn(FOCAL_TITLE, "mr-auto max-lg:hidden")}>Decklist</h2>
                 <DeckExport entries={buildExportEntries(result)} commanders={result.commanderKey.commanders.map((c) => c.name)} />
                 <FilterWheels

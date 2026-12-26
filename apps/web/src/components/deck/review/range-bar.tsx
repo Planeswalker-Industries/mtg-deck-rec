@@ -29,12 +29,16 @@ export function rangeLabel(target: number, minimum = false): string {
   return high === null ? `need ${low}` : `Target range ${low}–${high}`;
 }
 
-/** "6 in your deck · Target range 10–13", a colour row's "17 sources · need 20": the count beside what it should be. */
-export function LineTally({ line }: { line: Pick<StatLine, "value" | "target" | "group"> }) {
+/**
+ * "6 in your deck · Target range 10–13", a colour row's "17 sources · need 20": the count beside what it should be.
+ * `range` off where "3 short" stands beside a minimum, which says it already.
+ */
+export function LineTally({ line, range = true }: { line: Pick<StatLine, "value" | "target" | "group">; range?: boolean }) {
   const minimum = line.group === "colours";
   return (
     <>
-      <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"} · {rangeLabel(line.target, minimum)}
+      <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"}
+      {range && ` · ${rangeLabel(line.target, minimum)}`}
     </>
   );
 }
