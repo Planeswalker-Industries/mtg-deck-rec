@@ -43,7 +43,7 @@ export function CommanderArt({
     <div
       aria-hidden
       className={cn(
-        "pointer-events-none absolute inset-y-0 right-0 flex w-full [mask-image:linear-gradient(to_right,transparent,black_60%)] sm:w-3/4",
+        "pointer-events-none absolute inset-y-0 right-0 flex w-full [mask-image:linear-gradient(to_right,transparent,black_80%)] sm:w-3/4 sm:[mask-image:linear-gradient(to_right,transparent,black_60%)]",
         className,
       )}
     >

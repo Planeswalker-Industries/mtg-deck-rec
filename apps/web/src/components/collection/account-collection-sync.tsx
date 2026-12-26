@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { getApis } from "@/lib/api/client";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
 import { withCollectionWrite } from "@/lib/collection-lock";
-import { setBrowserMoveFailed } from "./use-collection-source";
+import { notifyCollectionChanged, setBrowserMoveFailed } from "./use-collection-source";
 import { reportClientError } from "@/lib/client-error-report";
 import { collectionBatches } from "@mtg/core/parse";
 
@@ -12,7 +12,11 @@ async function moveToAccount() {
   // Read inside the lock: a replacement committed in another tab first has already removed the browser copy.
   const local = await loadCollection();
   const batches = local ? collectionBatches(local.rows, local.tokens ?? []) : [];
-  if (batches.length === 0) return;
+  if (batches.length === 0) {
+    // Another tab moved it: this page may still be waiting for the move it saw coming.
+    notifyCollectionChanged();
+    return;
+  }
 
   let importId: string | null = null;
   for (const [index, batch] of batches.entries()) {

@@ -10,17 +10,7 @@ export const metadata: Metadata = {
 
 export default function SignInPage() {
   return (
-    <PageHero
-      id="sign-in-heading"
-      heading="Sign in"
-      aside="Your cards and decks, on every device."
-      intro={
-        <p>
-          Sign in with Google or an emailed code. Signing in keeps your collection and saved decks with your account instead of
-          this browser.
-        </p>
-      }
-    >
+    <PageHero landscapeArt id="sign-in-heading" heading="Sign in" intro={<p>Your collection and decks stay with your account.</p>}>
       <Suspense fallback={null}>
         <SignInForm googleEnabled={process.env.NEXT_PUBLIC_AUTH_GOOGLE === "1"} />
       </Suspense>

@@ -2,7 +2,9 @@ import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow, TourPrefere
 import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput } from './cards';
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
+import type { DiscoverResult } from './discover';
 import type { AffiliatePreference, AffiliateStore, StorePrices } from './shop';
+import type { StepCount } from './steps';
 
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
 export type JourneyStartKind = 'paste' | 'build';
@@ -53,7 +55,7 @@ import type {
 import type { OwnershipInput } from './recs';
 
 /**
- * Recommendation reads. Transport: Route Handlers POST /api/recs/{swap,add,cut,build,fix,upgrades}
+ * Recommendation reads. Transport: Route Handlers POST /api/recs/{swap,add,cut,build,fix,upgrades,discover}
  * (parallel requests, WAF rate-limited). Not Server Actions — those are dispatched serially.
  */
 export interface RecsApi {
@@ -77,6 +79,8 @@ export interface RecsApi {
    * or with no money left to spend. `limit` defaults to 5.
    */
   upgrades(input: { context: RecContext; limit?: number }): Promise<Result<UpgradesResult>>;
+  /** Commanders the player owns that their collection suits (v59), from the collection alone: no deck, bracket or budget. */
+  discover(input: { ownership: OwnershipInput }): Promise<Result<DiscoverResult>>;
 }
 
 /**
@@ -119,7 +123,8 @@ export interface CatalogApi {
 
 /**
  * Mutations and user-triggered operations. Transport: Server Actions, except swipe votes (`POST /api/votes`), rec
- * events (`POST /api/rec-events`) and deck coverage (`POST /api/deck-coverage`), which must not hold up a Save.
+ * events (`POST /api/rec-events`), step counts (`POST /api/steps`) and deck coverage (`POST /api/deck-coverage`),
+ * which must not hold up a Save.
  */
 export interface ActionsApi {
   /** text ≤ 20 KB */
@@ -286,6 +291,13 @@ export interface ActionsApi {
    * without an account; rate-limited per visitor.
    */
   recordJourneyStart(input: { kind: JourneyStartKind }): Promise<Result<null>>;
+
+  /**
+   * v59. Counts one browser session reaching a step from a collection to a saved deck. Only the day, the step, whether
+   * someone is signed in (the server decides) and whether the build started from Discover are kept: a counter, with no
+   * player, commander or card. Works without an account; rate-limited per visitor.
+   */
+  recordStep(input: StepCount): Promise<Result<null>>;
 
   adminSetTagDisabled(input: {
     tagId: TagId;

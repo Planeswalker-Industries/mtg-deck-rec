@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
+import { evalDiscover } from './jobs/eval-discover';
 import { probeGrade, readGradeData } from './jobs/eval-grade';
 import { evalHealth, fitHealth, judgeFinal } from './jobs/eval-health';
 import { evalHoldout } from './jobs/eval-holdout';
@@ -41,7 +42,7 @@ Commands:
                             Mana Pool's and Card Kingdom's price lists → store_prices (or one store: manapool, cardkingdom);
                             fetched only if changed, at most hourly by Card Kingdom's terms (the worker keeps the schedule)
   collate [--force] [--only source,...]
-                            Raw sources → corpus: decks (archidekt, moxfield, topdeck, user), edhrec, spellbook; only what changed
+                            Raw sources → corpus: decks (archidekt, topdeck, user), edhrec, spellbook; only what changed
                             (--force: every source, and the removal gate lets a big drop through)
   sync:typesense [--rebuild]
                             Drain public.search_index_queue into the search index (--rebuild: build every
@@ -170,6 +171,14 @@ Commands:
                             collections and a ManaBox export, as card ids under neutral names, into
                             MTG_DATA_DIR/eval-cache/collections-<date>.json. Run against hosted with the read-only role
                             (tsx --env-file=.env.hosted.readonly src/cli.ts eval:collections …); reads only
+  eval:discover [--collections file] [--trials N] [--seed N]
+                            Commander discovery's ranking and floor (app_config.scoring.discover), on the local database:
+                            how often a commander whose deck (and its near-duplicates, left out of the counts) is hidden
+                            in a synthetic collection is listed, against average deck overlap and popularity; every
+                            commander's score against real collections (default
+                            MTG_DATA_DIR/eval-cache/collections-2026-12-15.json) and random ones; what the configured
+                            floor and minShare mark beside the baseline's percentiles, ending on the recommended
+                            settings. Real collections appear as aggregates only. About half a minute. Report in MTG_DATA_DIR/reports; reads only
   eval:precons [--from file --precon-sets file [--split file]]
                             The deck-health test pairs (T132). Alone: which Commander sets each card is printed in, into
                             MTG_DATA_DIR/eval-cache/precon-sets-<date>.json (run against the database the snapshot came
@@ -312,6 +321,21 @@ async function main(): Promise<void> {
     case 'eval:collections': {
       const manabox = flagValue(args, '--manabox');
       await readCollections(manabox ? { manabox } : {});
+      return;
+    }
+    case 'eval:discover': {
+      const collectionsFile = flagValue(args, '--collections');
+      const trialsArg = flagValue(args, '--trials');
+      const seedArg = flagValue(args, '--seed');
+      const trials = trialsArg === undefined ? undefined : Number(trialsArg);
+      const seed = seedArg === undefined ? undefined : Number(seedArg);
+      if (trials !== undefined && !(Number.isInteger(trials) && trials > 0)) throw new Error('--trials needs a whole number above 0');
+      if (seed !== undefined && !Number.isInteger(seed)) throw new Error('--seed needs a whole number');
+      await evalDiscover({
+        ...(collectionsFile ? { collectionsFile } : {}),
+        ...(trials === undefined ? {} : { trials }),
+        ...(seed === undefined ? {} : { seed }),
+      });
       return;
     }
     case 'eval:precons': {

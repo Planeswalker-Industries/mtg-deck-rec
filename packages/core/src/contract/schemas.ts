@@ -5,6 +5,7 @@ import type { CardId, CommanderKeyId, DeckId, PrintingId, TagId, TokenPrintingId
 import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, VoteContext } from './recs';
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
+import { PLAYER_STEPS, type StepCount } from './steps';
 import type { AffiliateStore } from './shop';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
@@ -196,6 +197,8 @@ export const addInputSchema = z.object(
 export const cutInputSchema = z.object({ context: recContextSchema, limit }, request);
 /** A build (v24): the context's main cards are cards to keep; `fill` says what fills slots the collection can't. */
 export const buildInputSchema = z.object({ context: recContextSchema, fill: z.enum(['none', 'value']).optional() }, request);
+/** Commanders a collection suits (v59): the collection and nothing else. */
+export const discoverInputSchema: InputSchema<{ ownership: OwnershipInput }> = z.object({ ownership: ownershipSchema }, request);
 /** Fix's pool (v35): the deck, its bracket and its collection, as for adds and cuts. */
 export const fixInputSchema = z.object({ context: recContextSchema }, request);
 /** Most upgrades one request may ask for (v40): Finish shows five; the cap leaves room without scanning more. */
@@ -302,6 +305,11 @@ export const JOURNEY_START_KINDS = ['paste', 'build'] as const satisfies readonl
 
 export const recordJourneyStartInputSchema: InputSchema<{ kind: JourneyStartKind }> = z.object(
   { kind: z.enum(JOURNEY_START_KINDS) },
+  request,
+);
+
+export const recordStepInputSchema: InputSchema<StepCount> = z.object(
+  { step: z.enum(PLAYER_STEPS, { error: 'Invalid step.' }), fromDiscovery: z.boolean({ error: 'Invalid step.' }) },
   request,
 );
 

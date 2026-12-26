@@ -37,3 +37,10 @@ export function buildCommanderLinkText(commanders: readonly Pick<CardSummary, "n
   if (short === "" || short.length > BUILD_LINK_NAME_MAX_CHARS) return BUILD_LINK_FALLBACK;
   return `Build ${/^[aeiou]/i.test(short) ? "an" : "a"} ${short} deck`;
 }
+
+const WUBRG = "WUBRG";
+
+/** The color identity a commander, or both of a pair, plays: their union, in WUBRG order. */
+export function commandersIdentity(commanders: readonly Pick<CardSummary, "colorIdentity">[]): string {
+  return [...WUBRG].filter((color) => commanders.some((c) => c.colorIdentity.includes(color))).join("");
+}

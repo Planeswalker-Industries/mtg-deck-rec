@@ -118,14 +118,39 @@ select chk('a name search finds the card''s entries whatever the case',
   ((:'found'::jsonb)->>'total')::integer >= 2
   and exists (select 1 from jsonb_array_elements((:'found'::jsonb)->'rows') r
               where r->>'setCode' is null and (r->>'quantity')::integer = 3), :'found');
-select public.admin_user_collection_items('bbbbbbbb-0000-4000-8000-0000000000d1', left(:'nonfoil_name', 1), 0, 50) as short \gset
-select chk('a one-character search returns nothing',
-  ((:'short'::jsonb)->>'total')::integer = 0 and jsonb_array_length((:'short'::jsonb)->'rows') = 0);
+select public.admin_user_collection_items('bbbbbbbb-0000-4000-8000-0000000000d1') as whole \gset
+select chk('no search lists the whole collection, each entry with its price',
+  ((:'whole'::jsonb)->>'total')::integer = 3
+  and (select sum((r->>'priceUsd')::numeric * (r->>'quantity')::integer) = 2 * :nonfoil_usd + :foil_usd
+       from jsonb_array_elements((:'whole'::jsonb)->'rows') r), :'whole');
+select public.admin_user_collection_items('bbbbbbbb-0000-4000-8000-0000000000d1', p_sort => 'quantity', p_ascending => false) as sorted \gset
+select chk('entries sort by quantity', (select array_agg((r.value->>'quantity')::integer order by r.ord) = array[3, 2, 1]
+  from jsonb_array_elements((:'sorted'::jsonb)->'rows') with ordinality r(value, ord)), :'sorted');
 select public.admin_user_collection_items('bbbbbbbb-0000-4000-8000-0000000000d1', left(:'nonfoil_name', 4), 1, 1) as paged \gset
 select chk('a page holds its limit from its offset, and the total counts every match',
   ((:'paged'::jsonb)->>'total')::integer = ((:'found'::jsonb)->>'total')::integer
   and jsonb_array_length((:'paged'::jsonb)->'rows') = 1
   and (:'paged'::jsonb)->'rows'->0 = (:'found'::jsonb)->'rows'->1, :'paged');
+
+-- The accounts list: every tracked figure of this account, and an audited look at private decks.
+insert into t select 'the accounts list carries the tracked figures',
+  deck_count = 2 and private_deck_count = 1 and collection_count = 3 and copies_owned = 6 and not collection_shared
+  and last_import_at is null and error_count = 0 and journey_count = journeys_pasted + journeys_built, row_to_json(u)::text
+from public.admin_list_users(p_user_id => 'bbbbbbbb-0000-4000-8000-0000000000d1') u;
+select chk('sorting by private decks and by copies puts the most first',
+  (select bool_and(private_deck_count <= coalesce(prev, private_deck_count)) from (
+     select private_deck_count, lag(private_deck_count) over () as prev
+     from public.admin_list_users(p_sort => 'private_deck_count', p_limit => 200)) a)
+  and (select bool_and(copies_owned <= coalesce(prev, copies_owned)) from (
+     select copies_owned, lag(copies_owned) over () as prev
+     from public.admin_list_users(p_sort => 'copies_owned', p_limit => 200)) b));
+select count(*) from public.admin_list_decks(p_search => 'detail-player@', p_visibility => 'all') \gset looked_
+select count(*) from public.admin_list_decks(p_search => 'detail-player@') \gset public_
+select chk('an account search takes _ and % literally',
+  (select count(*) = 0 from public.admin_list_users(p_search => 'detail_player@test.invalid'))
+  and (select count(*) = 0 from public.admin_list_users(p_search => 'detail%player'))
+  and (select count(*) = 1 from public.admin_list_users(p_search => 'detail-player@test.invalid')));
+select chk('all visibilities list the private deck, the default does not', :looked_count = 2 and :public_count = 1);
 
 -- The audit log is service-role only, so its rows are checked once the test is out of the authenticated role.
 reset role;
@@ -139,11 +164,20 @@ select chk('one deck read writes one audit row naming the deck and its owner',
      and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1'
      and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
 
+select chk('a list that can hold private decks writes one audit row naming their owners, a public one none',
+  (select count(*) = 1 from public.audit_log
+   where action = 'admin.view_private_decks' and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'
+     and payload->>'visibility' = 'all' and position('detail-player' in payload::text) = 0
+     and payload->'user_ids' = '["bbbbbbbb-0000-4000-8000-0000000000d1"]'::jsonb));
+select chk('and one more for each account whose private decks it showed',
+  (select count(*) = 1 from public.audit_log
+   where action = 'admin.view_user_private_decks' and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1'
+     and actor = 'aaaaaaaa-0000-4000-8000-0000000000d1'));
 select chk('one collection read writes one audit row',
   (select count(*) = 1 from public.audit_log
    where action = 'admin.view_user_collection' and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1'));
-select chk('three searches write three audit rows holding the length, never the text',
-  (select count(*) = 3 from public.audit_log
+select chk('four looks write four audit rows holding the length, never the text',
+  (select count(*) = 4 from public.audit_log
    where action = 'admin.search_user_collection' and payload->>'user_id' = 'bbbbbbbb-0000-4000-8000-0000000000d1'
      and payload ? 'search_chars'
      and position(lower(left(:'nonfoil_name', 4)) in lower(payload::text)) = 0));

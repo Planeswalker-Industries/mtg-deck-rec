@@ -35,23 +35,51 @@ export function useDeckStats({
 }): DeckStatsReport | null {
   // A stable object whose method is called during the memo; it keeps the tally between renders.
   const [cache] = useState(tallyCache);
-  return useMemo(() => {
-    if (!analysis?.statTargets || bracket === null) return null;
-    // The asked bracket's group (T143): changing the bracket moves the targets with no new request.
-    const targets = targetsAtBracket(analysis.statTargets, bracket, competitive);
-    const rolesOf = (card: CardSummary) => card.roles ?? analysis.cardRoles[card.id] ?? [];
-    const commanderIds = new Set<CardId>(analysis.deck.commanders);
-    const tallied = (list: readonly DeckEntry[]): TallyEntry[] =>
-      list.filter((e) => !commanderIds.has(e.card.id)).map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity }));
-    const commanders = analysis.commanderKey.commanders.map((c) => toTallyCard(c, rolesOf(c)));
-    return cache.report(
-      analysis,
-      tallied(entries),
-      commanders,
-      targets,
-      { chosen: bracket, competitive, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds },
-      start && tallied(start),
-      choices,
-    );
-  }, [cache, analysis, entries, bracket, competitive, overBracketAdds, start, choices]);
+  return useMemo(
+    () =>
+      !analysis || bracket === null
+        ? null
+        : deckStatsReport(cache, { analysis, entries, bracket, competitive, overBracketAdds, start, choices }),
+    [cache, analysis, entries, bracket, competitive, overBracketAdds, start, choices],
+  );
+}
+
+/** `useDeckStats` outside a render: the report for one analyzed deck, on a `tallyCache` of the caller's. */
+export function deckStatsReport(
+  cache: ReturnType<typeof tallyCache>,
+  {
+    analysis,
+    entries,
+    bracket,
+    competitive,
+    overBracketAdds = NO_ADDS,
+    start,
+    choices,
+  }: {
+    analysis: DeckAnalysis;
+    entries: readonly DeckEntry[];
+    bracket: Bracket;
+    competitive?: boolean | undefined;
+    overBracketAdds?: ReadonlyMap<CardId, readonly ComboRef[]>;
+    start?: readonly DeckEntry[] | undefined;
+    choices?: StatChoices | undefined;
+  },
+): DeckStatsReport | null {
+  if (!analysis.statTargets) return null;
+  // The asked bracket's group (T143): changing the bracket moves the targets with no new request.
+  const targets = targetsAtBracket(analysis.statTargets, bracket, competitive);
+  const rolesOf = (card: CardSummary) => card.roles ?? analysis.cardRoles[card.id] ?? [];
+  const commanderIds = new Set<CardId>(analysis.deck.commanders);
+  const tallied = (list: readonly DeckEntry[]): TallyEntry[] =>
+    list.filter((e) => !commanderIds.has(e.card.id)).map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity }));
+  const commanders = analysis.commanderKey.commanders.map((c) => toTallyCard(c, rolesOf(c)));
+  return cache.report(
+    analysis,
+    tallied(entries),
+    commanders,
+    targets,
+    { chosen: bracket, competitive, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds },
+    start && tallied(start),
+    choices,
+  );
 }

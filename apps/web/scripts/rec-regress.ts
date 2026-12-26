@@ -70,6 +70,8 @@ interface FixtureFile {
     commanders?: string[];
     /** Most unresolved lines allowed (default 0). */
     unresolved?: number;
+    /** The deck Build makes (`build`): the bracket it reads as, and cards it must hold. */
+    built?: { estimatedBracket?: Bracket; cards?: string[] };
     cut?: { include?: string[]; exclude?: string[]; notFlagged?: { card: string; reason: CutReason }[] };
     /** `top` counts within the card's category group. */
     add?: { includeTop?: { card: string; top: number }[]; exclude?: string[] };
@@ -267,6 +269,16 @@ async function runFixture(file: string, fixture: FixtureFile): Promise<Check[]> 
       built.groups.flatMap((g) => g.cards),
       fixture.budget?.cardCapUsd ?? null,
     );
+    const { built: wanted } = fixture.expect;
+    if (wanted?.estimatedBracket !== undefined)
+      check(
+        `build reads as bracket ${wanted.estimatedBracket}`,
+        built.estimatedBracket === wanted.estimatedBracket,
+        `reads as ${built.estimatedBracket}`,
+      );
+    const builtCards = built.groups.flatMap((g) => g.cards.map((c) => c.card));
+    for (const name of wanted?.cards ?? [])
+      check(`build holds ${name}`, rankOf(builtCards, name) > 0, describeRank(rankOf(builtCards, name)));
     const spend = fixture.budget?.spendLeftUsd;
     if (spend !== undefined)
       check(

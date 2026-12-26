@@ -19,7 +19,6 @@ import (
 	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/archidekt"
 	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/config"
 	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/crawl"
-	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/moxfield"
 	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/supabase"
 	"github.com/Planeswalker-Industries/mtg-deck-rec/services/search-api/internal/typesense"
 )
@@ -45,8 +44,7 @@ func main() {
 
 	// The deck crawls are optional: unset SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / SEARCH_API_CRON_TOKEN and the
 	// scrape endpoints answer 503, exactly like an index that isn't deployed. Only when all three are present does
-	// any runner exist to serve the daily cron. Each source registers itself (Moxfield is blocked but harmless - it
-	// self-disables on first contact; Archidekt is the active one).
+	// any runner exist to serve the daily cron. Each source registers itself; Archidekt is the only one.
 	var crawls map[string]*crawl.Runner
 	if cfg.CrawlConfigured() {
 		db := supabase.New(cfg.SupabaseURL, cfg.SupabaseServiceKey, cfg.SupabaseTimeout)
@@ -54,7 +52,6 @@ func main() {
 		// fails a run.
 		db.OnTimeoutRecovered(crawl.SlowCallHook(db, log))
 		crawls = map[string]*crawl.Runner{
-			moxfield.Name:  moxfield.NewRunner(db, log, hostname()),
 			archidekt.Name: archidekt.NewRunner(db, log, hostname()),
 		}
 	}

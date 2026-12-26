@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { BROWSER_COLLECTION_DAYS } from "@/lib/collection-store";
-import { TEXT_LINK, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { BROWSER_COLLECTION_DAYS, TEXT_LINK, PAGE_TITLE, SECTION_TITLE, SUPPORT_URL } from "@/lib/constants";
 import { FEEDBACK_LINK_REL } from "@/lib/feedback";
 import { SAVED_DECK_DAYS } from "@/lib/saved-deck";
 import { Sheet } from "@/components/ui/sheet";
@@ -13,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "23 December 2026";
+const UPDATED = "24 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -39,8 +38,8 @@ export default function PrivacyPage() {
           <li>You can use the deck tool without an account. Nothing you paste is stored on our servers unless you save it.</li>
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
           <li>
-            We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, and
-            they&apos;re there so I (Steve, who built this) can watch people use it and get excited.
+            We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, which
+            are there so I (Steve, who built this) can watch people use it and get excited, and our own counts of how the deck tool is used.
           </li>
           <li>
             Links to TCGplayer, Mana Pool and Card Kingdom are affiliate links. They help pay for the servers and never change which cards
@@ -74,8 +73,9 @@ export default function PrivacyPage() {
           </Item>
           <Item term="Your collection">
             If you import a collection while signed in: each card and token, and the printing, finish, condition and language when your file
-            includes them. A collection is private until you turn on its share link; then anyone with the link can see its cards and tokens
-            and how many copies you have. Turning the link off stops it working.
+            includes them. A collection is private until you turn on its share link; then anyone with the link can see its cards and tokens,
+            how many copies you have and what they are worth. A chat or site you post the link in shows a preview with its value and your
+            four most valuable cards, and may keep that preview after you turn the link off. Turning the link off stops it working.
           </Item>
           <Item term="Votes">
             When you rate a suggested replacement, we keep the vote along with what was on screen at the time (the other suggestions shown
@@ -91,8 +91,14 @@ export default function PrivacyPage() {
           </Item>
           <Item term="How often you use the deck tool">
             Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
-            and, if you are signed in, a running count on your account. Nothing about the deck goes with it. The site&apos;s admins see
-            these counts.
+            and, if you are signed in, a running count on your account. Nothing about the deck goes with it. We also count how far visits
+            get from a collection to a saved deck: opening Discover, starting a collection import, finishing one, seeing commander matches,
+            picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
+            collection kept in your browser. All each count holds is the day, the step, whether the visitor was signed in, whether it began
+            from Discover, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts once in a
+            browser tab, or twice if you do it both from Discover and on your own, unless your browser blocks storage. For accounts, we also
+            work out from dates we already keep how many came back a week or a month after their first collection import or saved deck, as
+            numbers without names. The site&apos;s admins see these counts.
           </Item>
           <Item term="A salted hash of your IP address">
             To stop abuse we count requests per visitor. We never store your IP address itself, only a one-way hash of it mixed with a
@@ -131,12 +137,18 @@ export default function PrivacyPage() {
           Clear button in the deck tool.
         </p>
         <p>
+          So that the steps above are counted once, your browser also notes, until you close the tab, which ones it has reported and which
+          commander you picked from Discover. A collection kept in your browser notes that your return to it has been counted, for as long
+          as the collection is there. The notes themselves are not sent to us, only the counts.
+        </p>
+        <p>
           The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no
           third-party script runs on our pages. Our TCGplayer links pass through the tracking link of Impact, the affiliate network
           TCGplayer uses, which credits the purchase to us. Our Mana Pool and Card Kingdom links go straight to those stores with our
           referral code in the link. Once you follow one, the store (and Impact, for TCGplayer) handles that visit under its own privacy
-          policy. A Buy link carries the cards you chose to buy, so the store can fill its cart, and nothing else: not your saved decks,
-          your collection or your account details.
+          policy. A Buy link carries the cards you chose to buy, so the store can fill its cart, and our referral details. A TCGplayer link
+          also carries a fixed label for the part of the site it sits on, such as a card page, so we can see which pages lead to purchases.
+          No link names your account, your visit, your collection or a saved deck.
         </p>
       </Section>
 
@@ -150,6 +162,10 @@ export default function PrivacyPage() {
           Honestly, it&apos;s there for one reason. I&apos;m Steve, a software engineer who likes making stuff and things, and Spell Chasm
           is one of those things. I like opening the dashboard and getting excited when I see people using it. The numbers don&apos;t feed
           recommendations, aren&apos;t shared with anyone and aren&apos;t used for anything else.
+        </p>
+        <p>
+          The counts of how the deck tool is used, listed under What we collect, are our own. They show us where players stop between a
+          collection and a saved deck, and whether they come back, so we know what to fix.
         </p>
       </Section>
 
@@ -200,6 +216,13 @@ export default function PrivacyPage() {
           <li>
             Mana Pool and Card Kingdom, to credit purchases made through our links to them. When you follow one, that store handles the
             visit under its own privacy policy.
+          </li>
+          <li>
+            <a href={SUPPORT_URL} target="_blank" rel="noreferrer" className={TEXT_LINK}>
+              Ko-fi
+            </a>
+            , if you choose to support the site. You pay on their site, under their privacy policy, and they pass on what you give them,
+            such as your name and message. Supporting is optional and changes nothing about what you can use or which cards we suggest.
           </li>
         </ul>
       </Section>

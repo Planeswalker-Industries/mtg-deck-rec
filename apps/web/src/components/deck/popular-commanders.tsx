@@ -1,14 +1,17 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import type { Route } from "next";
 import type { CardId, CardSummary } from "@mtg/core/contract";
-import { DeckSources } from "@/components/cards/deck-sources";
+import { cn } from "cn";
+import { SourceLinks } from "@/components/cards/deck-sources";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { Sheet } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
 import { reportClientError } from "@/lib/client-error-report";
 import { displayName } from "@/lib/cards";
-import { BUILD_POPULAR_TILES, buildCommanderHref, SECTION_TITLE } from "@/lib/constants";
+import { BUILD_POPULAR_TILES, buildCommanderHref, DISCOVER_HREF, PHONE_HIT_AREA, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { formatDeckCount } from "@/lib/labels";
 import type { BuildPopular, PopularCommander } from "@/lib/server/commander-index";
 import { readCollectionMode } from "./use-deck-tool";
@@ -117,9 +120,14 @@ export function PopularCommanders({
 
   return (
     <Sheet aria-labelledby={headingId} className="flex flex-col gap-2">
-      <h2 id={headingId} className={SECTION_TITLE}>
-        {ownedTiles ? "Popular in your collection" : "Popular commanders"}
-      </h2>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <h2 id={headingId} className={SECTION_TITLE}>
+          {ownedTiles ? "Popular in your collection" : "Popular commanders"}
+        </h2>
+        <Link href={DISCOVER_HREF as Route} className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm")}>
+          See what your cards can build
+        </Link>
+      </div>
       <PocketGrid
         label={ownedTiles ? "Most built commanders you own" : "Most built commanders"}
         items={items}
@@ -130,7 +138,7 @@ export function PopularCommanders({
       />
       {/* The deck counts are corpus data: its sources are credited wherever it shows. */}
       <p className="text-xs text-muted-foreground">
-        <DeckSources topdeck={popular.topdeck} />
+        Decks: <SourceLinks topdeck={popular.topdeck} />
       </p>
     </Sheet>
   );

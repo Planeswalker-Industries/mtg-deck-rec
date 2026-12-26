@@ -8,7 +8,9 @@ import {
   cardStatRows,
   globalStatRows,
   keyStatRows,
+  lockKeyStats,
   mergeBaseline,
+  mergeCardLists,
   mergeKeyStats,
   noBands,
   tallyDecks,
@@ -21,8 +23,8 @@ import { precomputeScores } from './precompute-scores';
  * The precompute worker's two corpus passes (T055):
  *
  * - per commander, after each collation: the commanders whose decks changed (corpus.dirty_commanders, filled by the
- *   collator's triggers) get their commander_keys, commander_stats and commander_card_stats rebuilt from their own
- *   decks, then their scores. Their cards shrink toward the last nightly baseline.
+ *   collator's triggers) get their commander_keys, commander_stats, commander_card_stats and commander_card_lists
+ *   rebuilt from their own decks, then their scores. Their cards shrink toward the last nightly baseline.
  * - nightly: the baseline (card_global_stats, corpus_identity_stats) summed from the per-commander stats, every
  *   commander's shrunk inclusion against it, then every score.
  *
@@ -169,6 +171,8 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
           metrics.cardRowsRemoved = (metrics.cardRowsRemoved ?? 0) + merged.cardRowsRemoved;
           metrics.bandRowsWritten = (metrics.bandRowsWritten ?? 0) + merged.bandRowsWritten;
           metrics.bandRowsRemoved = (metrics.bandRowsRemoved ?? 0) + merged.bandRowsRemoved;
+          metrics.cardListsWritten = (metrics.cardListsWritten ?? 0) + merged.cardListsWritten;
+          metrics.cardListsRemoved = (metrics.cardListsRemoved ?? 0) + merged.cardListsRemoved;
         } catch (err) {
           await db`rollback`.catch(() => {});
           throw err;
@@ -261,6 +265,7 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
     try {
       await db`begin`;
       try {
+        await lockKeyStats(db);
         await mergeBaseline(db, globalRows, monthsByIdentity, bandsByIdentity);
         const [reshrunk] = await db<{ n: number }[]>`
           with fresh as (
@@ -282,6 +287,8 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
           select count(*)::int as n from changed
         `;
         metrics.cardRowsReshrunk = reshrunk?.n ?? 0;
+        // Every commander's list against its rows: nothing to write unless one fell behind.
+        Object.assign(metrics, await mergeCardLists(db, { everyKey: true }));
         await db`commit`;
       } catch (err) {
         await db`rollback`.catch(() => {});

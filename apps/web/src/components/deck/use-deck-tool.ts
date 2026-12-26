@@ -34,11 +34,11 @@ import {
   type ListedPrinting,
 } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
-import { ownedCounts } from "@mtg/core/collection";
 import { mockDecklistText } from "@mtg/core/mocks";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
+import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/collection-ownership";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
 import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
@@ -174,10 +174,7 @@ function buildContext(
  */
 function collectionKey(collection: CollectionUse | null): string {
   if (!collection) return "off";
-  const { ownership, mode } = collection;
-  return ownership.kind === "session"
-    ? `session:${ownership.catalogEpoch}:${ownership.ownedCardIds.map((id, i) => `${id}x${ownership.quantities?.[i] ?? 1}`).join(",")}:${mode}`
-    : `${ownership.kind}:${ownership.deckId ?? ""}:${mode}`;
+  return `${ownershipInputKey(collection.ownership)}:${collection.mode}`;
 }
 
 /** What a collection does to suggestions: nothing, owned cards first, or owned cards only (`CollectionSetting`). */
@@ -229,10 +226,16 @@ function writeCollectionMode(mode: CollectionMode) {
  * `onContextChange` hears about every change to the settings suggestions are made with while the deck stays the same
  * (bracket, collection, new play-rate data), so lists built on top of the tool (the journey's) can reload. It resolves
  * once they have.
+ *
+ * `useCollection` starts with the collection applied even where the player last turned it off (a Discover result's
+ * Build link). It is this visit's setting only: nothing is remembered until they change it themselves.
  */
 export function useDeckTool(
   source: CollectionSource,
-  { onContextChange }: { onContextChange?: (context: RecContext, change: ContextChange) => Promise<void> } = {},
+  {
+    onContextChange,
+    useCollection = false,
+  }: { onContextChange?: (context: RecContext, change: ContextChange) => Promise<void>; useCollection?: boolean } = {},
 ) {
   const [text, setText] = useState("");
   const [parse, setParse] = useState<Async<null>>({ status: "idle" });
@@ -338,7 +341,10 @@ export function useDeckTool(
     contextChange.current = onContextChange;
   });
 
-  const [collectionMode, setCollectionMode] = useState<CollectionMode>(readCollectionMode);
+  const [collectionMode, setCollectionMode] = useState<CollectionMode>(() => {
+    const stored = readCollectionMode();
+    return useCollection && stored === "off" ? "first" : stored;
+  });
   /** The setting as of this handler: a budget and the setting can both change in one. */
   const collectionModeRef = useRef<CollectionMode>(collectionMode);
   function trackCollectionMode(mode: CollectionMode) {
@@ -356,11 +362,7 @@ export function useDeckTool(
     return setting;
   }
   const browserCollection = source.kind === "browser" ? source.collection : null;
-  const browserCopies = useMemo(() => {
-    if (!browserCollection) return null;
-    const copies = [...ownedCounts(browserCollection.rows)].sort(([a], [b]) => a - b);
-    return { ids: copies.map(([id]) => id), quantities: copies.map(([, quantity]) => quantity) };
-  }, [browserCollection]);
+  const browserOwnership = useMemo(() => (browserCollection ? sessionOwnership(browserCollection) : null), [browserCollection]);
   const hasCollection = source.kind === "browser" || source.kind === "account";
   /**
    * A collection mode needs a collection; without one the choice is kept but not applied. A browser collection sends
@@ -369,17 +371,7 @@ export function useDeckTool(
    */
   const ownershipFor = (mode: CollectionMode): CollectionUse | null => {
     if (mode === "off") return null;
-    if (browserCollection && browserCopies) {
-      return {
-        ownership: {
-          kind: "session",
-          catalogEpoch: browserCollection.catalogEpoch,
-          ownedCardIds: browserCopies.ids,
-          quantities: browserCopies.quantities,
-        },
-        mode,
-      };
-    }
+    if (browserOwnership) return { ownership: browserOwnership, mode };
     if (source.kind !== "account") return null;
     return { ownership: { kind: "account", ...(openDeck ? { deckId: openDeck.deckId } : {}) }, mode };
   };

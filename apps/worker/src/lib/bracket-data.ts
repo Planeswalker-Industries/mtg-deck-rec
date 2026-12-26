@@ -77,6 +77,11 @@ const bracketCardsInline = (sql: Sql) => sql<{ value: BracketCardsRow }[]>`
       '[]'::jsonb),
     'gameChangerCategoryNames', coalesce(
       (select jsonb_agg(jsonb_build_object('key', k.key, 'name', k.name) order by k.sort) from public.game_changer_categories k),
+      '[]'::jsonb),
+    'everyDeck', coalesce(
+      (select jsonb_agg(c.id order by e.place)
+       from cfg, jsonb_array_elements_text(coalesce(cfg.value -> 'everyDeck', '[]'::jsonb)) with ordinality as e(oracle_id, place)
+       join public.cards c on c.oracle_id = e.oracle_id::uuid and c.deleted_at is null),
       '[]'::jsonb)
   ) as value
 `;

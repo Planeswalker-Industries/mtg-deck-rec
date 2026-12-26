@@ -380,7 +380,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   await expect(resume).toBeHidden();
   const box = page.getByRole("textbox", { name: "Decklist" });
   await expect(box).not.toHaveValue("", { timeout: 30_000 });
-  const note = page.getByText("Your last decklist is back in the box.");
+  const note = page.getByText("Your last decklist is still here.");
   await expect(note).toBeVisible();
   await expect(recs).toBeHidden();
 
@@ -409,7 +409,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   await page.getByRole("button", { name: "Edit decklist" }).click();
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(box).toHaveValue("");
-  await expect(page.getByText("Your last decklist is back in the box.")).toBeHidden();
+  await expect(page.getByText("Your last decklist is still here.")).toBeHidden();
 });
 
 test("asks whether to carry on with the last deck: yes analyzes it, no starts a new one", async ({ page }) => {
@@ -680,7 +680,8 @@ test("Build's Popular commanders are links to Build, and a tap picks the command
   test.skip(!process.env.E2E_LOCAL_DATA, "Popular commanders need the corpus (E2E_LOCAL_DATA)");
   await page.goto("/build");
   const popular = page.getByRole("region", { name: "Popular commanders" });
-  const tiles = popular.getByRole("link");
+  // The tiles alone: the section also links to Discover and credits its deck sources.
+  const tiles = popular.getByRole("list", { name: "Most built commanders" }).getByRole("link");
   await expect(tiles).toHaveCount(BUILD_POPULAR_TILES);
   // Real links in the page's HTML, for crawlers and a new tab.
   for (const href of await tiles.evaluateAll((links) => links.map((link) => link.getAttribute("href")))) {

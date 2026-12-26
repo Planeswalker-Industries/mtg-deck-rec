@@ -6,7 +6,7 @@ import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route"
 /**
  * GET /api/admin/home
  *
- * The site's numbers for the admin home: accounts, saved decks, collections, imports this week, open reports and open
+ * The site's numbers for the admin Overview: accounts, saved decks, collections, imports this week, open reports and open
  * error tickets. Counted live on every request, so `no-store` like the rest of the admin surface.
  */
 export async function GET(request: Request): Promise<Response> {

@@ -46,7 +46,7 @@ type ListPage struct {
 	HasNext bool
 }
 
-// Entry is one deck the list showed. Both sources' ids are stable strings (Archidekt's numeric id, Moxfield's slug).
+// Entry is one deck the list showed. Its id is a stable string (Archidekt's is numeric).
 type Entry struct {
 	ID string
 	// UpdatedAt is the deck's update time as the list showed it; zero when the source's list does not say. A held

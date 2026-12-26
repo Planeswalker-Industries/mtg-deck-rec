@@ -130,7 +130,7 @@ test.describe("deck stats on a phone", () => {
     const sheet = page.getByRole("dialog", { name: "Deck stats" });
     const colours = sheet.getByRole("region", { name: "Colors" });
     await expect(colours).toBeVisible();
-    await expect(colours.getByText(/An estimate/)).toBeVisible();
+    await expect(colours.getByText(/Estimated/)).toBeVisible();
     // One ring per colour, marked by its mana symbol.
     await expect(colours.getByRole("list", { name: "Color sources" }).getByRole("listitem").first()).toBeVisible();
     // The land-drop odds sit in the Lands ring's tip.

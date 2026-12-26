@@ -25,6 +25,7 @@ import type {
   StatTargets,
 } from '../decks';
 import type { ApiError, Result } from '../errors';
+import type { CommanderMatch } from '../discover';
 import type { AffiliateStore, StorePrices } from '../shop';
 import type { Bracket, CardId, CommanderKeyId, DeckId, TagId } from '../ids';
 import type {
@@ -178,6 +179,8 @@ const MOCK_LADDER_MIN = 3;
 const MOCK_SLOT_MANA_VALUE_RANGE = 1;
 /** The buy list's settings, as `app_config.scoring.collection` starts them (a shorter list, for the mock catalog). */
 const MOCK_BUY_LIST = { buyMargin: 0.05, priceFloorUsd: 0.25, buyListSize: 5 };
+/** Owned cards that make a commander stand out in mock Discover: the mock catalog is small. */
+const MOCK_STANDS_OUT_CARDS = 3;
 /** Weakest deck cards mock upgrades scan, fewer than the route's: the mock catalog is small. */
 const MOCK_UPGRADE_TARGET_SCAN = 8;
 /** Lands a mock build aims for, about what Commander decks run (`app_config.scoring.build` holds the real counts). */
@@ -865,7 +868,10 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const cards = [...kept.map((c) => scored(c, 'kept')), ...picks, ...fills.map((s) => ({ ...s, origin: 'fill' as const }))];
         const collectionGaps = owned && unownedLeft.some((s) => isRamp(s) && !fills.includes(s)) ? [MOCK_RAMP_ROLE] : [];
         const basicCards = mockCards.filter((c) => isBasicLand(c) && withinIdentity(c, identity));
-        const basicTotal = Math.min(MOCK_BUILD_LANDS, slots - cards.length);
+        // The mock catalog can't fill 99 slots. A collection that lists a basic land fills every one with basics, so the
+        // app has a build the collection supplies in full to show.
+        const basicsFillAll = basicCards.some((c) => owned?.has(c.id));
+        const basicTotal = basicsFillAll ? slots - cards.length : Math.min(MOCK_BUILD_LANDS, slots - cards.length);
         const basics = basicCards.map((card, i) => ({
           card,
           quantity: Math.floor(basicTotal / basicCards.length) + (i < basicTotal % basicCards.length ? 1 : 0),
@@ -999,6 +1005,32 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       } catch (e) {
         return delay(fail('VALIDATION', (e as Error).message));
       }
+    },
+
+    async discover({ ownership }) {
+      const owned = ownedIds(ownership) ?? new Set<number>();
+      const spells = mockCards.filter((c) => !cardTypes(c.typeLine).includes('land'));
+      const matches = mockCards
+        .filter((c) => owned.has(c.id) && isCommanderEligible(c))
+        .map((commander): CommanderMatch => {
+          const played = spells
+            .filter((c) => c.id !== commander.id && withinIdentity(c, commander.colorIdentity))
+            .map((card) => ({ card, decksWith: corpusFor(card.id).decksWith }))
+            .sort((a, b) => b.decksWith - a.decksWith || a.card.name.localeCompare(b.card.name));
+          const held = played.filter((p) => owned.has(p.card.id));
+          return {
+            slug: commander.slug,
+            commanders: [commander],
+            deckCount: MOCK_DECK_COUNT,
+            standsOut: held.length >= MOCK_STANDS_OUT_CARDS,
+            averageDeck: { owned: held.length, cards: played.length },
+            signature: held.slice(0, 5),
+            popularMissing: played.filter((p) => !owned.has(p.card.id)).slice(0, 10),
+            shortRoles: [],
+          };
+        })
+        .sort((a, b) => b.averageDeck.owned - a.averageDeck.owned || a.slug.localeCompare(b.slug));
+      return delay(ok({ matches: matches.slice(0, 12), built: [], considered: matches.length }));
     },
 
     async upgrades({ context, limit = DEFAULT_UPGRADES_LIMIT }) {
@@ -1391,6 +1423,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
     // Journey counts only feed the admin home, which the mocks don't have.
     async recordJourneyStart() {
+      return delay(ok(null));
+    },
+
+    // Step counts only feed the admin home too.
+    async recordStep() {
       return delay(ok(null));
     },
 

@@ -166,11 +166,10 @@ func TestAuthorization(t *testing.T) {
 		{"a read endpoint with the admin token", http.MethodGet, "/v1/tags", adminToken, http.StatusOK},
 		// The crawls are a cron/admin affair, deliberately outside /v1. Unconfigured (no runners) they are a 503 for
 		// any source, never an anon read.
-		{"scrape without a token", http.MethodPost, "/cron/moxfield/scrape", "", http.StatusUnauthorized},
-		{"scrape with the read token", http.MethodPost, "/cron/moxfield/scrape", readToken, http.StatusForbidden},
-		{"scrape moxfield with the cron token, unconfigured", http.MethodPost, "/cron/moxfield/scrape", cronToken, http.StatusServiceUnavailable},
+		{"scrape without a token", http.MethodPost, "/cron/archidekt/scrape", "", http.StatusUnauthorized},
+		{"scrape with the read token", http.MethodPost, "/cron/archidekt/scrape", readToken, http.StatusForbidden},
 		{"scrape archidekt with the cron token, unconfigured", http.MethodPost, "/cron/archidekt/scrape", cronToken, http.StatusServiceUnavailable},
-		{"status with the cron token, unconfigured", http.MethodGet, "/cron/moxfield/status", cronToken, http.StatusServiceUnavailable},
+		{"status with the cron token, unconfigured", http.MethodGet, "/cron/archidekt/status", cronToken, http.StatusServiceUnavailable},
 		{"an unknown source is refused the same way, unconfigured", http.MethodPost, "/cron/nope/scrape", cronToken, http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {

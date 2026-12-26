@@ -9,14 +9,11 @@ import { cn } from "cn";
  * - `compact`: a panel inside a tool's column (the deck tool's round, its review), where width is short at every size.
  * - `note`: one line of text (a source credit, a note under a list).
  * - `bar`: one row of controls (a filter row, a view switch), whose own 44 px targets set its height.
- * - `phoneBar`: a section that shrinks to its one heading row on phones (the build's open slots) and is a `page` sheet
- *   from `sm` up.
  * - `none`: the content lays out its own edges (art across the top, a scroll box inside, a floating layer).
  */
 export const SHEET_PADDING = {
   none: "",
   bar: "px-4 py-2 sm:px-6",
-  phoneBar: "px-4 py-2 sm:p-6",
   note: "px-4 py-3 sm:px-6",
   compact: "p-4",
   page: "p-4 sm:p-6",

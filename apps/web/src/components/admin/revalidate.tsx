@@ -2,19 +2,17 @@
 
 import { useState, type FormEvent } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { useDataProvider } from "react-admin";
 import { CircleCheck, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
-import type { AdminDataProvider } from "./data-provider";
+import { adminApi } from "./api";
 
 /** The longest path the form takes, as the server does: Next.js refuses longer. */
 const MAX_PATH_CHARS = 1024;
 
 function useRevalidate() {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  return useMutation({ mutationFn: (path: string) => dataProvider.revalidatePage(path) });
+  return useMutation({ mutationFn: (path: string) => adminApi.revalidatePage(path) });
 }
 
 function Outcome({ revalidate }: { revalidate: ReturnType<typeof useRevalidate> }) {
@@ -23,7 +21,7 @@ function Outcome({ revalidate }: { revalidate: ReturnType<typeof useRevalidate> 
   return (
     <span role="status" className="flex items-center gap-1 text-sm font-semibold text-success">
       <CircleCheck aria-hidden className="size-4 shrink-0" />
-      {`Refreshed: ${revalidate.data.path} renders afresh on its next visit`}
+      {`${revalidate.data.path} renders afresh on its next visit`}
     </span>
   );
 }
@@ -33,15 +31,9 @@ export function RevalidateButton({ path }: { path: string }) {
   const revalidate = useRevalidate();
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        className="h-11 gap-1.5 px-3 sm:h-9"
-        disabled={revalidate.isPending}
-        onClick={() => revalidate.mutate(path)}
-      >
+      <Button type="button" variant="outline" size="lg" disabled={revalidate.isPending} onClick={() => revalidate.mutate(path)}>
         <RefreshCw aria-hidden className="size-4" />
-        Refresh this page&apos;s cache
+        Refresh its page
       </Button>
       <Outcome revalidate={revalidate} />
     </div>
@@ -70,9 +62,9 @@ export function RevalidateForm() {
             revalidate.reset();
             setPath(e.target.value);
           }}
-          className="h-11 max-w-md min-w-0 flex-1 font-mono text-base sm:h-9 sm:text-sm"
+          className="max-w-md min-w-0 flex-1 font-mono sm:h-9"
         />
-        <Button type="submit" variant="outline" className="h-11 gap-1.5 px-3 sm:h-9" disabled={revalidate.isPending || path.trim() === ""}>
+        <Button type="submit" variant="outline" size="lg" disabled={revalidate.isPending || path.trim() === ""}>
           <RefreshCw aria-hidden className="size-4" />
           Refresh page
         </Button>

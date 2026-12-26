@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import type { Route } from "next";
 import { Link2, Settings, Trash2, Upload, Image as ImageIcon } from "lucide-react";
 import { collectionGroup, collectionValue, printingImages } from "@mtg/core/collection";
 import type { CollectionArt } from "@mtg/core/contract";
@@ -9,7 +10,7 @@ import { cardsWithoutPrinting, COLLECTION_EXPORT_TARGETS, type CollectionExportR
 import { cn } from "cn";
 import { PocketGrid } from "@/components/cards/pocket-grid";
 import { ArtHeader } from "@/components/ui/art-header";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -28,7 +29,7 @@ import { setBrowserCollectionArt } from "@/lib/collection-display-prefs";
 import { collectionExportFileName, collectionExportHref, tokenExportRows, type CollectionExportTarget } from "@/lib/collection-export";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { clearCollection, loadCollection } from "@/lib/collection-store";
-import { SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
+import { DISCOVER_HREF, SEAL_BUTTON, TIP_TEXT, PAGE_TITLE } from "@/lib/constants";
 import { downloadText } from "@/lib/deck-download";
 import { EXPORT_CONTENT_TYPE } from "@/lib/export-content-type";
 import { formatUsd } from "@/lib/format";
@@ -164,7 +165,7 @@ function TotalsHint({ unique, total, className }: { unique: number; total: numbe
 }
 
 /**
- * The owner's buttons: the seal to the deck tool and Edit collection. While editing, Done editing is the page's one
+ * The owner's buttons: the seal to the deck tool, Discover and Edit collection. While editing, Done editing is the page's one
  * main action (the seal) and the deck tool waits until it is pressed.
  */
 export function CollectionOwnerActions({ editing, onToggleEditing }: { editing: boolean; onToggleEditing: () => void }) {
@@ -179,6 +180,9 @@ export function CollectionOwnerActions({ editing, onToggleEditing }: { editing: 
     <>
       <Link href="/upgrade" className={SEAL_BUTTON}>
         Use in the deck tool
+      </Link>
+      <Link href={DISCOVER_HREF as Route} className={buttonVariants({ size: "lg", variant: "outline" })}>
+        What can I build?
       </Link>
       <Button type="button" size="lg" variant="outline" aria-pressed={false} onClick={onToggleEditing}>
         Edit collection
@@ -385,13 +389,14 @@ function ArtPicker({
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       {/* No card takes the focus on opening: its ring would read as the one picked. */}
-      <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl" onOpenAutoFocus={(e) => e.preventDefault()}>
+      <DialogContent
+        className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        {...(fallback ? {} : { "aria-describedby": undefined })}
+      >
         <DialogHeader>
           <DialogTitle>Header art</DialogTitle>
-          <DialogDescription>
-            Pick a commander from your collection; its art heads the page.
-            {fallback && ` Until you pick, it's your most valuable commander, ${displayName(fallback.catalogCard)}.`}
-          </DialogDescription>
+          {fallback && <DialogDescription>Default: {displayName(fallback.catalogCard)}, your most valuable commander.</DialogDescription>}
         </DialogHeader>
         {commanders.length === 0 ? (
           <p className="text-muted-foreground">Your collection has no commanders yet.</p>

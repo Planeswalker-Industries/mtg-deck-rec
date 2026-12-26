@@ -44,6 +44,8 @@ function reasonText(reasons: readonly CutReason[]): string {
 export interface TrimInputs {
   stats: readonly StatLine[];
   cardRoles: Readonly<Record<number, readonly string[]>>;
+  /** Cards every deck runs (`BracketLimits.everyDeckIds`): never dealt; the list view still cuts one by hand. */
+  everyDeck: readonly CardId[];
 }
 
 const s = (n: number) => (n === 1 ? "" : "s");
@@ -116,7 +118,8 @@ export function CutPhase({
   const mandatoryIds = new Set<number>(recommended.map((sug) => sug.card.id));
   // Combo pieces are never trimmed or dealt as a last resort: cutting one is the player's call, with a warning.
   const pieces = journey.protectedPieces;
-  const spared = new Set<CardId>([...state.kept, ...pieces.keys()]);
+  const everyDeck = new Set<CardId>(trim?.everyDeck);
+  const spared = new Set<CardId>([...state.kept, ...pieces.keys(), ...everyDeck]);
   const withWarning = (card: CardSummary, text: string) => {
     const result = pieces.get(card.id);
     return result ? (
@@ -136,7 +139,9 @@ export function CutPhase({
     .filter((entry) => entry.section === "main")
     .flatMap((entry) => {
       const card = journey.cards.get(entry.cardId);
-      return card && isFrontLand(card.typeLine) ? [{ card, copies: entry.quantity, left: copiesLeft(card.id) }] : [];
+      return card && isFrontLand(card.typeLine) && !everyDeck.has(card.id)
+        ? [{ card, copies: entry.quantity, left: copiesLeft(card.id) }]
+        : [];
     })
     .sort((a, b) => b.copies - a.copies || a.card.name.localeCompare(b.card.name));
   const basics = lands.filter((land) => land.copies > 1);
@@ -202,10 +207,7 @@ export function CutPhase({
     const suggested = new Set<number>(trimQueue.slice(0, trimOwed).map((c) => c.id));
     return (
       <div className="flex flex-col gap-3">
-        <PhaseIntro title="Cut">
-          Crossed-out cards break a rule for this deck. Tap any card to cut it, or a crossed-out one to keep it. Basic lands count down with
-          − and +. Cut stops at 100.
-        </PhaseIntro>
+        <PhaseIntro title="Cut">Crossed-out cards break a rule. Tap a card to cut or keep it.</PhaseIntro>
         {statusLine}
         {basics.length > 0 && (
           <section aria-labelledby="cut-basic-lands" className="flex flex-col gap-2">
@@ -277,9 +279,7 @@ export function CutPhase({
 
   return (
     <div className="flex flex-col gap-3">
-      <PhaseIntro title="Cut" brief="Tap ✂ to cut, ✓ to keep. Swipe to browse.">
-        Cards that break a rule, then the weakest cards in the roles above their target range, until the deck is at 100.
-      </PhaseIntro>
+      <PhaseIntro title="Cut" brief="Tap ✂ to cut, ✓ to keep. Swipe to browse." />
       {statusLine}
       {/* Cut's tour, once its swipe card is dealt. */}
       {next && <PageTour id="cut" />}

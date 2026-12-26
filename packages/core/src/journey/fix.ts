@@ -158,6 +158,8 @@ interface Work {
   kept: Set<CardId>;
   illegal: Set<CardId>;
   copyLimits: ReadonlyMap<CardId, number>;
+  /** Cards every deck runs (`BracketLimits.everyDeckIds`): only one that breaks a rule, or a copy too many, goes out. */
+  everyDeck: Set<CardId>;
   /** Money left to spend; undefined without a spend budget. */
   spendLeft: number | undefined;
 }
@@ -383,9 +385,12 @@ const affordable = (work: Work, c: Candidate): boolean =>
 /** What bringing a card in costs: its price when the player doesn't own it and it isn't a basic land. */
 const costOf = (c: Candidate): number => (c.fix.owned !== null || isBasicLand(c.card) ? 0 : (c.fix.card.price?.usd ?? 0));
 
-/** Deck cards that may come out now: still in the deck, not added this round, not a kept combo piece. */
+/** Deck cards that may come out now: still in the deck, not added this round, not a kept combo piece or a card every deck runs. */
 const liveOuts = (work: Work): Candidate[] =>
-  work.outs.filter((c) => work.tally.main.has(c.card.id) && !work.added.has(c.card.id) && !work.kept.has(c.card.id));
+  work.outs.filter(
+    ({ card: { id } }) =>
+      work.tally.main.has(id) && !work.added.has(id) && !work.kept.has(id) && (!work.everyDeck.has(id) || breaksRule(work, id)),
+  );
 
 /** Runs `read` on the deck with one copy of `cardIn` in and one of `cardOut` out, and puts the deck back. */
 function withPair<T>(work: Work, cardIn: TallyCard, cardOut: TallyCard, read: () => T): T {
@@ -550,6 +555,7 @@ function start(input: FixInput): Work {
     kept: new Set(input.protectedIds),
     illegal: new Set(input.illegalIds),
     copyLimits: input.copyLimits ?? new Map(),
+    everyDeck: new Set(input.targets.bracketLimits.everyDeckIds),
     spendLeft: input.spendLeftUsd,
   };
 }

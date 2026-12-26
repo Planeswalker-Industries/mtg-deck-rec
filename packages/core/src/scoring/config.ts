@@ -183,7 +183,23 @@ export const scoringConfigSchema = z.object({
      * after the Game Changers and before the role quotas. Absent: 0, the step off.
      */
     extraCombos: z.int().min(0).optional(),
+    /**
+     * Whether a build that would land under the bracket asked is changed until it lands on it (`reach.ts`): a complete
+     * combo, more Game Changers or stronger cards, whichever costs the deck least. On, a combo the commander's decks
+     * don't play may also be the way a deck wins, behind the ones they do. Absent: off.
+     */
+    reachBracket: z.boolean().optional(),
   }),
+  /** Commanders a collection suits (`discover.ts`). Absent: Discover answers that nothing is set up. */
+  discover: z
+    .object({
+      /** What a commander needs to stand out (`DiscoverSettings`): from `cli eval:discover`, never by hand. */
+      floor: z.number().min(0),
+      minShare: share,
+      /** Decks a commander needs before its numbers are read. */
+      minDecks: z.number().int().min(1),
+    })
+    .optional(),
   /** "Complete a combo" (T060): what a combo does decides its place, then the missing card's add score. */
   combos: z.object({
     /** Result classes, first match wins: a case-insensitive regular expression over a standalone result, and its weight. */

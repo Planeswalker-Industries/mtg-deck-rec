@@ -1,5 +1,5 @@
 import { INDEX_LETTERS, indexLetterOf } from "@/lib/commander-letters";
-import { BUILD_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, DISCOVER_EXAMPLE_HREF, DISCOVER_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site";
 import type { CommanderIndexEntry } from "./commander-index";
 import type { IndexedCard } from "./indexing";
@@ -44,7 +44,7 @@ function latest(times: readonly (string | undefined)[]): string | undefined {
 
 /**
  * The indexable pages that aren't cards or commanders: the home page, the deck tool's two starts (Build, Upgrade),
- * /privacy, /commanders and every letter page with commanders (a letter with none is noindex). A letter page changes
+ * Discover and its example, /privacy, /commanders and every letter page with commanders (a letter with none is noindex). A letter page changes
  * when one of its commanders' stats do.
  */
 function pageEntries(index: readonly CommanderIndexEntry[]): SitemapEntry[] {
@@ -61,6 +61,8 @@ function pageEntries(index: readonly CommanderIndexEntry[]): SitemapEntry[] {
     { path: "" },
     { path: BUILD_DECK_HREF },
     { path: UPGRADE_DECK_HREF },
+    { path: DISCOVER_HREF },
+    { path: DISCOVER_EXAMPLE_HREF },
     { path: "/privacy" },
     { path: "/commanders", lastModified: latest(index.map((e) => e.computedAt)) },
     ...letters,

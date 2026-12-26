@@ -237,7 +237,7 @@ export const CardPlate = memo(function CardPlate({
           <span className="sr-only">Found:</span>
         </span>
       )}
-      <span className={cn("relative flex min-w-0 items-center gap-2 text-on-art", found ? FOUND_INK : "text-(--wood-ink)")}>
+      <span className={cn("relative flex min-w-0 items-center gap-2 shade-on-art", found ? FOUND_INK : "text-(--wood-ink)")}>
         {quantity > 1 && <span className="shrink-0 font-mono text-sm tabular-nums">{quantity}×</span>}
         <span data-ink-name className={cn("truncate text-sm font-semibold", struck && "line-through decoration-cut decoration-2")}>
           {name}

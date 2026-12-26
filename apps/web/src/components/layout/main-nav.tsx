@@ -7,10 +7,10 @@ import { Fragment, Suspense, type ReactNode } from "react";
 import { Menu, X } from "lucide-react";
 import { cn } from "cn";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
-import { BUILD_DECK_HREF, TEXT_LINK, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, DISCOVER_HREF, TEXT_LINK, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
 
-/** The menu's sections, in order, with a seam between each: the two ways in, the player's own things, the admin area. */
+/** The menu's sections, in order, with a seam between each: the three ways in, the player's own things, the admin area. */
 type NavGroup = "start" | "mine" | "admin";
 
 interface NavItem {
@@ -19,8 +19,8 @@ interface NavItem {
   label: string;
   /** A shorter label for the header's inline row on wide screens, where the links sit side by side. */
   short?: string;
-  /** One line under the label in the phone menu, where there is room to say what the page is for. */
-  hint: string;
+  /** A count under the label in the phone menu (the admin inbox). Never what the label already says. */
+  hint?: string;
   group: NavGroup;
   accountOnly: boolean;
   /** Phone menu only: the wide header has its own count links for these. */
@@ -28,8 +28,8 @@ interface NavItem {
 }
 
 /**
- * The two ways into the deck tool first (building from a commander, then pasting a list), then the player's own
- * things. The collection works signed out too (it lives in the browser until an account takes it). Rating swaps moved
+ * The ways in first (building from a commander, pasting a list, then Discover from the collection), then the player's
+ * own things. The collection works signed out too (it lives in the browser until an account takes it). Rating swaps moved
  * to the footer.
  */
 const NAV_ITEMS: readonly NavItem[] = [
@@ -37,7 +37,6 @@ const NAV_ITEMS: readonly NavItem[] = [
     href: BUILD_DECK_HREF,
     label: "Build a Commander",
     short: "Build Commander",
-    hint: "Pick a commander, get a deck",
     group: "start",
     accountOnly: false,
   },
@@ -45,12 +44,18 @@ const NAV_ITEMS: readonly NavItem[] = [
     href: UPGRADE_DECK_HREF,
     label: "Upgrade a Deck",
     short: "Upgrade Deck",
-    hint: "Cards to add, cut and swap",
     group: "start",
     accountOnly: false,
   },
-  { href: "/collection", label: "My Collection", hint: "The cards you own", group: "mine", accountOnly: false },
-  { href: "/decks", label: "My Decks", hint: "The decks you have saved", group: "mine", accountOnly: true },
+  {
+    href: DISCOVER_HREF,
+    label: "Discover Decks",
+    short: "Discover",
+    group: "start",
+    accountOnly: false,
+  },
+  { href: "/collection", label: "My Collection", group: "mine", accountOnly: false },
+  { href: "/decks", label: "My Decks", group: "mine", accountOnly: true },
 ];
 
 // Brass, like everything pressable on the wood. The page you are on reads in the bar's light ink with a brass edge along
@@ -58,6 +63,9 @@ const NAV_ITEMS: readonly NavItem[] = [
 // espresso.
 const NAV_LINK =
   "relative flex h-16 items-center whitespace-nowrap sm:h-[4.5rem] px-3 text-sm font-semibold text-primary transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary aria-[current=page]:text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:bg-primary after:opacity-0 aria-[current=page]:after:opacity-100";
+
+/** Drawn closer for an admin below `2xl`: the admin link and its counts leave the logo short of room at `xl`. */
+const TIGHT_NAV_LINK = "max-2xl:px-2 max-2xl:after:inset-x-2";
 
 const ICON_BUTTON = buttonVariants({ variant: "ghost", size: "icon-xl" });
 
@@ -92,11 +100,17 @@ function sections(items: readonly NavItem[]): { group: NavGroup; items: NavItem[
 }
 
 function InlineLinks({ items, current }: { items: readonly NavItem[]; current: Route | null }) {
+  const tight = items.some((item) => item.group === "admin");
   return sections(items).map((section, i) => (
     <Fragment key={section.group}>
       {i > 0 && <span aria-hidden className="mx-1 h-6 w-px self-center bg-seam" />}
       {section.items.map((item) => (
-        <Link key={item.href} href={item.href} className={NAV_LINK} aria-current={item.href === current ? "page" : undefined}>
+        <Link
+          key={item.href}
+          href={item.href}
+          className={cn(NAV_LINK, tight && TIGHT_NAV_LINK)}
+          aria-current={item.href === current ? "page" : undefined}
+        >
           {item.short ?? item.label}
         </Link>
       ))}
@@ -110,7 +124,7 @@ function InlineLinksAtPath({ items }: { items: readonly NavItem[] }) {
 
 /**
  * The header's links. Wide screens get them inline (`order-1`, beside the logo in `SiteHeader`'s flat row) from `xl`,
- * the first width where five links, the search box and an admin's counts fit beside the logo (at `lg` they squeezed it
+ * the first width where the links, the search box and an admin's counts fit beside the logo (at `lg` they squeezed it
  * out). Below that they fold into a menu that drops from the top, so the account control (`children`, `order-3`) never
  * gets pushed off a phone screen. Saved decks only show when signed in; the admin section only to platform admins.
  */
@@ -132,7 +146,7 @@ export function MainNav({
 }) {
   const adminItems: NavItem[] = isAdmin
     ? [
-        { href: "/admin", label: "Admin", hint: "The admin panel", group: "admin", accountOnly: true },
+        { href: "/admin", label: "Admin", group: "admin", accountOnly: true },
         {
           href: "/admin/errors" as Route,
           label: "Errors",
@@ -231,7 +245,7 @@ function MenuLinks({ items }: { items: readonly NavItem[] }) {
                 <span aria-hidden className={cn("size-2 shrink-0 rounded-full", isCurrent ? "bg-primary" : "bg-seam")} />
                 <span className="flex min-w-0 flex-col">
                   <span className={cn(SECTION_TITLE, isCurrent ? "text-foreground" : "text-primary")}>{item.label}</span>
-                  <span className="text-sm text-muted-foreground">{item.hint}</span>
+                  {item.hint && <span className="text-sm text-muted-foreground">{item.hint}</span>}
                 </span>
               </Link>
             </DrawerClose>

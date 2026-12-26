@@ -97,7 +97,8 @@ export function PhaseIntro({
   aside,
 }: {
   title: string;
-  children: ReactNode;
+  /** Only what a player can't see: how a list takes taps, how old its prices are. Never what the step is for. */
+  children?: ReactNode;
   brief?: ReactNode;
   /** The buddy's line under the heading, in `font-drama`, where the phase earns one. */
   aside?: string;
@@ -116,7 +117,7 @@ export function PhaseIntro({
         {title}
         {aside && <span className="mt-1.5 block font-drama text-xl font-normal tracking-normal italic text-foreground/85">{aside}</span>}
       </h2>
-      <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">{children}</p>
+      {children && <p className="mt-1.5 max-w-prose text-sm text-muted-foreground">{children}</p>}
     </div>
   );
 }

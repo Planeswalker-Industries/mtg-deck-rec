@@ -255,8 +255,8 @@ export function DeckAssemble({
       <CommanderPlate commanders={commanders} companion={companion} priority className="max-sm:-mx-4">
         <div className="flex flex-col gap-3 p-4 sm:p-6">
           <div className="min-w-0">
-            <h1 className={`${PAGE_TITLE} text-(--wood-ink) text-on-art`}>Assemble</h1>
-            <p className="max-w-xl truncate font-semibold text-(--wood-ink)/85 text-on-art">{name}</p>
+            <h1 className={`${PAGE_TITLE} text-(--wood-ink) shade-on-art`}>Assemble</h1>
+            <p className="max-w-xl truncate font-semibold text-(--wood-ink)/85 shade-on-art">{name}</p>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <Link
@@ -268,7 +268,7 @@ export function DeckAssemble({
             </Link>
             {confirmingReset ? (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm text-(--wood-ink) text-on-art">Unmark every card?</span>
+                <span className="text-sm text-(--wood-ink) shade-on-art">Unmark every card?</span>
                 <Button
                   type="button"
                   size="sm"

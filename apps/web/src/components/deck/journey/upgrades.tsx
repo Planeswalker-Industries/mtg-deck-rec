@@ -1,18 +1,88 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { RecContext, UpgradeSuggestion } from "@mtg/core/contract";
+import type { CardSummary, RecContext, UpgradeSuggestion } from "@mtg/core/contract";
 import { isTournament } from "@mtg/core/commander";
-import { cartLines, shoppingList } from "@mtg/core/shop";
-import { useShownPrices } from "@/lib/shown-prices";
+import { shoppingList, type BuyPlacement } from "@mtg/core/shop";
+import { useListOffer } from "@/lib/cart-offer";
 import { cn } from "cn";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
 import { CardPlate } from "@/components/cards/card-plate";
 import { PriceTag } from "@/components/cards/buy-price";
 import { getApis } from "@/lib/api/client";
 import { TopDeckCredit } from "../topdeck-credit";
-import { asOfSuffix, formatUsd } from "@/lib/format";
-import { SECTION_TITLE } from "@/lib/constants";
+import { asOfSuffix, formatTotal } from "@/lib/format";
+import { Tip } from "@/components/ui/tip";
+import { affiliateOn } from "@/lib/affiliate";
+import { AFFILIATE_DISCLOSURE, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+
+/** What the total and Buy leave out, behind the one line under Buy. */
+const totalNote = (capped: boolean) =>
+  `Shipping and tax aren't included. Card prices are ${capped ? "TCGplayer " : ""}estimates, and a store's total can differ.`;
+
+/** Upgrades as a shopping list, counted as every other cart is, and what it costs where its Buy opens. */
+export function useUpgradeCart(cards: CardSummary[]) {
+  const list = useMemo(
+    () => shoppingList({ entries: cards.map((card) => ({ card, quantity: 1 })), missing: null, roundIds: [], scope: "deck" }),
+    [cards],
+  );
+  return { list, offer: useListOffer(list) };
+}
+
+/**
+ * The total of a list of upgrades and one Buy for all of them, as Finish and the built page lead theirs. With
+ * `budgetUsd` (a total the player picked) the total is by TCGplayer's estimates, which is what a budget reads, and says
+ * so; Buy then names its store without a second total.
+ */
+export function UpgradeCart({
+  cards,
+  placement,
+  onBuy,
+  saved,
+  budgetUsd,
+}: {
+  cards: CardSummary[];
+  /** The page these upgrades sit on, for their TCGplayer links. */
+  placement: BuyPlacement;
+  /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
+  onBuy: () => void;
+  saved: BuySaveState;
+  budgetUsd?: number | undefined;
+}) {
+  const capped = budgetUsd !== undefined;
+  const { list, offer } = useUpgradeCart(cards);
+  const lacking = capped ? (list.unpriced > 0 ? `${list.unpriced} unpriced` : null) : offer.lacking;
+  return (
+    <>
+      {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
+      <p className="flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+        <span className="font-mono text-xl text-foreground">{formatTotal(capped ? list.totalUsd : offer.totalUsd)}</span>
+        <span>
+          {capped ? `of $${budgetUsd}, TCGplayer estimate` : "estimated"}
+          {asOfSuffix(capped ? list.asOf : offer.asOf)}
+          {lacking && ` · ${lacking}`}
+        </span>
+      </p>
+      <BuyButtons
+        placement={placement}
+        lines={offer.buyLines}
+        showTotal={!capped}
+        onBuy={onBuy}
+        saved={saved}
+        seal
+        // Said in the line under it, which also opens what the total leaves out.
+        disclose={false}
+        className="items-stretch [&>div>*]:flex-1 [&_a]:flex-1"
+      />
+      <p className="-mt-2 text-xs text-muted-foreground">
+        {/* Under its line, clear of Buy; in the docked bar there is no room below, and it opens over it. */}
+        <Tip content={totalNote(capped)} side="bottom" className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+          {affiliateOn() ? AFFILIATE_DISCLOSURE : "Before shipping and tax."}
+        </Tip>
+      </p>
+    </>
+  );
+}
 
 /**
  * Upgrades worth buying (T102): for a deck the collection fully supplies, the unowned cards that would improve it most,
@@ -22,12 +92,15 @@ import { SECTION_TITLE } from "@/lib/constants";
  */
 export function Upgrades({
   context,
+  placement,
   onBuy,
   saved,
   className,
 }: {
   /** The round's context, the deck as it stands: collection, bracket, budget left and stat choices. */
   context: RecContext;
+  /** The page these upgrades sit on, for their TCGplayer links. */
+  placement: BuyPlacement;
   /** Called as the cart opens: saves the deck as it stands (without the upgrades) for a signed-in player. */
   onBuy: () => void;
   saved: BuySaveState;
@@ -47,21 +120,8 @@ export function Upgrades({
     // Once per Finish: the deck it was read for is the one on screen until Finish closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The upgrades as a shopping list, so their total and cart are counted as every other cart is, at the prices shown.
   const upgradeCards = useMemo(() => upgrades.map((u) => u.card), [upgrades]);
-  const shownPriceOf = useShownPrices(upgradeCards);
-  const list = useMemo(
-    () =>
-      shoppingList({
-        entries: upgradeCards.map((card) => ({ card, quantity: 1 })),
-        missing: null,
-        roundIds: [],
-        scope: "deck",
-        priceOf: shownPriceOf,
-      }),
-    [upgradeCards, shownPriceOf],
-  );
-  const buyLines = useMemo(() => cartLines(list), [list]);
+  const { offer } = useUpgradeCart(upgradeCards);
   if (upgrades.length === 0) return null;
 
   return (
@@ -70,14 +130,7 @@ export function Upgrades({
         Upgrades worth buying
       </h3>
       {isTournament(context.bracket, context.competitive) && <TopDeckCredit />}
-      {/* The total and Buy lead, as on the rest of Finish: on a phone the rows would push Buy under the docked bar. */}
-      <p className="text-sm">
-        {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"},{" "}
-        <span className="font-mono">{formatUsd(list.totalUsd)}</span>
-        <span className="text-xs text-muted-foreground">{asOfSuffix(list.asOf)}</span>
-        {list.unpriced > 0 && <span className="text-muted-foreground"> · {list.unpriced} unpriced</span>}
-      </p>
-      <BuyButtons lines={buyLines} onBuy={onBuy} saved={saved} seal className="max-sm:items-stretch max-sm:[&_a]:flex-1" />
+      <UpgradeCart cards={upgradeCards} placement={placement} onBuy={onBuy} saved={saved} />
       {/*
         Out beside In, as Changes lays a swap out: the deck card on the left, the card to buy for it on the right. The
         plates are one height, so each pair sits on one row.
@@ -106,7 +159,7 @@ export function Upgrades({
                 mark="add"
                 showCost={false}
                 slim
-                trailing={<PriceTag price={u.card.price} cardId={u.card.id} className="text-sm" />}
+                trailing={<PriceTag price={u.card.price} cardId={u.card.id} store={offer.store} className="text-sm" />}
               />
             ))}
           </ul>

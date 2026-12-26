@@ -8,7 +8,7 @@ import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-ru
 /**
  * The collator (T054): every raw source → corpus, with one set of rules.
  *
- * - Decks (Archidekt, Moxfield and TopDeck raw, players' saved decks) → corpus.decks, when they pass the corpus rule
+ * - Decks (Archidekt and TopDeck raw, players' saved decks) → corpus.decks, when they pass the corpus rule
  *   (`checkCorpusDeck`), with the bracket their author or player declared (never scored; it checks the estimator).
  *   Cards are looked up in SQL; the rule runs here.
  * - EDHREC's raw pages → corpus.edhrec_commanders and corpus.edhrec_commander_cards.
@@ -20,7 +20,7 @@ import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-ru
  * so a raw table emptied by mistake can't empty the corpus. corpus.decks marks changed commanders dirty itself.
  */
 
-const DECK_SOURCES = ['archidekt', 'moxfield', 'topdeck', 'user'] as const;
+const DECK_SOURCES = ['archidekt', 'topdeck', 'user'] as const;
 type DeckSource = (typeof DECK_SOURCES)[number];
 export const COLLATE_SOURCES = [...DECK_SOURCES, 'edhrec', 'spellbook'] as const;
 export type CollateSource = (typeof COLLATE_SOURCES)[number];
@@ -83,7 +83,7 @@ interface DeckFacts {
   basic_lands: number;
   unresolved_cards: number;
   cards_identity: number;
-  /** The bracket the deck declares: an author's on Archidekt or Moxfield, a player's on a saved deck. */
+  /** The bracket the deck declares: an author's on Archidekt, a player's on a saved deck. */
   declared_bracket: number | null;
   /** A saved deck's main cards the app placed (deck_cards.app_placed), sorted; null when none and for other sources. */
   app_placed_card_ids: number[] | null;
@@ -603,13 +603,16 @@ const RESULT_STATUSES = { standalone: 'S', contextual: 'C', hidden: 'H' } as con
 /**
  * Spellbook's raw combos → corpus.spellbook_combos. Resolution is a join on oracle ids, so it all runs in SQL. A combo's
  * minimum bracket is Spellbook's label, raised to `twoCardComboFromBracket` (app_config.brackets) when it has two
- * pieces, the commander and template slots counted (`comboMinBracket`).
+ * pieces, the commander and template slots counted (`comboMinBracket`). It needs notable setup when one of its
+ * prerequisite lines asks for more than the pieces and an ordinary board (`winRoutes.setupFreeLines`).
  */
 async function collateSpellbook(ctx: Context, fetchRunId: number) {
   const { sql } = ctx;
   const [rulesRow] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`;
   // Without the setting, null: greatest() skips it and the combo keeps Spellbook's label.
-  const twoCardFrom = parseBracketRules(rulesRow?.value).twoCardComboFromBracket ?? null;
+  const rules = parseBracketRules(rulesRow?.value);
+  const twoCardFrom = rules.twoCardComboFromBracket ?? null;
+  const setupFree = rules.winRoutes?.setupFreeLines ?? [];
   const db = await reserve(sql);
   try {
     await db`begin`;
@@ -622,7 +625,10 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
                     then greatest(b.bracket, ${twoCardFrom}::smallint) else b.bracket end as min_bracket,
                coalesce(cardinality(r.card_ids) + cardinality(s.template_names) = ${TWO_CARD_COMBO_PIECES} and b.bracket < ${twoCardFrom}, false) as raised,
                coalesce(r.identity, 0)::smallint as color_identity, s.mana_value_needed,
-               s.notable_prerequisites <> '' as notable_setup, r.unresolved, f.unknown_status, b.tag is null as unknown_tag, b.tag is not null and b.bracket is null as banned
+               exists (
+                 select 1 from regexp_split_to_table(s.notable_prerequisites, E'\\n') as l (line)
+                 where btrim(line, E' \\t\\r') <> '' and not (btrim(line, E' \\t\\r') ~* any (${setupFree}::text[]))
+               ) as notable_setup, r.unresolved, f.unknown_status, b.tag is null as unknown_tag, b.tag is not null and b.bracket is null as banned
         from spellbook.combos s
         cross join lateral (
           select array_agg(c.id order by c.id) as card_ids,

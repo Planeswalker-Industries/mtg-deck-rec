@@ -45,5 +45,7 @@ export function useBuildStats(result: BuildResult | null, decklist: string | nul
   const liftIds = analysed?.text === decklist ? (analysed.analysis?.bracketSignals.liftIds ?? NO_LIFTS) : undefined;
   // The bracket limits the analysis read, for the Sub Bracket alert's reasons; null until it is in.
   const bracketLimits = analysis?.statTargets?.bracketLimits ?? null;
-  return { stats, liftIds, bracketLimits };
+  // What the optional upgrades read of the built deck: undefined while the analysis runs, null when it failed.
+  const deck = analysed?.text === decklist ? analysed.analysis : undefined;
+  return { stats, liftIds, bracketLimits, analysis: deck };
 }

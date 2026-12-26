@@ -326,6 +326,9 @@ html[data-shuffling] [data-under-shroud] * {
   --wood-link: var(--brass-light);
   --wood-raised: #211212; /* espresso 900: a panel or control on the bar */
   --wood-recessed: #37322f; /* onyx 800: muted fills and hovers on the bar */
+  --wood-cut: #f29a88; /* brick, lightened: errors on a console board */
+  --wood-add: #9cc596; /* green, lightened: healthy on a console board */
+  --wood-warning: #f7a23b; /* amber, brighter than the brass beside it so a warning never reads as a link */
   --wood-accent-ink: #ddba88; /* champagne mist 300: text on a hovered item on the bar */
   /* The bar itself: onyx 950, thicker at the top edge, so the walnut shows through it. */
   --wood-bar-fill: linear-gradient(
@@ -374,6 +377,13 @@ html[data-shuffling] [data-under-shroud] * {
 
 .paper {
   color: var(--foreground);
+  /* A sheet on the admin console takes back the status colours `console` lightens for its dark boards. */
+  --destructive: var(--cut);
+  --success: var(--add);
+  --warning: var(--brass-deep);
+  --ground: var(--paper);
+  --table-ground: transparent;
+  color-scheme: only light; /* "only", as on html: a phone's auto dark mode must not repaint it */
 }
 
 :root {
@@ -535,9 +545,18 @@ html[data-shuffling] [data-under-shroud] * {
     inset 0 -1px 0 color-mix(in oklch, var(--paper-raised) 70%, transparent);
 }
 
-@utility text-on-art {
-  /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. */
+@utility shade-on-art {
+  /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. Never
+     named `text-…`: `cn` would take it for a text colour and drop it beside one. */
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.9);
+}
+
+@utility shade-on-bright-art {
+  /* The same over art that is barely dimmed (`CommanderPlate` with `bright`): a dark halo stands in for the dimming. */
+  text-shadow:
+    0 1px 2px rgb(0 0 0 / 1),
+    0 0 6px rgb(0 0 0 / 0.9),
+    0 0 16px rgb(0 0 0 / 0.8);
 }
 
 @utility lit {
@@ -616,6 +635,60 @@ html[data-shuffling] [data-under-shroud] * {
 }
 
 /*
+ * An open book on the table: a leather cover round two pages (`BookSpread`), the edges of the pages under them showing
+ * outside, and the paper falling away into the fold between the two. Its pages are `sheet`s.
+ */
+@utility book {
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  background-color: var(--espresso-deep);
+  background-image: linear-gradient(
+    to right,
+    color-mix(in oklch, var(--espresso) 70%, transparent),
+    transparent 6% 94%,
+    color-mix(in oklch, var(--espresso) 70%, transparent)
+  );
+  box-shadow:
+    inset 0 0 0 1px color-mix(in oklch, var(--brass) 45%, transparent),
+    0 4px 8px -2px color-mix(in oklch, var(--wood-bar) 60%, transparent),
+    0 24px 40px -14px var(--wood-bar);
+
+  & > * {
+    --edge: 1px;
+    box-shadow:
+      var(--edge) 1px 0 var(--paper-recessed),
+      calc(var(--edge) * 2) 2px 0 var(--brass-deep),
+      calc(var(--edge) * 3) 3px 0 var(--paper-recessed),
+      calc(var(--edge) * 4) 4px 0 var(--brass-deep);
+  }
+  & > :first-child {
+    --edge: -1px;
+  }
+  & > *::after {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    z-index: -1;
+    width: 3rem;
+    pointer-events: none;
+    background-image: linear-gradient(
+      to var(--fold),
+      transparent,
+      color-mix(in oklch, var(--ink) 5%, transparent) 55%,
+      color-mix(in oklch, var(--ink) 16%, transparent)
+    );
+  }
+  & > :first-child::after {
+    --fold: right;
+    right: 0;
+  }
+  & > :last-child::after {
+    --fold: left;
+    left: 0;
+  }
+}
+
+/*
  * A gilded edge: gold leaf along a window's border, dark brass turning to a bright glint and back. The caller sets the
  * border's width and sides. A border image ignores rounded corners, so only for a square box.
  */
@@ -668,6 +741,33 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   --input: var(--ink-soft);
 }
 
+/*
+ * The admin console, on top of `wood` (whose roles it keeps): status colours light enough for text on a dark board
+ * (8:1 or better), a field edge that shows there, and lining figures, since the console is read down columns.
+ */
+@utility console {
+  --destructive: var(--wood-cut);
+  --success: var(--wood-add);
+  --warning: var(--wood-warning);
+  --input: color-mix(in oklch, var(--wood-ink) 45%, transparent);
+  --ground: var(--wood-bar); /* the solid colour under a table's fixed column, and under the rest of that table */
+  --table-ground: var(--ground);
+  color-scheme: dark; /* native checkboxes, selects and scrollbars */
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/*
+ * A board: the console's dark panel, laid into the walnut with a brass edge. Boards hold what is live or listed; paper
+ * (`sheet` with `paper`) is only ever the record in hand.
+ */
+@utility board {
+  background-color: color-mix(in oklch, var(--wood-bar) 86%, transparent);
+  border: 1px solid color-mix(in oklch, var(--brass) 38%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklch, var(--wood-ink) 6%, transparent),
+    0 18px 34px -18px var(--wood-bar);
+}
+
 /* Faded cartography laid into a sheet, under its content. */
 @utility chart-ink {
   background-image: url("/textures/chart.svg");
@@ -676,7 +776,11 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   pointer-events: none;
 }
 
-/* The wax-seal button: espresso with a brass rim. */
+/*
+ * The wax-seal button: espresso with a brass rim, standing 3 px proud of the paper. A press sinks it onto its lip at
+ * once, foot and all still where they were; with reduced motion only the lip closes. A press on a menu's trigger inside
+ * it (Buy's store list) leaves it be, as `Button` does, so the menu opens from a button that stands still.
+ */
 @utility seal {
   background-color: var(--primary);
   color: var(--primary-foreground);
@@ -688,6 +792,16 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
     0 6px 14px -6px color-mix(in oklch, var(--wood-bar) 70%, transparent);
   &:hover {
     background-color: var(--primary-hover);
+  }
+  &:active:not(:has([aria-haspopup]:active)) {
+    box-shadow:
+      inset 0 0 0 2px var(--primary),
+      inset 0 0 0 3px color-mix(in oklch, var(--brass-light) 55%, transparent),
+      0 1px 0 var(--espresso-deep),
+      0 3px 6px -4px color-mix(in oklch, var(--wood-bar) 70%, transparent);
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 2px;
+    }
   }
 }
 
@@ -701,5 +815,11 @@ html[data-deck-workspace] :is([data-slot="button"], .seal, .seal-outline) {
   background-color: transparent;
   &:hover {
     background-color: color-mix(in oklch, var(--paper-raised) 60%, transparent);
+  }
+  /* It lies flat on the sheet, so it gives as little as a `Button` does. */
+  &:active:not(:has([aria-haspopup]:active)) {
+    @media (prefers-reduced-motion: no-preference) {
+      translate: 0 1px;
+    }
   }
 }

@@ -844,6 +844,35 @@ export type Database = {
           },
         ]
       }
+      commander_card_lists: {
+        Row: {
+          card_ids: number[]
+          commander_key_id: number
+          decks_with: number[]
+          eligible_decks: number[]
+        }
+        Insert: {
+          card_ids: number[]
+          commander_key_id: number
+          decks_with: number[]
+          eligible_decks: number[]
+        }
+        Update: {
+          card_ids?: number[]
+          commander_key_id?: number
+          decks_with?: number[]
+          eligible_decks?: number[]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commander_card_lists_commander_key_id_fkey"
+            columns: ["commander_key_id"]
+            isOneToOne: true
+            referencedRelation: "commander_keys"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commander_card_pairs: {
         Row: {
           card_a: number
@@ -2365,6 +2394,30 @@ export type Database = {
           },
         ]
       }
+      step_counts: {
+        Row: {
+          day: string
+          from_discovery: boolean
+          sessions: number
+          signed_in: boolean
+          step: string
+        }
+        Insert: {
+          day: string
+          from_discovery: boolean
+          sessions?: number
+          signed_in: boolean
+          step: string
+        }
+        Update: {
+          day?: string
+          from_discovery?: boolean
+          sessions?: number
+          signed_in?: boolean
+          step?: string
+        }
+        Relationships: []
+      }
       store_prices: {
         Row: {
           card_id: number
@@ -2814,6 +2867,7 @@ export type Database = {
           source: string
         }[]
       }
+      admin_crawl_runs: { Args: { p_days?: number }; Returns: Json }
       admin_crawled_deck_cards: {
         Args: { p_deck_id: number }
         Returns: {
@@ -2930,12 +2984,15 @@ export type Database = {
       }
       admin_list_decks: {
         Args: {
-          p_before_id?: string
-          p_before_updated?: string
+          p_ascending?: boolean
           p_limit?: number
+          p_offset?: number
           p_search?: string
+          p_sort?: string
+          p_visibility?: string
         }
         Returns: {
+          bracket: number
           card_count: number
           code: string
           commander_1: number
@@ -2943,9 +3000,11 @@ export type Database = {
           created_at: string
           id: string
           is_built: boolean
+          is_public: boolean
           name: string
           owner_email: string
           owner_name: string
+          total_count: number
           updated_at: string
           user_id: string
         }[]
@@ -3070,15 +3129,22 @@ export type Database = {
           banned_until: string
           cards_judged: number
           collection_count: number
+          collection_shared: boolean
+          copies_owned: number
           created_at: string
           deck_count: number
           display_name: string
           email: string
           email_confirmed_at: string
+          error_count: number
           id: string
           is_admin: boolean
           journey_count: number
+          journeys_built: number
+          journeys_pasted: number
+          last_import_at: string
           last_seen_at: string
+          private_deck_count: number
           total_count: number
         }[]
       }
@@ -3167,19 +3233,23 @@ export type Database = {
           report_page_path: string
         }[]
       }
+      admin_step_counts: { Args: { p_days?: number }; Returns: Json }
       admin_topdeck_overview: { Args: never; Returns: Json }
       admin_unmute_errors: { Args: { p_id: number }; Returns: undefined }
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
       admin_user_collection_items: {
         Args: {
+          p_ascending?: boolean
           p_limit?: number
           p_offset?: number
-          p_search: string
+          p_search?: string
+          p_sort?: string
           p_user_id: string
         }
         Returns: Json
       }
       admin_user_decks: { Args: { p_user_id: string }; Returns: Json }
+      admin_weekly_builders: { Args: { p_weeks?: number }; Returns: Json }
       admin_worker_schedule: { Args: never; Returns: Json }
       apply_game_changers: { Args: never; Returns: number }
       bracket_cards: { Args: never; Returns: Json }
@@ -3443,6 +3513,10 @@ export type Database = {
         Args: { p_ms: number; p_ok?: boolean; p_route: string }
         Returns: undefined
       }
+      record_step: {
+        Args: { p_from_discovery: boolean; p_signed_in: boolean; p_step: string }
+        Returns: undefined
+      }
       rename_deck: {
         Args: { p_deck_id: string; p_name: string }
         Returns: undefined
@@ -3567,6 +3641,23 @@ export type Database = {
           isOneToOne: false
           isSetofReturn: true
         }
+      }
+      serving_collection_commander_count: {
+        Args: { p_owned: number[] }
+        Returns: number
+      }
+      serving_collection_commanders: {
+        Args: { p_owned: number[]; p_part?: number; p_parts?: number }
+        Returns: Json
+      }
+      serving_commander_matches: {
+        Args: {
+          p_key_ids: number[]
+          p_owned: number[]
+          p_popular?: number
+          p_signature?: number
+        }
+        Returns: Json
       }
       serving_commander_pool: {
         Args: {

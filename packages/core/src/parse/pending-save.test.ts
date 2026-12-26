@@ -49,6 +49,12 @@ describe('a save waiting on sign-in', () => {
     expect(saveDeckInputSchema.safeParse(pendingSaveInput(full)).success).toBe(true);
   });
 
+  it('remembers a pick from Discover without sending it with the save', () => {
+    const kept = readPendingSave(writePendingSave({ ...imported, fromDiscovery: true }, NOW), NOW);
+    expect(kept?.fromDiscovery).toBe(true);
+    expect(pendingSaveInput(kept!)).not.toHaveProperty('fromDiscovery');
+  });
+
   it('is public when it was kept before the choice existed', () => {
     expect(readPendingSave(stored({ isPublic: undefined }), NOW)?.isPublic).toBe(true);
   });

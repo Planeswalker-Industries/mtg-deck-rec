@@ -61,3 +61,22 @@ begin
 end;
 $$;
 rollback;
+
+-- The cards every deck runs: named in order by bracket_cards(), with no weight in the power score.
+begin;
+set local role anon;
+do $$
+declare
+  every_deck integer[] := array(select jsonb_array_elements_text(public.bracket_cards()->'everyDeck')::int);
+  weighed integer;
+begin
+  if every_deck <> array(select c.id from unnest(array['sol-ring','command-tower','arcane-signet']) with ordinality as w(slug, place)
+                         join public.cards c on c.slug = w.slug order by w.place) then
+    raise exception 'bracket_cards() does not name Sol Ring, Command Tower and Arcane Signet in order: %', every_deck;
+  end if;
+  select count(*) into weighed from jsonb_array_elements(public.bracket_power_rates()) r
+    where (r->>0)::int = any (every_deck) and (r->>1)::float8 <> 0;
+  if weighed > 0 then raise exception 'A card every deck runs still weighs in the power score'; end if;
+end;
+$$;
+rollback;

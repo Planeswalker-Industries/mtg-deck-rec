@@ -18,7 +18,7 @@ import { loadCommanderPage, type CommanderPage } from "./commander-page";
 import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
 import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
-import { sharedCollection } from "./account-collection";
+import { loadCollectionPreview, type CollectionPreview } from "./collection-preview";
 import { loadBracketBasics } from "./brackets";
 import { availabilityFor, loadStandIns } from "./collection-availability";
 import {
@@ -237,14 +237,13 @@ export async function getHomeShowcase(): Promise<HomeShowcase> {
 }
 
 /**
- * How many copies a shared collection holds, for its link preview; null when the code is unknown or not shared. Cached
- * so a crawler's hit doesn't load a large collection on top of the page's own read. A count can lag the collection by
- * up to the cache's lifetime, which a preview can live with.
+ * A shared collection's link preview (`loadCollectionPreview`); null when the code is unknown or not shared. Cached so a
+ * crawler's hits, one for the page and one for its image, don't each load a large collection. It can lag the collection by
+ * the cache's lifetime, which a preview can live with.
  */
-export async function getSharedCollectionCopies(code: string): Promise<number | null> {
+export async function getCollectionPreview(code: string): Promise<CollectionPreview | null> {
   "use cache";
   cacheLife("hours");
   cacheTag(`collection:${code}`);
-  const shared = await sharedCollection(createPublicClient(), code);
-  return shared ? shared.entries.reduce((sum, entry) => sum + entry.quantity, 0) : null;
+  return loadCollectionPreview(createPublicClient(), code);
 }

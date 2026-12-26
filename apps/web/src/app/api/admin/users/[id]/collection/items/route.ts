@@ -2,14 +2,14 @@ import type { Result } from "@mtg/core/contract";
 import { parseInput } from "@mtg/core/schemas";
 import { searchAdminCollectionInputSchema } from "@/lib/admin/schemas";
 import type { AdminCollectionItemPage } from "@/lib/admin/types";
-import { searchAdminUserCollection } from "@/lib/server/admin";
+import { listAdminUserCollection } from "@/lib/server/admin";
 import { adminErrorResponse, asUserId, beginAdminRequest } from "@/lib/server/admin-route";
 
 /**
- * GET /api/admin/users/{id}/collection/items?search=sol&offset=0&limit=50
+ * GET /api/admin/users/{id}/collection/items?search=sol&sort=name&order=ASC&offset=0&limit=50
  *
- * Entries of one account's collection whose card name contains the search, a page at a time. There is no listing
- * without a search. Each call writes one audit row holding the search's length, never its text.
+ * One account's collection, a page at a time: every entry, or those whose card name contains the search. Each call
+ * writes one audit row holding the search's length, never its text.
  */
 
 const NO_SUCH_USER = { code: "NOT_FOUND", message: "No such user." } as const;
@@ -29,11 +29,13 @@ export async function GET(request: Request, ctx: RouteContext<"/api/admin/users/
     search: params.get("search") ?? "",
     offset: numberParam(params.get("offset")),
     limit: numberParam(params.get("limit")),
+    sort: params.get("sort") ?? undefined,
+    ascending: params.get("order")?.toUpperCase() !== "DESC",
   });
   if (!input.ok) return adminErrorResponse(input.error);
 
   try {
-    const page = await searchAdminUserCollection(session.db, id, input.data);
+    const page = await listAdminUserCollection(session.db, id, input.data);
     return Response.json({ ok: true, data: page } satisfies Result<AdminCollectionItemPage>, {
       headers: { "Cache-Control": "no-store" },
     });
