@@ -170,9 +170,14 @@ export interface AffinityInput {
 
 /**
  * How many widely played candidates a request scores before grouping cards to add (the app and the evaluation). The
- * seed of `app_config.serving_limits.poolCards` and the serving functions' `p_limit` default mirror it.
+ * serving functions' `p_limit` default mirrors it, as did the first seed of `app_config.serving_limits.poolCards`.
  */
 export const ADD_POOL_SIZE = 400;
+/**
+ * How many a build reads when a small budget left it short: enough low-priced cards for a whole deck at $10. The database
+ * holds every read to `app_config.serving_limits.poolCards`, which must not be lower.
+ */
+export const WIDE_POOL_SIZE = 1200;
 
 /** How many tag-similar candidates one deck's swap read returns before blending and trimming (the app and the evaluation). */
 export const SWAP_POOL_SIZE = 120;

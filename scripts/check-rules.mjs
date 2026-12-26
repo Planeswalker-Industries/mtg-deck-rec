@@ -567,6 +567,15 @@ export const MIRRORS = [
     ],
   },
   {
+    id: "wide-pool",
+    what: "how many candidates a build on a small budget may read",
+    places: [
+      { file: "packages/core/src/scoring/rank.ts", pattern: /^export const WIDE_POOL_SIZE = ([\d_]+);/m },
+      // app_config.serving_limits.poolCards, which holds every read to it.
+      { migration: /'\{poolCards\}', '(\d+)'::jsonb/ },
+    ],
+  },
+  {
     id: "add-pool",
     what: "how many widely played candidates a request scores before grouping cards to add",
     places: [

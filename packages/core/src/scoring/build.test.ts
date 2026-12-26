@@ -196,6 +196,16 @@ describe('cards every deck runs (`BracketCards.everyDeck`)', () => {
   const everyDeck = [RING, TOWER];
   const watched = { rules, cards: { massLandDenial: new Set<number>(), extraTurns: new Set<number>(), everyDeck }, combos: [] };
 
+  it('go in on a small budget too, at several times the price of the rest, while the deck can still be finished', () => {
+    const usdOf = (id: number) => (everyDeck.includes(id) ? 1.2 : 0.1);
+    const priced = new Map(
+      [...cards].map(([id, c]) => [id, { ...c, summary: { ...c.summary, price: { ...c.summary.price!, usd: usdOf(id) } } }] as const),
+    );
+    const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 12 } }), bracketFacts: watched, cards: priced }));
+    expect(deckIds(result)).toEqual(expect.arrayContaining(everyDeck));
+    expect(result.feasibility.open).toBe(0);
+  });
+
   it('go in whatever they score, at every bracket', () => {
     for (const bracket of [1, 2, 3, 4, 5] as const) {
       const plain = buildDeck(input({ context: context({ bracket }) }));
@@ -1098,6 +1108,91 @@ describe('buildDeck with a budget (T091)', () => {
     expect(fromCollection.fillCost).toEqual({ usd: 3, cards: 3, asOf: '2026-10-06T00:00:00Z' });
   });
 
+  describe('is for a whole deck', () => {
+    const NONLAND_SLOTS = 63;
+    /** The best cards cost $5 and the rest 10 cents, so buying best first runs out of money long before the deck is full. */
+    const priced = (usdOf: (id: number) => number | null) =>
+      new Map(
+        [...cards].map(([id, c]) => {
+          const usd = usdOf(id);
+          return [id, { ...c, summary: { ...c.summary, price: usd === null ? null : { ...c.summary.price!, usd } } }] as const;
+        }),
+      );
+    const steep = priced((id) => (id <= 20 ? 5 : 0.1));
+    const spellIds = (result: ReturnType<typeof buildDeck>) => deckIds(result).filter((id) => id <= 80);
+
+    it('keeps enough back to fill every slot, and spends the rest on the best cards', () => {
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 30 } }), cards: steep }));
+      expect(result.feasibility.open).toBe(0);
+      expect(spellIds(result)).toHaveLength(NONLAND_SLOTS);
+      expect(spent(result)).toBeLessThanOrEqual(30);
+      // 63 spells of which 60 are 10 cents: at least three must be $5 ones, and $30 less the rest's 10 cents buys four.
+      expect(spellIds(result).filter((id) => id <= 20)).toHaveLength(4);
+    });
+
+    it('fills as many slots as it can when the money is too little for a deck', () => {
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 2 } }), cards: steep }));
+      expect(spellIds(result)).toHaveLength(20);
+      expect(spent(result)).toBeCloseTo(2);
+      expect(result.feasibility.open).toBe(NONLAND_SLOTS - 20);
+    });
+
+    it('still buys when every card costs more than a few fair shares', () => {
+      // $6 over 79 slots is 8 cents a slot, and nothing costs under $1.
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 6 } }) }));
+      expect(deckIds(result)).toHaveLength(6);
+    });
+
+    it('never counts on a card with no price', () => {
+      const unpriced = priced((id) => (id > 70 ? null : id <= 20 ? 5 : 0.1));
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 100 } }), cards: unpriced }));
+      expect(result.feasibility.open).toBe(0);
+      expect(spellIds(result).every((id) => id <= 70)).toBe(true);
+    });
+
+    it('fills a collection build with owned cards for free before it holds money back', () => {
+      const result = buildDeck(
+        input({
+          context: collection({ spendLeftUsd: 10 }),
+          availability: available,
+          poolIds: ownedPool,
+          fillIds: openPool,
+          cards: steep,
+        }),
+      );
+      expect(result.feasibility.open).toBe(0);
+      expect(spent(result)).toBeLessThanOrEqual(10);
+    });
+
+    it('buys many good cards rather than a few best ones and filler', () => {
+      // Cards 1-10 are the best at $8; 11-60 nearly as good at $1; 61-80 the worst at 2 cents.
+      const spread = priced((id) => (id <= 10 ? 8 : id <= 60 ? 1 : 0.02));
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 60 } }), cards: spread }));
+      expect(result.feasibility.open).toBe(0);
+      expect(spent(result)).toBeLessThanOrEqual(60);
+      expect(spellIds(result).filter((id) => id > 10 && id <= 60).length).toBeGreaterThan(40);
+    });
+
+    it('is the build without a limit when the money never runs short', () => {
+      const plenty = buildDeck(input({ context: context({ budget: { spendLeftUsd: 5000 } }), cards: steep }));
+      expect(deckIds(plenty)).toEqual(deckIds(buildDeck(input({ cards: steep }))));
+    });
+
+    it('keeps back what the nonbasic lands need too', () => {
+      const landsToo = priced((id) => (id <= 20 ? 5 : id >= 200 ? 0.2 : 0.1));
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 30 } }), cards: landsToo }));
+      expect(result.feasibility.open).toBe(0);
+      expect(spent(result)).toBeLessThanOrEqual(30);
+      // 36 lands with 20 basics: sixteen nonbasic slots, which the money for spells alone would have left to basics.
+      expect(deckIds(result).filter((id) => id >= 200 && id < 300)).toHaveLength(16);
+    });
+
+    it('leaves a build without a spend limit as it was', () => {
+      const capped = (over: Partial<BuildInput>) => deckIds(buildDeck(input({ context: context({ budget: { cardCapUsd: 5 } }), ...over })));
+      expect(capped({ cards: steep })).toEqual(capped({}));
+    });
+  });
+
   it('build owned over-cap cards stay', () => {
     const pricey = { ...spells[0]!, summary: { ...spells[0]!.summary, price: { ...spells[0]!.summary.price!, usd: 50 } } };
     const result = buildDeck(
@@ -1647,7 +1742,10 @@ describe('win plans', () => {
     };
     const buy = (spendLeftUsd: number) => plan(3, line, { ...options, context: context({ budget: { spendLeftUsd } }) });
     expect(deckIds(plan(3, line, options))).toEqual([]);
-    expect(deckIds(buy(1))).toEqual([]);
+    // $1 can't buy the line, so it isn't the plan; the dollar then buys one card for an open slot, as any budget does.
+    expect(buy(1).winPlan?.kind).toBe('none');
+    expect(buy(1).fillCost?.usd).toBe(1);
+    expect(buy(2).winPlan?.pieces).toEqual(line.pieces);
     expect(buy(2).fillCost?.usd).toBe(2);
   });
   it('does not force a partial line through the exclusive power ceiling', () => {
@@ -1820,8 +1918,10 @@ describe('win plans', () => {
         roleTargets: [],
         context: context({ bracket: 3, budget: { spendLeftUsd: 2 } }),
       });
-      expect(deckIds(budgeted)).toEqual([80]);
+      // The route went in and the extra combo, a dollar too dear, did not: the last dollar buys one card on its own.
       expect(budgeted.winPlan?.pieces).toEqual(route.pieces);
+      expect(deckIds(budgeted)).toHaveLength(2);
+      expect(deckIds(budgeted)).not.toEqual(expect.arrayContaining([73, 74]));
     });
 
     describe("a combo goes in only when the commander's decks play it", () => {
