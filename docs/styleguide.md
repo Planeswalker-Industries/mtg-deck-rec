@@ -550,6 +550,8 @@ around it uses the shared language.
 - Mobile first.
 - A sticky bar clears the deck bar and the docked footer: `top-[var(--deck-bar-height,0px)]`,
   `bottom-[var(--deck-stats-dock,0px)]`.
+- **Under a round, only wood.** Nothing sits between a step's sheet and the docked bar: help and search copy
+  (`ToolAbout`) stay on the start screens, and the site footer starts behind the bar (`--page-body-min-height`).
 - Check a change to a shared primitive at its call sites: phone and desktop, keyboard focus, its states, reduced motion.
 
 ## 8. Admin

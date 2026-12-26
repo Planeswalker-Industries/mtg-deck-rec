@@ -59,8 +59,8 @@ const OPTIONAL_GROUP = "Card types and optional differences";
 const TOUCH_TARGET_PX = 44;
 /** The owner's phone and a smaller one: a pair's answers are checked on both. */
 const PHONES = [PHONE, { width: 360, height: 780 }];
-/** The docked bar's usual height: its 48 px button and the rule over it. */
-const DOCK_PX = 49;
+/** The docked bar's usual height: its 60 px button and the rule over it. */
+const DOCK_PX = 61;
 /** The windows a compared pair is checked in, and whether both its answers are on screen there before any scroll. */
 const PAIR_WINDOWS = [
   { viewport: SHORT_DESKTOP, answersFit: false },
@@ -1156,6 +1156,27 @@ test("at 390×844 both cards, the first sentence and both buttons sit above the 
     expect(at.y).toBeGreaterThanOrEqual(0);
     expect(at.y + at.height).toBeLessThanOrEqual(buttonsTop + LAYOUT_SLACK_PX);
   }
+});
+
+test("under a phone's round only wood shows above the docked bar: no help sheet, and the site footer starts behind it", async ({
+  page,
+}) => {
+  await page.setViewportSize(PHONE);
+  await page.goto("/upgrade");
+  const about = page.locator("#tool-about");
+  await expect(about).toBeVisible();
+  await swapAt100(page);
+  await expect(about).toHaveCount(0);
+  // Scrolled until the header is gone and the deck bar meets the top of the window, as a player holds it.
+  const footer = page.getByRole("contentinfo");
+  await page.evaluate(() => window.scrollTo(0, document.querySelector("[data-under-shroud]")!.getBoundingClientRect().top));
+  const dock = (await page.locator("[data-deck-stats-dock]").boundingBox())!;
+  expect((await footer.boundingBox())!.y).toBeGreaterThanOrEqual(dock.y - LAYOUT_SLACK_PX);
+  await expectPageEndClear(page);
+  // The page left stays in the document, hidden: its round no longer sets the next page's height.
+  await footer.getByRole("link", { name: "Privacy policy" }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect.poll(() => page.evaluate(() => getComputedStyle(document.body).getPropertyValue("--page-body-min-height"))).toBe("");
 });
 
 /** Swap's suggested card dealt where the mouse already rests: nothing has pointed at it. */

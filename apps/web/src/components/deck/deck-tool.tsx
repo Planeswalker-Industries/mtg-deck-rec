@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -196,6 +196,8 @@ type DeckToolProps = {
   popular: BuildPopular | null;
   /** TopDeck.gg's decks count in the play rates, for the built page's credit line. */
   topdeck: boolean;
+  /** How the tool works (`ToolAbout`), shown on the start screens only. */
+  about: ReactNode;
 };
 
 /**
@@ -205,7 +207,7 @@ type DeckToolProps = {
  * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
  * decklist box, and a saved one stays in their account.
  */
-export function DeckTool({ prefill, popular, topdeck }: DeckToolProps) {
+export function DeckTool({ prefill, popular, topdeck, about }: DeckToolProps) {
   const { bfcacheId } = useRouter();
   const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
   const [session, setSession] = useState(bfcacheId);
@@ -214,14 +216,14 @@ export function DeckTool({ prefill, popular, topdeck }: DeckToolProps) {
     setSeenNavigation(bfcacheId);
     if (!resumeRound) setSession(bfcacheId);
   }
-  return <DeckToolSession key={session} prefill={prefill} popular={popular} topdeck={topdeck} />;
+  return <DeckToolSession key={session} prefill={prefill} popular={popular} topdeck={topdeck} about={about} />;
 }
 
 /**
  * `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one.
  * `popular`: Build's Popular commanders (`PopularCommanders`); null on Upgrade.
  */
-function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
+function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
   // /build builds a deck for a commander picked by name (from the collection when there is one); there,
@@ -1306,6 +1308,8 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
   if (openingRound && roundReady) setOpeningRound(false);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
   const deckBarShown = Boolean(analysis && context) && deckBuild.state.status === "idle" && !roundHeld;
+  // The paste box or the commander picker with nothing else on screen: no build, no deck under it.
+  const onStart = (showInput || showPicker) && deckBuild.state.status === "idle" && !deckBarShown;
   // A deck whose list names no commander we can play asks for one in place of the round (T138).
   const pickingCommander =
     analysis !== null &&
@@ -1833,6 +1837,8 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
             )}
           </section>
         )}
+
+        {onStart && about}
 
         <CommanderLookupSheet lookup={lookup} />
         <Dialog open={journey.stepper.leaving !== null} onOpenChange={(open) => !open && journey.stepper.cancelLeave()}>
