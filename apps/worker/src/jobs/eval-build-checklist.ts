@@ -24,6 +24,7 @@ import {
 } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import { tallyShape } from '../lib/key-stats';
+import { TUTOR_LAND_TAG_ID } from '../lib/opponent-ramp';
 import { checkBuild, completeComboList, type BuildChecklist, type InteractionKind } from './build-checklist';
 import {
   CONDITIONAL_TAPLAND_TAG_ID,
@@ -53,10 +54,10 @@ const REMOVAL_TAG_ID = '444f824c-f910-4530-9dbe-ede7a84cd7f9';
  * Tagger "sweeper": the first mode of app_config.functional_tag_exclusive_groups' first group, against spot removal
  * (`exclusive_tag_modes` migration; mirror `sweeper-tag`).
  */
-const SWEEPER_TAG_ID = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0';
+export const SWEEPER_TAG_ID = '3fb7e4fd-5304-4120-b7c4-8a89f70ad3f0';
 
 /**
- * Tagger tags only the evaluations read: no app_config row holds them for this meaning, so they live here alone. (The
+ * Tagger tags only the evaluations read for this meaning: no app_config row holds them, so they live here. (The
  * counterspell and tutor ids are also among app_config.functional_tag_roots, the similarity roots, which mean nothing
  * about counting.)
  */
@@ -76,7 +77,7 @@ export const EVAL_ONLY_TAG_IDS = {
   /** "tutor": a card under it (or any tag below it) searches the library; only the bracket check's power reading counts it. */
   tutor: 'c768d2ec-3264-4a90-a98f-bea8467857d3',
   /** "tutor-land", below `tutor`: land searches (Cultivate) are ramp, not the tutors the bracket check's power counts. */
-  landTutor: 'cc2644e4-57c6-46f7-a69c-0cd82dbf2e9d',
+  landTutor: TUTOR_LAND_TAG_ID,
 } as const;
 
 /** Tagger tags (functional, parents through the hierarchy) the checklist counts by. */

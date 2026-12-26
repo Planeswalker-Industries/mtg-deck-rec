@@ -81,8 +81,8 @@ Commands:
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--extra-combos N] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file
-                [--final --grade-pick collection=hu,allCards=hu --leave-out ids.json [--again]]]]]]
-              [--sample-out ids.json [--sample-min N]]
+                [--no-pairs | --final --grade-pick collection=hu,allCards=hu --leave-out ids.json [--again]]]]]]
+              [--sample-out ids.json [--sample-min N]] [--start-over]
               [--band-matched] [--band-targets] [--bracket-builds --collections file [--also "name|name"] [--checklist-against file]
                 [--pair-gate-at share] [--played-band asked]]
               [--without "feature[,feature…]"] [--row file.json]
@@ -100,8 +100,8 @@ Commands:
                             from its own cards plus a binder and from all cards, graded on what of the deck comes
                             back, with the verdict rule's pick per mode; --collections adds the real-collection pass
                             (a file from eval:collections). With --pair-gate (T145) the arms are the pair gate's:
-                            live (today's gate over every bracket) against the band gate (the asked bracket and
-                            above, own pairs gated) at each candidate threshold, with the pick rule's threshold.
+                            "live" (the gate over every bracket, not the site's gate today) against the band gate (the
+                            asked bracket and above, own pairs gated) at each candidate threshold, with the pick rule's threshold.
                             With --live (T132) the arms are Build's two scorers, the blend and the learned row, each
                             built as the site builds: the live pair gate, the asked bracket group's targets
                             (--band-targets is implied) and the power limit; no verdict. --health score.json (a row
@@ -143,12 +143,19 @@ Commands:
                             live v2 row and each weight's sign and rank (never values); rows go to eval-cache only.
                             --grade-rows (with --rebuild --live --health and --grade-data, T131) builds with each v5
                             row beside the blend and v2, every card's grade inputs as the fit computed them, pairs
-                            each row's builds against the mode's live scorer on the health score and names the row
+                            each row's builds against the mode's fallback scorer on the health score and names the row
                             each mode picks (or none) by the rule in the report. With --final, --grade-pick names
                             the arm each mode froze (or none) and only those build; the verdict per mode follows.
+                            --no-pairs (with one --grade-rows file, live Build's row) builds live Build and the same
+                            build with no pair signal in its scores instead: which works better per pool, and the
+                            cards pairing puts in at any play rate. Development half only.
                             The final half is read once (MTG_DATA_DIR/eval-cache/final-reads.json): a second read
                             needs --again, which the report records. --leave-out (with --rebuild) never draws the
                             decks a --sample-out file lists, and draws the rest fresh.
+                            --rebuild and --bracket-builds save each finished commander and collection under
+                            MTG_DATA_DIR/eval-cache/progress: after a stop, the same command continues when its files
+                            and the evaluation code are unchanged, and otherwise starts over and says what changed. The
+                            report says when it was resumed; --start-over ignores what was saved.
                             --extra-combos N (with --rebuild, T130) builds every arm with the Combos step's cap
                             (scoring.build.extraCombos) at N; with --health the rows file beside the report then
                             carries each build's health score, bracket reached, broken rules and complete combos, so
@@ -482,6 +489,9 @@ async function main(): Promise<void> {
                 .map((f) => f.trim()),
             }
           : {}),
+        noPairs: args.includes('--no-pairs'),
+        command: [command, ...args.filter((arg) => arg !== '--start-over')],
+        startOver: args.includes('--start-over'),
         ...(flagValue(args, '--precon-sets') ? { preconSetsFile: flagValue(args, '--precon-sets') } : {}),
         ...(flagValue(args, '--grade-pick') ? { gradePick: flagValue(args, '--grade-pick') } : {}),
         again: args.includes('--again'),
