@@ -8,6 +8,7 @@ import type {
   CardSummary,
   DeckBudget,
   DeckCardEntry,
+  DeckInput,
   OwnershipInput,
   RecContext,
   StatChoice,
@@ -80,6 +81,12 @@ export function buildEntries(result: BuildResult): DeckCardEntry[] {
     ...result.basics.map((b) => ({ cardId: b.card.id, quantity: b.quantity, section: "main" as const })),
   ];
 }
+
+/** A build's cards as a deck: its commanders and the 99 (or fewer) it ends with. */
+export const builtDeckOf = (result: BuildResult): DeckInput => ({
+  commanders: result.commanderKey.commanders.map((c) => c.id),
+  cards: buildEntries(result),
+});
 
 /** Every card a build names, commanders included, by id. */
 export function buildCards(result: BuildResult): Map<CardId, CardSummary> {

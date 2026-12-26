@@ -303,3 +303,6 @@ export const SITE_ALERT_MAX_CHARS = 120;
 
 /** Adds asked for per card type when picking upgrades: the server's most, since only some of them are candidates. */
 export const ADDS_PER_TYPE = 30;
+
+/** Said beside a count of cards to buy: the cart leaves basic lands out (the built page, the saved deck page). */
+export const BASIC_LANDS_NOTE = "Basic lands not included.";

@@ -34,7 +34,7 @@ const FADE_MS = 200;
 const FADE_KEYFRAMES = "page-loading-in";
 /**
  * A shuffle that mounts this soon after one went away is the same wait handed on (a page's server fallback giving way
- * to its browser load, Next Steps' opening shuffle to the step's own): it carries on, so it doesn't blink out and back.
+ * to its browser load, Tune deck's opening shuffle to the step's own): it carries on, so it doesn't blink out and back.
  */
 const HANDOFF_MS = 500;
 /** Once on screen, a shuffle stays at least this long (owner, 2026-12-20), so a quick answer never flashes it. */
