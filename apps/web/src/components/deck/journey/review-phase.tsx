@@ -3,13 +3,13 @@
 import { useId, useState, type ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
-import type { CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
-import { CURVE_LINE, deckDiff, deckStats, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
+import type { CardId, CardSummary, DeckAnalysis, RecContext, StatChoice, StatChoices } from "@mtg/core/contract";
+import { CURVE_LINE, deckDiff, deckStats, upgradeSwaps, type DeckStatsReport, type FixBlock } from "@mtg/core/journey";
 import { groupDeck, type DeckEntry } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { DeckExport } from "@/components/decks/deck-export";
 import { ShoppingList } from "@/components/decks/shopping-list";
-import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy-buttons";
+import type { BuySaveState } from "@/components/decks/buy-buttons";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { CardPlate } from "@/components/cards/card-plate";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,7 @@ import { blockedWords } from "./blocked-words";
 import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
+import { Upgrades } from "./upgrades";
 import type { DeckJourney } from "./use-deck-journey";
 import type { Fix, FixLineLabel } from "./use-fix";
 import { Sheet } from "@/components/ui/sheet";
@@ -163,10 +164,10 @@ export function roundInIds(journey: DeckJourney): CardId[] {
 /**
  * Finish: the round's result, shown rather than told. The round's Undo and Start over come first, then "Deck Complete!"
  * with the card count (owner, 2026-11-24) and Copy and Export on its line; saving is the tab row's Save.
- * Under it, when there are cards to buy, the cart total and Buy on
- * TCGplayer (or, when the collection supplies every card, the upgrades worth buying and their Buy) (T102). Then one Deck stats sheet: the deck's
+ * Then the last decision, the Upgrades a player with a collection may still pick, and the cart they join, with its total
+ * and Buy (T102): what to buy is settled before what it costs. The rest reports on the deck. One Deck stats sheet: the deck's
  * value before and after (with a collection), each stat line as a ring from where the round started to where it ends
- * against its aim, and each line still off with its reason and what the player can do about it (T087). Then the shopping list, every change as card plates (Out beside
+ * against its aim, and each line still off with its reason and what the player can do about it (T087). Then every change as card plates (Out beside
  * In) and the finished decklist laid out by type on the plates the deck editor uses.
  */
 export function ReviewPhase({
@@ -181,7 +182,15 @@ export function ReviewPhase({
   cart,
   onBuy,
   buySaved,
+  analysis,
+  context,
+  topdeck,
 }: {
+  /** The round's starting deck as analyzed, and the settings its suggestions are asked for with: what Upgrades reads. */
+  analysis: DeckAnalysis;
+  context: RecContext;
+  /** TopDeck.gg's decks count in the play rates. */
+  topdeck: boolean;
   /** The round's cart, which the docked Deck stats bar and the Budget line also read: the shopping list renders it. */
   cart: ShoppingCart;
   /** Called as a cart opens: saves the deck to My Decks for a signed-in player, as every Buy does (T102). */
@@ -208,6 +217,8 @@ export function ReviewPhase({
 }) {
   const state = journey.state;
   const deck = journey.deck;
+  /** Upgrades opens by itself only when some are already in the deck (back on Finish, a reload), so they can be unpicked. */
+  const [upgradesOpen, setUpgradesOpen] = useState(() => state !== null && upgradeSwaps(state).length > 0);
   if (!state || !deck) return null;
 
   const overBy = journey.cutsNeeded;
@@ -303,15 +314,19 @@ export function ReviewPhase({
   const blocked = busy || stale;
   // The shopping list shows unless there is nothing to buy (its scope toggle and a removal's empty state still have a
   // use there).
-  const listed = !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
-  const toBuy = (cart.list?.count ?? 0) > 0;
+  // Upgrades trade a card the player doesn't own for one in a whole deck, so they need a collection and all 100 cards.
+  const offersUpgrades = !stale && journey.add.hasCollection && overBy === 0 && journey.openSlots === 0;
+  const picking = offersUpgrades && upgradesOpen;
+  // While upgrades are being picked the cart stands ready, empty or not: the first pick lands in it and moves nothing.
+  const listed = picking || !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
 
   /*
-   * Finish leads with the deck being done, the ways to take it away beside it, and what it costs to get (T102): the
-   * total and Buy, when there is anything to buy. Deck stats, the lines still off and their Fix links follow in one
-   * sheet; then the shopping list, the changes and the decklist. On a phone that is one column. From xl (the Deck stats
-   * rail already takes a right column from lg) the shopping list is an aside on the right from the top, kept in view
-   * while the rest scrolls; the left items name only their column, so auto-placement stacks them in rows 1-4 beside it.
+   * Finish runs as a checkout: the deck is done, with the ways to take it away beside it; Upgrades, the one thing left
+   * to decide; then the cart, its total and Buy. Deck stats, the lines still off and their Fix links follow in one
+   * sheet, then the changes and the decklist, all of which a pick updates. On a phone that is one column. From xl (the
+   * Deck stats rail already takes a right column from lg) the cart is an aside on the right from the top, kept in view
+   * while the rest scrolls, so a pick is seen to land in it; the left items name only their column, so auto-placement
+   * stacks them in rows 1-5 beside it.
    */
   return (
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
@@ -364,24 +379,40 @@ export function ReviewPhase({
             </AlertDescription>
           </Alert>
         )}
-        {/* With nothing to buy the total and Buy say nothing worth a row (owner, 2026-12-10, 2026-12-26). */}
-        {toBuy && <CartTotal cart={cart} />}
-        {toBuy && (
-          <BuyButtons
-            placement="finish"
-            lines={cart.buyLines}
-            onBuy={onBuy}
-            saved={buySaved}
-            seal
-            className="max-sm:items-stretch max-sm:[&_a]:flex-1"
-          />
-        )}
         {stale && (
           <p role="status" className="text-sm text-muted-foreground">
             The decklist has changed since this deck was analyzed. Analyze it to save from here.
           </p>
         )}
       </Sheet>
+      {offersUpgrades && (
+        <Upgrades
+          journey={journey}
+          state={state}
+          analysis={analysis}
+          context={context}
+          topdeck={topdeck}
+          cart={cart}
+          open={upgradesOpen}
+          onOpenChange={setUpgradesOpen}
+        />
+      )}
+      {listed && (
+        <aside className="xl:sticky xl:top-[calc(var(--deck-bar-height,0px)+1rem)] xl:col-start-2 xl:row-span-5 xl:row-start-1 xl:max-h-[calc(100dvh-var(--deck-bar-height,0px)-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
+          <Sheet as="div" padding="compact" inset>
+            <ShoppingList
+              title="Cart"
+              cart={cart}
+              pinActions
+              buy="finish"
+              onBuy={onBuy}
+              saved={buySaved}
+              foldAt={FOLD_SHOPPING_LIST_AT}
+              invitation={picking ? "Upgrades you pick go here." : undefined}
+            />
+          </Sheet>
+        </aside>
+      )}
       {/*
         Folds away from its heading, open to start; below lg, where the docked Deck stats bar carries the same, it is
         hidden (owner, 2026-12-10).
@@ -480,14 +511,6 @@ export function ReviewPhase({
           </div>
         </details>
       </Sheet>
-
-      {listed && (
-        <aside className="xl:sticky xl:top-[calc(var(--deck-bar-height,0px)+1rem)] xl:col-start-2 xl:row-span-4 xl:row-start-1 xl:max-h-[calc(100dvh-var(--deck-bar-height,0px)-2rem)] xl:overflow-y-auto xl:overscroll-contain xl:pr-1">
-          <Sheet as="div" padding="compact" inset>
-            <ShoppingList title="Cart" cart={cart} pinActions buy={false} foldAt={FOLD_SHOPPING_LIST_AT} />
-          </Sheet>
-        </aside>
-      )}
 
       {changes.length > 0 && (
         <Sheet padding="compact" inset aria-labelledby="review-changes" className="flex flex-col gap-3 xl:col-start-1">

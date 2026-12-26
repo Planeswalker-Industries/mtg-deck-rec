@@ -17,7 +17,7 @@ import { cardCategory, isFrontLand } from '../scoring/add';
 // Upgrades worth buying (T102): for a deck the collection fully supplies, the unowned cards that would improve it most,
 // one per deck card they replace. Pure, so the route and the mock APIs pick the same way.
 
-/** How many upgrades Finish shows: one short list with one Buy. */
+/** How many upgrades Finish shows: one short list. */
 export const DEFAULT_UPGRADES_LIMIT = 5;
 
 /**

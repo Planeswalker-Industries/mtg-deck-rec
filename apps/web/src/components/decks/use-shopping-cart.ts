@@ -48,6 +48,8 @@ export interface ShoppingCart {
   remove: (id: CardId) => void;
   /** Puts the line removed last back. */
   undo: () => void;
+  /** Puts a card's line back if it was removed: the card was picked again. */
+  restore: (id: CardId) => void;
 }
 
 export interface ShoppingCartInput {
@@ -118,5 +120,6 @@ export function useShoppingCart({
     lastRemoved: lastId === undefined ? undefined : entries.find((e) => e.card.id === lastId),
     remove: (id) => setRemoved((r) => [...r, id]),
     undo: () => setRemoved((r) => r.slice(0, -1)),
+    restore: (id) => setRemoved((r) => (r.includes(id) ? r.filter((other) => other !== id) : r)),
   };
 }

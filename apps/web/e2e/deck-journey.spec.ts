@@ -938,7 +938,7 @@ test("Swap never deals a piece of a combo the deck holds", async ({ page, browse
   expect(withCombo.some((t) => t.includes("Counterspell"))).toBe(false);
 });
 
-/** Finish's shopping list; its heading reads "Cart 8" (the total leads Finish, above it). */
+/** Finish's shopping list; its heading reads "Cart 8", over the total, Buy and the lines. */
 const SHOPPING_LIST = { name: /^Cart \d+$/ };
 
 /** Straight to Finish from a deck at 100: no changes, so the list offers the whole deck. */
@@ -988,9 +988,9 @@ test("Finish shows a shopping list by type, removes and undoes", async ({ page }
   // No copy button of its own: Finish already offers Copy decklist at the top.
   await expect(list.getByRole("button", { name: /^Copy/ })).toHaveCount(0);
 
-  // Buy leads Finish, above the list (which has none of its own), and goes to its store's cart as a paid outbound link.
-  await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toHaveCount(0);
-  const buy = page.getByRole("region", { name: "Deck Complete!" }).getByRole("link", { name: BUY_ON_A_STORE });
+  // One Buy on Finish, at the head of the list, and it goes to its store's cart as a paid outbound link.
+  await expect(page.getByRole("region", { name: "Deck Complete!" }).getByRole("link", { name: BUY_ON_A_STORE })).toHaveCount(0);
+  const buy = list.getByRole("link", { name: BUY_ON_A_STORE });
   await expect(buy).toHaveAttribute("rel", /sponsored/);
   await expect(buy).toHaveAttribute("href", STORE_CART);
 });
@@ -999,19 +999,18 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   // The journey to Finish runs twice, before and after the reload.
   test.slow();
   const list = await finishAt100(page);
-  const ready = page.getByRole("region", { name: "Deck Complete!" });
-  const chevron = ready.getByRole("button", { name: /^Choose a store \(buying on / });
+  const chevron = list.getByRole("button", { name: /^Choose a store \(buying on / });
   // CI builds with placeholder store codes, as production runs with the real ones; a local build without them has
   // TCGplayer alone and no list.
   if (!process.env.CI && (await chevron.count()) === 0) test.skip(true, "this build has no Mana Pool or Card Kingdom code");
 
   // One Buy split by a seam: the cart's link and the chevron that opens the stores.
-  await expect(ready.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
+  await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
   // The total over Buy is Buy's own, whichever store it opened on (no pick: the lowest total).
   const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
   const sameTotal = async (buying: Locator) =>
     expect(async () => expect(firstUsd(await finishTotal(page).innerText())).toBe(firstUsd(await buying.innerText()))).toPass();
-  await sameTotal(ready.getByRole("link", { name: BUY_ON_A_STORE }));
+  await sameTotal(list.getByRole("link", { name: BUY_ON_A_STORE }));
 
   await chevron.click();
   const stores = page.getByRole("menuitemradio");
@@ -1022,7 +1021,7 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   await page.getByRole("menuitemradio", { name: /Card Kingdom/ }).click();
 
   // Buy goes to Card Kingdom's deck builder with the partner code, and the lines show Card Kingdom's prices.
-  const buy = ready.getByRole("link", { name: /^Buy on Card Kingdom/ });
+  const buy = list.getByRole("link", { name: /^Buy on Card Kingdom/ });
   await expect(buy).toHaveAttribute("href", /^https:\/\/www\.cardkingdom\.com\/builder\?partner=[\w-]+&/);
   await expect(line).toContainText("Card Kingdom price");
   await sameTotal(buy);
@@ -1035,8 +1034,8 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
     .getByRole("dialog", { name: /^Continue with / })
     .getByRole("button", { name: "No" })
     .click();
-  await finishAt100(page);
-  await expect(page.getByRole("region", { name: "Deck Complete!" }).getByRole("link", { name: /^Buy on Card Kingdom/ })).toBeVisible();
+  const again = await finishAt100(page);
+  await expect(again.getByRole("link", { name: /^Buy on Card Kingdom/ })).toBeVisible();
 });
 
 /** The first dollar amount in a text, as a number ("$1,234.56" → 1234.56). */
@@ -1047,9 +1046,13 @@ function firstUsd(text: string): number {
 }
 
 /** Finish's total line: "80 cards to buy, $254.59 (Nov 16, 2026)". */
-const finishTotal = (page: Page) => page.getByRole("region", { name: "Deck Complete!" }).getByText(/^\d+ cards? to buy, \$/);
+const finishTotal = (page: Page) => page.getByRole("region", SHOPPING_LIST).getByText(/^\d+ cards? to buy, \$/);
 
-/** The cart total as Finish's top line, the docked Deck stats bar and the sheet's Budget gear name it. */
+/** Every Buy on Finish. */
+const recommendationsBuy = (page: Page) =>
+  page.getByRole("region", { name: "Recommendations" }).getByRole("link", { name: BUY_ON_A_STORE });
+
+/** The cart total as the head of Finish's Cart, the docked Deck stats bar and the sheet's Budget gear name it. */
 async function cartTotals(page: Page): Promise<{ heading: number; bar: number; budget: number }> {
   const heading = firstUsd(await finishTotal(page).innerText());
   const dock = page.getByRole("button", { name: /^Deck stats/ });
@@ -1090,10 +1093,7 @@ test("remove all then undo", async ({ page }) => {
 
   await expect(list.getByRole("heading", { level: 3 }).first()).toHaveText("Cart 0");
   // Nothing to buy shows no Buy at all, never a greyed one (T102).
-  const ready = page.getByRole("region", { name: "Deck Complete!" });
-  await expect(ready.getByRole("link", { name: BUY_ON_A_STORE })).toHaveCount(0);
-  // An empty cart says so in the list alone: Finish's top sheet drops the line (owner, 2026-12-10).
-  await expect(ready.getByText("You removed every card.")).toHaveCount(0);
+  await expect(recommendationsBuy(page)).toHaveCount(0);
 
   await expect(list.getByText("You removed every card.")).toBeVisible();
   await page.getByRole("status").getByRole("button", { name: "Undo" }).click();

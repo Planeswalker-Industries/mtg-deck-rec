@@ -24,7 +24,6 @@ const IMPACT_PATH = /^\/c\/\d+\/\d+\/\d+\/?$/;
  */
 export const BUY_PLACEMENTS = [
   'builtPage',
-  'builtPageUpgrades',
   'finish',
   'finishUpgrades',
   'deckStats',

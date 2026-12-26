@@ -23,11 +23,13 @@ import {
   BRACKET_LINE,
   CURVE_LINE,
   builtBuys,
+  deckBeforeUpgrades,
   deckKey,
   missingSpendUsd,
   placementIn,
   placementOf,
   toTallyCard,
+  upgradeSwaps,
   withSpent,
   type DeckPlacement,
   type JourneyPhase,
@@ -35,7 +37,7 @@ import {
 } from "@mtg/core/journey";
 import { pendingSaveInput, SHARE_SITE_NAMES, type LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
-import { missingFromCoverage } from "@mtg/core/shop";
+import { expectedMissing, learnMissing, missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
 import { CardPrintings } from "@/components/cards/card-printings";
 import { useDeckPrintings } from "./use-deck-printings";
@@ -469,12 +471,42 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
    * answer is held: a collector must never see the no-collection list stand in while theirs is checked.
    */
   const workingDeckKey = journey.deck ? deckKey(journey.deck) : null;
-  const [heldMissing, setHeldMissing] = useState<{ deck: string; missing: ReadonlyMap<CardId, number> } | null>(null);
-  if (freshMissing && workingDeckKey !== null && (heldMissing?.deck !== workingDeckKey || heldMissing.missing !== freshMissing)) {
-    setHeldMissing({ deck: workingDeckKey, missing: freshMissing });
+  const [heldMissing, setHeldMissing] = useState<{
+    deck: string;
+    missing: ReadonlyMap<CardId, number>;
+    /** The deck without its picked upgrades, and what is known of every card in it and in the mixes picked so far. */
+    base: string;
+    known: ReadonlyMap<CardId, number>;
+  } | null>(null);
+  /*
+   * A pick on Finish's Upgrades is the exception: the deck changes by one swap whose card is known to be missing, so the
+   * cart and its total take it at once, and the coverage read that follows confirms it.
+   */
+  const upgradeBaseKey = useMemo(() => (journey.state ? deckKey(deckBeforeUpgrades(journey.state)) : null), [journey.state]);
+  const workingCardIds = useMemo(
+    () => (journey.deck ? [...journey.deck.commanders, ...journey.deck.cards.map((c) => c.cardId)] : []),
+    [journey.deck],
+  );
+  if (
+    freshMissing &&
+    workingDeckKey !== null &&
+    upgradeBaseKey !== null &&
+    (heldMissing?.deck !== workingDeckKey || heldMissing.missing !== freshMissing)
+  ) {
+    const known = heldMissing?.base === upgradeBaseKey ? heldMissing.known : new Map<CardId, number>();
+    setHeldMissing({
+      deck: workingDeckKey,
+      missing: freshMissing,
+      base: upgradeBaseKey,
+      known: learnMissing(known, workingCardIds, freshMissing),
+    });
   }
-  const coverageMissing =
-    freshMissing === undefined && heldMissing !== null && heldMissing.deck === workingDeckKey ? heldMissing.missing : freshMissing;
+  const coverageMissing = useMemo(() => {
+    if (freshMissing !== undefined || heldMissing === null) return freshMissing;
+    if (heldMissing.deck === workingDeckKey) return heldMissing.missing;
+    if (heldMissing.base !== upgradeBaseKey || !journey.state) return undefined;
+    return expectedMissing(heldMissing.known, workingCardIds, new Set(upgradeSwaps(journey.state).map((s) => s.replacement.id)));
+  }, [freshMissing, heldMissing, workingDeckKey, upgradeBaseKey, workingCardIds, journey.state]);
   const hasWorkingDeck = journey.deck !== null;
   useEffect(() => {
     if (!coverageEnabled || !hasWorkingDeck) return;
@@ -585,7 +617,8 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
   const roundBuy: RoundBuy | null =
     journey.state && cart.list !== null ? { lines: cart.buyLines, onBuy: () => void saveForBuy(), saved: buySaveState() } : null;
   // Under a budget the round's money is in TCGplayer's estimates, the prices the build and suggestions keep to; without
-  // one it is what Buy shows. Finish leads with Buy's own total, so a budget's estimate isn't shown there beside it.
+  // one it is what Buy shows. Finish has Buy's own total, so a budget's estimate isn't shown there beside it: the docked
+  // bar shows Buy's, where a pick from Upgrades is seen to count on a phone.
   const budgeted = isBudgeted(tool.budget);
   const showsMoney = !(budgeted && journey.state?.phase === "review");
   const statsPanel = deckStats
@@ -1285,7 +1318,6 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
         {tool.openDeck && !deckBarShown && <OpenDeckBar deck={tool.openDeck} onClose={tool.closeSavedDeck} />}
         {deckBuild.state.status !== "idle" ? (
           <BuildView
-            topdeck={topdeck}
             state={deckBuild.state}
             collectionImportHref={buildImportHref}
             collectionSetAside={tool.collectionMode !== null && !collectionOn}
@@ -1752,6 +1784,9 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
                             cart={cart}
                             onBuy={() => void saveForBuy()}
                             buySaved={buySaveState()}
+                            analysis={analysis}
+                            context={context}
+                            topdeck={topdeck}
                           />
                         )}
                       </div>
@@ -1767,6 +1802,7 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
                           view={statsSheet}
                           onViewChange={setStatsSheet}
                           stats={statsPanel}
+                          cart={showsMoney ? null : cart}
                         />
                       )}
                     </div>

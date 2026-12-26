@@ -23,11 +23,13 @@ const COLUMN: Record<Side, string> = { out: "col-start-1", in: "col-start-3" };
 
 export interface PairedCard {
   card: CardSummary;
-  evidence: CorpusEvidence;
+  /** Null when its play rate is no longer at hand: no count is shown. */
+  evidence: CorpusEvidence | null;
 }
 
 /** "170 of 232 decks", the count leading. Whose decks they are is said over the list where the page does not already (the new-card check). */
-function DeckCount({ evidence }: { evidence: CorpusEvidence }) {
+function DeckCount({ evidence }: { evidence: CorpusEvidence | null }) {
+  if (!evidence) return null;
   // A pooled or thin count has no deck numbers to show.
   if (evidence.scope !== "commander" || evidence.pooled || evidence.limited || evidence.commanderDeckCount <= 0) {
     return popularityText(evidence, null);

@@ -14,7 +14,7 @@ import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/li
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { cardCategoryLabel } from "@/lib/labels";
 import type { BuyPlacement } from "@mtg/core/shop";
-import { BuyButtons, type BuyLabel, type BuySaveState } from "./buy-buttons";
+import { BuyButtons, CartTotal, type BuyLabel, type BuySaveState } from "./buy-buttons";
 import type { CartScope, ShoppingCart } from "./use-shopping-cart";
 
 /** A phone (or any touch screen) gets the two-tap remove; a mouse gets one click. */
@@ -91,7 +91,7 @@ function RemoveButton({ name, coarse, onRemove }: { name: string; coarse: boolea
  * copies it doesn't supply; without one, the cart's scope toggle offers this round's cards or the whole deck. Removing a
  * line is for this view only (Undo brings it back) and never touches the collection.
  *
- * `folded` (the saved deck page) leads with the count, the total and Buy, and keeps the lines behind a disclosure, so
+ * Either way the total and Buy lead the lines. `folded` (the saved deck page) keeps the lines behind a disclosure, so
  * buying fits in the first viewport.
  */
 export function ShoppingList({
@@ -107,6 +107,7 @@ export function ShoppingList({
   saved,
   buy,
   foldAt,
+  invitation,
 }: {
   title?: string;
   /** The title's heading level: 3 inside Finish, 2 where the list is one of the page's own sections. */
@@ -130,8 +131,10 @@ export function ShoppingList({
   onBuy?: () => void;
   /** What became of that save. */
   saved?: BuySaveState;
-  /** Where this list's Buy sits; false where the page already leads with its own Buy and total (Finish). */
-  buy: BuyPlacement | false;
+  /** Where this list's Buy sits. */
+  buy: BuyPlacement;
+  /** Said of an empty cart instead of why it is empty, where the page is offering cards for it (Finish's Upgrades). */
+  invitation?: string | undefined;
   /** From this many cards, open on the first group with "Show all" (Finish, where the Decklist repeats a long list). */
   foldAt?: number;
 }) {
@@ -180,9 +183,7 @@ export function ShoppingList({
     removed.length > 0
       ? "You removed every card."
       : cart.fromCollection
-        ? folded
-          ? "You own every card in this deck."
-          : "Your collection has every card."
+        ? (invitation ?? (folded ? "You own every card in this deck." : "Your collection has every card."))
         : scopeToggle && scope === "round"
           ? "This round put in no cards to buy."
           : "Nothing to buy.";
@@ -265,29 +266,41 @@ export function ShoppingList({
   );
 
   const partner = folded ? partnerAction : undefined;
-  const showBuy = partner || (Boolean(buy) && buyLines.length > 0 && list.count > 0);
-  // With no Buy and no note (Finish, everything priced) there is nothing to keep in view: no empty sticky band.
-  const actions = (showBuy || cart.lacking || (folded && buyLabel && cart.asOf)) && (
+  const showBuy = partner || (buyLines.length > 0 && list.count > 0);
+  // With no Buy and no note there is nothing to keep in view: no empty sticky band.
+  const notes = folded && (Boolean(cart.lacking) || Boolean(buyLabel && cart.asOf));
+  const actions = (showBuy || notes) && (
     // In Finish's aside (a scroll box from xl) Buy stays in view at its top while the lines scroll under it.
-    <div className={cn("flex flex-col gap-3", pinActions && "xl:sticky xl:top-0 xl:z-10 xl:bg-background xl:pt-1 xl:pb-2")}>
+    <div className={cn("flex flex-col gap-3", pinActions && "xl:sticky xl:top-0 xl:z-10 xl:paper-ground xl:pt-1 xl:pb-2")}>
       {/*
-        A named primary action (owner, 2026-11-15): the solid button; on the saved deck page, the page's seal. Nothing to
-        buy shows no Buy at all (T102).
+        The page's seal wherever the list is. Nothing to buy shows no Buy at all (T102). Unfolded, the total over it says
+        what it can't supply; folded, the notes under it do.
       */}
+      {!folded && <CartTotal cart={cart} />}
       {showBuy ? (
         <div className="flex flex-wrap items-start gap-2">
-          {buy && list.count > 0 && (
-            <BuyButtons placement={buy} lines={buyLines} onBuy={onBuy} saved={saved} seal={folded} label={buyLabel} />
+          {list.count > 0 && (
+            <BuyButtons
+              placement={buy}
+              lines={buyLines}
+              onBuy={onBuy}
+              saved={saved}
+              seal
+              label={buyLabel}
+              className={folded ? undefined : "w-full items-stretch [&>div>*]:flex-1 [&_a]:flex-1"}
+            />
           )}
           {partner?.(false)}
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-        {/* A total shown on the button still carries its prices' date. */}
-        {folded && buyLabel && cart.asOf && <p>Prices from {formatAsOf(cart.asOf)}.</p>}
-        {cart.lacking && <p>{cart.lacking}.</p>}
-      </div>
+      {notes && (
+        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          {/* A total shown on the button still carries its prices' date. */}
+          {buyLabel && cart.asOf && <p>Prices from {formatAsOf(cart.asOf)}.</p>}
+          {cart.lacking && <p>{cart.lacking}.</p>}
+        </div>
+      )}
     </div>
   );
 
@@ -340,13 +353,12 @@ export function ShoppingList({
       {/* The scope toggle on the title's line, at its right (owner, 2026-12-10); it wraps under where the line is short. */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <Title id={headingId} className={`${SECTION_TITLE} w-fit`}>
-          {/* The count alone, as Decklist shows it: the total and its date lead the page this list sits on. */}
           {title} <span className="font-mono text-base font-normal text-muted-foreground">{list.count}</span>
         </Title>
         {scopeToggle && <SegmentedControl label="Cards to list" options={SCOPES} value={scope} onChange={setScope} />}
       </div>
 
-      {/* Buy at the top, as on the saved deck page (owner, 2026-11-18): the lines can run long. */}
+      {/* The total and Buy at the top, as on the saved deck page (owner, 2026-11-18): the lines can run long. */}
       {actions}
 
       {list.count === 0 ? <p className="text-sm text-muted-foreground">{emptyText}</p> : lines}
