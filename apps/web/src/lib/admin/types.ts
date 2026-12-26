@@ -1,6 +1,7 @@
 import type { WorkerScheduleFacts } from "@mtg/core/worker";
 import type { TicketBoard } from "@mtg/core/tickets";
-import type { CardSummary, PlayerStep } from "@mtg/core/contract";
+import type { AffiliateStore, CardSummary, PlayerStep } from "@mtg/core/contract";
+import type { BuyPlacement } from "@mtg/core/shop";
 /**
  * The admin area's own view model. It is deliberately not part of the frozen frontend/backend contract in
  * `@mtg/core/contract`: nothing public depends on these shapes, and the admin UI should be free to change without a
@@ -653,6 +654,24 @@ export interface AdminStepCounts {
     signedOut: { imported: number; returned: number };
     signedIn: AdminReturnCohort[];
   };
+}
+
+export interface AdminBuyRow {
+  /** UTC date. */
+  day: string;
+  placement: BuyPlacement;
+  store: AffiliateStore;
+  signedIn: boolean;
+  sessions: number;
+}
+
+/**
+ * `admin_buy_counts`: the sessions that followed a store link, by the part of the site it sat on and the store. A day,
+ * part and store with no press has no row.
+ */
+export interface AdminBuyCounts {
+  days: number;
+  rows: AdminBuyRow[];
 }
 
 /** One UTC week of `admin_weekly_builders`: accounts that worked on a deck, and those who had on an earlier day. */
