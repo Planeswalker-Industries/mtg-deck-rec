@@ -2,6 +2,13 @@ import { createHash } from 'node:crypto';
 import { downloadBulk, getBulkIndex } from '../lib/bulk';
 import { connect, reserve } from '../lib/db';
 import { readJsonl, type JsonlStats } from '../lib/jsonl';
+import {
+  DONATE_RAMPANT_GROWTH_TAG_ID,
+  OPPONENT_RAMP_TAGS,
+  opponentRampTaggings,
+  opponentRampWarning,
+  type CardTagging,
+} from '../lib/opponent-ramp';
 import { finishRun, heartbeat, startRun } from '../lib/sync-runs';
 
 interface RawTag {
@@ -46,6 +53,7 @@ const MIN_TAGGING_RATIO = 0.8;
  *
  * Weights in the bulk file are strings. The 2026-09-13 profile found 99.7% "median", 612 "very_strong",
  * 1 "strong", so weight is mapped coarsely and carries little ranking signal.
+ * Ramp that goes to the opponent is left out (`opponentRampTaggings`).
  * The `disabled` kill switch is keyed by tag UUID and never touched by sync.
  */
 export async function syncTags({ force = false }: { force?: boolean } = {}): Promise<void> {
@@ -80,7 +88,8 @@ export async function syncTags({ force = false }: { force?: boolean } = {}): Pro
       let taggings: TaggingRow[] = [];
       let taggingCount = 0;
       const flushTags = async () => {
-        if (tags.length > 0) await db`insert into stg_tags ${db(tags, 'id', 'slug', 'label', 'description', 'content_hash')} on conflict (id) do nothing`;
+        if (tags.length > 0)
+          await db`insert into stg_tags ${db(tags, 'id', 'slug', 'label', 'description', 'content_hash')} on conflict (id) do nothing`;
         if (edges.length > 0) await db`insert into stg_tag_edges ${db(edges, 'parent_id', 'child_id')}`;
         tags = [];
         edges = [];
@@ -97,7 +106,9 @@ export async function syncTags({ force = false }: { force?: boolean } = {}): Pro
           slug: tag.slug,
           label: tag.label,
           description,
-          content_hash: createHash('sha1').update(JSON.stringify([tag.slug, tag.label, description])).digest(),
+          content_hash: createHash('sha1')
+            .update(JSON.stringify([tag.slug, tag.label, description]))
+            .digest(),
         });
         for (const parent of tag.parent_ids ?? []) edges.push({ parent_id: parent, child_id: tag.id });
         for (const child of tag.child_ids ?? []) edges.push({ parent_id: tag.id, child_id: child });
@@ -166,6 +177,7 @@ export async function syncTags({ force = false }: { force?: boolean } = {}): Pro
           where not exists (select 1 from stg_edges_resolved s where s.parent_id = e.parent_id and s.child_id = e.child_id)
         `;
         await db`insert into public.tag_edges (parent_id, child_id) select parent_id, child_id from stg_edges_resolved on conflict do nothing`;
+        await db`select public.rebuild_tag_closure()`;
 
         await db`
           create temp table stg_card_tags_resolved as
@@ -178,6 +190,28 @@ export async function syncTags({ force = false }: { force?: boolean } = {}): Pro
           join public.cards c on c.oracle_id = s.oracle_id and c.deleted_at is null
           join public.tags t on t.id = s.tag_id and t.deleted_at is null
           order by c.id, s.tag_id, s.weight_raw desc
+        `;
+        // Dropped from the staged rows, so roles, substitutes, the corpus and the search index all read the same taggings.
+        const donating = await db<CardTagging[]>`
+          select s.card_id, c.type_line, s.tag_id::text as tag_id, array_agg(tc.ancestor_id::text) as ancestor_ids
+          from stg_card_tags_resolved s
+          join public.cards c on c.id = s.card_id
+          join public.tag_closure tc on tc.descendant_id = s.tag_id
+          where s.card_id in (select card_id from stg_card_tags_resolved where tag_id = ${DONATE_RAMPANT_GROWTH_TAG_ID}::uuid)
+          group by s.card_id, c.type_line, s.tag_id
+        `;
+        const opponentRamp = opponentRampTaggings(donating);
+        const ruleTags = await db<{ id: string }[]>`
+          select id::text as id from public.tags where id = any(${[...OPPONENT_RAMP_TAGS.keys()]}::uuid[]) and deleted_at is null
+        `;
+        const rampWarning = opponentRampWarning(
+          ruleTags.map((t) => t.id),
+          opponentRamp.length,
+        );
+        await db`
+          delete from stg_card_tags_resolved s
+          using unnest(${opponentRamp.map((t) => t.card_id)}::int[], ${opponentRamp.map((t) => t.tag_id)}::uuid[]) as o (card_id, tag_id)
+          where s.card_id = o.card_id and s.tag_id = o.tag_id
         `;
         const [removedTaggings] = await db<{ n: number }[]>`
           with removed as (
@@ -198,8 +232,6 @@ export async function syncTags({ force = false }: { force?: boolean } = {}): Pro
           select count(*)::int as n from written
         `;
         const [linked] = await db<{ n: number }[]>`select count(*)::int as n from stg_card_tags_resolved`;
-
-        await db`select public.rebuild_tag_closure()`;
 
         // card_count covers the tag and its descendants; idf is ln(N / count) scaled to 0..1. A handful of new cards
         // nudges every tag's idf, so only moves of 0.0001 or more are written.
@@ -235,12 +267,14 @@ export async function syncTags({ force = false }: { force?: boolean } = {}): Pro
           cardTags: linked?.n ?? 0,
           cardTagsWritten: writtenTaggings?.n ?? 0,
           cardTagsRemoved: removedTaggings?.n ?? 0,
+          opponentRampDropped: opponentRamp.length,
         };
         await finishRun(sql, runId, 'succeeded', { rowsRead: stats.lines, rowsChanged: result.changed, metrics: result });
         console.log(
           `oracle_tags: ${result.tags} tags (${result.changed} new or changed), ${result.cardTags} card taggings linked of ${taggingCount} in the file ` +
-            `(${result.cardTagsWritten} written, ${result.cardTagsRemoved} removed)`,
+            `(${result.cardTagsWritten} written, ${result.cardTagsRemoved} removed; ${result.opponentRampDropped} left out as an opponent's ramp)`,
         );
+        if (rampWarning) console.warn(`oracle_tags: WARNING: ${rampWarning}`);
       } catch (err) {
         await db`rollback`.catch(() => {});
         throw err;
