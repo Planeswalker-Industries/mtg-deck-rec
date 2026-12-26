@@ -53,7 +53,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   Each writes only the rows that changed; the scores, pairs, substitutes and tables jobs record their progress in
   `precompute_state`.
 - **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
-  straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`).
+  straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`). `sync:tags` leaves out
+  the ramp and land-tutor taggings of removal that gives the opponent a land (`lib/opponent-ramp.ts`).
 - **Tokens and emblems** are not in the catalog tables. `token_printings` (from `sync:printings`) holds them, one row a
   printing with its own images, and `collection_tokens` the copies a player owns. Only collection matching, the import
   commit, `collection_tokens_of` (the page and a shared collection), the export and a player's own removals touch the
