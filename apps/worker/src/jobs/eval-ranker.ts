@@ -100,6 +100,8 @@ import {
   type EvalEaseModel,
 } from './eval-ease';
 import { DATA_DIR } from '../lib/config';
+import { codeHash, inputHashes, NO_PROGRESS, openProgress, resumedNote } from '../lib/eval-progress';
+import { claimFinalRead, finishFinalRead } from '../lib/final-reads';
 import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snapshot, type SnapshotContent } from '../lib/eval-snapshot';
 import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
@@ -142,7 +144,7 @@ import { finalResultOf } from './eval-health';
 import {
   LIVE_GATE,
   LIVE_PAIR_GATE_MIN,
-  LIVE_SCORERS,
+  FALLBACK_SCORERS,
   pairGateKeys,
   parseGradePicks,
   REBUILD_DECKS,
@@ -1777,27 +1779,6 @@ function loadSampleIds(file: string): Set<string> {
   return new Set(parsed.ids);
 }
 
-/** Where each final-half read of the grade is recorded: a second read needs `--again`. */
-const FINAL_READS_FILE = path.join(DATA_DIR, 'eval-cache', 'final-reads.json');
-
-/**
- * Records a read of a final half under `key` and returns the time of an earlier one: refuses a second read unless
- * `again`, so the final half is read once and a second read is on the record.
- */
-function claimFinalRead(key: string, note: string, again: boolean): string | null {
-  const reads = existsSync(FINAL_READS_FILE)
-    ? (JSON.parse(readFileSync(FINAL_READS_FILE, 'utf8')) as { key: string; at: string; note: string }[])
-    : [];
-  const earlier = reads.find((r) => r.key === key) ?? null;
-  if (earlier && !again)
-    throw new Error(
-      `eval:ranker: this final half was read at ${earlier.at} (${earlier.note}); it is read once. --again reads it a second time, and the report says so.`,
-    );
-  mkdirSync(path.dirname(FINAL_READS_FILE), { recursive: true });
-  writeFileSync(FINAL_READS_FILE, JSON.stringify([...reads, { key, at: new Date().toISOString(), note }], null, 1));
-  return earlier?.at ?? null;
-}
-
 // ---------------------------------------------------------------------------------------------------------------------
 // The card grade (T131 Task 6)
 
@@ -2121,6 +2102,9 @@ export async function evalRanker({
   gradeDataFile,
   preconSetsFile,
   gradeRowFiles,
+  noPairs = false,
+  command,
+  startOver = false,
   sampleOut,
   sampleMin,
   leaveOutFile,
@@ -2158,9 +2142,18 @@ export async function evalRanker({
   gradeParity?: boolean;
   /**
    * With `rebuild`, `liveBuilds` and `healthFile`: v5 row files (`--grade`'s H and HU) built beside today's two scorers,
-   * each paired against the mode's live scorer on deck health (T131 Task 7); needs `gradeDataFile`.
+   * each paired against the mode's fallback scorer on deck health (T131 Task 7); needs `gradeDataFile`.
    */
   gradeRowFiles?: readonly string[];
+  /** With `gradeRowFiles` naming live Build's one row: live Build against the same build with no pair signal in its scores. */
+  noPairs?: boolean;
+  /**
+   * With `rebuild` or `bracketBuilds`: the command as typed, without `--start-over`. The run then saves each finished
+   * part, and the same command continues a stopped one (`lib/eval-progress.ts`). Unset, nothing is saved.
+   */
+  command?: readonly string[];
+  /** With `command`: works every part out again, whatever a stopped run saved. */
+  startOver?: boolean;
   /** The card grade's fits (T131 Task 6), in place of the ranker experiment: rows H and HU, graded on the development half. */
   gradeFits?: boolean;
   /** With `gradeFits`: the file from `cli eval:grade --data-out` (prices and the functional tags' hierarchy). */
@@ -2269,6 +2262,10 @@ export async function evalRanker({
     throw new Error('eval:ranker --bracket-builds --live builds with the live gate; leave out --pair-gate-at.');
   if (healthFile && !liveBuilds) throw new Error('eval:ranker --health goes with --rebuild --live.');
   if (gradeRowFiles && !healthFile) throw new Error('eval:ranker --grade-rows goes with --rebuild --live --health.');
+  if (noPairs && (gradeRowFiles?.length !== 1 || final))
+    throw new Error(
+      "eval:ranker --no-pairs goes with --rebuild --live --health and one --grade-rows file (live Build's row), without --final.",
+    );
   if (gradeFits && (!gradeDataFile || !preconSetsFile)) throw new Error('eval:ranker --grade needs --grade-data and --precon-sets.');
   if (gradeFits && (final || rebuild || journey || bracketBuilds || bracketTest))
     throw new Error('eval:ranker --grade fits and grades on the development half alone (the final half is read once, in Task 8).');
@@ -2283,11 +2280,31 @@ export async function evalRanker({
     throw new Error('eval:grade --page builds on the development half with a v5 --row and --grade-data.');
   if (leaveOutFile && !rebuild) throw new Error('eval:ranker --leave-out goes with --rebuild.');
   if (extraCombos !== undefined && !rebuild) throw new Error('eval:ranker --extra-combos goes with --rebuild.');
+  const saves = (rebuild || bracketBuilds) && !gradePage && !sampleOut;
+  if (startOver && !saves)
+    throw new Error('eval:ranker --start-over goes with --rebuild or --bracket-builds: the runs that save their progress.');
   if (sampleMin !== undefined && !(sampleOut && journey)) throw new Error('eval:ranker --sample-min goes with --sample-out --journey.');
   const pinned = without === undefined ? [] : parsePinned(without, LEARNED_ADD_FEATURES_V2);
   const pinnedArm = pinnedArmName(LEARNED_ADD_FEATURES_V2, pinned);
   const clock = startClock();
   const started = Date.now();
+  // What decides a run's result beside its command: hashed before any of it is read, so a later edit never passes for it.
+  const inputs: Record<string, string> =
+    command && saves
+      ? {
+          'the evaluation code': codeHash(),
+          Node: process.version,
+          ...inputHashes([
+            ['--from', snapshotIn],
+            ['--row', rowFile],
+            ['--health', healthFile],
+            ['--grade-data', gradeDataFile],
+            ...(gradeRowFiles ?? []).map((file) => ['--grade-rows', file] as const),
+            ['--collections', collections],
+            ['--leave-out', leaveOutFile],
+          ]),
+        }
+      : {};
   const snapshot = clock.time('load', () => readSnapshot(snapshotIn));
   const { data, brackets, content } = snapshot;
   // Today's arm is the hand-weighted blend (app_config.scoring without the learned row): the exported weights are
@@ -2399,6 +2416,9 @@ export async function evalRanker({
     } finally {
       await sql.end();
     }
+    // The database can change between a stop and the next run: what was read from it decides the result too.
+    const manaRows = JSON.stringify([...data.mana].sort(([a], [b]) => a - b));
+    inputs['the mana fields in the local database'] = createHash('sha256').update(manaRows).digest('hex');
     console.log(`eval:ranker: the snapshot had no mana fields; read ${data.mana.size} cards' from the local database.`);
   }
   // Builds read which lands enter tapped (T144), from the snapshot's Tagger tags as the app's serving reads them.
@@ -2456,7 +2476,7 @@ export async function evalRanker({
     if (!todayRow?.learned) throw new Error("eval:grade --page: the snapshot has no learned row for today's all-cards Build.");
     if (!gradeRow || parseScoringConfig(gradeRow).learned?.version !== 5)
       throw new Error(`eval:grade --page: ${rowFile} is not a version 5 learned row.`);
-    // Both as hosted builds (`--live`): band-matched, group targets, the live gate; today's scorer per mode, or the grade.
+    // Both as hosted builds (`--live`): band-matched, group targets, the live gate; the fallback scorer per mode, or the grade.
     const live = (row: Record<string, unknown>, scorer: ScoringConfig['build']['scorer']) => {
       const s = parseScoringConfig(row);
       s.corpus.bandMatched = true;
@@ -2479,7 +2499,7 @@ export async function evalRanker({
       base,
       topdeckBase: topdeck.base,
       settings,
-      todayScoring: live(todayRow, { ...LIVE_SCORERS }),
+      todayScoring: live(todayRow, { ...FALLBACK_SCORERS }),
       gradeScoring: live(gradeRow, { collection: 'learned', allCards: 'learned' }),
       gradeInputs: (key, commanderIds) => gradeInputsFor(world, key, commanderIds),
       cardTags: content.cardTags,
@@ -2491,11 +2511,17 @@ export async function evalRanker({
       month: graded.reduce((latest, d) => (d.month > latest ? d.month : latest), ''),
       describe:
         `Built ${new Date().toISOString().slice(0, 10)} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt.slice(0, 10)}, ` +
-        `every rate and pair from ${base.length.toLocaleString('en-US')} base decks. Today's Build reads the live v2 row; the grade's reads ${path.basename(rowFile)}.`,
+        `every rate and pair from ${base.length.toLocaleString('en-US')} base decks. "Today" is Build's fallback scorers (the blend from a collection, the v2 row from all cards); the grade, which the site builds with, reads ${path.basename(rowFile)}.`,
     });
     console.log(`eval:grade --page: ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
+  const progress = command && saves ? openProgress({ command, inputs, startOver }) : NO_PROGRESS;
+  /** The report is written: the final half's read is closed first, so a stop here never leaves it open with nothing saved. */
+  const finishRun = () => {
+    finishFinalRead(progress.run);
+    progress.finish();
+  };
   if (bracketBuilds) {
     if (!collections) throw new Error('eval:ranker --bracket-builds needs --collections (a file from eval:collections --manabox).');
     const loaded = loadCollections(collections).collections;
@@ -2517,15 +2543,17 @@ export async function evalRanker({
     if (bandTargets || liveBuilds) buildScoring.corpus.bandTargets = true;
     // The checklist's bar is the snapshot's own gate, read before `--pair-gate-at` or `--live` moves Build's (T145).
     const playedMin = buildScoring.build.pairGatePlayedMin ?? 0;
-    // `--live`: Build's scorer per mode and pair gate as hosted has them, whatever the snapshot's settings say.
-    if (liveBuilds) buildScoring.build = { ...buildScoring.build, scorer: { ...LIVE_SCORERS }, ...pairGateKeys(LIVE_GATE) };
+    // `--live`: hosted's pair gate and the fallback scorers, whatever the snapshot's settings say; a grade row (below), as
+    // the site builds with, takes both modes.
+    if (liveBuilds) buildScoring.build = { ...buildScoring.build, scorer: { ...FALLBACK_SCORERS }, ...pairGateKeys(LIVE_GATE) };
     if (pairGateAt !== undefined) buildScoring.build = { ...buildScoring.build, ...pairGateKeys({ bandMin: pairGateAt }) };
     // A grade row (v5, T131) builds both modes, as the rebuild test's grade arms do, from the inputs it was fitted on.
     let gradeInputs: ((key: string, commanderIds: readonly number[]) => GradeInputsOf) | undefined;
     if (buildScoring.learned?.version === 5) {
       if (!gradeDataFile) throw new Error('eval:ranker --bracket-builds --row: a v5 row needs --grade-data, the file it was fitted with.');
       // A grade row on the final half is a read of it, recorded as the rebuild test's is.
-      if (final) claimFinalRead(`grade-bracket:${snapshot.takenAt}:${heldAfter}`, '--bracket-builds --row', again);
+      if (final)
+        claimFinalRead({ key: `grade-bracket:${snapshot.takenAt}:${heldAfter}`, note: '--bracket-builds --row', again, run: progress.run });
       buildScoring.build = { ...buildScoring.build, scorer: { collection: 'learned', allCards: 'learned' } };
       const world = clock.time('world', () =>
         buildWorld(data, content, brackets, base, topdeck.base, settings, nearDuplicate, {
@@ -2561,6 +2589,7 @@ export async function evalRanker({
       playedMin,
       playedBand,
       ...(gradeInputs ? { gradeInputs } : {}),
+      progress,
       describe:
         `Run ${new Date().toISOString()} on the ${snapshot.remote ? 'hosted' : 'local'} snapshot of ${snapshot.takenAt}: decks updated after ${heldAfter} held out; ` +
         `every rate, pair and cut point from ${base.length} base decks (${baseBySource}; TopDeck ${config.countTopdeckDecks ? 'counted' : 'not counted'} in the rates). ` +
@@ -2569,10 +2598,12 @@ export async function evalRanker({
           ? `It is a card grade row (v5): the learned scorer builds both modes, each card's grade inputs from ${path.basename(gradeDataFile ?? '')} over the base decks. `
           : '') +
         (liveBuilds
-          ? `Built as hosted builds (\`--live\`): ${gradeInputs ? 'the grade row in both modes' : 'the blend from a collection and the learned row from all cards'}, the band gate at ${LIVE_PAIR_GATE_MIN}, own pairs gated, band-matched and group targets on. `
+          ? `${gradeInputs ? 'Built as hosted builds (`--live`): the grade row in both modes' : 'Built with the scorers hosted falls back to without grade inputs (`--live` with no v5 `--row`): the blend from a collection and the learned row from all cards'}, the band gate at ${LIVE_PAIR_GATE_MIN}, own pairs gated, band-matched and group targets on. `
           : `Pair gate: ${pairGateAt === undefined ? "the snapshot's" : `the band gate at ${pairGateAt}, own pairs gated`}. `) +
-        `"Almost never played" reads ${playedBand === 'asked' ? "the asked bracket's band and above" : 'every bracket'}. EDHREC off.`,
+        `"Almost never played" reads ${playedBand === 'asked' ? "the asked bracket's band and above" : 'every bracket'}. EDHREC off.` +
+        resumedNote(progress),
     });
+    finishRun();
     console.log(`eval:ranker --bracket-builds: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }
@@ -2604,6 +2635,12 @@ export async function evalRanker({
       gradeWorld(world, data, content, gradeDataFile);
       gradeTraining = world.training;
       const rows = gradeRowFiles.map((file, i) => gradeRowOf(file, snapshot.scoring, i));
+      // A snapshot that holds the site's own row says whether the file is it.
+      const siteRow = noPairs ? parseLearnedRanker(snapshot.buildRanker ?? null) : null;
+      if (siteRow && siteRow.fittedOn !== rows[0]?.learned.fittedOn)
+        throw new Error(
+          `eval:ranker --no-pairs: ${gradeRowFiles[0]} is not the snapshot's live row (${siteRow.fittedOn ?? 'no fit note'}).`,
+        );
       for (const [i, row] of rows.entries()) gradeFileOf.set(row.id, gradeRowFiles[i]!);
       gradePicks = gradePick
         ? parseGradePicks(
@@ -2621,7 +2658,9 @@ export async function evalRanker({
     const leaveOut = leaveOutFile ? { ids: loadSampleIds(leaveOutFile), file: leaveOutFile } : null;
     // The note names the Combos step's cap too, so two reads at different caps can be told apart.
     const readNote = `--grade-pick ${gradePick}${extraCombos === undefined ? '' : ` --extra-combos ${extraCombos}`}`;
-    const readBefore = gradePicks ? claimFinalRead(`grade:${snapshot.takenAt}:${heldAfter}`, readNote, again) : null;
+    const readBefore = gradePicks
+      ? claimFinalRead({ key: `grade:${snapshot.takenAt}:${heldAfter}`, note: readNote, again, run: progress.run })
+      : null;
     const file = runRebuild({
       data,
       brackets,
@@ -2638,11 +2677,13 @@ export async function evalRanker({
       final,
       pairGate,
       live: liveBuilds,
+      noPairs,
       ...(grade ? { grade } : {}),
       ...(gradeTraining ? { training: gradeTraining } : {}),
       ...(leaveOut ? { leaveOut } : {}),
       ...(gradePicks ? { gradePicks } : {}),
       ...(readBefore ? { readBefore } : {}),
+      progress,
       ...(healthFile
         ? {
             health: {
@@ -2662,8 +2703,10 @@ export async function evalRanker({
           : '') +
         (extraCombos === undefined
           ? ''
-          : ` Every arm builds with the Combos step's cap at ${extraCombos} (\`--extra-combos\`, \`scoring.build.extraCombos\`).`),
+          : ` Every arm builds with the Combos step's cap at ${extraCombos} (\`--extra-combos\`, \`scoring.build.extraCombos\`).`) +
+        resumedNote(progress),
     });
+    finishRun();
     console.log(`eval:ranker --rebuild: report in ${file} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
     return;
   }

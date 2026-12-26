@@ -77,6 +77,16 @@ export const builtDeck = (
 ): HealthDeck => ({ commanderIds: [...commanderIds], cardIds: [...built.nonbasic], basics: basicsOf(built.basicEntries, basics) });
 
 /**
+ * The deck with its cards and basics by id and colour. A shuffle deals positions, so two builds of the same cards play the
+ * same games from one seed only when both are listed in one order.
+ */
+export const inFixedOrder = (deck: HealthDeck): HealthDeck => ({
+  ...deck,
+  cardIds: [...deck.cardIds].sort((a, b) => a - b),
+  basics: new Map([...deck.basics].sort(([a], [b]) => a.localeCompare(b))),
+});
+
+/**
  * Reads decks by every check and the score, `GAMES_PER_BUILD` games each. A deck's games come from the run's seed, what
  * the deck is (`salt`: the mode and the arm, or the player's own) and whose it is (`id`), so a run repeats exactly.
  */
@@ -353,7 +363,7 @@ function measureTable(result: ModeResult, arms: readonly [HealthArm, HealthArm],
 function guardTable(result: ModeResult, arms: readonly [HealthArm, HealthArm]): string[] {
   const { rows, recovery } = result.mode;
   const head = [
-    'Scorer',
+    'Arm',
     ...(recovery ? ['Recovery', 'Distinctive recovery'] : []),
     'Broken rules per build',
     'Builds that break a rule',
@@ -407,7 +417,7 @@ export function healthReport(input: HealthReportInput): { answer: string[]; sect
     '',
     `## Deck health: ${input.heading ?? "Build's two scorers"} on the checks`,
     '',
-    `Every build of both scorers, and each graded deck as its player built it, is read by the ${HEALTH_CHECKS.length} kept deck-health ` +
+    `Every build of both arms, and each graded deck as its player built it, is read by the ${HEALTH_CHECKS.length} kept deck-health ` +
       `checks and by the fitted score (${input.rowName}: ${score.fittedOn}), which reads ${score.checks.length} of them (marked *): ` +
       `${score.checks.map(labelOf).join(', ')}. Each deck plays ${count(GAMES_PER_BUILD)} simulated games, as many as when the score was ` +
       `judged. A build's basic lands are the ones it chose; a player's deck holds only a count of basics, split by its spells' mana symbols. ` +
@@ -415,7 +425,7 @@ export function healthReport(input: HealthReportInput): { answer: string[]; sect
     '',
     `A pair is two decks for one commander from the same cards. A share is the mean over commanders, each one's pairs averaged first and ` +
       `a tie counting half (over collections for the real ones), with its 95% interval from ${input.eval.bootstrapResamples} resamples. One ` +
-      `scorer is better on a measure when the interval lies clear of 50%. The first three columns of figures are means over commanders; ` +
+      `arm is better on a measure when the interval lies clear of 50%. The first three columns of figures are means over commanders; ` +
       `the score's own values are left out, since with the checks' means they would give its weights away. "Answer stood a second ` +
       `reading": one paired build in ${REREAD_EVERY_ROWS} had ${a.name}'s build read again from other shuffles, and this is how often it ` +
       `still read better, the same or worse than ${b.name}'s: the simulation's own noise.`,

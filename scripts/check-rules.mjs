@@ -935,7 +935,7 @@ export const MIRRORS = [
         migration:
           /(?<='functional_tag_exclusive_groups',\s*jsonb_build_object\(\s*'penalty',\s*[\d.]+,\s*'groups',\s*jsonb_build_array\(\s*jsonb_build_array\(\s*)'([0-9a-f-]{36})'/,
       },
-      { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^const SWEEPER_TAG_ID = '([0-9a-f-]{36})';/m },
+      { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^export const SWEEPER_TAG_ID = '([0-9a-f-]{36})';/m },
     ],
   },
   // Colour tokens that code outside CSS writes out: Satori reads no CSS variables (the share plate), and
