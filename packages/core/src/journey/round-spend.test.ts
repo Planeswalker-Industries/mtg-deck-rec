@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BuildCard, BuildOrigin, BuildResult, CardId, CardSummary, IsoDateTime, OracleId, RecContext } from '../contract';
 import { journeyReducer, startJourney } from './journey';
-import { builtBuys, missingSpendUsd, roundBuys, roundSpendUsd, withSpent } from './round-spend';
+import { builtBuys, missingSpendUsd, roundBuys, roundSpendUsd, upgradeSpendUsd, withSpent } from './round-spend';
 
 const card = (id: number, typeLine: string, usd: number | null): CardSummary => ({
   id: id as CardId,
@@ -70,7 +70,8 @@ describe('missingSpendUsd', () => {
 describe("a built deck's spend", () => {
   // Only what builtBuys reads of a build card: the card and where it came from.
   const built = (summary: CardSummary, origin: BuildOrigin) => ({ card: summary, origin }) as BuildCard;
-  const result: Pick<BuildResult, 'groups'> = {
+  const result: Pick<BuildResult, 'commanderKey' | 'groups'> = {
+    commanderKey: { commanders: [card(1, 'Legendary Creature', 6)] } as BuildResult['commanderKey'],
     groups: [
       { category: 'artifact', cards: [built(card(20, 'Artifact', 3), 'pick'), built(card(21, 'Creature', 1.5), 'kept')] },
       { category: 'sorcery', cards: [built(card(22, 'Sorcery', 0.5), 'fill'), built(card(23, 'Land', 2), 'pick')] },
@@ -81,16 +82,19 @@ describe("a built deck's spend", () => {
     cards: [20, 21, 22, 23].map((id) => ({ cardId: id as CardId, quantity: 1, section: 'main' as const })),
   };
 
-  it('counts every picked card without a collection, kept cards apart', () => {
+  it('counts the commander and every picked card without a collection, kept cards apart', () => {
     const state = startJourney(deck, builtBuys(result));
-    expect(state.bought.map((c) => c.id)).toEqual([20, 22, 23]);
-    expect(roundSpendUsd(state, () => false)).toBe(5.5);
+    expect(state.bought.map((c) => c.id)).toEqual([1, 20, 22, 23]);
+    expect(roundSpendUsd(state, () => false)).toBe(11.5);
   });
 
-  it('counts only the picks the collection lacks with one', () => {
+  it('counts only the cards the collection lacks with one', () => {
     const state = startJourney(deck, builtBuys(result));
-    expect(roundSpendUsd(state, (id) => id === 20 || id === 23)).toBe(0.5);
-    expect(roundBuys(state, (id) => id === 20 || id === 23).map((c) => c.id)).toEqual([22]);
+    const owns = (id: CardId) => id === 1 || id === 20 || id === 23;
+    expect(roundSpendUsd(state, owns)).toBe(0.5);
+    expect(roundBuys(state, owns).map((c) => c.id)).toEqual([22]);
+    // A commander the collection lacks is bought with the deck.
+    expect(roundSpendUsd(state, (id) => id !== 1)).toBe(6);
   });
 
   it("counts basic lands as free, and the round's own buys after the build's", () => {
@@ -98,16 +102,36 @@ describe("a built deck's spend", () => {
       ...startJourney(deck, [card(24, 'Basic Land — Forest', 0.3), ...builtBuys(result)]),
       adds: [card(10, 'Artifact', 2.5)],
     };
-    expect(roundBuys(state, () => false).map((c) => c.id)).toEqual([20, 22, 23, 10]);
-    expect(roundSpendUsd(state, () => false)).toBe(8);
+    expect(roundBuys(state, () => false).map((c) => c.id)).toEqual([1, 20, 22, 23, 10]);
+    expect(roundSpendUsd(state, () => false)).toBe(14);
   });
 
   it('refunds nothing for a built card cut, and a reset round starts with nothing bought', () => {
     const state = startJourney(deck, builtBuys(result));
     const cut = journeyReducer(state, { type: 'cut', card: card(20, 'Artifact', 3) });
     expect(cut.cuts.map((c) => c.id)).toEqual([20]);
-    expect(roundSpendUsd(cut, () => false)).toBe(5.5);
+    expect(roundSpendUsd(cut, () => false)).toBe(11.5);
     expect(journeyReducer(cut, { type: 'reset', base: deck }).bought).toEqual([]);
+  });
+});
+
+describe('picked upgrades', () => {
+  const state = {
+    ...base,
+    swaps: [
+      { target: card(2, 'Instant', 1), replacement: card(13, 'Instant', 1.88), upgrade: true as const },
+      { target: card(3, 'Sorcery', 1), replacement: card(14, 'Sorcery', 0.2) },
+    ],
+  };
+
+  it('are outside what the round spends', () => {
+    expect(roundSpendUsd(state, () => false)).toBe(0.2);
+    expect(roundBuys(state, () => false).map((c) => c.id)).toEqual([14]);
+  });
+
+  it('are priced apart while there is one to buy', () => {
+    expect(upgradeSpendUsd(state, () => true)).toBe(1.88);
+    expect(upgradeSpendUsd(state, (id) => id !== 13)).toBe(0);
   });
 });
 

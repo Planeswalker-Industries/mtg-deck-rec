@@ -6,10 +6,11 @@ import { listAdminErrorTickets } from "@/lib/server/admin";
 import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route";
 
 /**
- * GET /api/admin/errors?open=0&level=error&source=client&area=<area>&muted=hide&sort=occurrences&offset=0&limit=25
+ * GET /api/admin/errors?open=0&level=error&source=client&area=<area>&muted=hide&origin=own&sort=occurrences&offset=0&limit=25
  *
  * A page of error tickets, most recently seen first (or with the most occurrences): open ones only unless `open=0`,
- * muted ones left out unless `muted=only` or `muted=all`. `no-store`, like the rest of the admin surface.
+ * muted ones left out unless `muted=only` or `muted=all`, and our own scripts' and previews' unless `origin=own` or
+ * `origin=all`. `no-store`, like the rest of the admin surface.
  */
 export async function GET(request: Request): Promise<Response> {
   const session = await beginAdminRequest(request);
@@ -21,7 +22,9 @@ export async function GET(request: Request): Promise<Response> {
   const limit = params.get("limit");
   const input = parseInput(listAdminErrorTicketsInputSchema, {
     ...(open !== null ? { openOnly: open !== "0" } : {}),
-    ...Object.fromEntries(["level", "source", "area", "muted", "sort"].flatMap((key) => (params.get(key) ? [[key, params.get(key)]] : []))),
+    ...Object.fromEntries(
+      ["level", "source", "area", "muted", "origin", "sort"].flatMap((key) => (params.get(key) ? [[key, params.get(key)]] : [])),
+    ),
     ...(offset ? { offset: Number(offset) } : {}),
     ...(limit ? { limit: Number(limit) } : {}),
   });

@@ -42,6 +42,7 @@ import { checkRateLimit, type RateLimitBucket } from "@/lib/server/rate-limit";
 import { createAuthClient } from "@/lib/server/auth";
 import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
 import { createAdminClient } from "@/lib/server/supabase-admin";
+import { isOwnRequest } from "@/lib/server/own-traffic";
 import { visitorKey } from "@/lib/server/visitor";
 import { logError } from "@/lib/server/error-log";
 import { CARD_DB_UNAVAILABLE_MESSAGE } from "@/lib/constants";
@@ -216,15 +217,17 @@ export async function requestCommanderDecksAction(input: { commanderId: number }
 /**
  * Counts one journey started (v42): a counter per hour and per account, for the admin home. Shares the events budget
  * with the rec events, since it fires at the same pace. Written with the service role: no visitor can call the count
- * directly, so the numbers only move through this rate-limited door.
+ * directly, so the numbers only move through this rate-limited door. Our own scripts and previews aren't counted.
  */
 export async function recordJourneyStartAction(input: Parameters<ActionsApi["recordJourneyStart"]>[0]): Promise<Result<null>> {
   const parsed = parseInput(recordJourneyStartInputSchema, input);
   if (!parsed.ok) return parsed;
   try {
     const db = await createAuthClient();
-    const [limited, claims] = await Promise.all([checkRateLimit(db, "events", visitorKey(await headers())), db.auth.getClaims()]);
+    const h = await headers();
+    const [limited, claims] = await Promise.all([checkRateLimit(db, "events", visitorKey(h)), db.auth.getClaims()]);
     if (limited) return { ok: false, error: limited };
+    if (isOwnRequest(h)) return { ok: true, data: null };
     const { error } = await createAdminClient().rpc("record_journey_start", {
       p_kind: parsed.data.kind,
       ...(claims.data?.claims?.sub ? { p_user_id: claims.data.claims.sub } : {}),

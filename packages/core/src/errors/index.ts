@@ -32,6 +32,8 @@ export const ERROR_AREA_PATTERN = /^[A-Za-z0-9_.:/[\]-]+$/;
 
 export type ErrorLevel = 'error' | 'warning';
 export type ErrorSource = 'server' | 'client';
+/** Whose request failed: a player's ('visitor'), or one of our own scripts or previews ('own'). Matching error_tickets.origin's check. */
+export type ErrorOrigin = 'visitor' | 'own';
 export type ErrorContext = Record<string, string | number | boolean | null>;
 
 /** An error written down: JSON-safe, bounded, with its causes. */
@@ -151,13 +153,40 @@ export function normalizeErrorMessage(message: string): string {
     .toLowerCase();
 }
 
+/** How every user agent of ours starts (`USER_AGENT` in `../index.ts`), whatever the version after it. */
+const OWN_USER_AGENT_PREFIX = 'SpellChasm/';
+
+/**
+ * Whether a request is our own rather than a player's: anything on a preview deployment, or our user agent with no
+ * Authorization header. The worker and the crawl send the same user agent, always with their secret, and their failures
+ * are real ones. Whatever can't be read (`headers` null, no user agent, a reader that throws) is a visitor's: a player's
+ * failure filed as ours would alert nobody.
+ */
+export function isOwnTraffic({ preview, headers }: { preview: boolean; headers: { get(name: string): string | null } | null }): boolean {
+  if (preview) return true;
+  try {
+    if (!headers?.get('user-agent')?.startsWith(OWN_USER_AGENT_PREFIX)) return false;
+    return headers.get('authorization') === null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What a ticket's fingerprint hashes: where it came from, what was running, the code and the message's shape. Not
  * the level, so a warning that turns into an error stays one ticket, and not the page, so one broken call reached from
- * several pages is one ticket too.
+ * several pages is one ticket too. Our own failure gets its own, so a player's of the same kind still opens a ticket
+ * and alerts; a visitor's names no origin, so its hash is the one its open tickets already have.
  */
-export function errorFingerprintSource(input: { source: ErrorSource; area: string; code?: string | null; message: string }): string {
-  return [input.source, input.area, input.code ?? '', normalizeErrorMessage(input.message)].join('|');
+export function errorFingerprintSource(input: {
+  source: ErrorSource;
+  area: string;
+  code?: string | null;
+  message: string;
+  origin?: ErrorOrigin;
+}): string {
+  const parts = [input.source, input.area, input.code ?? '', normalizeErrorMessage(input.message)];
+  return (input.origin === 'own' ? ['own', ...parts] : parts).join('|');
 }
 
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;

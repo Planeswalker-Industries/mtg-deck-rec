@@ -2,8 +2,8 @@ import type { DeckBudget } from "@mtg/core/contract";
 import { deckBudgetSchema } from "@mtg/core/schemas";
 
 /**
- * The build start's budget, remembered in this browser for each list it builds from: "From my collection" and "Any
- * commander". A player who sets one finds it again on the next visit; one who never has gets the defaults below.
+ * The build start's budget, remembered in this browser for each thing it builds from: "Cards I own" and "Any card". A
+ * player who sets one finds it again on the next visit; one who never has gets the defaults below.
  */
 export type BudgetPrefMode = "collection" | "any";
 

@@ -14,7 +14,7 @@ export function SiteHeader() {
           className="group order-0 mr-auto flex min-h-11 min-w-0 items-center gap-2 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary xl:mr-6"
         >
           {/* Concept: the stacked wordmark (868×251) in place of the typed name. */}
-          <Image src="/logo-stacked.png" alt="Spell Chasm" width={868} height={251} priority className="h-10 w-auto sm:h-12" />
+          <Image src="/logo-stacked.png" alt="SpellChasm" width={868} height={251} priority className="h-10 w-auto sm:h-12" />
         </Link>
         <div className="order-2 shrink-0 xl:ml-auto">
           <SiteSearch />

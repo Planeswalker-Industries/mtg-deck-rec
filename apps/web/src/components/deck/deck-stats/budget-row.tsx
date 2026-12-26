@@ -23,8 +23,13 @@ import { LABEL_TITLE } from "@/lib/constants";
  * prices the budget is kept to, and Buy beside it names no total.
  */
 export interface RoundBudget {
-  /** The cart total: every line the shopping list holds now. Null while its store's prices are unknown. */
+  /**
+   * The cart total: every line the shopping list holds now, under a budget less the picked upgrades (`upgradesUsd`).
+   * Null while its store's prices are unknown.
+   */
   totalUsd: number | null;
+  /** Under a budget, what the cart's picked upgrades cost: the player's own choice, named apart and never over it. */
+  upgradesUsd?: number | undefined;
   /** The newest price date among those lines. */
   asOf: IsoDateTime | null;
   /** The store Buy opens on. */
@@ -52,14 +57,24 @@ export const pricesNote = ({ budget, asOf }: Pick<RoundBudget, "budget" | "asOf"
 export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | "budget">) =>
   budget?.spendUsd !== undefined && totalUsd !== null && totalUsd > budget.spendUsd;
 
+/** Picked upgrades, beside the money weighed against the budget, which leaves them out. */
+export function UpgradesApart({ usd }: { usd: number | undefined }) {
+  if (!usd) return null;
+  return (
+    <span className="text-sm">
+      Plus <span className="font-mono">{formatUsd(usd)}</span> in upgrades
+    </span>
+  );
+}
+
 /**
  * The footer's money slot: "$23/$50" with a spend budget, "$23" without one, nothing while the cart is empty. Amber
  * with ⚠ once the cart passes the budget; it moves only when the cart changes, never for the card on screen. The prices'
  * date is in its accessible name only: the docked bar has no room for it, and the Budget dialog shows it.
  */
-export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "asOf" | "budget"> }) {
-  const { totalUsd, asOf, budget } = money;
-  if (totalUsd === null || totalUsd <= 0) return <span />;
+export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "asOf" | "budget" | "upgradesUsd"> }) {
+  const { totalUsd, asOf, budget, upgradesUsd = 0 } = money;
+  if (totalUsd === null || totalUsd + upgradesUsd <= 0) return <span />;
   const over = overBudget(money);
   return (
     <span className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}>
@@ -72,6 +87,13 @@ export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "as
           <span aria-hidden>/</span>
           {formatUsd(budget.spendUsd)}
         </>
+      )}
+      {upgradesUsd > 0 && (
+        <span>
+          {" "}
+          +{formatUsd(upgradesUsd)}
+          <span className="sr-only"> in upgrades</span>
+        </span>
       )}
       <span className="sr-only">{asOfSuffix(asOf)}</span>
       {over && <span className="sr-only">, over budget</span>}
@@ -118,7 +140,7 @@ function OverCapMark() {
  * amber, never taken out.
  */
 export function BudgetButton({ money }: { money: RoundBudget }) {
-  const { totalUsd, asOf, store, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
+  const { totalUsd, upgradesUsd = 0, asOf, store, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
   const budgeted = isBudgeted(budget);
   const cardsHeading = useId();
   const spend = budget?.spendUsd;
@@ -127,8 +149,9 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
   const spent = !over && spend !== undefined && spend > 0 && totalUsd !== null && totalUsd >= spend;
   const status = over ? "Over budget" : spent ? "Budget spent" : null;
   const amount = spend !== undefined ? `${formatTotal(totalUsd)} of ${formatUsd(spend)}` : `${formatTotal(totalUsd)}, no limit`;
+  const upgrades = upgradesUsd > 0 ? `, plus ${formatUsd(upgradesUsd)} in upgrades` : "";
   // The gear's name: what it opens and where the money stands, in the order the dialog shows them.
-  const name = `Budget: ${amount} to buy${asOfSuffix(asOf)}${status ? `, ${status.toLowerCase()}` : ""}`;
+  const name = `Budget: ${amount} to buy${upgrades}${asOfSuffix(asOf)}${status ? `, ${status.toLowerCase()}` : ""}`;
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -161,6 +184,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                 <span className="text-muted-foreground"> · no limit</span>
               )}
             </DialogDescription>
+            <UpgradesApart usd={upgradesUsd} />
             {asOf && <span className="text-xs text-muted-foreground">{pricesNote(money)}</span>}
             {status && (
               <span className={cn("inline-flex items-center gap-1.5 text-sm", over ? "text-destructive" : "text-muted-foreground")}>

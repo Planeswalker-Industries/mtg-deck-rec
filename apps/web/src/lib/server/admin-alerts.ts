@@ -6,13 +6,15 @@ import { createAdminClient } from "./supabase-admin";
 
 /**
  * Alerts for platform admins, by email: a job failed or stuck, a crawl source switched itself off, the worker went
- * quiet, a new kind of error, a new feedback report; and once a day a digest of the site's last 24 hours.
+ * quiet, a daily crawl or the daily card sync that didn't run, an open error that surges, a new kind of error, a new
+ * feedback report; and once a day a digest of the site's last 24 hours.
  *
  * The worker asks for a dispatch on every pass (`/api/internal/admin-alerts`) and a daily cron asks as a fallback
  * (`/api/cron/admin-alerts`), so a dead worker is noticed too. The database decides what is new
  * (`admin_alerts_collect` records each alert as it returns it), so two callers at once never send the same alert twice.
  * An email that reached no admin hands its alerts back (`admin_alerts_release`), so the next pass tries them again.
- * Settings live in `app_config.admin_alerts` (on or off, the digest's hour, how long counts as stuck or silent).
+ * Settings live in `app_config.admin_alerts` (on or off, the digest's hour, how long counts as stuck or silent, how
+ * many errors an hour are a surge).
  */
 
 /** Each alert kind's group heading in the email, and where in the admin area it is looked at. */
@@ -20,7 +22,10 @@ const KIND: Record<string, { heading: string; path: string }> = {
   sync_run: { heading: "Worker jobs that failed", path: "/admin/sync-runs" },
   sync_stuck: { heading: "Worker jobs that are stuck", path: "/admin/sync-runs" },
   worker_silent: { heading: "Worker gone quiet", path: "/admin" },
+  sync_late: { heading: "Daily card sync missed", path: "/admin/sync-runs" },
+  crawl_late: { heading: "Crawls that didn't start", path: "/admin" },
   crawl_disabled: { heading: "Crawl sources switched off", path: "/admin/crawls" },
+  error_surge: { heading: "Errors surging", path: "/admin/errors" },
   error_ticket: { heading: "New errors", path: "/admin/errors" },
   feedback_report: { heading: "New feedback reports", path: "/admin/reports" },
 };

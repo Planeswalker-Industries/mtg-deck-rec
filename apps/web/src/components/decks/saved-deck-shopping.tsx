@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import type { CardId, DeckId } from "@mtg/core/contract";
 import { isBasicLand } from "@mtg/core/journey";
-import { PHONE_HIT_AREA, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { BASIC_LANDS_NOTE, PHONE_HIT_AREA, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { cn } from "cn";
 import { ShoppingList } from "./shopping-list";
 import { useSavedDeckOwnership } from "./saved-deck-ownership";
@@ -37,7 +37,7 @@ export function SavedDeckShopping({ deckId, assembleHref }: { deckId: DeckId; /*
         cart={cart}
         headingLevel={2}
         folded
-        note={entries.some((e) => isBasicLand(e.card)) ? "Basic lands not included." : undefined}
+        note={entries.some((e) => isBasicLand(e.card)) ? BASIC_LANDS_NOTE : undefined}
         footnote={
           source.kind === "none" && (
             <p className="text-sm">

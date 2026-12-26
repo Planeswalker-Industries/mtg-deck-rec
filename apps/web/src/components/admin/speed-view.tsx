@@ -94,62 +94,66 @@ function Speed({ data, hours, onHours }: { data: AdminServiceHealth; hours: Hour
       {rows.length === 0 ? (
         <p className="py-4 text-muted-foreground">No recommendation requests in the last {windowLabel(hours)}.</p>
       ) : (
-        <table className="w-full text-sm">
-          <caption className="sr-only">Response times by route over the last {windowLabel(hours)}</caption>
-          <thead className="text-muted-foreground">
-            <tr className="border-b border-foreground/20 *:py-2 *:font-normal">
-              <th className="text-left">Route</th>
-              <th className="w-1/2 px-4 max-md:hidden">
-                <span className="sr-only">Half to 95% of requests</span>
-                <span aria-hidden className="flex text-xs">
-                  {steps.map((ms, i) => (
-                    <span key={ms} className="flex-1 text-right">
-                      {i === steps.length - 1 ? "more" : inMs(ms)}
-                    </span>
-                  ))}
-                </span>
-              </th>
-              <th className="px-3 text-right">Half</th>
-              <th className="px-3 text-right">95%</th>
-              <th className="px-3 text-right">Requests</th>
-              <th className="text-right">Failed</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-seam">
-            {rows.map((r) => {
-              const from = step(r.p50Ms);
-              const to = step(r.p95Ms);
-              return (
-                <tr key={r.route} className="*:py-2.5">
-                  <th scope="row" className="text-left font-semibold">
-                    {r.route}
-                  </th>
-                  <td aria-hidden className="px-4 max-md:hidden">
-                    <span className="relative flex h-4">
-                      {steps.map((ms) => (
-                        <span key={ms} className="flex-1 border-r border-seam" />
-                      ))}
-                      <span
-                        className="absolute inset-y-0.5 rounded-xs bg-primary/45"
-                        style={{ left: `${(from / steps.length) * PERCENT}%`, width: `${((to - from + 1) / steps.length) * PERCENT}%` }}
-                      />
-                      <span
-                        className="absolute inset-y-0.5 rounded-xs bg-primary"
-                        style={{ left: `${(from / steps.length) * PERCENT}%`, width: `${PERCENT / steps.length}%` }}
-                      />
-                    </span>
-                  </td>
-                  <td className="px-3 text-right whitespace-nowrap">{timeInWords(r.p50Ms, steps)}</td>
-                  <td className="px-3 text-right whitespace-nowrap">{timeInWords(r.p95Ms, steps)}</td>
-                  <td className="px-3 text-right font-mono">{r.requests.toLocaleString()}</td>
-                  <td className={cn("text-right font-mono", r.failures > 0 && "font-semibold text-warning")}>
-                    {r.failures.toLocaleString()}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <caption className="sr-only">Response times by route over the last {windowLabel(hours)}</caption>
+            <thead className="text-muted-foreground">
+              <tr className="border-b border-foreground/20 *:py-2 *:font-normal">
+                <th className="text-left">Route</th>
+                <th className="w-1/2 px-4 max-md:hidden">
+                  <span className="sr-only">Half to 95% of requests</span>
+                  <span aria-hidden className="flex text-xs">
+                    {steps.map((ms, i) => (
+                      <span key={ms} className="flex-1 text-right">
+                        {i === steps.length - 1 ? "more" : inMs(ms)}
+                      </span>
+                    ))}
+                  </span>
+                </th>
+                <th className="px-1.5 text-right md:px-3">Half</th>
+                <th className="px-1.5 text-right md:px-3">95%</th>
+                <th className="px-1.5 text-right md:px-3">Requests</th>
+                <th className="px-1.5 text-right md:px-3">Retried</th>
+                <th className="pl-1.5 text-right md:pl-3">Failed</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-seam">
+              {rows.map((r) => {
+                const from = step(r.p50Ms);
+                const to = step(r.p95Ms);
+                return (
+                  <tr key={r.route} className="*:py-2.5">
+                    <th scope="row" className="text-left font-semibold">
+                      {r.route}
+                    </th>
+                    <td aria-hidden className="px-4 max-md:hidden">
+                      <span className="relative flex h-4">
+                        {steps.map((ms) => (
+                          <span key={ms} className="flex-1 border-r border-seam" />
+                        ))}
+                        <span
+                          className="absolute inset-y-0.5 rounded-xs bg-primary/45"
+                          style={{ left: `${(from / steps.length) * PERCENT}%`, width: `${((to - from + 1) / steps.length) * PERCENT}%` }}
+                        />
+                        <span
+                          className="absolute inset-y-0.5 rounded-xs bg-primary"
+                          style={{ left: `${(from / steps.length) * PERCENT}%`, width: `${PERCENT / steps.length}%` }}
+                        />
+                      </span>
+                    </td>
+                    <td className="px-1.5 text-right md:px-3 md:whitespace-nowrap">{timeInWords(r.p50Ms, steps)}</td>
+                    <td className="px-1.5 text-right md:px-3 md:whitespace-nowrap">{timeInWords(r.p95Ms, steps)}</td>
+                    <td className="px-1.5 text-right font-mono md:px-3">{r.requests.toLocaleString()}</td>
+                    <td className="px-1.5 text-right font-mono md:px-3">{(r.failures - r.gaveUp).toLocaleString()}</td>
+                    <td className={cn("pl-1.5 text-right font-mono md:pl-3", r.gaveUp > 0 && "font-semibold text-destructive")}>
+                      {r.gaveUp.toLocaleString()}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
     </Board>
   );
@@ -247,7 +251,7 @@ function Fallbacks({ data }: { data: AdminServiceHealth }) {
         <ul className="divide-y divide-seam border-t border-foreground/20">
           {data.fallbacks.map((f) => (
             <li key={f.ticketId} className="flex min-h-11 items-center gap-3 px-4 py-1.5 text-sm sm:px-5">
-              <Link to={`/errors/${f.ticketId}`} className={cn(TEXT_LINK, "min-w-0 flex-1 break-all")}>
+              <Link to={`/errors/${f.ticketId}?origin=all`} className={cn(TEXT_LINK, "min-w-0 flex-1 break-all")}>
                 {f.area.replace("searchIndex.", "").replaceAll("-", " ")}
               </Link>
               <span className="font-mono">{f.occurrences.toLocaleString()}×</span>

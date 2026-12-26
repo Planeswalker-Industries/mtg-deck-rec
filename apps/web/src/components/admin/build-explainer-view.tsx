@@ -6,7 +6,8 @@ import { CircleAlert, CircleMinus, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import { STAT_TOLERANCE_MIN_CARDS, STAT_TOLERANCE_SHARE } from "@mtg/core/journey";
-import type { AdminBuildExplainer } from "@/lib/admin/types";
+import type { BuildMode, BuildScorer, LEARNED_ADD_FEATURES_V5 } from "@mtg/core/scoring";
+import type { AdminBuildExplainer, AdminLearnedRanker } from "@/lib/admin/types";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,8 +36,17 @@ const EXAMPLE_PRIOR_PERCENT = 8;
 /** Above this share the prior outweighs the decks in the calculator's verdict. */
 const PRIOR_MAJORITY = 0.5;
 
-/** The learned features in plain words; a feature this list doesn't name shows its own name. */
-const FEATURE_LABELS: Record<string, string> = {
+/** Build's modes in the order the page lists them; the page follows a build from a collection, so its scorer leads. */
+const MODES: readonly (readonly [BuildMode, string])[] = [
+  ["collection", "From a collection"],
+  ["allCards", "From all cards"],
+];
+
+/**
+ * The learned features in plain words, every input of a v5 row among them. A feature this list doesn't name (a later
+ * row's) shows its own name (`labelOf`).
+ */
+const FEATURE_LABELS = {
   "commander rate (logit)": "Commander play rate",
   "colour baseline (logit)": "Color baseline",
   "commander rate × decks": "Commander rate × decks",
@@ -58,9 +68,29 @@ const FEATURE_LABELS: Record<string, string> = {
   "commander bracket lift": "Commander bracket lift",
   "card age (log months)": "Card age",
   "new card": "New card",
-};
-/** Inputs that come from other players' decks: play rates, their bracket splits and card pairs. */
-const CROWD_FEATURES = new Set([
+  "efficiency, best job": "Mana saved, best job",
+  "efficiency, mean over jobs": "Mana saved, average job",
+  "job share at its mana value": "Share of its job's play",
+  "separate jobs (log)": "Jobs done at once",
+  "no job": "No job",
+  "price (log)": "Price",
+  "no price": "No price",
+  "commander tag profile": "Fits the commander's decks",
+  "commander tags cosine": "Fits the commander's own tags",
+  untagged: "No tags",
+  "commander tribe": "Shares the commander's creature type",
+  "names commander tribe": "Names the commander's creature type",
+  "commander keywords": "Keywords the commander names",
+  "similar commanders rate (logit)": "Similar commanders' play rate",
+  "similar commanders tags": "Fits similar commanders' decks",
+} satisfies Record<(typeof LEARNED_ADD_FEATURES_V5)[number], string>;
+const labelOf = (feature: string) => (FEATURE_LABELS as Record<string, string>)[feature] ?? feature;
+/**
+ * Inputs that come from other players' decks: play rates, their bracket splits, card pairs, and what the commander's and
+ * similar commanders' decks favour. Mana saved isn't one: it is the card's own mana value, only measured against the
+ * play-weighted middle of its job.
+ */
+const CROWD_FEATURES = new Set<string>([
   "commander rate (logit)",
   "colour baseline (logit)",
   "commander rate × decks",
@@ -68,19 +98,43 @@ const CROWD_FEATURES = new Set([
   "pair affinity",
   "bracket tilt",
   "commander bracket lift",
+  "job share at its mana value",
+  "commander tag profile",
+  "similar commanders rate (logit)",
+  "similar commanders tags",
 ]);
 
 const pct = (share: number) => `${Math.round(share * PERCENT)}%`;
-const weightOf = (d: AdminBuildExplainer, feature: string) => {
-  const i = d.learned?.features.indexOf(feature) ?? -1;
-  return i >= 0 ? (d.learned?.weights[i] ?? null) : null;
+const weightOf = (ranker: AdminLearnedRanker | null, feature: string) => {
+  const i = ranker?.features.indexOf(feature) ?? -1;
+  return i >= 0 ? (ranker?.weights[i] ?? null) : null;
 };
+/** How much of a ranker's weight sits on inputs from other players' decks; null when it has no weight at all. */
+const crowdShareOf = ({ features, weights }: AdminLearnedRanker) => {
+  const pull = (counts: (feature: string) => boolean) =>
+    features.reduce((sum, f, i) => sum + (counts(f) ? Math.abs(weights[i] ?? 0) : 0), 0);
+  const total = pull(() => true);
+  return total > 0 ? pull((f) => CROWD_FEATURES.has(f)) / total : null;
+};
+/** The fitted row a scorer reads; null for the blend. */
+const rankerOf = (d: AdminBuildExplainer, scorer: BuildScorer) => (scorer === "blend" ? null : d.rankers[scorer]);
+const scorerName = (d: AdminBuildExplainer, scorer: BuildScorer) => {
+  if (scorer === "blend") return "Hand-set blend";
+  return `${scorer === "grade" ? "Card grade" : "Learned ranker"} v${d.rankers[scorer]?.version ?? "?"}`;
+};
+/** The hand-set blend's weights as a sum, largest first; those at 0 are left out. */
+const blendFormula = (d: AdminBuildExplainer) =>
+  Object.entries(d.addWeights)
+    .filter(([, w]) => w > 0)
+    .sort(([, a], [, b]) => b - a)
+    .map(([component, w]) => `${w} · ${component}`)
+    .join("  +  ");
 const Num = ({ children }: { children: ReactNode }) => <span className="font-mono whitespace-nowrap">{children}</span>;
 
 /**
  * How Build makes a deck from a commander and a collection, step by step, with the numbers production runs on read live:
- * the learned ranker's weights, the build's counts and floors, the corpus thresholds and the role targets. Written for
- * the owner, from `@mtg/core/scoring` `buildDeck` and the `serving_build_pool` read; when the code changes, this text
+ * what scores each mode's spells and its weights, the build's counts and floors, the corpus thresholds and the role
+ * targets. Written for the owner, from `@mtg/core/scoring` `buildDeck` and the `serving_build_pool` read; when the code changes, this text
  * changes with it. The numbers can't drift: they're the stored settings.
  */
 export function BuildExplainerView() {
@@ -143,12 +197,16 @@ const CONTENTS: readonly (readonly [string, string])[] = [
 
 function Explainer({ d }: { d: AdminBuildExplainer }) {
   const { minDecks, fullDecks, shrinkAlpha, edhrecPriorCap } = d.corpus;
-  const newCard = weightOf(d, "new card");
-  const totalPull = d.learned ? d.learned.weights.reduce((s, w) => s + Math.abs(w), 0) : 0;
-  const crowdPull = d.learned
-    ? d.learned.features.reduce((s, f, i) => s + (CROWD_FEATURES.has(f) ? Math.abs(d.learned?.weights[i] ?? 0) : 0), 0)
-    : 0;
-  const crowdShare = totalPull > 0 ? crowdPull / totalPull : null;
+  // The scorers in service, the collection's first, each once.
+  const scorers = [...new Set(MODES.map(([mode]) => d.modes[mode].scorer))];
+  const rankers = scorers.flatMap((scorer) => {
+    const ranker = rankerOf(d, scorer);
+    return ranker ? [{ scorer, name: scorerName(d, scorer), ranker, crowdShare: crowdShareOf(ranker) }] : [];
+  });
+  const own = rankers.find((r) => r.scorer === d.modes.collection.scorer) ?? null;
+  const newCard = weightOf(own?.ranker ?? null, "new card");
+  const newCardMonths = own?.ranker.newCardMonths ?? null;
+  const groupPriorDecks = own ? own.ranker.groupPriorDecks : d.blendGroupPriorDecks;
   const switchWords =
     fullDecks <= minDecks
       ? `at ${minDecks} decks every target switches to the commander's own in one step, with no blend between`
@@ -168,22 +226,17 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
               and up the win condition, Game Changers and Combos; then role quotas, card types, the curve, the remaining spells and the mana
               base. Each pick is the best card the collection still has. The collection decides what can go in; the score decides the order.
             </p>
-            <p className={PROSE}>
-              {d.learned ? (
-                <>
-                  Spells are ranked by <b>learned ranker v{d.learned.version}</b>.
-                  {crowdShare !== null && (
-                    <>
-                      {" "}
-                      <Num>{pct(crowdShare)}</Num> of its weight sits on inputs taken from other players&apos; decks: play rates, their
-                      bracket splits and card pairs.
-                    </>
-                  )}
-                </>
-              ) : (
-                <>No learned ranker is set, so spells are ranked by the hand-set blend, like lands.</>
-              )}
-            </p>
+            <Scorers d={d} />
+            {rankers.map(
+              ({ scorer, name, crowdShare }) =>
+                crowdShare !== null && (
+                  <p key={scorer} className={PROSE}>
+                    <Num>{pct(crowdShare)}</Num> of <b>{name}</b>&apos;s weight sits on inputs taken from other players&apos; decks: play
+                    rates, their bracket splits{" "}
+                    {scorer === "grade" ? "and card pairs, and what this and similar commanders' decks favor" : "and card pairs"}.
+                  </p>
+                ),
+            )}
           </div>
           <SlotPlan d={d} />
         </div>
@@ -235,29 +288,52 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         <h2 id="bx-score" className={SECTION_TITLE}>
           The score
         </h2>
-        <div className="grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-4">
           <div className="flex min-w-0 flex-col gap-2">
-            <p className={PROSE}>
-              Each input is centred and scaled by its spread over the decks the weights were fitted on, weighted, summed, and squashed onto
-              0–1. The weights were fitted by hiding cards from real decks, not set by hand.
-            </p>
-            <div className={FORMULA}>{"score = σ(slope · Σ wᵢ · (xᵢ − meanᵢ) / spreadᵢ + intercept)"}</div>
-            <p className={PROSE}>
-              Only pair affinity changes as the deck grows. Role gaps and the curve aren&apos;t in the score (their fitted weights came out
-              negative), so steps 6 and 7 handle them as quotas and bands.
-              {newCard !== null && d.learned?.newCardMonths !== null && (
-                <>
-                  {" "}
-                  A card at most <Num>{d.learned?.newCardMonths}</Num> months old takes the new-card weight (<Num>{newCard.toFixed(2)}</Num>
-                  ).
-                </>
-              )}{" "}
-              A card with too little play data is scored at the candidates&apos; median rates.
-            </p>
+            {rankers.length > 0 && (
+              <>
+                <p className={PROSE}>The weights, means and spreads were fitted by hiding cards from real decks.</p>
+                <div className={FORMULA}>{"score = σ(slope · Σ wᵢ · (xᵢ − meanᵢ) / spreadᵢ + intercept)"}</div>
+                {scorers.includes("grade") && (
+                  <p className={PROSE}>
+                    A job is something a card is tagged as doing, such as ramp or removal. Mana saved is how far the card sits under the
+                    usual mana value for its job. Price is its lowest-priced printing&apos;s, read as a sign of strength.
+                  </p>
+                )}
+                <p className={PROSE}>
+                  Only pair affinity changes as the deck grows. Role gaps and the curve aren&apos;t in the score (their fitted weights came
+                  out negative), so steps 6 and 7 handle them as quotas and bands.
+                  {newCard !== null && newCard !== 0 && newCardMonths !== null && (
+                    <>
+                      {" "}
+                      A new card is at most <Num>{newCardMonths}</Num> months old.
+                    </>
+                  )}{" "}
+                  When too few decks could have run a card, its play rates read as the candidates&apos; median.
+                </p>
+              </>
+            )}
+            {scorers.includes("blend") && (
+              <>
+                <p className={PROSE}>
+                  {MODES.filter(([mode]) => d.modes[mode].scorer === "blend")
+                    .map(([, label]) => label)
+                    .join(" and ")}
+                  : the hand-set blend. Its role, curve and pair parts move with every pick.
+                </p>
+                <div className={FORMULA}>{blendFormula(d)}</div>
+              </>
+            )}
           </div>
-          {d.learned && <WeightBars features={d.learned.features} weights={d.learned.weights} />}
+          {rankers.length > 0 && (
+            <div className="flex min-w-0 flex-col gap-4">
+              {rankers.map(({ scorer, name, ranker }) => (
+                <WeightBars key={scorer} name={name} features={ranker.features} weights={ranker.weights} />
+              ))}
+            </div>
+          )}
         </div>
-        <ShrinkCalculator alpha={shrinkAlpha} edhrecCap={edhrecPriorCap} />
+        <ShrinkCalculator alpha={shrinkAlpha} groupPriorDecks={groupPriorDecks} edhrecCap={edhrecPriorCap} />
       </section>
 
       <section aria-labelledby="bx-targets" className={SECTION}>
@@ -444,13 +520,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           </li>
         </ol>
         <p className={PROSE}>Lands never use the learned ranker. They&apos;re scored on the hand-set blend:</p>
-        <div className={FORMULA}>
-          {Object.entries(d.addWeights)
-            .filter(([, w]) => w > 0)
-            .sort(([, a], [, b]) => b - a)
-            .map(([component, w]) => `${w} · ${component}`)
-            .join("  +  ")}
-        </div>
+        <div className={FORMULA}>{blendFormula(d)}</div>
       </section>
 
       <section aria-labelledby="bx-basics" className={SECTION}>
@@ -487,8 +557,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
         </h2>
         <ul className="flex max-w-prose flex-col divide-y divide-seam">
           <Pitfall level="high" title="It builds the crowd's deck from the player's cards">
-            {crowdShare !== null ? `${pct(crowdShare)} of the score's weight` : "The score"} comes from how other players build. A card
-            great for the player&apos;s plan but rarely played loses to the staple everyone runs.
+            A card great for the player&apos;s plan but rarely played can still lose to the staple everyone runs.
           </Pitfall>
           <Pitfall level="high" title="Cards nobody plays are invisible">
             Only owned cards on the commander&apos;s or the colors&apos; top-{d.poolCards} list are scored. A card no deck runs is on
@@ -500,8 +569,7 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           </Pitfall>
           {newCard !== null && newCard < 0 && (
             <Pitfall level="medium" title="New cards start behind">
-              A card at most {d.learned?.newCardMonths} months old takes a {newCard.toFixed(2)} weight, and on release day it has no decks,
-              so it scores at its prior alone.
+              A card at most {newCardMonths} months old takes a {newCard.toFixed(2)} weight.
             </Pitfall>
           )}
           <Pitfall level="medium" title="Greedy, with no going back">
@@ -527,10 +595,18 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           <Pitfall level="low" title="The same collection gives the same deck">
             No randomness and no second version: ties break on the staple score, the name, then the id.
           </Pitfall>
-          <Pitfall level="low" title="EDHREC shapes the rates">
-            Where EDHREC lists a card for the commander, its rate is the prior with up to {edhrecPriorCap} decks of weight, so for thinly
-            played commanders the rates lean on EDHREC more than on our decks.
-          </Pitfall>
+          {groupPriorDecks === null ? (
+            <Pitfall level="low" title="EDHREC shapes the rates">
+              Where EDHREC lists a card for the commander, its rate is the prior with up to {edhrecPriorCap} decks of weight, so for thinly
+              played commanders the rates lean on EDHREC more than on our decks.
+            </Pitfall>
+          ) : (
+            <Pitfall level="low" title="EDHREC shapes the pool">
+              Where EDHREC lists a card for the commander, its rate orders the commander&apos;s list with up to {edhrecPriorCap} decks of
+              weight, so for thinly played commanders it can decide which cards are scored. The score itself leans on EDHREC only where our
+              bracket counts are missing.
+            </Pitfall>
+          )}
         </ul>
       </section>
     </div>
@@ -575,31 +651,80 @@ function SlotPlan({ d }: { d: AdminBuildExplainer }) {
   );
 }
 
+/** What ranks each mode's spells now, and what would if the card grade couldn't be read. */
+function Scorers({ d }: { d: AdminBuildExplainer }) {
+  const graded = MODES.some(([mode]) => d.modes[mode].scorer === "grade");
+  const off = MODES.filter(([mode]) => !d.modes[mode].gradeSwitchedOn);
+  const unusable = MODES.some(([mode]) => d.modes[mode].gradeSwitchedOn && d.modes[mode].scorer !== "grade");
+  return (
+    <>
+      <table className="w-full max-w-prose text-left text-sm">
+        <caption className="sr-only">What ranks the spells, by where the cards come from</caption>
+        <thead className="text-xs text-muted-foreground">
+          <tr>
+            <th className="py-1 font-normal">Build</th>
+            <th className="py-1 pl-3 font-normal">Spells ranked by</th>
+            {graded && <th className="py-1 pl-3 font-normal">If the grade can&apos;t be read</th>}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-seam">
+          {MODES.map(([mode, label]) => {
+            const { scorer, fallback } = d.modes[mode];
+            return (
+              <tr key={mode}>
+                <td className="py-1.5">{label}</td>
+                <td className="py-1.5 pl-3 font-semibold">{scorerName(d, scorer)}</td>
+                {graded && <td className="py-1.5 pl-3">{scorer === "grade" ? scorerName(d, fallback) : "—"}</td>}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {off.length > 0 && (
+        <p className={PROSE}>
+          The card grade is switched off
+          {off.length < MODES.length && ` for builds ${off.map(([, label]) => label.toLowerCase()).join(" and ")}`} (
+          <Num>scoring.build.grade</Num>).
+        </p>
+      )}
+      {unusable && (
+        <p className={PROSE}>
+          The card grade is switched on but can&apos;t be used. The <Num>recs.grade</Num> error ticket says why.
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Below this a weight reads "0.00" at two places. */
+const ROUNDS_TO_ZERO = 0.005;
+/** "0.02", and "0.00" on either side of zero: a small negative would read "-0.00". */
+const twoPlaces = (w: number) => (Math.abs(w) < ROUNDS_TO_ZERO ? "0.00" : w.toFixed(2));
+
 /** Each learned weight per standard deviation, largest first; a negative weight pushes a card down. */
-function WeightBars({ features, weights }: { features: readonly string[]; weights: readonly number[] }) {
-  const rows = features
-    .map((f, i) => ({ label: FEATURE_LABELS[f] ?? f, w: weights[i] ?? 0 }))
-    .sort((a, b) => Math.abs(b.w) - Math.abs(a.w));
+function WeightBars({ name, features, weights }: { name: string; features: readonly string[]; weights: readonly number[] }) {
+  const rows = features.map((f, i) => ({ label: labelOf(f), w: weights[i] ?? 0 })).sort((a, b) => Math.abs(b.w) - Math.abs(a.w));
   const max = Math.max(...rows.map((r) => Math.abs(r.w)), Number.EPSILON);
   return (
     <figure className="flex min-w-0 flex-col gap-1">
-      <table className="w-full text-left text-sm tabular-nums">
-        <caption className="sr-only">Learned weights per standard deviation</caption>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.label}>
-              <td className="w-2/5 py-0.5 pr-2">{r.label}</td>
-              <td className="py-0.5">
-                <span
-                  className={cn("block h-3", r.w < 0 ? "bg-muted-foreground" : "bg-foreground")}
-                  style={{ width: `${(Math.abs(r.w) / max) * PERCENT}%` }}
-                />
-              </td>
-              <td className="w-16 py-0.5 pl-2 text-right font-mono">{r.w.toFixed(2)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <h3 className={LABEL_TITLE}>{name}</h3>
+      {/* The card grade has over thirty: two columns, read down, where there is room. */}
+      <ul aria-label={`${name}: weights per standard deviation`} className="gap-x-10 text-sm tabular-nums md:columns-2">
+        {rows.map((r) => (
+          <li
+            key={r.label}
+            className="grid break-inside-avoid grid-cols-[1fr_1fr_3rem] items-center gap-2 py-0.5 md:grid-cols-[3fr_2fr_3rem]"
+          >
+            <span>{r.label}</span>
+            <span
+              aria-hidden
+              className={cn("block h-3", r.w < 0 ? "bg-muted-foreground" : "bg-foreground")}
+              style={{ width: `${(Math.abs(r.w) / max) * PERCENT}%` }}
+            />
+            <span className="text-right font-mono">{twoPlaces(r.w)}</span>
+          </li>
+        ))}
+      </ul>
       <figcaption className="text-xs text-muted-foreground">
         Weights per standard deviation, so sizes compare. Grey bars are negative: they push a card down.
       </figcaption>
@@ -607,12 +732,17 @@ function WeightBars({ features, weights }: { features: readonly string[]; weight
   );
 }
 
-/** The commander play rate as the score reads it: decks shrunk toward a prior, to try with any numbers. */
-function ShrinkCalculator({ alpha: storedAlpha, edhrecCap }: { alpha: number; edhrecCap: number }) {
+/**
+ * The commander play rate as the score reads it: decks shrunk toward a prior, to try with any numbers. With
+ * `groupPriorDecks` the decks are the asked bracket's group's (`bandMatchedRates`), where EDHREC has no part.
+ */
+function ShrinkCalculator({ alpha, groupPriorDecks, edhrecCap }: { alpha: number; groupPriorDecks: number | null; edhrecCap: number }) {
+  const storedAlpha = groupPriorDecks ?? alpha;
+  const grouped = groupPriorDecks !== null;
   const [decksWith, setDecksWith] = useState(String(EXAMPLE_DECKS_WITH));
   const [decks, setDecks] = useState(String(EXAMPLE_DECKS));
   const [prior, setPrior] = useState(String(EXAMPLE_PRIOR_PERCENT));
-  const [alpha, setAlpha] = useState(String(storedAlpha));
+  const [priorDecks, setPriorDecks] = useState(String(storedAlpha));
   const read = (v: string) => {
     const n = Number(v);
     return Number.isFinite(n) && n >= 0 ? n : 0;
@@ -620,21 +750,30 @@ function ShrinkCalculator({ alpha: storedAlpha, edhrecCap }: { alpha: number; ed
   const n = read(decks);
   const x = Math.min(read(decksWith), n);
   const p = Math.min(read(prior), PERCENT) / PERCENT;
-  const a = Math.max(read(alpha), Number.EPSILON);
+  const a = Math.max(read(priorDecks), Number.EPSILON);
   const shrunk = (x + a * p) / (n + a);
   const pull = a / (n + a);
   const fields: [string, string, string, (v: string) => void][] = [
     ["bx-dw", "Commander's decks running the card", decksWith, setDecksWith],
-    ["bx-dn", "Commander's decks since its release", decks, setDecks],
+    ["bx-dn", grouped ? "Commander's decks in the bracket group" : "Commander's decks since its release", decks, setDecks],
     ["bx-prior", "Colors' rate (the prior), %", prior, setPrior],
-    ["bx-alpha", "Prior weight α, decks", alpha, setAlpha],
+    ["bx-alpha", "Prior weight α, decks", priorDecks, setPriorDecks],
   ];
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-seam p-3">
       <h3 className={LABEL_TITLE}>Play rate, shrunk</h3>
       <p className={PROSE}>
-        A rate from a handful of decks is noise, so it&apos;s pulled toward the colors&apos; rate with <Num>{storedAlpha}</Num> decks of
-        weight, or toward EDHREC&apos;s rate with up to <Num>{edhrecCap}</Num> when EDHREC lists the card for this commander.
+        {grouped ? (
+          <>
+            Rates are read from decks in the group of the bracket asked for: 1–2, 3, 4–5 or tournament. A handful of decks is noise, so the
+            commander&apos;s rate is pulled toward the colors&apos; rate in that group with <Num>{storedAlpha}</Num> decks of weight.
+          </>
+        ) : (
+          <>
+            A rate from a handful of decks is noise, so it&apos;s pulled toward the colors&apos; rate with <Num>{storedAlpha}</Num> decks of
+            weight, or toward EDHREC&apos;s rate with up to <Num>{edhrecCap}</Num> when EDHREC lists the card for this commander.
+          </>
+        )}
       </p>
       <div className={FORMULA}>{"rate = (decks running it + α · prior) / (commander's decks + α)"}</div>
       <div className="grid min-w-0 gap-3 sm:grid-cols-2">
@@ -669,7 +808,7 @@ function ShrinkCalculator({ alpha: storedAlpha, edhrecCap }: { alpha: number; ed
       </dl>
       <p className="text-sm text-muted-foreground" aria-live="polite">
         {n === 0
-          ? "No decks yet: the card scores at its prior alone, as every card does on release day."
+          ? "No decks yet: the prior is the whole rate."
           : pull > PRIOR_MAJORITY
             ? `${n} decks can't say much: the prior carries ${pct(pull)} of the weight.`
             : `${n} decks speak for themselves: the prior carries ${pct(pull)} of the weight.`}

@@ -50,7 +50,7 @@ export function emailRepliesReachUs(): boolean {
   return Boolean(emailConfig()?.replyTo);
 }
 
-/** "Spell Chasm <hello@example.com>" as its parts; a bare address has no name. */
+/** "SpellChasm <hello@example.com>" as its parts; a bare address has no name. */
 function parseAddress(value: string): { name?: string; email: string } {
   const match = /^\s*(.*?)\s*<([^>]+)>\s*$/.exec(value);
   return match ? { ...(match[1] ? { name: match[1] } : {}), email: match[2] ?? value } : { email: value.trim() };

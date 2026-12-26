@@ -48,7 +48,7 @@ interface Confirm {
 const isSignedIn = (source: CollectionSource) => source.kind === "account" || source.kind === "loading" || source.signedIn;
 
 /**
- * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save for Later): the deck's name,
+ * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save deck): the deck's name,
  * who can see it, one Save. Closing it leaves that page as it was. Saving is deliberately explicit: a new deck is
  * public unless the player says otherwise, so a throwaway paste must never become a page on its own.
  *
@@ -59,6 +59,7 @@ const isSignedIn = (source: CollectionSource) => source.kind === "account" || so
 export function SaveDeckSheet({
   read,
   defaultName,
+  defaultPrivate = false,
   collection,
   earlier,
   onSaved,
@@ -69,20 +70,22 @@ export function SaveDeckSheet({
   read: () => SheetDeck | null;
   /** A name the player already gave the deck, or its commanders'. */
   defaultName: string;
+  /** The player chose Private for this deck before (a save given up at sign-in): the sheet opens on it. */
+  defaultPrivate?: boolean;
   /** The player's collection, which the deck is checked against. */
   collection: CollectionSource;
   /** The deck an earlier Buy or Save from this page made: the save goes into it rather than making another. */
   earlier: (deck: DeckInput) => { deckId: DeckId } | null;
   onSaved: (saved: SavedFromSheet, deck: SheetDeck) => void;
-  /** Runs as a signed-out player is sent to sign in, after the save is kept for them. */
-  onSignIn?: (() => void) | undefined;
+  /** Runs as a signed-out player is sent to sign in, with what they asked to save. */
+  onSignIn?: ((save: PendingSave) => void) | undefined;
   onClose: () => void;
 }) {
   const router = useRouter();
   const nameId = useId();
   const [name, setName] = useState(defaultName);
   /** Null until the player picks: Public shows, and a deck already saved keeps what it has. */
-  const [visibility, setVisibility] = useState<boolean | null>(null);
+  const [visibility, setVisibility] = useState<boolean | null>(defaultPrivate ? false : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -94,7 +97,7 @@ export function SaveDeckSheet({
 
   /** Keeps the deck for after sign-in and goes there. */
   function signIn(save: PendingSave) {
-    onSignIn?.();
+    onSignIn?.(save);
     router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
   }
 

@@ -1,4 +1,4 @@
-# Spell Chasm: design system
+# SpellChasm: design system
 
 **Theme:** sitting at a walnut kitchen table, sorting a Magic collection with a friend. Cream paper, dark ink, warm
 espresso, restrained brass, familiar cards and practical controls. The interface gives the player room to think, makes
@@ -177,7 +177,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A page section | [`Sheet`](../apps/web/src/components/ui/sheet.tsx), its `padding` named for the job (the steps are listed in the file) | the raw `sheet` class, a bordered `div` |
 | A sheet inside a column that keeps the wood beside it | `Sheet` with `inset` | negative margins |
 | The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
-| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy | art behind body copy, a square that leaves half the sheet blank |
+| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy; `noBanner` when the form needs the phone's first screen (the build start) | art behind body copy, a square that leaves half the sheet blank |
 | Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
 | The way back to a list from a page that opens on art (the saved deck's "Decks") | [`ArtBackLink`](../apps/web/src/components/ui/art-back-link.tsx), in `ArtPortraitHeader`'s `corner`: a chevron and a word on an onyx label in the plate's top right, 44 px | a text link in the meta line, a bare icon over art |
 | Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
@@ -204,10 +204,10 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | Taking a deck or a collection away | [`ExportMenuItems`](../apps/web/src/components/ui/export-menu.tsx) in a `DropdownMenu`: "Export to" and the sites, then Text and CSV, each row ending in "Copy" or "File". The rows come from the tables in `packages/core/src/parse/export-targets.ts`. A deck has it beside its one-tap Copy ([`DeckExport`](../apps/web/src/components/decks/deck-export.tsx)); a collection has it in the settings wheel | a second list of sites, a Download button |
 | Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
 | A pressable tile (a card, a deck, a row) | a `button` or link with `FOCUS_RING` | a `div` with `onClick` |
-| One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx) | `aria-pressed` buttons in a `div` |
+| One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx); `fill` where the choice is a form's own question (Build from, Spending) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
-| Picking some of a list (Finish's Upgrades) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
+| Picking some of a list (Upgrades, on Finish and on a deck built from a collection) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
 | A text field, a select, a switch | [`Input`](../apps/web/src/components/ui/input.tsx), [`Textarea`](../apps/web/src/components/ui/textarea.tsx), [`Select`](../apps/web/src/components/ui/select.tsx), [`Switch`](../apps/web/src/components/ui/switch.tsx) | a native control, except the admin's `NATIVE_SELECT` |
 | The focus mark on something pressable that isn't a `Button` | `FOCUS_RING`; on a dark ground outside the `wood` scope (the card zoom, the phone filters dot) `FOCUS_RING_ON_DARK` | `focus-visible:outline-2 …` by hand |
 
@@ -215,7 +215,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   offers Save changes and Save as copy. No step draws a Save of its own, and Finish is a plain tab. A step's own main
   action is a seal too (Review's "Explore swaps", with "Finish deck" outlined).
 - **Saving a new deck** is [`SaveDeckSheet`](../apps/web/src/components/decks/save-deck-sheet.tsx), a `paper` drawer
-  from the bottom over the page the player is on (the round's Save, the built page's Save for Later): the name, filled
+  from the bottom over the page the player is on (the round's Save, the built page's Save deck): the name, filled
   in, `VisibilityChoice`, one Save, and signed out "You will be asked to sign in to save." under it. It never opens an
   editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
 - **A save lands on the deck's page**, whose heading says "Saved <name>" beside a check (`?saved=1`, the owner's view
@@ -260,6 +260,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A boxed notice inside a sheet | [`Alert`](../apps/web/src/components/ui/alert.tsx), `warning` or `destructive` | a tinted `p` with an icon |
 | The lines of a pasted list that matched no card | [`LineFixList`](../apps/web/src/components/deck/line-fix-list.tsx): each line as typed, up to three close cards as buttons (a thumbnail and the name) and Skip, with Skip all in a head that sticks while the list scrolls. It goes on by itself once every line is settled | an error telling the player to edit the text |
 | A link the deck or collection box can't import, or help exporting from a site | [`ImportGuide`](../apps/web/src/components/collection/import-guide.tsx) around the box: "Where is it from?" beside the label, then up to three steps in a plain `Alert` under the box (the sites and steps are in `lib/import-guides.ts`). A paste takes the link's place | a red error, a list of sites in a sentence |
+| A collection imported inside another form (the build start's "Cards I own") | [`CollectionImportInPlace`](../apps/web/src/components/collection/collection-import.tsx): the import page's own paste, link and file, a compact `FileDrop` beside "Add my cards" | a dialog, a trip to the import page, a second collection box |
 | A decklist from anywhere (text, a link, a file), on Upgrade and on My decks' import | [`DecklistInput`](../apps/web/src/components/deck/decklist-input.tsx) with `useDecklistInput`: `ImportGuide` around the box, then the file under it. What a form asks in between goes in as children | a second decklist box |
 | Public or Private for a deck that isn't saved yet | [`VisibilityChoice`](../apps/web/src/components/decks/deck-visibility.tsx); a saved deck's page has the `DeckVisibility` switch, in the same words | a choice that leaves out that a private deck still counts toward play rates |
 | Finding a card by name or code | The header's [`SiteSearch`](../apps/web/src/components/search/site-search.tsx) and the results page [`/search`](../apps/web/src/components/search/search-results.tsx). Enter does `enterTarget`'s rule, and the highlighted row is always what Enter will do | a second search box in the header, a row highlighted that Enter ignores |
@@ -275,6 +276,16 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
 | A job's progress | [`ProgressBar`](../apps/web/src/components/ui/progress-bar.tsx): an ink fill, or a sweep when the length is unknown. On Swap it is the rule under the pair's heading (`SwapProgress`): the cards kept or swapped, out of those to look at | a coloured bar |
 | A guided first visit | [`TourProvider`](../apps/web/src/components/tour/tour-provider.tsx) | a one-off overlay |
+| A tour on request | [`TourHelp`](../apps/web/src/components/tour/tour-help.tsx), a (?) that runs it, seen or not | |
+
+**A deck's state is words with an icon** (Home's recent decks): "Built" or "Ready to assemble" in green with a check,
+"Missing 11 cards" in amber with a dashed circle and under it the total at the store Buy opens on with its date,
+"Not saved" with a ⚠. Without a collection nothing is claimed. Counts and totals come from the deck page's own shopping
+list (`SavedDeckOwnershipProvider`, `useShoppingCart`), never a second count.
+
+**Home has two faces.** The public page is the same for everyone; a returning visitor's "Pick up where you left off"
+takes its place before the first paint, with room held for what is still loading (`ReturningSkeleton`), so nothing
+moves under a thumb. Feature "Discover Decks" goes by that name everywhere the site says it.
 
 When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
 is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined
@@ -326,12 +337,12 @@ around it uses the shared language.
 | --- | --- |
 | [`CardImage`](../apps/web/src/components/cards/card-image.tsx) | A printing's image at its printed aspect ratio, with the resolution picked for its width |
 | [`CardPlate`](../apps/web/src/components/cards/card-plate.tsx) | A horizontal art plate with the card's name; painted in with an ink brush (below) |
-| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover) |
+| [`CommanderPlate`](../apps/web/src/components/cards/commander-plate.tsx) | A commander known by art and name; `bright` with `shade-on-bright-art` on the copy where only a name sits over it (Discover Decks, Home's unsaved deck) |
 | [`StatRing`](../apps/web/src/components/deck/deck-stats/stat-ring.tsx), [`ScoreRing`](../apps/web/src/components/deck/deck-stats/score-ring.tsx) | A stat's ring (red far short, amber short, green in range with a darker second lap, amber over, each with its count and icon); the score ring, a segment per stat in the level's colour around the level's icon, beside its count |
 | [`DeckStatsFooter`](../apps/web/src/components/deck/deck-stats/deck-stats-footer.tsx) | The docked bar on phones and tablets, and the full stats sheet. Not docked over Review's overview; on Swap and a correction, while a pair is on screen, the bar is Deck impact's one line |
 | [`RangeBar`](../apps/web/src/components/deck/review/range-bar.tsx) | Review's count against its target range: a hollow track, the range laid in it as a solid sage band, the deck's marker standing proud: a brass diamond in an ink edge when in range (the edge carries its contrast), the status's own colour when off or ignored. `caption` off where the words beside it give the range |
 | [`PairView`, `Comparison`](../apps/web/src/components/deck/swap/pair-view.tsx) | A compared pair, on Swap and on a correction: "In your deck" and "Suggested" on a hollow strip over large cards, each name with its cost and price (on one line where they fit, on two on phones), the "What changes" box, and the two buttons after it |
-| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on Finish's Upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once over the list, unless the page is that deck (the built page). Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
+| [`SwapPair`](../apps/web/src/components/cards/swap-pair.tsx) | One swap among several, on Upgrades and the new-card check: the two cards side by side at every width, the swap mark between them, then each one's name and "170 of 232 decks" with the count leading. Whose decks they are is said once over the list, unless the page is that deck (the built page). Its magnifier sits on the art, so the printed names stay readable (`ZoomableCard` with `overArt`). Inside a picked choice the card out dims and settles, the card in lifts and the mark turns over |
 | [`DeckImpact`, `DeckImpactLine`](../apps/web/src/components/deck/swap/deck-impact.tsx) | The preview of the deck with the suggested card in (Swap, a correction): the panel, and its one line for the docked bar |
 
 - **Card images** are hotlinked from Scryfall `unoptimized`. Pick a `variant` at least twice the rendered width: `small`
@@ -460,6 +471,26 @@ around it uses the shared language.
 
 ## 5. The journey, swipes and tours
 
+- **Nothing stands between a new visitor and the form** (owner, 2026-12-26): no dialog and no tour before a first deck.
+  A choice a player needs is a control in the form (Build from: Any card or Cards I own; Spending, with "Only my cards"
+  first), and the import opens inside it, keeping the commander and Bracket. A way through another page comes back to
+  them and is named for what it does ("Build Krenko from my cards").
+
+- **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is
+  [`BuiltProof`](../apps/web/src/components/deck/build/built-proof.tsx): "15 of 15 checks passed" with the verdict's
+  status icon, whose decks the targets come from, the four counts, and "See the checks", which opens each target range
+  in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
+  decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
+  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
+  line when only their cards keep it under the bracket, pointing at Upgrades. Then **Tune deck** and **Save deck**. Buy
+  is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
+  included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
+- **The built page's Upgrades** are Finish's, with the same picks. Once something is picked,
+  [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
+  what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above.
+- **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the
+  money weighed against Max to spend leaves picks out and names them apart ("Plus $1.88 in upgrades", "+$1.88" in the
+  docked bar).
 - **Finish is a checkout**: the deck done, with its ways out (Copy, Export); Upgrades, the one thing left to decide,
   closed until asked; the cart with its total and the page's one Buy; then what a pick changes (Deck stats, Changes, the
   decklist). From `xl` the cart is the right column, in view while the rest scrolls. While Upgrades is open the cart
@@ -512,6 +543,8 @@ around it uses the shared language.
   - The words must hold in every state the area shows in: a stand-in (`otherwise`) says the same without what isn't there (no
     collection, nothing to buy), and an area only some decks have is `optional`, so nobody waits on a blank screen for it.
   - A tour never starts on a screen where another has just ended.
+  - **None opens by itself before a first deck.** The build start's and the built deck's open only from their (?)
+    (`TourHelp`); a page a new visitor starts on waits for a deck (`PageTour`'s `afterFirstDeck`, the paste screen's).
   - A tour is seen once its first step shows, by its id, in the browser and on the account (`lib/tour-store.ts`). Rewording or
     cutting a tour never brings it back, so never rename an id, and give one a new id only when players who saw the old tour
     need the new one.

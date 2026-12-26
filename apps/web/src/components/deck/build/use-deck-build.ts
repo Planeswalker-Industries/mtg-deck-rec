@@ -8,6 +8,7 @@ import type {
   CardSummary,
   DeckBudget,
   DeckCardEntry,
+  DeckInput,
   OwnershipInput,
   RecContext,
   StatChoice,
@@ -46,6 +47,11 @@ export interface BuildRequest {
    * so the Ignore / Allow buying answers aren't asked.
    */
   budget?: DeckBudget;
+  /**
+   * The name and visibility the player gave the Save sheet before being sent to sign in, kept with the build so a save
+   * given up there comes back as they set it.
+   */
+  savedAs?: { name: string; isPublic: boolean };
 }
 
 /** The lines a request opened to buying, in a stable order. */
@@ -54,6 +60,24 @@ const buyLinesOf = (choices: StatChoices | undefined): string[] =>
     .filter(([, choice]) => choice === "buy")
     .map(([line]) => line)
     .sort();
+
+/** What a request asks Build with: the build itself, and the check of what a commander leaves of the budget. */
+export function buildContextOf(request: BuildRequest, ownership: OwnershipInput | null): RecContext {
+  const budget = requestBudget(request.budget);
+  // A budget stands in for the lines opened to buying.
+  const buyFor = budget ? [] : buyLinesOf(request.choices);
+  return {
+    deck: { commanders: request.commanders.map((c) => c.id), cards: request.kept ?? [] },
+    bracket: request.bracket,
+    bracketSource: "user",
+    ...(isTournament(request.bracket, request.competitive) ? { competitive: true } : {}),
+    includeGameChangers: defaultIncludeGameChangers(request.bracket),
+    ownership,
+    ...(ownership ? { ownershipMode: "only" as const } : {}),
+    ...(ownership && buyFor.length > 0 ? { buyFor } : {}),
+    ...(budget ? { budget } : {}),
+  };
+}
 
 export type BuildState =
   | { status: "idle" }
@@ -75,6 +99,12 @@ export function buildEntries(result: BuildResult): DeckCardEntry[] {
     ...result.basics.map((b) => ({ cardId: b.card.id, quantity: b.quantity, section: "main" as const })),
   ];
 }
+
+/** A build's cards as a deck: its commanders and the 99 (or fewer) it ends with. */
+export const builtDeckOf = (result: BuildResult): DeckInput => ({
+  commanders: result.commanderKey.commanders.map((c) => c.id),
+  cards: buildEntries(result),
+});
 
 /** Every card a build names, commanders included, by id. */
 export function buildCards(result: BuildResult): Map<CardId, CardSummary> {
@@ -136,25 +166,18 @@ export function buildDecklist(result: BuildResult): string {
  */
 export function useDeckBuild(ownership: OwnershipInput | null) {
   const [state, setState] = useState<BuildState>({ status: "idle" });
+  /** The built deck was taken into the deck tool: it is kept for Back, and shown only at its own address. */
+  const [parked, setParked] = useState(false);
+  /** This build has been on screen before (kept in the browser, or left for its round): its popups are done with. */
+  const [seenBefore, setSeenBefore] = useState(false);
   const requestId = useRef(0);
 
   async function build(request: BuildRequest) {
     const id = ++requestId.current;
+    setParked(false);
+    setSeenBefore(false);
     setState({ status: "loading", request });
-    const budget = requestBudget(request.budget);
-    // A budget stands in for the lines opened to buying.
-    const buyFor = budget ? [] : buyLinesOf(request.choices);
-    const context: RecContext = {
-      deck: { commanders: request.commanders.map((c) => c.id), cards: request.kept ?? [] },
-      bracket: request.bracket,
-      bracketSource: "user",
-      ...(isTournament(request.bracket, request.competitive) ? { competitive: true } : {}),
-      includeGameChangers: defaultIncludeGameChangers(request.bracket),
-      ownership,
-      ...(ownership ? { ownershipMode: "only" as const } : {}),
-      ...(ownership && buyFor.length > 0 ? { buyFor } : {}),
-      ...(budget ? { budget } : {}),
-    };
+    const context = buildContextOf(request, ownership);
     const r = await getApis().recs.build({ context, fill: "none" });
     if (id !== requestId.current) return;
     if (r.ok) {
@@ -176,12 +199,30 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
 
   function include({ before, improved, approvedBudget }: PowerOffer) {
     if (state.status !== "ready" || state.result !== before || state.upgrade) return;
+    setSeenBefore(false);
     show(state.request, state.context, improved, { budget: approvedBudget });
   }
 
   function reset() {
     requestId.current++;
+    setParked(false);
     setState({ status: "idle" });
+  }
+
+  /** A build kept in this browser, shown again. It was recorded as shown when it was built. */
+  function restore(ready: Extract<BuildState, { status: "ready" }>) {
+    requestId.current++;
+    setParked(false);
+    setSeenBefore(true);
+    setState(ready);
+  }
+
+  /** Keeps what the Save sheet was told with the build; returns the state that holds it, for storing at once. */
+  function keepSavedAs(savedAs: NonNullable<BuildRequest["savedAs"]>) {
+    if (state.status !== "ready") return null;
+    const next: typeof state = { ...state, request: { ...state.request, savedAs } };
+    setState(next);
+    return next;
   }
 
   /**
@@ -197,5 +238,10 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     else setState({ ...state, request });
   }
 
-  return { state, build, reset, choose, include };
+  function park() {
+    setParked(true);
+    setSeenBefore(true);
+  }
+
+  return { state, build, reset, choose, include, parked, park, restore, seenBefore, keepSavedAs };
 }

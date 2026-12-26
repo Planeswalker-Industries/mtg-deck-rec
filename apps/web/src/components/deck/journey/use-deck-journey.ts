@@ -36,6 +36,7 @@ import {
   missingSpendUsd,
   roundSpendUsd,
   startJourney,
+  upgradeSpendUsd,
   withSpent,
   targetsAtBracket,
   toTallyCard,
@@ -354,14 +355,19 @@ export function useDeckJourney({
   const companion = useMemo(() => companionFor(deck, cards), [deck, cards]);
   /**
    * What the round counts as spent (T091, T102): requests carry the budget less this. With the collection's copies, the
-   * copies the deck as it stands lacks; without, the unowned cards the round brought in.
+   * copies the deck as it stands lacks; without, the unowned cards the round brought in. Never the picked upgrades: they
+   * have their own total.
    */
   const spendOf = (
     s: JourneyState,
     entries: readonly DeckEntry[],
     copies: ReadonlyMap<CardId, number> | null,
     owned: (cardId: CardId) => boolean,
-  ) => (copies ? missingSpendUsd([...entries, ...companion], copies) : roundSpendUsd(s, owned));
+  ) => {
+    if (!copies) return roundSpendUsd(s, owned);
+    const upgrades = upgradeSpendUsd(s, (id) => (copies.get(id) ?? 0) === 0);
+    return Math.max(0, Math.round((missingSpendUsd([...entries, ...companion], copies) - upgrades) * 100) / 100);
+  };
   const spentUsd = state ? spendOf(state, after, ownedCopies, owns) : 0;
   const workingContext = context && deck ? { ...withSpent(context, spentUsd), deck } : null;
   /** The spend once `next` is the deck: a choice ahead of the render, so its cards are read from the choices too. */

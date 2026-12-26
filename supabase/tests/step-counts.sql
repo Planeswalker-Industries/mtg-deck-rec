@@ -121,6 +121,17 @@ select public.admin_step_counts(30) as after \gset
 select public.admin_step_counts(1000) as longest \gset
 select public.admin_step_counts(0) as shortest \gset
 reset role;
+create temp table kept as select * from public.step_counts;
+delete from public.step_counts;
+set local role authenticated;
+select public.admin_step_counts(30) as empty \gset
+reset role;
+insert into public.step_counts select * from kept;
+
+select chk('since is the first day counted, before the window or not, and null before any',
+  (:'after'::jsonb)->>'since' = ((now() at time zone 'utc')::date - 100)::text
+  and (:'shortest'::jsonb)->>'since' = (:'after'::jsonb)->>'since'
+  and (:'empty'::jsonb)->'since' = 'null', (:'after'::jsonb)->>'since');
 
 select chk('the read is clamped to 1 to 90 days, one date each',
   (:'longest'::jsonb)->>'days' = '90' and jsonb_array_length((:'longest'::jsonb)->'dates') = 90

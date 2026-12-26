@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { HeroPile } from "@/components/home/hero-pile";
 import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
+import { ReturningHome } from "@/components/home/returning-home";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
 import {
@@ -28,7 +29,7 @@ import { HOME_TITLE, SITE_DESCRIPTION } from "@/lib/seo-text";
  */
 
 export const metadata: Metadata = {
-  // Absolute: the title already leads with the brand, so the layout's " | Spell Chasm" would repeat it.
+  // Absolute: the title already leads with the brand, so the layout's " | SpellChasm" would repeat it.
   title: { absolute: HOME_TITLE },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
@@ -60,18 +61,20 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
  * The ways in: in the hero and again under the closing line. The commander seal takes a row of its own, the other two
  * share the next where there is room for both labels on one line: from `md` under the closing line, and from `xl` in the
  * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under Discover Decks, for a
- * visitor not ready to import.
+ * visitor not ready to import. `quiet`: all three alike, one row from `md`, for a returning visitor whose page has its
+ * own seal.
  */
-function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
+function StartButtons({ compact = false, quiet = false, className }: { compact?: boolean; quiet?: boolean; className?: string }) {
+  const columns = quiet ? "md:grid-cols-3" : compact ? "xl:grid-cols-2" : "md:grid-cols-2";
   return (
-    <ul className={cn("grid items-start gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
+    <ul className={cn("grid items-start gap-3", columns, className)}>
       {STARTS.map((start) => (
-        <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
+        <li key={start.label} className={cn("flex flex-col", !quiet && start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
           <Link
             href={start.href}
             className={cn(
               `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-lg px-4 py-2.5 transition-colors`,
-              start.seal ? "seal" : "seal-outline",
+              !quiet && start.seal ? "seal" : "seal-outline",
             )}
           >
             <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
@@ -173,17 +176,32 @@ function Closing() {
   );
 }
 
+/** A returning visitor's three starts, under their own decks. */
+function StartAnother() {
+  return (
+    <Sheet padding="wide" aria-labelledby="start-another" className="flex flex-col gap-3">
+      <h2 id="start-another" className={SECTION_TITLE}>
+        Start another deck
+      </h2>
+      <StartButtons quiet />
+    </Sheet>
+  );
+}
+
 export default function Home() {
   return (
-    <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
-      <Hero />
-      <HowItWorks />
-      <Sheet padding="feature" aria-label="Commanders & Decks">
-        <Suspense fallback={<CommandersAndDecksSkeleton />}>
-          <CommandersAndDecksSection />
-        </Suspense>
-      </Sheet>
-      <Closing />
-    </div>
+    // Prerendered and the same for everyone; a returning visitor's own page is drawn over it in the browser alone.
+    <ReturningHome startAnother={<StartAnother />}>
+      <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
+        <Hero />
+        <HowItWorks />
+        <Sheet padding="feature" aria-label="Commanders & Decks">
+          <Suspense fallback={<CommandersAndDecksSkeleton />}>
+            <CommandersAndDecksSection />
+          </Suspense>
+        </Sheet>
+        <Closing />
+      </div>
+    </ReturningHome>
   );
 }

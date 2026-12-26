@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { USER_AGENT } from '../index';
 import {
   CHUNK_RELOAD_WINDOW_MS,
   MAX_CHUNK_RELOADS,
@@ -10,6 +11,7 @@ import {
   errorFingerprintSource,
   fitErrorDetail,
   isChunkLoadError,
+  isOwnTraffic,
   nextChunkReload,
   normalizeErrorMessage,
   redactPersonalData,
@@ -55,6 +57,63 @@ describe('errorFingerprintSource', () => {
     });
     expect(a).toBe(b);
     expect(a).not.toBe(c);
+  });
+
+  it("keeps a visitor's as it was and gives our own failure another", () => {
+    const failure = { source: 'server', area: 'recs.build', code: 'UPSTREAM_UNAVAILABLE', message: 'Import 52 failed' } as const;
+    const visitor = 'server|recs.build|UPSTREAM_UNAVAILABLE|import <n> failed';
+    expect(errorFingerprintSource(failure)).toBe(visitor);
+    expect(errorFingerprintSource({ ...failure, origin: 'visitor' })).toBe(visitor);
+    expect(errorFingerprintSource({ ...failure, origin: 'own' })).toBe(`own|${visitor}`);
+  });
+});
+
+describe('isOwnTraffic', () => {
+  const BROWSER = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15';
+  const live = (headers: Record<string, string>) => isOwnTraffic({ preview: false, headers: new Headers(headers) });
+
+  it('knows our scripts by their user agent, in any version', () => {
+    expect(live({ 'user-agent': USER_AGENT })).toBe(true);
+    expect(live({ 'User-Agent': 'SpellChasm/2.0' })).toBe(true);
+    // The smoke run's browser (apps/web/playwright.config.ts): ours first, then its own.
+    expect(live({ 'user-agent': `${USER_AGENT} ${BROWSER}` })).toBe(true);
+  });
+
+  it('knows a preview whatever the request says', () => {
+    expect(isOwnTraffic({ preview: true, headers: new Headers({ 'user-agent': BROWSER }) })).toBe(true);
+    expect(isOwnTraffic({ preview: true, headers: new Headers({ 'user-agent': USER_AGENT, authorization: 'Bearer x' }) })).toBe(true);
+    expect(isOwnTraffic({ preview: true, headers: null })).toBe(true);
+  });
+
+  it("keeps the worker's and the crawl's calls, which send a secret, as real ones", () => {
+    expect(live({ 'user-agent': USER_AGENT, authorization: 'Bearer x' })).toBe(false);
+    // Sent but empty (a secret that isn't set) is still their call.
+    expect(live({ 'user-agent': USER_AGENT, authorization: '' })).toBe(false);
+  });
+
+  it('takes every other user agent as a visitor', () => {
+    expect(live({ 'user-agent': BROWSER })).toBe(false);
+    expect(live({ 'user-agent': `${BROWSER} SpellChasm/0.1` })).toBe(false);
+    expect(live({ 'user-agent': 'SpellChasmFan/1.0' })).toBe(false);
+    expect(live({ 'user-agent': '' })).toBe(false);
+  });
+
+  it('takes what it cannot read as a visitor', () => {
+    expect(live({})).toBe(false);
+    expect(isOwnTraffic({ preview: false, headers: null })).toBe(false);
+    const broken = {
+      get: (): string => {
+        throw new Error('no request');
+      },
+    };
+    expect(isOwnTraffic({ preview: false, headers: broken })).toBe(false);
+    const halfBroken = {
+      get: (name: string) => {
+        if (name === 'user-agent') return USER_AGENT;
+        throw new Error('no request');
+      },
+    };
+    expect(isOwnTraffic({ preview: false, headers: halfBroken })).toBe(false);
   });
 });
 

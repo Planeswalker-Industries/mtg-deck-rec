@@ -101,7 +101,7 @@ test("Enter on a search with codes shows its cards and what was searched", async
 
 test("says which codes it can't search, and offers the codes when nothing matches", async ({ page }) => {
   await page.goto("/search?q=t%3Aelf+art%3Acat");
-  await expect(page.getByText("Spell Chasm can’t search by what the art shows.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("SpellChasm can’t search by what the art shows.")).toBeVisible({ timeout: 30_000 });
   await page.goto("/search?q=t%3Anothingatall");
   await expect(page.getByText("No cards match.")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("button", { name: "Search codes" }).last().click();
@@ -166,11 +166,36 @@ test("the Deckbuilder's card box reads a code, and keeps it after an add", async
   const { search } = await openCardSearch(page);
   const box = search.getByRole("searchbox", { name: "Card name" });
   await box.fill("t:instant art:cat");
-  await expect(search.getByText("Spell Chasm can’t search by what the art shows.")).toBeVisible();
+  await expect(search.getByText("SpellChasm can’t search by what the art shows.")).toBeVisible();
   const results = search.getByRole("list", { name: "Search results" });
   await expect(results.getByRole("listitem").first()).toBeVisible({ timeout: 30_000 });
   const add = results.getByRole("button", { name: /^Add / }).first();
   await add.click();
   await expect(box).toHaveValue("t:instant art:cat");
   await expect(results.getByRole("listitem").first()).toBeVisible();
+});
+
+test("a Build link starts its commander over an open form, again after another pick", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "the linked commander is read from the database (E2E_LOCAL_DATA)");
+  await page.goto("/build");
+  const change = page.getByRole("button", { name: "Change" });
+  /** The header search's Build row, which takes the commander's whole name. */
+  const followLink = async () => {
+    await page.getByRole("button", { name: "Search cards", exact: true }).click();
+    await page.getByLabel("Search cards and commanders").locator("visible=true").fill("Atraxa, Praetors' Voice");
+    await page.getByRole("option", { name: /^Build Atraxa/ }).click({ timeout: 30_000 });
+    await expect(page.getByText("Atraxa, Praetors' Voice").first()).toBeVisible({ timeout: 30_000 });
+  };
+  await followLink();
+  await expect(page).toHaveURL(/\/build\?commander=atraxa-praetors-voice$/);
+
+  await change.click();
+  await expect(page).toHaveURL(/\/build$/);
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
+  await followLink();
+  await expect(change).toBeVisible();
 });
