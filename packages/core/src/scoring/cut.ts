@@ -61,6 +61,12 @@ export interface CutOptions {
   categoryLimit?: (category: string) => number;
 }
 
+/**
+ * Reasons no deck under these commanders, or with this companion (T126), may hold a card: Fix's first line. The
+ * bracket's reasons have a line of their own there.
+ */
+export const ILLEGAL_REASONS: ReadonlySet<CutReason> = new Set(['NOT_LEGAL', 'OUTSIDE_COLOR_IDENTITY', 'COMPANION_CONDITION']);
+
 export interface CutScore {
   cardId: CardId;
   /** 0..1, higher = stronger cut candidate */

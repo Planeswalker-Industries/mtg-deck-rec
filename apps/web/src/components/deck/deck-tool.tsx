@@ -1691,7 +1691,15 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
                                   cutState={tool.cut}
                                   view={view}
                                   deckGroups={deckGroups}
-                                  trim={deckStats && analysis ? { stats: deckStats.stats, cardRoles: analysis.cardRoles } : undefined}
+                                  trim={
+                                    deckStats && analysis
+                                      ? {
+                                          stats: deckStats.stats,
+                                          cardRoles: analysis.cardRoles,
+                                          everyDeck: analysis.statTargets?.bracketLimits.everyDeckIds ?? [],
+                                        }
+                                      : undefined
+                                  }
                                   onShowList={() => changeView("list")}
                                 />
                               )}

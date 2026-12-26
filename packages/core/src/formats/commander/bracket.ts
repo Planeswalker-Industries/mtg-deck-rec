@@ -57,6 +57,12 @@ const winRoutesSchema = z.object({
   ),
   /** Patterns of Spellbook results a later loop must have to join a combat or drain finish at 4. */
   supportResults: z.object({ combat: z.array(z.string()), drain: z.array(z.string()) }),
+  /**
+   * Patterns of Spellbook's notable prerequisites that ask for nothing beyond the pieces and an ordinary board ("An
+   * opponent cannot block …", "… does not have summoning sickness"). Collate marks a combo as needing setup when a line
+   * matches none of them. Read by Postgres (`~*`), so no `\\b` and no lookbehind. Absent: every line is setup.
+   */
+  setupFreeLines: z.array(z.string()).optional(),
 });
 
 /**
@@ -98,7 +104,10 @@ export function parseBracketRules(value: unknown): BracketRules {
  * The limits without the tag ids they were read with, for the client (`StatTargets.bracketLimits`), with every Game
  * Changer category, its name and its cards.
  */
-export function bracketLimitsOf(rules: BracketRules, cards: Pick<BracketCards, 'gameChangerCategories' | 'categoryNames'>): BracketLimits {
+export function bracketLimitsOf(
+  rules: BracketRules,
+  cards: Pick<BracketCards, 'gameChangerCategories' | 'categoryNames' | 'everyDeck'>,
+): BracketLimits {
   const members = new Map<string, CardId[]>();
   for (const [id, key] of cards.gameChangerCategories ?? []) {
     const list = members.get(key);
@@ -120,6 +129,7 @@ export function bracketLimitsOf(rules: BracketRules, cards: Pick<BracketCards, '
     categoryLimits: rules.categoryLimits,
     ...(rules.twoCardComboFromBracket !== undefined ? { twoCardComboFromBracket: rules.twoCardComboFromBracket as Bracket } : {}),
     gameChangerCategories,
+    ...(cards.everyDeck?.length ? { everyDeckIds: cards.everyDeck.map((id) => id as CardId) } : {}),
   };
 }
 
@@ -219,6 +229,11 @@ export interface BracketCards {
   gameChangerCategories?: ReadonlyMap<number, string>;
   /** Every official category, in its order, with its name. */
   categoryNames?: readonly { key: string; name: string }[];
+  /**
+   * Cards every deck runs whatever it is (`app_config.brackets.everyDeck`, owner, 2026-12-23), in order: Build takes them
+   * first, and their power rate reads 0, since a card in every deck says nothing about one.
+   */
+  everyDeck?: readonly number[];
 }
 
 /** What `bracket_cards()` returns. */
@@ -229,6 +244,7 @@ export interface BracketCardsRow {
   gameChangers?: number[];
   gameChangerCategories?: { card_id: number; category_key: string }[];
   gameChangerCategoryNames?: { key: string; name: string }[];
+  everyDeck?: number[];
 }
 
 /** `bracket_cards()` as sets and a map; a role the rules don't know is dropped. */
@@ -241,6 +257,7 @@ export function bracketCardsFrom(row: BracketCardsRow): BracketCards {
     gameChangers: new Set(row.gameChangers ?? []),
     gameChangerCategories: new Map((row.gameChangerCategories ?? []).map((g) => [g.card_id, g.category_key])),
     categoryNames: row.gameChangerCategoryNames ?? [],
+    everyDeck: row.everyDeck ?? [],
   };
 }
 
@@ -258,7 +275,7 @@ export interface ComboFacts {
   contextualResults: readonly string[];
   /** Pieces Spellbook names by template, which nothing here can check. */
   templateNames: readonly string[];
-  /** Spellbook lists setup beyond the pieces (its notable prerequisites); absent: none known. */
+  /** Spellbook lists setup beyond the pieces and an ordinary board (`winRoutes.setupFreeLines`); absent: none known. */
   notableSetup?: boolean;
   /** The one named piece the deck lacks; null when it holds every one. */
   missing: number | null;

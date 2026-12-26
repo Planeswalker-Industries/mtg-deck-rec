@@ -92,9 +92,12 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `cut` | `serving_cards` | `rankCuts` | `scoring` |
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
-| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`) | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
+| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
+
+The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
+Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 
 The built page's Upgrades don't use `upgrades`: they send `add` and `cut` together and pair them in the browser (`playedUpgrades`, `@mtg/core/shop`): a card comes in only when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often than the one it replaces and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces, mass removal and removal are never taken out (`keptCards`). The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`).
 

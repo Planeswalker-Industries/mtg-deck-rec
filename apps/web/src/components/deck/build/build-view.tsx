@@ -384,13 +384,13 @@ function BracketWarning({
   useEffect(() => {
     if (upgrade || tournament || !analysisIds) return;
     let active = true;
-    void preparePowerOffer(result, context, analysisIds).then((offer) => {
+    void preparePowerOffer(result, context, analysisIds, limits?.everyDeckIds).then((offer) => {
       if (active) setPrepared({ before: result, offer });
     });
     return () => {
       active = false;
     };
-  }, [result, context, analysisIds, upgrade, tournament]);
+  }, [result, context, analysisIds, limits, upgrade, tournament]);
   if (gone || dismissed === result) return null;
   const approved = upgrade !== undefined;
   // Bracket 5: a green notice that the build is as close as it gets, not a warning, with Dismiss alone.

@@ -24,12 +24,15 @@ import {
   askedBandOf,
   type BracketBand,
   CEDH_BRACKET,
+  comboMinBracket,
+  competitiveShare,
   isTournament,
   readPower,
   powerCeiling,
   withinPower,
   changeGuard,
   liftCards,
+  powerBracket,
   estimateBracket,
   categoryLimit,
   extraTurnLimit,
@@ -46,6 +49,7 @@ import { effectiveCapUsd, withinBudget } from './budget';
 import {
   bracketExclusions,
   comboUnits,
+  comboWinRoute,
   isCreatureLine,
   overBracket,
   supportsFinish,
@@ -86,6 +90,7 @@ import {
 } from './rank';
 import { groupCorpus } from './groups';
 import { gatePairLifts } from './pair-gate';
+import { reachBracket, type Limit, type ReachBy, type ReachCard } from './reach';
 import { blendScore } from './swap';
 
 export { pairGateRate } from './pair-gate';
@@ -97,7 +102,8 @@ export { pairGateRate } from './pair-gate';
  * 1. Skeleton: the land and basic land counts the commander's decks run (a typical count for its colours until they
  *    count, `app_config.scoring.build`), the role targets and the curve, and with `statTargets` the card types and
  *    curve Deck stats grades the deck against, so a build passes the check the player sees next.
- * 2. Kept cards first, in the order given, never taken out again.
+ * 2. Kept cards first, in the order given, never taken out again. Then the cards every deck runs
+ *    (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet), whenever the build may place them, whatever they score.
  * 3. Power first, at bracket 3 and up (T130), before the role quotas so their fills can't crowd it out; brackets 1
  *    and 2 skip it:
  *    - the win condition: the best supported win route (a finisher or a complete combo with a payoff) placed as a unit,
@@ -121,6 +127,10 @@ export { pairGateRate } from './pair-gate';
  *    slot). A card that would break a bracket rule is skipped: here every rule is a limit, since the player asked for
  *    that bracket. The score is the learned row's or the blend's per mode (`build.scorer`, T127), with the pairs behind
  *    the pair gate when one is set (`gatedLifts`).
+ *    When the spells still read as a bracket under the one asked, at 3 and 4 with `build.reachBracket` on, the smallest
+ *    change that lands on it exactly is made to them (`reach.ts`): a complete combo that needs nothing more than its
+ *    pieces, more Game Changers or stronger cards, from what the build may place and pay for. Then the lands are laid.
+ *    With it on, a combo the commander's decks don't play may also be the win route, ranked behind the ones they do.
  * 6. The mana base: nonbasic lands, those making a colour still short of its source target first (Karsten's number,
  *    capped by `colourSourceCaps`), leaving the basic land count; each basic goes to the colour furthest under its
  *    target, the rest split by the spells' mana symbols.
@@ -253,6 +263,10 @@ const ENTERS_MAYBE_TAPPED = 1;
 const ENTERS_TAPPED = 2;
 /** Deck stats' creature line: its target is the board a win route chosen before the fill reads (T130). */
 const CREATURE_TYPE: StatCardType = 'creature';
+/** Colourless mana's letter in `producedMana`. */
+const COLOURLESS = 'C';
+/** Brackets up to this one ask for nothing a deck could fall short of: every deck reads as 2 or more. */
+const GROUP_WITHOUT_FLOOR = 2;
 
 export interface BuildInput {
   /** Include route diagnostics in offline evaluations. */
@@ -314,6 +328,8 @@ export interface BuildInput {
 
 export interface BuildRanking {
   winPlan?: WinPlan;
+  /** What brought a build that fell short up to the bracket asked (`build.reachBracket`); absent when nothing had to. */
+  reachedBy?: ReachBy;
   groups: { category: CardCategory; cards: BuildCard[] }[];
   basics: BuildBasics[];
   landTarget: number;
@@ -327,7 +343,16 @@ export interface BuildRanking {
 const NO_STAND_INS: ReadonlyMap<number, RankCard> = new Map();
 
 /** Builds a deck. Deterministic: ties break on the staple score (T083), then name, then id. */
-export function buildDeck(input: BuildInput): BuildRanking {
+export const buildDeck = (input: BuildInput): BuildRanking => build(input);
+
+/** A build's spells already chosen: the ones a first pass picked, with the change that reaches the bracket asked. */
+interface ChosenSpells {
+  spells: readonly { id: number; origin: BuildOrigin }[];
+  winPlan: WinPlan | undefined;
+  by: ReachBy;
+}
+
+function build(input: BuildInput, chosen?: ChosenSpells): BuildRanking {
   const { context, cards, rates, roles, corpus, scoring, availability, bracketFacts, fill = 'none' } = input;
   const standIns = input.standIns ?? NO_STAND_INS;
   const bracket = context.bracket;
@@ -360,12 +385,17 @@ export function buildDeck(input: BuildInput): BuildRanking {
   /** Money left to spend; undefined without a spend budget. Each unowned placement lowers it. */
   let spendLeft = context.budget?.spendLeftUsd;
   const floor = scoring.build.qualityFloor;
+  /** Whether a build that falls short of its bracket looks for what would reach it. Tournament play has its own pace. */
+  const reaches = scoring.build.reachBracket === true && !tournament;
   const excluded = bracketExclusions(bracketFacts, bracket);
+  const everyDeck = bracketFacts.cards.everyDeck ?? [];
   const gcLimit = context.includeGameChangers ? gameChangerLimit(bracket, rules) : 0;
   const turnLimit = extraTurnLimit(bracket, rules);
   // The corpus the land target and role quotas aim at (T143): the asked bracket's group with the switch on. Scores,
   // the skeleton's curve and the pair gate keep the overall corpus.
   const aim = scoring.corpus.bandTargets && corpus.groups ? groupCorpus(corpus, askedBandOf(bracket, context.competitive)) : corpus;
+  const { lands: landTarget, basics: basicTarget } = landTargets(aim, mask, scoring);
+  const nonlandSlots = slots - landTarget;
   const targets = roleTargetsFor(input.roleTargets, aim, scoring.skeleton.edhrecPrior);
   const curve = curveTargetsFor(corpus, scoring);
   const roleLabels = new Map(targets.map((t) => [t.roleId, t.label]));
@@ -564,10 +594,9 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if (!card || card.isBasicLand || !card.legal || (card.colorIdentity & ~mask) !== 0) return false;
     const shownId = availability ? owningOf(card, availability, standIns).summary.id : id;
     if (!checkPowerAsGroup && power && !isLand(id)) {
-      const { ceiling, rate } = power;
-      const next = (competitiveTotal + rate(shownId)) / (countedSpells + 1);
       // Kept cards may already exceed the ceiling. Allow a strict reduction until back within it.
-      if (!withinPower(countedSpells ? competitiveTotal / countedSpells : 0, next, ceiling)) return false;
+      const next = (competitiveTotal + power.rate(shownId)) / (countedSpells + 1);
+      if (!withinPower(countedSpells ? competitiveTotal / countedSpells : 0, next, power.ceiling)) return false;
     }
     const ids = shownId === id ? [id] : [id, shownId];
     return ids.every((x) => {
@@ -687,8 +716,6 @@ export function buildDeck(input: BuildInput): BuildRanking {
     }
   };
 
-  const { lands: landTarget, basics: basicTarget } = landTargets(aim, mask, scoring);
-  const nonlandSlots = slots - landTarget;
   const nonlandCount = () => deck.filter((id) => !isLand(id)).length;
   const landCount = () => deck.filter(isLand).length;
   const pool = input.poolIds.filter((id) => supplied(id));
@@ -747,8 +774,8 @@ export function buildDeck(input: BuildInput): BuildRanking {
       .map((route) => {
         const { pieces } = route;
         const fit = mean(pieces, synergy);
-        // A combo reaches here only when the commander's decks play it (`playedWithCommander`): that is its alignment.
-        const aligned = route.kind === 'combo' || isAligned(pieces);
+        // A combo is aligned when the commander's decks play it (`playedWithCommander`).
+        const aligned = route.kind === 'combo' ? playedWithCommander(pieces) : isAligned(pieces);
         const mv = mean(pieces, (id) => cards.get(id)?.summary.manaValue ?? 0);
         // A single ubiquitous mana rock should not carry an otherwise
         // unplayed line. The commander is fixed, so compare the other pieces.
@@ -769,11 +796,16 @@ export function buildDeck(input: BuildInput): BuildRanking {
         const outcome = b.route.weight - a.route.weight;
         if (tournament) return b.competitive - a.competitive || outcome || efficient || b.quality - a.quality;
         const usesCommander = (route: WinPlan) => route.pieces.some((id) => commanderSet.has(id));
+        const commanders = Number(usesCommander(b.route)) - Number(usesCommander(a.route));
+        const played = Number(b.aligned) - Number(a.aligned);
         const strategy =
-          Number(usesCommander(b.route)) - Number(usesCommander(a.route)) ||
-          Number(b.aligned) - Number(a.aligned) ||
-          (a.aligned || bracket === 4 ? 1 : -1) * (Number(a.route.kind === 'combo') - Number(b.route.kind === 'combo'));
-        return strategy || (bracket === 4 ? efficient || b.fit - a.fit : 0) || outcome || b.quality - a.quality;
+          // A line the commander's decks don't play never comes before one they do, though the commander is a piece of it.
+          (reaches ? played || commanders : commanders || played) ||
+          // A finish the commander's decks don't play is no better than a combo they don't: at 4 the combo is the stronger.
+          (a.aligned || (bracket === 4 && !reaches) ? 1 : -1) * (Number(a.route.kind === 'combo') - Number(b.route.kind === 'combo'));
+        // What suits the commander comes before what costs least to assemble.
+        const cost = reaches ? b.fit - a.fit || efficient : efficient || b.fit - a.fit;
+        return strategy || (bracket === 4 ? cost : 0) || outcome || b.quality - a.quality;
       })
       .map(({ route }) => route);
   };
@@ -874,7 +906,7 @@ export function buildDeck(input: BuildInput): BuildRanking {
       winRoutes(
         bracketFacts,
         checkable.filter(
-          (c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id)) && playedWithCommander(c.pieces),
+          (c) => !overBracket(c, bracket, rules) && c.pieces.every((id) => eligible.has(id)) && (reaches || playedWithCommander(c.pieces)),
         ),
         [...eligible],
         type,
@@ -927,10 +959,177 @@ export function buildDeck(input: BuildInput): BuildRanking {
     }
   };
 
+  const makesColoursOnly = (id: number) => {
+    const mana = cards.get(id)?.summary.producedMana;
+    return mana !== undefined && mana !== null && mana !== '' && !mana.includes(COLOURLESS);
+  };
+
+  /** Puts one card in, scored as it joins, and pays for it when it is bought. */
+  const place = (id: number, origin: BuildOrigin) => {
+    // Read before the card is shown: once shown, its own copy no longer counts as free.
+    if (spendLeft !== undefined && bought(id)) spendLeft = round2(spendLeft - (cards.get(id)?.summary.price?.usd ?? 0));
+    const suggestion = suggestionOf(id, marginal(id, tracker?.of(id) ?? null, roleShortfalls(roleCounts, targets), curveCounts));
+    pickScores.set(id, suggestion);
+    shown.add(suggestion.card.id);
+    take(id, origin);
+  };
+
+  /** The deck stats lines a spell counts on, as indices into their targets: roles, its card type, its curve bar. */
+  const reachLines: { key: string; target: number }[] = [
+    ...targets.map((t) => ({ key: `role:${t.roleId}`, target: t.target })),
+    ...[...typeTargets].map(([line, target]) => ({ key: `type:${line}`, target })),
+    ...(curveBars ?? []).map((target, bar) => ({ key: `curve:${curveBucket(bar)}`, target })),
+  ];
+  const lineIndex = new Map(reachLines.map(({ key }, i) => [key, i]));
+  const linesOf = (id: number): number[] => {
+    const summary = cards.get(id)?.summary;
+    const keys = (roles.get(id) ?? []).map((role) => `role:${role}`);
+    if (summary && !isLand(id)) keys.push(`type:${statCardType(summary.typeLine) ?? ''}`, `curve:${curveBucket(summary.manaValue)}`);
+    return keys.flatMap((key) => lineIndex.get(key) ?? []);
+  };
+  /**
+   * What a deck of these cards reads as: the rules, and its power where the request has it. A two-card combo reads as 4
+   * whatever it does, but one Spellbook lists no result for does nothing by itself: such a combo can put a deck over the
+   * bracket asked, and never up to it.
+   */
+  const readsAs = (ids: readonly number[]): RecContext['bracket'] => {
+    const all = [...commanders, ...ids];
+    const has = new Set(all);
+    const complete = checkable.filter((c) => c.pieces.every((id) => has.has(id)));
+    const spells = ids.filter((id) => !(bracketFacts.catalog?.get(id)?.land ?? isLand(id)));
+    const group = power?.cuts ? powerBracket(competitiveShare(spells, power.rate), power.cuts) : null;
+    const reading = (combos: readonly ComboFacts[]) =>
+      estimateBracket({ ...bracketSignals(all, isGameChanger, bracketFacts.cards, combos, rules), powerBracket: group }, rules);
+    const read = reading(complete);
+    return read > bracket ? read : reading(complete.filter((c) => c.results.length > 0));
+  };
+  const reachAsked = (): ChosenSpells | null => {
+    const cardOf = (id: number) => pickScores.get(id)?.card.id ?? id;
+    // Without power data nothing calls a deck under its bracket (`underBracket`), so nothing is changed.
+    if (!power?.cuts || readsAs(deck.map(cardOf)) >= bracket) return null;
+    const shortfalls = roleShortfalls(roleCounts, targets);
+    const reachCard = (id: number, score: number, usd: number): ReachCard => ({
+      id,
+      score,
+      usd,
+      lines: linesOf(id),
+      rate: power && !isLand(id) ? power.rate(id) : 0,
+      land: isLand(id),
+    });
+    const priceOf = (id: number) => cards.get(id)?.summary.price?.usd ?? 0;
+    // Each pick against the rest of the deck, as cuts measure a card: m(c | deck − c).
+    const without = (id: number) => {
+      const counts = new Map(roleCounts);
+      for (const role of roles.get(id) ?? []) counts.set(role, (counts.get(role) ?? 1) - 1);
+      const affinity = pairs ? deckAffinity(id, deck, pairs.lifts, pairs.weights, scoring.affinity) : null;
+      return marginal(id, affinity, roleShortfalls(counts, targets), curveCounts).score.total;
+    };
+    const spells = deck.filter((id) => origins.get(id) !== 'kept' && !isLand(id) && !everyDeck.includes(id));
+    // A twin standing in for a card reads as itself, which only the first pass knows: it stays where it is.
+    const removable = spells
+      .filter((id) => cardOf(id) === id)
+      // Without a collection every pick was paid for; with one, those that fill what it lacks.
+      .map((id) => reachCard(id, without(id), !fromCollection || origins.get(id) === 'fill' ? priceOf(id) : 0));
+    const going = new Set(removable.map((card) => card.id));
+    const fixed = deck.filter((id) => !going.has(id)).map((id) => reachCard(cardOf(id), 0, 0));
+    const candidates = new Map<number, ReachCard>();
+    for (const id of unitPool()) {
+      const card = cards.get(id);
+      if (!card || held(id) || shown.has(id) || excluded.has(id) || isLand(id) || card.isBasicLand || !card.legal) continue;
+      if ((card.colorIdentity & ~mask) !== 0 || (isGameChanger(id) && gcLimit === 0)) continue;
+      // Held to the card cap alone: what the change costs in all, less what the cards it takes out give back, is checked there.
+      if (budgeted && !withinBudget(card.summary, !bought(id), false, cardCap ?? Number.POSITIVE_INFINITY)) continue;
+      candidates.set(
+        id,
+        reachCard(id, marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts).score.total, bought(id) ? priceOf(id) : 0),
+      );
+    }
+    // Combos that read as the bracket asked: those that win by themselves first, then those the commander's decks play,
+    // then the best cards.
+    const creatures = deck.filter((id) => isCreatureLine(type(id)));
+    const value = (id: number) => candidates.get(id)?.score ?? 0;
+    const combos = checkable
+      .filter((c) => comboMinBracket(c, rules) === bracket && !overBracket(c, bracket, rules) && !c.notableSetup && c.results.length > 0)
+      .filter((c) => c.pieces.some((id) => !held(id)) && c.pieces.every((id) => held(id) || candidates.has(id)))
+      .map((c) => {
+        const missing = c.pieces.filter((id) => !held(id));
+        return {
+          pieces: c.pieces.filter((id) => !commanderSet.has(id)),
+          wins: comboWinRoute(c, rules, scoring.combos, (id) => isCreatureLine(type(id)), creatures) !== null,
+          played: playedWithCommander(c.pieces),
+          value: mean(missing, value),
+          combo: c,
+        };
+      })
+      .sort(
+        (a, b) =>
+          Number(b.wins) - Number(a.wins) ||
+          Number(b.played) - Number(a.played) ||
+          b.value - a.value ||
+          a.combo.variantId.localeCompare(b.combo.variantId),
+      );
+    /** The first count a lower bracket forbids: that many of a limited card reads as the bracket asked. */
+    const limit = (is: (id: number) => boolean, below: number, count: number): Limit | null =>
+      Number.isFinite(below) ? { is, needed: below + 1 - count } : null;
+    const lower = (bracket - 1) as RecContext['bracket'];
+    const change = reachBracket({
+      asked: bracket,
+      removable,
+      fixed,
+      candidates,
+      targets: reachLines.map(({ target }) => target),
+      open: Math.max(0, Math.min(nonlandSlots - nonlandCount(), slots - deck.length)),
+      spend: spendLeft,
+      combos,
+      limits: {
+        gameChangers: limit(isGameChanger, gameChangerLimit(lower, rules), gameChangers),
+        extraTurns: limit((id) => bracketFacts.cards.extraTurns.has(id), extraTurnLimit(lower, rules), extraTurns),
+      },
+      read: readsAs,
+      power: power?.target ? { target: power.target, ceiling: power.ceiling } : null,
+    });
+    if (!change) return null;
+    const cut = new Set(change.cut);
+    const comes = new Set(change.add);
+    const added = combos.find(
+      (c) =>
+        change.by === 'combo' &&
+        c.pieces.every((id) => comes.has(id) || (inDeck.has(id) && !cut.has(id))) &&
+        c.pieces.some((id) => comes.has(id)),
+    );
+    const route = added ? comboWinRoute(added.combo, rules, scoring.combos, (id) => isCreatureLine(type(id)), creatures) : null;
+    // The way the deck wins, unless a piece of it went: then the combo that came, when it wins, or none.
+    const kept = winPlan?.pieces.every((id) => !cut.has(id)) ? winPlan : undefined;
+    return {
+      spells: [
+        ...spells.filter((id) => !cut.has(id)).map((id) => ({ id, origin: origins.get(id) ?? 'pick' })),
+        ...change.add.map((id): ChosenSpells['spells'][number] => ({ id, origin: fromCollection && !supplied(id) ? 'fill' : 'pick' })),
+      ],
+      winPlan: route ? { kind: route.kind, pieces: route.pieces, reason: route.reason } : kept,
+      by: change.by,
+    };
+  };
+
+  // The cards every deck runs, before anything else: each goes in when the build may place it and pay for it. One that only
+  // makes the commander's colours is nothing to a commander without any.
+  for (const id of everyDeck) {
+    const room = isLand(id) ? landCount() < landTarget : nonlandCount() < nonlandSlots;
+    if (!room || deck.length >= slots) continue;
+    if (held(id) || shown.has(id) || (mask === 0 && makesColoursOnly(id)) || !unitPool().has(id) || !allowed(id) || !affordable(id))
+      continue;
+    place(id, fromCollection && !supplied(id) ? 'fill' : 'pick');
+  }
+
+  // A second pass: the spells the first one settled on, each scored as it joins. They fill the spell slots, so the steps
+  // below find no room (or fill what the collection left open) and the lands are laid for this deck.
+  for (const { id, origin } of chosen?.spells ?? []) {
+    if (!held(id) && !shown.has(id) && cards.has(id)) place(id, origin);
+  }
+
   // Power first (T130): at bracket 3 and up the win route, reading the board the deck is headed for; then the bracket's
   // Game Changers, best first above the quality floor, the route's own counted first; then complete combos up to the cap.
-  // All go in before roles, card types and the curve, so those fills can't crowd them out. Nothing a build takes is taken
-  // out again, and they count toward every line after them. A board too narrow for a finish leaves the route, and the
+  // All go in before roles, card types and the curve, so those fills can't crowd them out. Only
+  // reaching the bracket (`reachAsked`) takes a pick out again, and they count toward every line after them. A board too narrow for a finish leaves the route, and the
   // combos after it, to wait for the role quotas, as before T130.
   let routeFirst = false;
   if (bracket >= 3) {
@@ -982,6 +1181,17 @@ export function buildDeck(input: BuildInput): BuildRanking {
   });
   phase(nonlandPool, nonlandRoom, 'pick', null, { anyBand: true });
   if (fill === 'value' && fromCollection) phase(openNonland, nonlandRoom, 'fill', null, { anyBand: true, byValue: true });
+
+  // The spells as picked read under the bracket asked: change them for ones that reach it, when the player's cards and
+  // budget hold any (`reach.ts`), and lay the lands for that deck. A deck already there is left exactly as it is.
+  if (chosen) {
+    if (chosen.winPlan) winPlan = chosen.winPlan;
+  } else if (reaches && bracket > GROUP_WITHOUT_FLOOR && bracket < CEDH_BRACKET) {
+    const settled = reachAsked();
+    const landed = settled && build(input, settled);
+    // The second pass may fill what the first left open, so only the finished deck says whether it landed.
+    if (landed && landed.estimatedBracket === bracket) return landed;
+  }
 
   // The mana base: each colour's source target is its hardest card's Karsten number, capped for the colour count.
   const deckColours = manaLetters(COLOURS.filter((_, i) => (mask & (1 << i)) !== 0));
@@ -1204,9 +1414,12 @@ export function buildDeck(input: BuildInput): BuildRanking {
 
   const fillPrices = deck.filter((id) => origins.get(id) === 'fill').map((id) => cards.get(id)?.summary.price);
   const asOf = fillPrices.reduce<IsoDateTime | null>((latest, p) => (p && (latest === null || p.asOf > latest) ? p.asOf : latest), null);
+  // A second pass lays the lands afresh, so a land the win plan named may not be there.
+  if (chosen && !winPlan?.pieces.every(held)) winPlan = undefined;
   return {
     groups,
     ...(input.includeWinPlan && winPlan ? { winPlan } : {}),
+    ...(chosen ? { reachedBy: chosen.by } : {}),
     basics,
     landTarget,
     combos,
