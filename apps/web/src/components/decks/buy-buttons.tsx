@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
 import { cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
+import { countBuyPress } from "@/lib/buy-presses";
 import { useCartOffer } from "@/lib/cart-offer";
 import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
@@ -37,6 +38,9 @@ export interface RoundBuy {
   onBuy: () => void;
   saved: BuySaveState;
 }
+
+/** `MouseEvent.button` for the wheel, which opens a link in a new tab without a click event. */
+const MIDDLE_BUTTON = 1;
 
 /** A Buy's words for one cart at a store, given the store's name and its total (null while unknown). */
 export type BuyLabel = (store: string, totalUsd: number | null) => ReactNode;
@@ -186,7 +190,8 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
  * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
  * product page instead of a cart: TCGplayer's when the page passes `tcgplayerPage`, and Mana Pool's or Card Kingdom's
- * when the store's price list gave one (T156), else that store's deck importer with the one card.
+ * when the store's price list gave one (T156), else that store's deck importer with the one card. Following any of these
+ * links is counted here, by placement and store (`countBuyPress`), so no page counts its own.
  */
 export function BuyButtons({
   lines,
@@ -274,7 +279,20 @@ export function BuyButtons({
       <div className={cn("flex max-w-full flex-wrap gap-2", align === "end" && "justify-end")}>
         {carts.map((href, i) => {
           const link = (classes: string, fit = false) => (
-            <a key={href} href={href} {...OUTBOUND} onClick={onBuy} aria-label={linkName?.(name, total)} className={classes}>
+            <a
+              key={href}
+              href={href}
+              {...OUTBOUND}
+              onClick={() => {
+                countBuyPress(placement, store);
+                onBuy?.();
+              }}
+              onAuxClick={(e) => {
+                if (e.button === MIDDLE_BUTTON) countBuyPress(placement, store);
+              }}
+              aria-label={linkName?.(name, total)}
+              className={classes}
+            >
               {fit ? (
                 <FitLabel
                   full={words(i)}

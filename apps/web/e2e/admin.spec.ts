@@ -48,6 +48,7 @@ const ADMIN_API = [
   "/api/admin/reports/1/errors",
   "/api/admin/topdeck",
   "/api/admin/steps",
+  "/api/admin/buy-presses",
   "/api/admin/weekly-builders",
   "/api/admin/game-changers",
   "/api/admin/site-alert",

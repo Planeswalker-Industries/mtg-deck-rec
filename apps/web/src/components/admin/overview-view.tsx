@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
 import { FOCAL_TITLE, FOCUS_RING, LABEL_TITLE, TIP_TEXT } from "@/lib/constants";
 import { adminApi } from "./api";
+import { BuyPresses } from "./buy-presses";
 import { Board } from "./console/board";
 import { Bars, Columns } from "./console/charts";
 import { ConsolePage } from "./console/page";
@@ -476,6 +477,7 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
           {steps.isError && <ErrorText>{steps.error.message}</ErrorText>}
           {steps.isPending && <Skeleton className="h-64 w-full" />}
           {steps.data && <Steps data={steps.data} />}
+          <BuyPresses days={days} />
         </div>
         {steps.data && <CameBack returns={steps.data.returns} />}
       </div>
