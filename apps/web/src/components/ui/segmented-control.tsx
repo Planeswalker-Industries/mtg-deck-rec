@@ -34,10 +34,7 @@ export function SegmentedControl<T extends string | number | boolean>({
     <div
       role="group"
       aria-label={label}
-      className={cn(
-        "inline-flex w-fit shrink-0 divide-x divide-[color-mix(in_oklch,var(--ink)_30%,transparent)] border-b border-[color-mix(in_oklch,var(--ink)_25%,transparent)]",
-        className,
-      )}
+      className={cn("inline-flex w-fit shrink-0 divide-x divide-foreground/30 border-b border-foreground/25", className)}
     >
       {options.map(({ value: v, label: text, icon: Icon }) => {
         const on = value === v;
@@ -51,7 +48,7 @@ export function SegmentedControl<T extends string | number | boolean>({
               "relative inline-flex min-h-11 items-center justify-center gap-1.5 px-4 text-sm text-primary transition-colors",
               "focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-primary",
               on
-                ? "bg-(--paper-raised)/70 font-semibold after:absolute after:inset-x-0 after:-bottom-px after:h-1 after:bg-primary"
+                ? "bg-sleeve/70 font-semibold after:absolute after:inset-x-0 after:-bottom-px after:h-1 after:bg-primary"
                 : "hover:bg-primary/10",
             )}
           >

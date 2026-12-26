@@ -5,6 +5,14 @@ import { SITE_ALERT_MAX_CHARS } from "@/lib/constants";
 import { SITE_ALERT_LEVELS, type SiteAlertLevel } from "@/lib/site-alert";
 import { ADMIN_SETTING_KEYS, settingProblems, type AdminSettingKey, type Json } from "./settings";
 import {
+  ADMIN_COLLECTION_SORTS,
+  ADMIN_DECK_SORTS,
+  ADMIN_DECK_VISIBILITIES,
+  ADMIN_TIMELINE_DAYS,
+  ADMIN_TIMELINE_MAX_DAYS,
+  type AdminCollectionSort,
+  type AdminDeckSort,
+  type AdminDeckVisibility,
   ADMIN_ACCEPT_RATE_DAYS,
   ADMIN_AUDIT_PAGE,
   ADMIN_COLLECTION_PAGE,
@@ -33,7 +41,6 @@ import {
   MAX_COLLECTION_SEARCH_CHARS,
   MAX_DISPLAY_NAME_CHARS,
   MAX_TAG_REASON_CHARS,
-  MIN_COLLECTION_SEARCH_CHARS,
   type AdminRecMode,
   type AdminSyncJob,
   type AdminSyncStatus,
@@ -186,16 +193,17 @@ export interface SearchAdminCollectionInput {
   search: string;
   offset: number;
   limit: number;
+  sort: AdminCollectionSort;
+  ascending: boolean;
 }
 
 export const searchAdminCollectionInputSchema: InputSchema<SearchAdminCollectionInput> = z.object({
-  search: z
-    .string()
-    .trim()
-    .min(MIN_COLLECTION_SEARCH_CHARS, `Type at least ${MIN_COLLECTION_SEARCH_CHARS} letters of a card name.`)
-    .max(MAX_COLLECTION_SEARCH_CHARS, "That search is too long."),
+  /** Empty lists the whole collection. */
+  search: z.string().trim().max(MAX_COLLECTION_SEARCH_CHARS, "That search is too long.").default(""),
   offset: z.int().min(0).max(100_000).default(0),
   limit: z.int().min(1).max(ADMIN_COLLECTION_PAGE).default(ADMIN_COLLECTION_PAGE),
+  sort: z.enum(ADMIN_COLLECTION_SORTS).default("name"),
+  ascending: z.boolean().default(true),
 });
 
 export interface ListAdminFeedbackReportsInput {
@@ -324,22 +332,26 @@ export const listAdminAuditLogInputSchema: InputSchema<ListAdminAuditLogInput> =
 
 export interface ListAdminDecksInput {
   search?: string;
-  /** The last deck of the page before: its `updatedAt` and `id`, both or neither. */
-  beforeUpdated?: string;
-  beforeId?: string;
+  visibility: AdminDeckVisibility;
+  sort: AdminDeckSort;
+  ascending: boolean;
+  offset: number;
   limit: number;
 }
 
-export const listAdminDecksInputSchema: InputSchema<ListAdminDecksInput> = z
-  .object({
-    search: z.string().max(MAX_SEARCH_CHARS, "That search is too long.").optional(),
-    beforeUpdated: z.iso.datetime({ offset: true, error: "That isn't a time." }).optional(),
-    beforeId: z.uuid({ error: "That isn't a deck id." }).optional(),
-    limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_DECK_PAGE),
-  })
-  .refine((input) => (input.beforeUpdated === undefined) === (input.beforeId === undefined), {
-    error: "Page from a deck's time and id together.",
-  });
+export const listAdminDecksInputSchema: InputSchema<ListAdminDecksInput> = z.object({
+  search: z.string().max(MAX_SEARCH_CHARS, "That search is too long.").optional(),
+  visibility: z.enum(ADMIN_DECK_VISIBILITIES).default("public"),
+  sort: z.enum(ADMIN_DECK_SORTS).default("updated_at"),
+  ascending: z.boolean().default(false),
+  offset: z.int().min(0).max(100_000).default(0),
+  limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(ADMIN_DECK_PAGE),
+});
+
+/** The days of crawl runs the worker's timeline asks for. */
+export const adminCrawlRunsInputSchema: InputSchema<{ days: number }> = z.object({
+  days: z.int().min(1).max(ADMIN_TIMELINE_MAX_DAYS).default(ADMIN_TIMELINE_DAYS[1]),
+});
 
 /** Make a public deck private, or rename it: one change per request. */
 export type UpdateAdminDeckInput = { hide: true } | { name: string };

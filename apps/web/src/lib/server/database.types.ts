@@ -2867,6 +2867,7 @@ export type Database = {
           source: string
         }[]
       }
+      admin_crawl_runs: { Args: { p_days?: number }; Returns: Json }
       admin_crawled_deck_cards: {
         Args: { p_deck_id: number }
         Returns: {
@@ -2983,12 +2984,15 @@ export type Database = {
       }
       admin_list_decks: {
         Args: {
-          p_before_id?: string
-          p_before_updated?: string
+          p_ascending?: boolean
           p_limit?: number
+          p_offset?: number
           p_search?: string
+          p_sort?: string
+          p_visibility?: string
         }
         Returns: {
+          bracket: number
           card_count: number
           code: string
           commander_1: number
@@ -2996,9 +3000,11 @@ export type Database = {
           created_at: string
           id: string
           is_built: boolean
+          is_public: boolean
           name: string
           owner_email: string
           owner_name: string
+          total_count: number
           updated_at: string
           user_id: string
         }[]
@@ -3123,15 +3129,22 @@ export type Database = {
           banned_until: string
           cards_judged: number
           collection_count: number
+          collection_shared: boolean
+          copies_owned: number
           created_at: string
           deck_count: number
           display_name: string
           email: string
           email_confirmed_at: string
+          error_count: number
           id: string
           is_admin: boolean
           journey_count: number
+          journeys_built: number
+          journeys_pasted: number
+          last_import_at: string
           last_seen_at: string
+          private_deck_count: number
           total_count: number
         }[]
       }
@@ -3226,9 +3239,11 @@ export type Database = {
       admin_user_collection: { Args: { p_user_id: string }; Returns: Json }
       admin_user_collection_items: {
         Args: {
+          p_ascending?: boolean
           p_limit?: number
           p_offset?: number
-          p_search: string
+          p_search?: string
+          p_sort?: string
           p_user_id: string
         }
         Returns: Json

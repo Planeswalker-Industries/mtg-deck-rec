@@ -13,7 +13,7 @@ export interface SiteAlert {
   setAt: string;
 }
 
-/** What the admin's dropdown offers for each level, as the owner asked for it. */
+/** What the admin's window offers for each level, as the owner asked for it. */
 export const SITE_ALERT_CHOICE: Record<SiteAlertLevel, string> = {
   ok: "✅ Good news",
   warning: "⚠️ Warning",

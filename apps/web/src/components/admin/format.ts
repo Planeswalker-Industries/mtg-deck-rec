@@ -1,40 +1,75 @@
-/** Small formatting helpers the admin screens share. */
+/** How the console writes times and counts. */
 
-/** Seconds in each step of `ago`, and that step's letter: a minute, an hour, a day, a year. */
+/** Seconds in each step of `ago`, and that step's word: a minute, an hour, a day, a year. */
 const AGO_STEPS: readonly [number, string][] = [
-  [60, "m"],
+  [60, "min"],
   [60, "h"],
   [24, "d"],
   [365, "y"],
 ];
 const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+const MINUTES_PER_HOUR = 60;
+export const MS_PER_DAY = 86_400_000;
 
-/** How long since a moment, in its largest whole unit ("3h"). */
-export function elapsed(iso: string): string {
-  let value = Math.max(0, (Date.now() - new Date(iso).getTime()) / MS_PER_SECOND);
+/** A length of time in its largest whole unit ("3 h"). */
+export function inUnits(ms: number): string {
+  let value = Math.max(0, ms / MS_PER_SECOND);
   let unit = "s";
   for (const [size, next] of AGO_STEPS) {
     if (value < size) break;
     value /= size;
     unit = next;
   }
-  return `${Math.floor(value)}${unit}`;
+  return `${Math.floor(value)} ${unit}`;
 }
 
-/** How long ago a moment was, in its largest whole unit ("3h ago"); "never" for none. */
-export function ago(iso: string | null): string {
-  return iso ? `${elapsed(iso)} ago` : "never";
+/** How long since a moment, in its largest whole unit ("3 h"). */
+export const elapsed = (iso: string): string => inUnits(Date.now() - Date.parse(iso));
+
+/** How long ago a moment was ("3 h ago"); "never" for none. */
+export const ago = (iso: string | null): string => (iso ? `${elapsed(iso)} ago` : "never");
+
+/** "42 s", "3 min 5 s", "1 h 12 min": a run's length at the precision a person reads it. */
+export function formatDuration(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / MS_PER_SECOND));
+  if (seconds < SECONDS_PER_MINUTE) return `${seconds} s`;
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
+  if (minutes < MINUTES_PER_HOUR) return `${minutes} min ${seconds % SECONDS_PER_MINUTE} s`;
+  return `${Math.floor(minutes / MINUTES_PER_HOUR)} h ${minutes % MINUTES_PER_HOUR} min`;
 }
 
-/**
- * Props for a React Admin number field whose figures should line up: with tabular figures a column of counts reads
- * down rather than across.
- */
-export const tabular = { sx: { fontVariantNumeric: "tabular-nums" } } as const;
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const TIME_EXACT = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", second: "2-digit" });
+const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const DAY_AND_YEAR = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric" });
+const UTC_DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 
-/**
- * Props for a React Admin date field in a list column: a short date ("3 Dec 2026", with the time when asked) kept on
- * one line, so a column of dates reads down and doesn't double every row's height by wrapping.
- */
-export const COMPACT_DATE = { options: { dateStyle: "medium" }, sx: { whiteSpace: "nowrap" } } as const;
-export const COMPACT_DATE_TIME = { options: { dateStyle: "medium", timeStyle: "short" }, sx: { whiteSpace: "nowrap" } } as const;
+const startOfDay = (at: Date) => new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
+
+/** The day in words where a word is shorter: "Today", "Yesterday", "Dec 3", or "Dec 3, 2025" in another year. */
+export function day(iso: string): string {
+  const at = new Date(iso);
+  const days = Math.round((startOfDay(new Date()) - startOfDay(at)) / MS_PER_DAY);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return (at.getFullYear() === new Date().getFullYear() ? DAY : DAY_AND_YEAR).format(at);
+}
+
+/** A moment in the admin's own time zone: "Today, 1:29 PM". `exact` adds the seconds, for telling events apart. */
+export const when = (iso: string, exact = false): string => `${day(iso)}, ${(exact ? TIME_EXACT : TIME).format(new Date(iso))}`;
+
+/** A moment that is still to come: "7:10 PM" today, "Sat, Dec 26, 3:00 AM" after that. */
+export function upcoming(iso: string): string {
+  const at = new Date(iso);
+  return startOfDay(at) === startOfDay(new Date()) ? TIME.format(at) : `${WEEKDAY.format(at)}, ${TIME.format(at)}`;
+}
+
+/** A YYYY-MM-DD UTC day as "Dec 4". */
+export const utcDay = (date: string): string => UTC_DAY.format(new Date(`${date}T00:00:00Z`));
+
+export const plural = (count: number, one: string, many = `${one}s`): string => `${count.toLocaleString()} ${count === 1 ? one : many}`;
+export const percent = (share: number): string => `${Math.round(share * 100)}%`;
+/** A name in a sentence ("archidekt" becomes "Archidekt"). */
+export const capital = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);

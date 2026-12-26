@@ -23,7 +23,7 @@ Links are relative to `docs/`; paths in prose are relative to `apps/web/src/`.
 | [app/fonts/](../apps/web/src/app/fonts/) | Self-hosted fonts |
 | [components/ui/](../apps/web/src/components/ui/) | Shared primitives and their variants |
 | [components/cards/](../apps/web/src/components/cards/) | Card images, plates, printings and card interactions |
-| [components/admin/theme.ts](../apps/web/src/components/admin/theme.ts) | The tokens mapped onto Material UI for React Admin |
+| [components/admin/console/](../apps/web/src/components/admin/console/) | The admin console's own primitives (section 8) |
 
 Those files hold exact values, props, variant classes and behaviour. This file says which piece to use for what, and
 what not to do.
@@ -85,6 +85,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | --- | --- | --- |
 | The homepage hero | `DISPLAY_TITLE` (Cormorant 3xl, 4xl from xl) | the home page's `h1`, nowhere else |
 | A page's title | `PAGE_TITLE` (Cormorant 2xl, 3xl from sm) | `h1`, one per page |
+| An admin console screen's title | `CONSOLE_TITLE` (Cormorant xl, 2xl from sm) | `h1` |
 | A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
 | The built deck's count on the book's left page | `BOOK_COUNT_TITLE` (Cormorant xl from lg) | `p` |
@@ -122,11 +123,12 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | Raised paper | `bg-sleeve` or `bg-popover`, `border-seam`, `shadow-lift`: dialogs, drawers (not a `paper` one), tips, toasts, menus, search results; text fields use the fill |
 | Gilded edge | The `gilded` utility, a gold-leaf border on a square window: the expanded Deck stats sheet only |
 | A sticky bar inside a sheet | `paper-ground` |
-| Dark bar | The `wood` scope: header, footer, the deck bar, the admin frame |
+| Dark bar | The `wood` scope: header, footer, the deck bar |
+| Board | The admin console's dark panel (section 8), nowhere else |
 | Cartography | `chart-ink`: the faint `/textures/chart.svg` under content |
 | Art | Framed or cropped imagery (section 4) |
 
-- Nothing sits on the wood but sheets and dark bars.
+- Nothing sits on the wood but sheets and dark bars (and, in the admin console, boards).
 - **No paper on paper.** Inside a sheet, parts are separated by `border-t border-seam pt-4`, never by a raised tile
   (`bg-sleeve`) or a nested sheet. A bordered box inside a sheet (a `details`, a choice list) has no fill.
 - **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
@@ -545,9 +547,27 @@ around it uses the shared language.
 
 ## 8. Admin
 
-The admin area (React Admin on Material UI) follows the same rules. `components/admin/theme.ts` maps the tokens onto
-Material UI for React Admin's own lists and forms; what the admin views draw themselves uses the primitives above
-(`SegmentedControl` for filters, `NATIVE_SELECT` for native selects, the title constants for headings).
+**The board and the sheet.** The console is where the wood carries content of its own. What is live or listed sits on a
+dark board; paper is only the record in hand: what needs the admin, the open ticket, the account being read, the form
+being edited. One sheet a screen, so the eye lands on it. A screen that is all reading (a deck, How Build works) is a sheet.
+
+| Need | Use |
+| --- | --- |
+| The scope around every screen | `wood console bg-none!` (`Frame`): the bar's roles, status colours light enough for a board, lining figures. `paper` on a sheet inside it takes the paper roles back |
+| A dark panel | `Board`; `flush` for a table or a list that runs to its edges. Boards never nest |
+| A screen: title, scope beside it, tools at the right | `ConsolePage` (`CONSOLE_TITLE`). Below `lg` the area's screens are tabs under it, and an open `record` hides both |
+| A list with its open record | `ListAndSheet` with `RecordSheet`: side by side from `lg`, the record alone below it. The record is in the path |
+| A table | `ConsoleTable`: every column the server can sort has a `sort`; the first column holds still. `SortChoice` offers the same sorts on phones and beside a record, `Pager` its pages, `useListAddress` keeps them in the address |
+| A state | `StatusIcon`, `Status`; `quiet` for the good ones in a column, so trouble stands out |
+| A chart | `Columns`, `Bars`, `RateLine`, `Timeline`: one series, in brass, read out under the pointer or the arrow keys, with its figures as a table |
+| A question before something others will feel | `Confirm`; what became of it, `useNotice` (with Undo where it can be taken back) |
+| A place in the navigation | `AREAS` (`console/areas.ts`): six areas by what an admin comes to do. The rail, the phone's bar and the jump palette (Ctrl K) all read it |
+
+- **Brass is pressable on a board**, as on the wood; the open row turns to paper. Charts are brass too, and never beside
+  a control they could be taken for. A warning is amber, brighter than brass, always with its icon.
+- Keys work a list: J and K walk it, E resolves (`useKeys`). Each is also a button, and the jump palette switches them off.
+- Filters are `SegmentedControl` for a list's scope and `Choice` (`NATIVE_SELECT`) for the rest.
+- A look at a player's private data says that it was recorded (`Recorded`).
 
 ## 9. Adding a primitive
 
