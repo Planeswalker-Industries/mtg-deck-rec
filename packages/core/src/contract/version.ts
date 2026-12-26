@@ -274,5 +274,9 @@
  *
  * v60 (2026-12-23): cards every deck runs. `BracketLimits` gains optional `everyDeckIds` (Sol Ring, Command Tower, Arcane Signet), so the
  * client never offers one to come out when it trims a deck over 100, pairs Fix's moves or prepares Fix Now's swaps. Additive.
+ *
+ * v61 (2026-12-26): store links followed (owner approved). `ActionsApi.recordBuyPress` (POST /api/buy-presses) counts a
+ * browser session following a store link from a part of the site (BuyPress), with no player, deck, commander or card.
+ * Additive.
  */
-export const CONTRACT_VERSION = 60;
+export const CONTRACT_VERSION = 61;
