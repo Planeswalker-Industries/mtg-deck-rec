@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, type Ref } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import type { Bracket, DeckBudget } from "@mtg/core/contract";
@@ -249,6 +249,7 @@ export function BudgetGroup({
   importHref,
   collection,
   tour,
+  note,
 }: {
   budget: DeckBudget | undefined;
   onBudget: (budget: DeckBudget | undefined) => void;
@@ -261,6 +262,8 @@ export function BudgetGroup({
    * those, and `<tour>.budget-any` otherwise.
    */
   tour?: string | undefined;
+  /** What is wrong with the amounts, said under their fields (the build start's commander cost). */
+  note?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -289,6 +292,7 @@ export function BudgetGroup({
         )}
       </div>
       <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
+      {note}
     </div>
   );
 }

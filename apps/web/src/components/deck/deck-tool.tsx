@@ -71,6 +71,8 @@ import { PageTour } from "@/components/tour/page-tour";
 import { TourHelp } from "@/components/tour/tour-help";
 import { CollectionImportInPlace } from "@/components/collection/collection-import";
 import { BuildFrom, NoneOwned, PickedNotOwned, Spending, type BuildSource } from "./build-from";
+import { CommanderCostWarning } from "./build/commander-cost-warning";
+import { useCommanderCost } from "./build/use-commander-cost";
 import { BracketRow, BudgetGroup, SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
 import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
@@ -894,6 +896,23 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   }, [buildFrom, source]);
   /** Picked commanders the collection doesn't hold, said while the build draws on it. */
   const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
+  /** The commanders a build would buy, against what may be spent: asked while the amounts are on screen. */
+  const spendShown = buildFrom === "any" || (tool.collectionMode !== null && spendingAmount);
+  const commanderCost = useCommanderCost(
+    buildForm && collectionLoaded && spendShown && picked
+      ? {
+          bought: buildFrom === "any" ? picked : notOwned,
+          request: { commanders: picked, bracket: tool.startBracket, competitive: tool.competitive, budget: tool.budget },
+          ownership: tool.buildOwnership,
+        }
+      : null,
+  );
+  /** One tap on the warning: the limit goes up to the sum it offers, and Build deck is next. */
+  function raiseSpend(spendUsd: number) {
+    chooseBuildBudget({ ...tool.budget, spendUsd });
+    buildButton.current?.focus({ preventScroll: true });
+  }
+  const costWarning = commanderCost && <CommanderCostWarning cost={commanderCost} onRaise={raiseSpend} />;
   // The way through the import and back keeps the commander, the Bracket and that the build is from their cards.
   const builtRequest = deckBuild.state.status === "idle" ? null : deckBuild.state.request;
   const buildImportHref = `/collection/import?next=${encodeURIComponent(
@@ -910,12 +929,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** A built deck, or a deck being brought back, is on screen in place of the opening forms: nothing is asked over it. */
   const broughtBack = builtDeck.shown || builtDeck.preparing || continuing;
   const asksResume =
-    !broughtBack &&
-    tool.restoredDeck !== null &&
-    tool.showsRestoredDeck &&
-    !resumeAnswered &&
-    !analysis &&
-    !collectionRefreshing;
+    !broughtBack && tool.restoredDeck !== null && tool.showsRestoredDeck && !resumeAnswered && !analysis && !collectionRefreshing;
 
   /** A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. */
   const editorUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) => `/decks/${slug ?? "deck"}/${code}/edit` as Route;
@@ -1646,6 +1660,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                     onBudget={chooseBuildBudget}
                     importHref={tool.ownedOnly ? null : buildImportHref}
                     tour="build-start"
+                    note={costWarning}
                   />
                 ) : (
                   tool.collectionMode !== null && (
@@ -1655,6 +1670,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                       budget={tool.budget}
                       onBudget={chooseBuildBudget}
                       tour="build-start"
+                      note={costWarning}
                     />
                   )
                 )}

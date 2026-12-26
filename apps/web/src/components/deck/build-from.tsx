@@ -76,6 +76,7 @@ export function Spending({
   budget,
   onBudget,
   tour,
+  note,
 }: {
   /** "Up to an amount" is chosen, and its fields are open. */
   amount: boolean;
@@ -84,9 +85,11 @@ export function Spending({
   onBudget: (budget: DeckBudget | undefined) => void;
   /** The tour id of the screen this is on. */
   tour: string;
+  /** What is wrong with the amounts, said under their fields. */
+  note?: ReactNode;
 }) {
   return (
-    <div data-tour={`${tour}.budget`} className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
       <h2 className={LABEL_TITLE}>Spending</h2>
       <SegmentedControl
         label="Spending"
@@ -99,9 +102,10 @@ export function Spending({
         onChange={onAmount}
       />
       {amount && (
-        <div className="flex flex-col gap-2 pt-2">
+        <div data-tour={`${tour}.budget-any`} className="flex flex-col gap-2 pt-2">
           <BudgetTitle />
           <BudgetFields budget={budget} onBudget={onBudget} importHref={null} />
+          {note}
         </div>
       )}
     </div>

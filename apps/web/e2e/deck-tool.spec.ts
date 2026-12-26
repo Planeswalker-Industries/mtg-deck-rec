@@ -709,6 +709,41 @@ test("the import page sends a player back to their commander, by name", async ({
   );
 });
 
+test("a commander dearer than the limit is said before Build, with a sum that fills the deck", async ({ page }) => {
+  test.skip(!process.env.E2E_LOCAL_DATA, "the commander's price and its card pool are the real catalog's (E2E_LOCAL_DATA)");
+  // A few builds: the check asks Build before the player does.
+  test.setTimeout(150_000);
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("The Ur-Dragon");
+  await page
+    .getByRole("option", { name: /^The Ur-Dragon/ })
+    .first()
+    .click({ timeout: 30_000 });
+  const spend = page.getByRole("textbox", { name: "Max to spend" });
+  await expect(spend).toHaveValue("100", { timeout: 30_000 });
+  const build = page.getByRole("button", { name: "Build deck" });
+  const alone = page.getByText(/^The Ur-Dragon alone is \$[\d.,]+\.$/);
+  const short = page.getByText(/^The Ur-Dragon at \$[\d.,]+ leaves too little for a whole deck\.$/);
+  const raise = page.getByRole("button", { name: /^Raise to \$/ });
+
+  // Over the limit: said with its price, and Build deck stays the player's to press.
+  await spend.fill("5");
+  await expect(alone).toBeVisible();
+  await expect(build).toBeEnabled();
+  const price = Number((await alone.innerText()).match(/\$([\d.]+)\.$/)?.[1]);
+
+  // Under the limit, with too little left for the other cards.
+  await spend.fill(String(Math.ceil(price) + 1));
+  await expect(short).toBeVisible({ timeout: 60_000 });
+
+  await raise.click();
+  await expect(short).toHaveCount(0);
+  await expect(build).toBeFocused();
+  await build.click();
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole("dialog", { name: "Insufficient budget" })).toHaveCount(0);
+});
+
 test("the start form's budget validates", async ({ page }) => {
   await page.goto("/upgrade");
   await expect(page.getByRole("combobox", { name: "Bracket" })).toHaveText("3 Clash");

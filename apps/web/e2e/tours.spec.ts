@@ -310,6 +310,38 @@ test("the paste screen opens no tour before a first deck", async ({ page }) => {
   await expect(tour(page)).toHaveCount(0);
 });
 
+test("the build start's budget step is passed over and not counted where no budget field is on screen", async ({ page }) => {
+  await page.goto(BUILD_START);
+  const from = page.getByRole("group", { name: "Build from" });
+  await expect(from.getByRole("button", { name: "Any card" })).toHaveAttribute("aria-pressed", "true", { timeout: PAGE_WAIT_MS });
+  /** The tour as the help control runs it now: how many steps it counts, then away. */
+  const stepsCounted = async (count: number) => {
+    await help(page).click();
+    await expectWelcome(page, count);
+    await tour(page).getByRole("button", { name: "Skip" }).click();
+    await expect(tour(page)).toBeHidden();
+  };
+
+  // "Cards I own" with no collection yet: the import stands where the budget would.
+  await from.getByRole("button", { name: "Cards I own" }).click();
+  await stepsCounted(2);
+  // Only my cards: nothing is spent, so there is still no field.
+  await page.getByRole("textbox", { name: "Your collection" }).fill("1 Chulane, Teller of Tales");
+  await page.getByRole("button", { name: "Add my cards" }).click();
+  const spending = page.getByRole("group", { name: "Spending" });
+  await expect(spending.getByRole("button", { name: "Only my cards" })).toHaveAttribute("aria-pressed", "true", { timeout: PAGE_WAIT_MS });
+  await stepsCounted(2);
+
+  // Up to an amount: the fields, lit, with the same words as any card's.
+  await spending.getByRole("button", { name: "Up to an amount" }).click();
+  await help(page).click();
+  await expectWelcome(page, 3);
+  await nextUntil(page, "An empty BUDGET field means NO LIMIT.");
+  await expect(tour(page)).not.toContainText("$0");
+  await expectRingOn(page, "build-start.budget-any");
+  await expectLastStep(page, 3);
+});
+
 test("a tour left half way by a reload doesn't come back", async ({ page }) => {
   await openDeckStartTour(page);
   // No Skip, no Done: as when a new release loads the page again under the player.

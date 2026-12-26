@@ -74,7 +74,7 @@ export const MAX_TOUR_STEPS = 3;
 const welcome = (text: string): WelcomeStep => ({ centred: true, prompt: "read", text });
 
 /**
- * The budget, on both start pages. $0 is about the player's own cards, so it is said only while the page builds from them
+ * The paste screen's budget. $0 is about the player's own cards, so it is said only while the page builds from them
  * (`StartSettings` stamps `budget` then, `budget-any` otherwise).
  */
 const budget = (tour: string) =>
@@ -94,12 +94,8 @@ const BUILD_START: readonly TourStep[] = [
     prompt: "read",
     text: "Fill the info out here. If you don't know what brackets are, we recommend 3!",
   },
-  // With "Cards I own" chosen and no collection yet there is no budget to light: the import stands there instead.
-  {
-    ...budget("build-start"),
-    optional: true,
-    otherwise: [{ target: "build-start.budget-any", text: "An empty BUDGET field means NO LIMIT." }],
-  },
+  // Only while the budget fields are on screen: not with "Only my cards", nor before "Cards I own" has a collection.
+  { target: "build-start.budget-any", prompt: "read", optional: true, text: "An empty BUDGET field means NO LIMIT." },
 ];
 
 /** The paste screen (Upgrade a deck). */
