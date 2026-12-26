@@ -8,7 +8,7 @@ import { Sheet } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
-  description: "What Spell Chasm collects, why, who else handles it, and how to delete your account.",
+  description: "What SpellChasm collects, why, who else handles it, and how to delete your account.",
   alternates: { canonical: "/privacy" },
 };
 
@@ -29,7 +29,7 @@ export default function PrivacyPage() {
       </header>
 
       <p>
-        Spell Chasm is a hobby project that suggests cards for Commander decks. This page explains what we collect when you use it, what we
+        SpellChasm is a hobby project that suggests cards for Commander decks. This page explains what we collect when you use it, what we
         do with it, how the site pays for itself, and what you can do about it.
       </p>
 
@@ -167,8 +167,8 @@ export default function PrivacyPage() {
           day, so it can&apos;t follow you across days or sites.
         </p>
         <p>
-          Honestly, it&apos;s there for one reason. I&apos;m Steve, a software engineer who likes making stuff and things, and Spell Chasm
-          is one of those things. I like opening the dashboard and getting excited when I see people using it. The numbers don&apos;t feed
+          Honestly, it&apos;s there for one reason. I&apos;m Steve, a software engineer who likes making stuff and things, and SpellChasm is
+          one of those things. I like opening the dashboard and getting excited when I see people using it. The numbers don&apos;t feed
           recommendations, aren&apos;t shared with anyone and aren&apos;t used for anything else.
         </p>
         <p>
@@ -300,7 +300,7 @@ export default function PrivacyPage() {
           is used for statistics only: no player names are kept, and no tournament list is shown.
         </p>
         <p>
-          Spell Chasm is unofficial Fan Content permitted under the{" "}
+          SpellChasm is unofficial Fan Content permitted under the{" "}
           <a href="https://company.wizards.com/en/legal/fancontentpolicy" className={TEXT_LINK}>
             Fan Content Policy
           </a>

@@ -10,7 +10,7 @@ test("every page has the default preview image", async ({ page }) => {
     expect(await meta(page, "og:image"), path).toMatch(/\/og\/hero\.jpg$/);
     expect(await meta(page, "og:image:width"), path).toBe("1200");
     expect(await meta(page, "og:image:height"), path).toBe("630");
-    expect(await meta(page, "og:site_name"), path).toBe("Spell Chasm");
+    expect(await meta(page, "og:site_name"), path).toBe("SpellChasm");
     expect(await meta(page, "twitter:card"), path).toBe("summary_large_image");
   }
 });

@@ -9,7 +9,7 @@ import { logError } from "./error-log";
 
 /**
  * The share plate (T101) for card, commander, saved-deck and shared-collection pages: a paper sheet on the walnut table, the card's art
- * in a gilded frame on the left, the Spell Chasm wordmark on the right, the artist's credit under the art. Rendered
+ * in a gilded frame on the left, the SpellChasm wordmark on the right, the artist's credit under the art. Rendered
  * once per art and cached; a share crawler's repeat visit costs no Scryfall fetch. Satori draws a PNG; the photo textures
  * and art make that about 1.2 MB, so it is sent as a JPEG instead (about 70-100 KB, no visible change).
  */
