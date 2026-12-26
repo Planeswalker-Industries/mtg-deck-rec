@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "24 December 2026";
+const UPDATED = "26 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -39,7 +39,8 @@ export default function PrivacyPage() {
           <li>What you submit — decks, collections, votes — is used to run the site and improve its recommendations.</li>
           <li>
             We never sell your data, and never use it for anything else. No ads. The only analytics are cookieless page-view counts, which
-            are there so I (Steve, who built this) can watch people use it and get excited, and our own counts of how the deck tool is used.
+            are there so I (Steve, who built this) can watch people use it and get excited, and our own counts of how the deck tool and the
+            store links are used.
           </li>
           <li>
             Links to TCGplayer, Mana Pool and Card Kingdom are affiliate links. They help pay for the servers and never change which cards
@@ -92,13 +93,20 @@ export default function PrivacyPage() {
           <Item term="How often you use the deck tool">
             Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
             and, if you are signed in, a running count on your account. Nothing about the deck goes with it. We also count how far visits
-            get from a collection to a saved deck: opening Discover Decks, starting a collection import, finishing one, seeing commander matches,
-            picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
+            get from a collection to a saved deck: opening Discover Decks, starting a collection import, finishing one, seeing commander
+            matches, picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
             collection kept in your browser. All each count holds is the day, the step, whether the visitor was signed in, whether it began
-            from Discover Decks, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts once in a
-            browser tab, or twice if you do it both from Discover Decks and on your own, unless your browser blocks storage. For accounts, we also
-            work out from dates we already keep how many came back a week or a month after their first collection import or saved deck, as
-            numbers without names. The site&apos;s admins see these counts.
+            from Discover Decks, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts
+            once in a browser tab, or twice if you do it both from Discover Decks and on your own, unless your browser blocks storage. For
+            accounts, we also work out from dates we already keep how many came back a week or a month after their first collection import
+            or saved deck, as numbers without names. The site&apos;s admins see these counts.
+          </Item>
+          <Item term="Store links you follow">
+            When you follow a link to TCGplayer, Mana Pool or Card Kingdom, from a Buy button or a card&apos;s price, we add one to a daily
+            count. All the count holds is the day (UTC), the part of the site the link was on, such as a card page, which store it goes to,
+            whether you were signed in, and how many visits: no account, no IP address or hash of one, no deck, no commander and no cards.
+            The same store from the same part of the site counts once in a browser tab, unless your browser blocks storage. It doesn&apos;t
+            tell us whether you bought anything. The site&apos;s admins see these counts.
           </Item>
           <Item term="A salted hash of your IP address">
             To stop abuse we count requests per visitor. We never store your IP address itself, only a one-way hash of it mixed with a
@@ -137,9 +145,9 @@ export default function PrivacyPage() {
           Clear button in the deck tool.
         </p>
         <p>
-          So that the steps above are counted once, your browser also notes, until you close the tab, which ones it has reported and which
-          commander you picked from Discover Decks. A collection kept in your browser notes that your return to it has been counted, for as long
-          as the collection is there. The notes themselves are not sent to us, only the counts.
+          So that the steps and store links above are counted once, your browser also notes, until you close the tab, which ones it has
+          reported and which commander you picked from Discover Decks. A collection kept in your browser notes that your return to it has
+          been counted, for as long as the collection is there. The notes themselves are not sent to us, only the counts.
         </p>
         <p>
           The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no
@@ -164,8 +172,9 @@ export default function PrivacyPage() {
           recommendations, aren&apos;t shared with anyone and aren&apos;t used for anything else.
         </p>
         <p>
-          The counts of how the deck tool is used, listed under What we collect, are our own. They show us where players stop between a
-          collection and a saved deck, and whether they come back, so we know what to fix.
+          The counts of how the deck tool and the store links are used, listed under What we collect, are our own. They show us where
+          players stop between a collection and a saved deck, whether they come back, and which parts of the site lead them to a store, so
+          we know what to fix.
         </p>
       </Section>
 
