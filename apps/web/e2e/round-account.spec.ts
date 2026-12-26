@@ -92,7 +92,6 @@ async function startRound(page: Page, request: Parameters<typeof signIn>[1], who
   await signIn(page, request, `round-${who}-${Date.now()}@test.invalid`, "/decks");
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
-  // By id: the collection offer can open over the page here, and a role locator then can't see the box.
   const box = page.locator("#decklist");
   await expect(box).not.toHaveValue("");
   const original = cardsOf(await box.inputValue());

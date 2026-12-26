@@ -86,6 +86,22 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
   }
 }
 
+/**
+ * This browser has had a deck: one is remembered here, or the account had saved ones when Home last read it. Before
+ * that, no tour opens by itself.
+ */
+export function hasHadDeck(): boolean {
+  try {
+    return (
+      [SAVED_DECK_KEY, BUILT_DECK_KEY].some((key) => localStorage.getItem(key) !== null) ||
+      Number(localStorage.getItem(DECK_COUNT_KEY)) > 0
+    );
+  } catch {
+    // Storage is blocked: nothing says they have, so nothing opens over the page.
+    return false;
+  }
+}
+
 export const hasSessionCookie = (): boolean => /(?:^|;\s*)sb-[^=;]*-auth-token[^=;]*=/.test(document.cookie);
 
 export function writeHomeDeckCount(count: number): void {

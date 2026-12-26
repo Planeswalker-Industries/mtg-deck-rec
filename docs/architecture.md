@@ -154,6 +154,11 @@ round: opening them takes the built deck into the deck tool behind the page, and
 `resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
 (open saving).
 
+The build start sends the `build` request ahead of the press too, when a commander to be bought may not leave enough of
+Max to spend (`use-commander-cost.ts`): a result with open slots, filled once the commander's price is added to the
+limit, is what the warning under the amounts says, and the sum it offers is one a build has filled. Nothing is recorded
+from these.
+
 Home is prerendered and the same for everyone. A returning visitor (an unsaved deck here, or a session cookie and saved
 decks) is told apart in the browser by an inline script before the first paint (`lib/home-returning.ts`), which shows a
 skeleton in place of the public page; `components/home/returning-view.tsx` then reads the recent decks

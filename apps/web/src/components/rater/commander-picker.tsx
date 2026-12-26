@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import type { CardSummary, OwnershipInput } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
@@ -15,18 +15,22 @@ import { displayName } from "@/lib/cards";
 const SEARCH_DELAY_MS = 180;
 /** Results listed at once: enough to scan without scrolling past the box on a phone. */
 const SEARCH_LIMIT = 8;
+/** Every color: the search takes an empty name only with a filter, and this one leaves nothing out. */
+const ANY_COLOR = "WUBRG";
 
 /**
  * Finds a commander by name as the player types: a combobox with arrow keys and Enter, each result shown with its art.
  * `autoFocus` puts the cursor in the box on mount, for a page where picking a commander is the only thing to do.
- * `ownedOnly` limits the results to commanders the collection holds. `partnerFor` makes it the second commander's
- * field: only cards that pair legally with that one, all of them listed on focus before a letter is typed.
+ * `ownedOnly` limits the results to commanders the collection holds, and lists them on focus before a letter is typed;
+ * `none` then answers a name that finds none of them. `partnerFor` makes it the second commander's field: only cards
+ * that pair legally with that one, all of them listed on focus before a letter is typed.
  */
 export function CommanderPicker({
   onPick,
   autoFocus = false,
   ownedOnly,
   partnerFor,
+  none,
   label = "Commander",
   placeholder = "Search commanders…",
 }: {
@@ -34,6 +38,8 @@ export function CommanderPicker({
   autoFocus?: boolean;
   ownedOnly?: OwnershipInput | undefined;
   partnerFor?: CardSummary | undefined;
+  /** What to show in place of the hint when `ownedOnly` finds nothing for the name typed (empty: none owned at all). */
+  none?: ((query: string) => ReactNode) | undefined;
   label?: string;
   placeholder?: string;
 }) {
@@ -51,14 +57,17 @@ export function CommanderPicker({
   /** Whether a search has answered yet, so a partner field doesn't say "none" before it has asked. */
   const [searched, setSearched] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  /** The collection's commanders are listed with no name typed, most played first. */
+  const browses = ownedOnly !== undefined && partnerFor === undefined;
 
   function search(value: string) {
     setQuery(value);
     window.clearTimeout(timer.current);
     const current = ++request.current;
     const q = value.trim();
-    // A partner field lists its few matches with no name typed; a commander search needs two letters.
-    if (q.length < 2 && !partnerFor) {
+    // A partner field and a collection's list their matches with no name typed; any other search needs two letters.
+    const all = q === "" && browses;
+    if (q.length < 2 && !partnerFor && !all) {
       setResults([]);
       setStatus("idle");
       return;
@@ -72,6 +81,7 @@ export function CommanderPicker({
           limit: SEARCH_LIMIT,
           ...(ownedOnly ? { ownedOnly } : {}),
           ...(partnerFor ? { partnerFor: partnerFor.id } : {}),
+          ...(all ? { colorIdentity: ANY_COLOR } : {}),
         })
         .then((r) => {
           if (current !== request.current) return;
@@ -95,6 +105,8 @@ export function CommanderPicker({
   useEffect(() => {
     if (searchedWith.current === ownedKey) return;
     searchedWith.current = ownedKey;
+    // An empty box that isn't being used doesn't open a list over the rest of the form.
+    if (query === "" && browses && document.activeElement !== input.current) return;
     search(query);
     // Only the ownership change triggers this; `search` reads the latest query itself.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -102,13 +114,15 @@ export function CommanderPicker({
 
   const listId = `${id}-results`;
   const open = results.length > 0;
+  const q = query.trim();
+  const missing = none !== undefined && status === "idle" && searched && !open && (q.length >= 2 || (q === "" && browses));
   const hint =
     status === "searching"
       ? "Searching…"
       : status === "error"
         ? error
-        : status === "idle" && searched && results.length === 0 && (partnerFor || query.trim().length >= 2)
-          ? query.trim() === ""
+        : status === "idle" && searched && results.length === 0 && (partnerFor || q.length >= 2) && !missing
+          ? q === ""
             ? "None to pick from."
             : "No commanders match that name."
           : "";
@@ -129,7 +143,7 @@ export function CommanderPicker({
         value={query}
         onChange={(e) => search(e.target.value)}
         onFocus={() => {
-          if (partnerFor && query === "" && results.length === 0) search("");
+          if ((partnerFor || browses) && query === "" && results.length === 0) search("");
         }}
         maxLength={MAX_SEARCH_QUERY_CHARS}
         onKeyDown={(e) => {
@@ -157,6 +171,7 @@ export function CommanderPicker({
       <p aria-live="polite" className={cn("text-sm text-muted-foreground", open ? "sr-only" : "min-h-5")}>
         {hint}
       </p>
+      {missing && none(q)}
       {open && (
         <ul
           id={listId}

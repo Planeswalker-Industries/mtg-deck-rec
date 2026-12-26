@@ -33,6 +33,8 @@ interface TourApi {
    * own action sets off (opening Deck stats), so that action can give way to it.
    */
   startNow(id: TourId): boolean;
+  /** Runs a tour the player asked for, seen or not and with Tutorials off: it takes the place of any running one. */
+  open(id: TourId): void;
   /** Drops a tour whose page went away: out of the queue, or stopped. */
   release(id: TourId): void;
   next(): void;
@@ -156,6 +158,15 @@ export function TourProvider({ children }: { children: ReactNode }) {
     [setRun],
   );
 
+  const open = useCallback(
+    (id: TourId) => {
+      if (tourSteps(id).length === 0) return;
+      queue.current = [];
+      setRun({ id, index: 0, ready: false });
+    },
+    [setRun],
+  );
+
   const release = useCallback(
     (id: TourId) => {
       queue.current = queue.current.filter((queued) => queued !== id);
@@ -265,12 +276,13 @@ export function TourProvider({ children }: { children: ReactNode }) {
       active: ready && runId !== undefined && runIndex !== undefined ? { id: runId, index: runIndex } : null,
       request,
       startNow,
+      open,
       release,
       next,
       previous,
       end: close,
     }),
-    [ready, runId, runIndex, request, startNow, release, next, previous, close],
+    [ready, runId, runIndex, request, startNow, open, release, next, previous, close],
   );
 
   const activeSteps = ready && runId !== undefined ? tourSteps(runId) : [];

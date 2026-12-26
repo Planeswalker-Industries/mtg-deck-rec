@@ -44,6 +44,10 @@ export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_
 /** On Build, `collection=on` applies the player's collection for that visit, even with "Use my collection" left off. */
 export const BUILD_COLLECTION_PARAM = "collection";
 export const BUILD_COLLECTION_ON = "on";
+/** On Build, the Bracket the start form opens at, and `cedh=1` for its cEDH switch: what a way back from the import keeps. */
+export const BUILD_BRACKET_PARAM = "bracket";
+export const BUILD_CEDH_PARAM = "cedh";
+export const BUILD_CEDH_ON = "1";
 /**
  * What a link to the deck tool asks it to do on arrival: `build` the linked commander at once, or start saving the deck
  * the address brings back.

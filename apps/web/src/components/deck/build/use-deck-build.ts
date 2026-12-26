@@ -61,6 +61,24 @@ const buyLinesOf = (choices: StatChoices | undefined): string[] =>
     .map(([line]) => line)
     .sort();
 
+/** What a request asks Build with: the build itself, and the check of what a commander leaves of the budget. */
+export function buildContextOf(request: BuildRequest, ownership: OwnershipInput | null): RecContext {
+  const budget = requestBudget(request.budget);
+  // A budget stands in for the lines opened to buying.
+  const buyFor = budget ? [] : buyLinesOf(request.choices);
+  return {
+    deck: { commanders: request.commanders.map((c) => c.id), cards: request.kept ?? [] },
+    bracket: request.bracket,
+    bracketSource: "user",
+    ...(isTournament(request.bracket, request.competitive) ? { competitive: true } : {}),
+    includeGameChangers: defaultIncludeGameChangers(request.bracket),
+    ownership,
+    ...(ownership ? { ownershipMode: "only" as const } : {}),
+    ...(ownership && buyFor.length > 0 ? { buyFor } : {}),
+    ...(budget ? { budget } : {}),
+  };
+}
+
 export type BuildState =
   | { status: "idle" }
   | { status: "loading"; request: BuildRequest }
@@ -159,20 +177,7 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     setParked(false);
     setSeenBefore(false);
     setState({ status: "loading", request });
-    const budget = requestBudget(request.budget);
-    // A budget stands in for the lines opened to buying.
-    const buyFor = budget ? [] : buyLinesOf(request.choices);
-    const context: RecContext = {
-      deck: { commanders: request.commanders.map((c) => c.id), cards: request.kept ?? [] },
-      bracket: request.bracket,
-      bracketSource: "user",
-      ...(isTournament(request.bracket, request.competitive) ? { competitive: true } : {}),
-      includeGameChangers: defaultIncludeGameChangers(request.bracket),
-      ownership,
-      ...(ownership ? { ownershipMode: "only" as const } : {}),
-      ...(ownership && buyFor.length > 0 ? { buyFor } : {}),
-      ...(budget ? { budget } : {}),
-    };
+    const context = buildContextOf(request, ownership);
     const r = await getApis().recs.build({ context, fill: "none" });
     if (id !== requestId.current) return;
     if (r.ok) {

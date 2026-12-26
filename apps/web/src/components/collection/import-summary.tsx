@@ -54,6 +54,26 @@ export function Landed({ text }: { text: string }) {
   );
 }
 
+/** The lines an import couldn't match to a card, folded behind their count; nothing with none. */
+export function UnmatchedList({ unmatched }: { unmatched: Unmatched | null }) {
+  if (!unmatched || unmatched.count === 0) return null;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-semibold text-primary">
+        {count(unmatched.count)} line{unmatched.count === 1 ? "" : "s"} didn&apos;t match a card
+      </summary>
+      <ul className="mt-2 flex flex-col gap-1 text-muted-foreground">
+        {unmatched.lines.slice(0, UNMATCHED_SHOWN).map((line, index) => (
+          <li key={`${line.rowNo}-${index}`}>{unmatchedLabel(line)}</li>
+        ))}
+      </ul>
+      {unmatched.count > UNMATCHED_SHOWN && (
+        <p className="mt-1 text-muted-foreground">and {count(unmatched.count - UNMATCHED_SHOWN)} more</p>
+      )}
+    </details>
+  );
+}
+
 /** The saved collection: its size, what the last import left unmatched, and the ways on. */
 export function CollectionSummary({
   totals,
@@ -62,6 +82,7 @@ export function CollectionSummary({
   success,
   fromDiscovery,
   deckHref,
+  backLabel = "Back to your deck",
   onDiscover,
   children,
 }: {
@@ -73,6 +94,8 @@ export function CollectionSummary({
   fromDiscovery: boolean;
   /** The deck the player came from, which an import goes back to. */
   deckHref: Route | null;
+  /** The way back there, named for what it does where that isn't a deck already on screen (the build start). */
+  backLabel?: string | undefined;
   /** Discover is already under this: "Discover Decks" shows it instead of going there. */
   onDiscover?: (() => void) | undefined;
   /** More about the last import, under the ways on. */
@@ -116,28 +139,14 @@ export function CollectionSummary({
         </div>
       </dl>
       <p className="text-sm text-muted-foreground">{note}</p>
-      {unmatched && unmatched.count > 0 && (
-        <details className="text-sm">
-          <summary className="cursor-pointer font-semibold text-primary">
-            {count(unmatched.count)} line{unmatched.count === 1 ? "" : "s"} didn&apos;t match a card
-          </summary>
-          <ul className="mt-2 flex flex-col gap-1 text-muted-foreground">
-            {unmatched.lines.slice(0, UNMATCHED_SHOWN).map((line, index) => (
-              <li key={`${line.rowNo}-${index}`}>{unmatchedLabel(line)}</li>
-            ))}
-          </ul>
-          {unmatched.count > UNMATCHED_SHOWN && (
-            <p className="mt-1 text-muted-foreground">and {count(unmatched.count - UNMATCHED_SHOWN)} more</p>
-          )}
-        </details>
-      )}
+      <UnmatchedList unmatched={unmatched} />
       {/* Browse is the page's seal. After an import, Discover takes it, unless the player came from a deck: going back
           stays first then, with Discover after it. Clearing lives in the collection page's settings, behind a
           confirmation. */}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
         {backHref && (
           <Link ref={takesFocus} href={backHref} className={`${SEAL_BUTTON} max-sm:w-full`}>
-            Back to your deck
+            {backLabel}
           </Link>
         )}
         {success &&
