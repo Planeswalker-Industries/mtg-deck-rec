@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T164. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T167. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,12 +10,6 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
-
-### T163: Builds that hit their bracket, with the right lands
-
-Build · Owner, 2026-12-23: a collection with the cards for a bracket must reach it; Sol Ring, Command Tower and Arcane Signet are auto-includes
-
-- [ ] Sprint end
 
 ### T162: Shorter tutorials, kept with the account
 
@@ -128,6 +122,13 @@ Deck journey · Review and Swap count only mass removal and targeted removal ins
 - [ ] **Comparison sentences left out:** damage that depends on something, overload, other alternative costs, ward
 - [ ] **The targets' population as data:** `journey/population.ts` reads it back from the label's wording; have `statTargetsFor` hand it over as structured data
 - [ ] **Split `sentences.ts`** into detection, evidence and wording before it grows
+
+### T166: Mana bases the new land order reads a little worse
+
+Scoring · Left by T163 (2026-12-26), measured on the rebuild test's development half; small samples, so confirm on fresh decks before changing anything
+
+- [ ] **Two colors, from a collection:** over 59 builds from real collections the new order's read better than the old one's in 37.5% of pairs (27.7 to 47.6), where 50% is no difference; 25 of the 59 changed. The same builds from the test's binders show no lean (50.6%, 48.7 to 52.5, over 313)
+- [ ] **Four and five colors, from all cards:** 15 of 63 builds end with a color short of its sources, from 12. Taking the land that makes the most short colors first left none of the 63 short, but cut shock and check lands in three-color decks to about 28% (players' own 53% and 45%) and put Reflecting Pool, City of Brass and Mana Confluence in over 80% of them (players' own about 10%), so it isn't a rule for every deck
 
 ## Waiting
 
