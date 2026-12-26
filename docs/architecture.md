@@ -107,7 +107,7 @@ built once per limit on a card's price (`FAIR_SHARE_TRIES`, fair shares of the m
 The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
 Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 
-Finish's Upgrades (`components/deck/journey/upgrades.tsx`) don't use `upgrades`: once opened, for a deck of 100 with a collection, they send `cut`, then `swap` for each of its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
+Finish's Upgrades and the built page's (`components/deck/journey/upgrades.tsx`, one component) don't use `upgrades`: once opened, for a deck of 100 with a collection, they send `cut`, then `swap` for each of its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
 
 The collection import's check of a saved deck (`components/collection/new-card-decks.tsx`, `lib/new-card-check.ts`,
 after cards are added to an account collection) pairs by play rate and roles alone (`playedUpgrades`: combo pieces and any removal stay, `keptCards`), one deck at a time when asked: `add` over a session
@@ -147,8 +147,10 @@ A deck saved to the account drops the built one and marks `last-deck` with its c
 choice of Private with both (`SavedDeck.deckName`/`isPublic`, `BuildRequest.savedAs`): the sheet opens on them again, and
 Buy's save honours Private.
 
-The built deck has its own address, `?resume=build`, and Next Steps adds a history entry for the round, so Back and a
-reload show the built deck (`components/deck/build/use-built-deck.ts`). Links may ask the tool for more on arrival:
+The built deck has its own address, `?resume=build`, and Tune deck adds a history entry for the round, so Back and a
+reload show the built deck (`components/deck/build/use-built-deck.ts`). The built page's Upgrades are picks in that same
+round: opening them takes the built deck into the deck tool behind the page, and the page reads the picks back
+(`use-built-upgrades.ts`, `withUpgrades`), so Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
 `resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
 (open saving).
 

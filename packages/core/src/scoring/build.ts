@@ -147,7 +147,8 @@ export { pairGateRate } from './pair-gate';
  *    collection has no more for it: a role up to its target, a card type or curve bar up to the low edge of its band,
  *    a colour's sources from lands that make it, and nonbasic lands for 'basicLands'.
  * 9. A budget (`context.budget`, T091) holds every unowned placement to the card cap and to the spend left, which each
- *    one lowers by its price; unpriced unowned cards stay out. It is for a whole deck: no purchase may take the money the
+ *    one lowers by its price; unpriced unowned cards stay out. A commander the collection doesn't hold is paid out of
+ *    the spend first (`lessCommanders`). It is for a whole deck: no purchase may take the money the
  *    open spell and nonbasic land slots need at the lowest prices left (`leavesEnough`), so a build stays short only when
  *    the budget can't buy enough spells. When the money runs short the deck is built several times, each holding a
  *    card to fewer fair shares of the money left, and the best whole deck is kept (`buildDeck`). With a collection the budget stands in for `buyFor`:
@@ -396,7 +397,8 @@ const deckScore = (deck: BuildRanking) => deck.groups.reduce((sum, g) => sum + g
  * the money runs short the deck is built once per `FAIR_SHARE_TRIES`, and the best whole deck is kept: the fewest open
  * slots, then on the bracket asked, then the most add score. A budget that never keeps a card out is one build.
  */
-export function buildDeck(input: BuildInput): BuildRanking {
+export function buildDeck(given: BuildInput): BuildRanking {
+  const input = lessCommanders(given);
   if (!(input.context.budget?.spendLeftUsd ?? 0)) return build(input);
   const { bracket } = input.context;
   const [first, ...others] = FAIR_SHARE_TRIES;
@@ -410,6 +412,27 @@ export function buildDeck(input: BuildInput): BuildRanking {
     if ((slots || landed || deckScore(next) - deckScore(best)) > 0) best = next;
   }
   return best;
+}
+
+/**
+ * The input with the commanders paid for out of the money to spend: one the collection doesn't hold is bought with the
+ * deck, so the spend limit covers it too, as the shopping list, Review's total and the round's spend count it. The card
+ * cap doesn't apply to it: the player chose it. An unpriced one takes nothing.
+ */
+function lessCommanders(input: BuildInput): BuildInput {
+  const { context, cards, availability } = input;
+  const left = context.budget?.spendLeftUsd;
+  if (left === undefined) return input;
+  // The very card, not a twin standing in: the cart buys the commander by name.
+  const held = (id: number) => {
+    const owning = availability?.of(id);
+    return (owning?.status === 'available' || owning?.status === 'conflict') && owning.cardId === id;
+  };
+  const usd = [...new Set<number>(context.deck.commanders)]
+    .filter((id) => !held(id))
+    .reduce((sum, id) => sum + (cards.get(id)?.summary.price?.usd ?? 0), 0);
+  if (usd === 0) return input;
+  return { ...input, context: { ...context, budget: { ...context.budget, spendLeftUsd: Math.max(0, round2(left - usd)) } } };
 }
 
 /** A build's spells already chosen: the ones a first pass picked, with the change that reaches the bracket asked. */

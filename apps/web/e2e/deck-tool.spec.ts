@@ -335,13 +335,13 @@ test("builds a deck for a picked commander, then goes through it card by card", 
   await expect(built).toBeVisible({ timeout: 90_000 });
   // Without a collection the build draws on every card, and says how to build from owned cards instead.
   await expect(built.getByRole("link", { name: "Import your collection" })).toBeVisible();
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 90_000 });
 });
 
-test("Save for Later opens the sheet over the built deck, which stays", async ({ page }) => {
+test("Save deck opens the sheet over the built deck, which stays", async ({ page }) => {
   const built = await buildChulaneAt(page, 3);
-  await built.getByRole("button", { name: "Save for Later" }).click();
+  await built.getByRole("button", { name: "Save deck" }).click();
   const sheet = page.getByRole("dialog", { name: "Save deck" });
   await expect(sheet.getByRole("textbox", { name: "Name" })).toHaveValue("Chulane, Teller of Tales");
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
@@ -398,12 +398,12 @@ test("a build under its bracket offers Fix Now, and Approve adds the cards", asy
   await expect(modal).toBeHidden();
   await expect(fixNow).toBeFocused();
 
-  // Approve adds the cards: the alert turns green, then leaves, and focus moves on to Next Steps.
+  // Approve adds the cards: the alert turns green, then leaves, and focus moves on to Tune deck.
   await fixNow.click();
   await page.getByRole("dialog", { name: "Sub Bracket 4" }).getByRole("button", { name: "Approve" }).click();
   await expect(built.getByRole("group", { name: "Cards added" })).toBeVisible();
   await expect(built.getByRole("group", { name: "Cards added" })).toBeHidden({ timeout: 10_000 });
-  await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
+  await expect(built.getByRole("button", { name: "Tune deck" })).toBeFocused();
 });
 
 test("a tournament build under bracket 5 says it is as close as it gets, with Dismiss alone", async ({ page }) => {
@@ -431,7 +431,7 @@ test("a tournament build under bracket 5 says it is as close as it gets, with Di
   await expect(notice).toBeVisible({ timeout: 90_000 });
   await notice.getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toBeHidden();
-  await expect(built.getByRole("button", { name: "Next Steps" })).toBeFocused();
+  await expect(built.getByRole("button", { name: "Tune deck" })).toBeFocused();
 });
 
 test("a built deck survives Back from its round and a reload", async ({ page }) => {
@@ -447,7 +447,7 @@ test("a built deck survives Back from its round and a reload", async ({ page }) 
   await expect(built).toBeVisible({ timeout: 90_000 });
   await expect(page).toHaveURL(/\/build\?resume=build$/);
 
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 90_000 });
   await expect(page).toHaveURL(/\/upgrade$/);
