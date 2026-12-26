@@ -1,4 +1,4 @@
-import type { ActionsApi, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
+import type { ActionsApi, CardId, CardSearchPage, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
 import { startWarmUp } from "./warm-up";
 import { pickedFromDiscover } from "@/lib/discover-pick";
@@ -64,6 +64,16 @@ async function postOnce<T>(
       body,
       keepalive,
     });
+    return (await res.json()) as Result<T>;
+  } catch {
+    return { ok: false, error: offline };
+  }
+}
+
+/** A lookup the CDN may answer. An abort lands in the catch too: the caller asked for it and discards the answer. */
+async function get<T>(path: string, signal: AbortSignal | undefined): Promise<Result<T>> {
+  try {
+    const res = await fetch(path, signal ? { signal } : {});
     return (await res.json()) as Result<T>;
   } catch {
     return { ok: false, error: offline };
@@ -177,6 +187,7 @@ export const realActions: ActionsApi = {
   reportClientError: (input) => callAction(() => reportClientErrorAction(input)),
   recordJourneyStart: (input) => callAction(() => recordJourneyStartAction(input)),
   recordStep: (input) => postWrite("/api/steps", input),
+  recordBuyPress: (input) => postWrite("/api/buy-presses", input),
   getMyAffiliatePreferred: () => callAction(() => getMyAffiliatePreferredAction()),
   setMyAffiliatePreferred: (input) => callAction(() => setMyAffiliatePreferredAction(input)),
   getMyTours: () => callAction(() => getMyToursAction()),
@@ -223,6 +234,24 @@ export const realCatalog: CatalogApi = {
       return { ok: false, error: offline };
     }
   },
+
+  async searchPage(input, options) {
+    // A search limited to a collection is private and can carry thousands of card ids, so it goes as a POST body.
+    if (input.ownedOnly !== undefined) return post<CardSearchPage>("/api/cards/search/page", input);
+    const { q, sort, offset, limit, commanderEligible, colorIdentity, cardTypes, manaValues, partnerFor } = input;
+    const params = new URLSearchParams({ q });
+    if (sort !== undefined) params.set("sort", sort);
+    if (offset !== undefined) params.set("offset", String(offset));
+    if (limit !== undefined) params.set("limit", String(limit));
+    if (commanderEligible) params.set("commander", "1");
+    if (colorIdentity !== undefined) params.set("colors", colorIdentity);
+    if (cardTypes?.length) params.set("type", [...cardTypes].sort().join(","));
+    if (manaValues?.length) params.set("mv", [...manaValues].sort((a, b) => a - b).join(","));
+    if (partnerFor !== undefined) params.set("partner", String(partnerFor));
+    return get<CardSearchPage>(`/api/cards/search/page?${params.toString()}`, options?.signal);
+  },
+
+  searchCardIds: (q, options) => get<CardId[]>(`/api/cards/search/ids?${new URLSearchParams({ q }).toString()}`, options?.signal),
 
   // POST, not GET: a hundred card ids do not belong in a URL. The answer is the same for everyone, so the
   // route still sets cache headers.

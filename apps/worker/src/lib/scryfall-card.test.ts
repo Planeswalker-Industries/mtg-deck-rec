@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CARD_COLUMNS,
   NON_DECK_LAYOUTS,
+  rarityCode,
   type ScryfallCard,
   type ScryfallPrinting,
   toCardRows,
@@ -129,5 +130,26 @@ describe('toTokenPrintingRow', () => {
       expect(NON_DECK_LAYOUTS.has(layout)).toBe(true);
       expect(toCardRows(token({ layout }), PRICES_AS_OF)).toBeNull();
     }
+  });
+});
+
+describe('what code search reads from a card', () => {
+  const face = (name: string, colors?: string[]) => ({ name, type_line: 'Creature', oracle_text: '', ...(colors ? { colors } : {}) });
+
+  it('takes the colors from the faces when Scryfall gives the card none', () => {
+    const card = synthetic({ layout: 'modal_dfc', card_faces: [face('Front', ['U']), face('Back', ['B', 'R'])] });
+    expect(toCardRows(card, PRICES_AS_OF)?.card.colors).toBe(2 | 4 | 8);
+  });
+
+  it("keeps the card's own colors where it has them, and none where neither does", () => {
+    const split = synthetic({ layout: 'split', colors: ['R'], card_faces: [face('One'), face('Two')] });
+    expect(toCardRows(split, PRICES_AS_OF)?.card.colors).toBe(8);
+    expect(toCardRows(synthetic(), PRICES_AS_OF)?.card.colors).toBeNull();
+  });
+
+  it('numbers rarities from common', () => {
+    expect(['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus'].map(rarityCode)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(rarityCode(undefined)).toBeNull();
+    expect(rarityCode('promo')).toBeNull();
   });
 });

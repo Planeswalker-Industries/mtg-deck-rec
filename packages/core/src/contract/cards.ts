@@ -128,6 +128,43 @@ export type CardTypeFilter = CardCategory | 'legendary';
 
 export type CardSearchSort = 'name_asc' | 'name_desc';
 
+/** The orders a page of results can take; a name search knows only the two by name, and best match without one. */
+export type CardPageSort = CardSearchSort | 'mv_asc' | 'mv_desc' | 'price_asc' | 'price_desc';
+
+/**
+ * A search that may hold codes (`t:dragon id:gruul`, read by `parseSearch`), a page at a time. Without codes it is the
+ * name search `searchCards` runs. The sentence in words and the parts ignored come from `parseSearch` on the client.
+ */
+export interface CardSearchPageInput {
+  q: string;
+  sort?: CardPageSort;
+  offset?: number;
+  limit?: number;
+  commanderEligible?: boolean;
+  /** As on CardSearchInput: the deckbuilder's colors and pills, ANDed with the search. */
+  colorIdentity?: string;
+  cardTypes?: CardTypeFilter[];
+  manaValues?: number[];
+  /** Only cards in this collection; sent in a POST body, as on CardSearchInput. */
+  ownedOnly?: OwnershipInput;
+  /** Only commanders that can share the command zone with this one. */
+  partnerFor?: CardId;
+}
+
+export interface CardSearchHit {
+  card: CardSummary;
+  /** The card leads decks of its own, so it has a commander page. Told for commander and code searches only. */
+  hasCommanderPage?: true;
+}
+
+export interface CardSearchPage {
+  cards: CardSearchHit[];
+  /** Every match, or null where the search that answered doesn't count them. */
+  total: number | null;
+  /** Why a value found nothing: "No tag called rampp." */
+  notes: string[];
+}
+
 export interface TagRef {
   id: TagId;
   slug: string;

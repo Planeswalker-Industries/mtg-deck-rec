@@ -29,6 +29,7 @@ import type {
   AdminTrends,
   AdminBuilderWeek,
   AdminStepCounts,
+  AdminBuyCounts,
   AdminErrorTriage,
   AdminReportErrorTicket,
   AdminServiceHealth,
@@ -869,6 +870,13 @@ export async function getAdminStepCounts(db: AuthedClient, input: GetAdminStepsI
   const { data, error } = await db.rpc("admin_step_counts", { p_days: input.days });
   if (error) throw asAdminError(error);
   return data as unknown as AdminStepCounts;
+}
+
+/** Sessions that followed a store link, per part of the site, store and day over the window. */
+export async function getAdminBuyCounts(db: AuthedClient, input: GetAdminStepsInput): Promise<AdminBuyCounts> {
+  const { data, error } = await db.rpc("admin_buy_counts", { p_days: input.days });
+  if (error) throw asAdminError(error);
+  return data as unknown as AdminBuyCounts;
 }
 
 /** Deck builders and returning ones per week, oldest first, the running week last. */

@@ -1,9 +1,9 @@
 import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow, TourPreferences } from './account';
-import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput } from './cards';
+import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput, CardSearchPage, CardSearchPageInput } from './cards';
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
 import type { DiscoverResult } from './discover';
-import type { AffiliatePreference, AffiliateStore, StorePrices } from './shop';
+import type { AffiliatePreference, AffiliateStore, BuyPress, StorePrices } from './shop';
 import type { StepCount } from './steps';
 
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
@@ -103,6 +103,13 @@ export interface CatalogApi {
    * can lead a deck. An aborted call answers like a failed one, which the caller's request counter already discards.
    */
   searchCards(input: CardSearchInput, options?: CallOptions): Promise<Result<CardSummary[]>>;
+  /** A search that may hold codes, a page at a time with its total (POST with `ownedOnly`, GET without). */
+  searchPage(input: CardSearchPageInput, options?: CallOptions): Promise<Result<CardSearchPage>>;
+  /**
+   * Every card a code search finds, as ids: the same for everyone, so a collection is narrowed where it already is
+   * and no owned card is sent. Fails for a text with no code in it.
+   */
+  searchCardIds(q: string, options?: CallOptions): Promise<Result<CardId[]>>;
   /** Functional tags per card, for grouping a deck by what its cards do. Cards with no tags are omitted. */
   cardTags(input: { cardIds: CardId[] }): Promise<Result<{ cardId: CardId; tags: TagRef[] }[]>>;
   /** Rules text and printed stats per card, for the cards on screen. Cards the catalog no longer has are left out. */
@@ -298,6 +305,13 @@ export interface ActionsApi {
    * player, commander or card. Works without an account; rate-limited per visitor.
    */
   recordStep(input: StepCount): Promise<Result<null>>;
+
+  /**
+   * v61. Counts one browser session following a store link. Only the day, the part of the site, the store and whether
+   * someone is signed in (the server decides) are kept: a counter, with no player, deck, commander or card. Works without
+   * an account; rate-limited per visitor.
+   */
+  recordBuyPress(input: BuyPress): Promise<Result<null>>;
 
   adminSetTagDisabled(input: {
     tagId: TagId;

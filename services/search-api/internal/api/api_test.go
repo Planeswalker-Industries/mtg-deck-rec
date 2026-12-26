@@ -434,6 +434,30 @@ func TestCardsSearchRanking(t *testing.T) {
 	}
 }
 
+// The results page says how many cards match, not how many came back.
+func TestCardsSearchFound(t *testing.T) {
+	fake := newFakeTypesense(t)
+	fake.respond = func(searches []typesense.SearchParams) []typesense.SearchResult {
+		return []typesense.SearchResult{{Found: 41, Hits: []typesense.Hit{hit(`{"card_id":1}`)}}}
+	}
+	app := newApp(t, fake)
+
+	_, decoded := do(t, app, http.MethodGet, "/v1/cards/search?q=angel&limit=1&offset=24", readToken, "")
+	if decoded["found"] != float64(41) {
+		t.Fatalf("found = %v, want 41", decoded["found"])
+	}
+	got := fake.recordedSearches()[0]
+	// A later page of a name search keeps the picker's ranking: only builder=1 ranks by play rate.
+	if got.Offset != 24 || got.SortBy != "_text_match:desc,commander_deck_count:desc,staple_score:desc" {
+		t.Fatalf("offset %d, sort %s", got.Offset, got.SortBy)
+	}
+
+	_, short := do(t, app, http.MethodGet, "/v1/cards/search?q=a", readToken, "")
+	if short["found"] != float64(0) {
+		t.Fatalf("found = %v, want 0", short["found"])
+	}
+}
+
 func TestCardsSearchCommanderOnly(t *testing.T) {
 	fake := newFakeTypesense(t)
 	app := newApp(t, fake)

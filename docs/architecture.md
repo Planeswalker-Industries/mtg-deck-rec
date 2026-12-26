@@ -65,6 +65,10 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
   `admin_step_counts` for the admin Overview. Its weekly returning deck builders are worked out from `rec_events` and
   `decks` when read (`admin_weekly_builders`): nothing is stored for them.
+- **Buy counts** (`buy_counts`) are daily session counts of followed store links by part of the site (`BUY_PLACEMENTS`),
+  store and signed in or not, with no player, deck or card in them: written by `record_buy_press` from
+  `/api/buy-presses` (the browser's side is `lib/buy-presses.ts`, once per session, sent by `BuyButtons`, which every
+  store link renders through), read by `admin_buy_counts` for the admin Overview.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.
@@ -134,6 +138,14 @@ else the app does (saving decks, collections, feedback, admin) is a Server Actio
 broken; every caller then reads Postgres instead. Card search, card and commander pages, tag lookups and
 `proxy.ts`'s 404 check use it; recommendations and anything a player owns never do.
 
+A search holding a code (`t:dragon id:gruul`) is answered by Postgres alone: the index matches whole words and can't
+read codes the same way. `parseSearch` (`@mtg/core/search`) turns the text into a tree, or says it is a name, and
+`lib/server/card-query.ts` sends a tree to `search_cards_query` (a page with its total) or `search_card_ids` (every
+match, which My Collection intersects in the browser). Both functions run as the caller and are stable, and the SQL
+they build never holds a byte of input (`search_filter_sql`). `printings.rarity` and a double-faced card's
+`cards.colors` are filled by the syncs for it. Routes: `/api/cards/search/page` and `/api/cards/search/ids`.
+`apps/worker/src/checks/search-query-check.ts` runs the searches in `@mtg/core/search-cases` against a real catalog.
+
 ## `packages/core`
 
 | Folder | Holds |
@@ -145,7 +157,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), the commanders a collection suits (`discover.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
 | `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |
-| `search/` | The search API client, documents and aliases |
+| `search/` | The search API client, documents and aliases, and the code-search parser (`query.ts`) |
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
 | `crawl/`, `worker/` | The crawl and worker schedules |
 | `errors/`, `tickets/` | Error codes; the parser behind `/admin/tickets` for the two task files |

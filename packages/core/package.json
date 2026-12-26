@@ -12,6 +12,7 @@
     "./commander": "./src/formats/commander/index.ts",
     "./scoring": "./src/scoring/index.ts",
     "./search": "./src/search/index.ts",
+    "./search-cases": "./src/search/query-cases.ts",
     "./collection": "./src/collection/index.ts",
     "./journey": "./src/journey/index.ts",
     "./shop": "./src/shop/index.ts",

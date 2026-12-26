@@ -6,9 +6,11 @@ import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, V
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
 import { PLAYER_STEPS, type StepCount } from './steps';
-import type { AffiliateStore } from './shop';
+import type { AffiliateStore, BuyPress } from './shop';
+import { BUY_PLACEMENTS } from '../shop/tcgplayer';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
+import { MAX_CODE_SEARCH_CHARS, parseSearch } from '../search/query';
 import { MAX_TOURS_SEEN, TOUR_ID_PATTERN } from '../tours/ids';
 import {
   ERROR_AREA_PATTERN,
@@ -394,6 +396,11 @@ export const AFFILIATE_STORES = ['tcgplayer', 'manapool', 'cardkingdom'] as cons
 
 export const setAffiliatePreferredInputSchema = z.object({ store: z.enum(AFFILIATE_STORES, { error: 'Pick a store.' }) }, request);
 
+export const recordBuyPressInputSchema: InputSchema<BuyPress> = z.object(
+  { placement: z.enum(BUY_PLACEMENTS, { error: 'Invalid link.' }), store: z.enum(AFFILIATE_STORES, { error: 'Invalid link.' }) },
+  request,
+);
+
 export const addToursSeenInputSchema = z.object(
   {
     ids: z.array(z.string().regex(TOUR_ID_PATTERN, 'That tutorial is not valid.')).min(1).max(MAX_TOURS_SEEN, 'Too many tutorials.'),
@@ -468,6 +475,57 @@ export const searchCardsInputSchema = z
       path: ['q'],
     },
   );
+
+/** Cards in one page of results: a whole number of rows at three, four, six and eight across. */
+export const SEARCH_PAGE_SIZE = 24;
+/** The most a page may ask for: the search API refuses more (maxSearchLimit). */
+export const MAX_SEARCH_PAGE_LIMIT = 50;
+
+const codeSearchText = z
+  .string({ error: 'Type a card name or a search code.' })
+  .trim()
+  .max(MAX_CODE_SEARCH_CHARS, `Searches can be at most ${MAX_CODE_SEARCH_CHARS} characters.`);
+
+export const searchPageInputSchema = z
+  .object(
+    {
+      q: codeSearchText,
+      sort: z.enum(['name_asc', 'name_desc', 'mv_asc', 'mv_desc', 'price_asc', 'price_desc'], { error: 'Invalid sort.' }).optional(),
+      offset: z.int().min(0).max(MAX_SEARCH_OFFSET).optional(),
+      limit: z.int().min(1).max(MAX_SEARCH_PAGE_LIMIT).optional(),
+      commanderEligible: z.boolean().optional(),
+      colorIdentity: z
+        .string()
+        .regex(/^[WUBRG]{0,5}$/, 'Invalid colors.')
+        .optional(),
+      cardTypes: z
+        .array(z.enum(TYPE_FILTERS, { error: 'Invalid card type.' }))
+        .max(TYPE_FILTERS.length, 'Too many card types.')
+        .optional(),
+      manaValues: z
+        .array(z.int().min(0).max(CURVE_TOP_MANA_VALUE, 'Invalid mana value.'))
+        .max(CURVE_TOP_MANA_VALUE + 1, 'Too many mana values.')
+        .optional(),
+      ownedOnly: ownershipSchema.optional(),
+      partnerFor: cardId("That commander isn't valid.").optional(),
+    },
+    request,
+  )
+  // The same floor as searchCards: an empty search with nothing to narrow it would be the whole catalog.
+  .refine(
+    (v) =>
+      v.q.length >= 2 ||
+      v.partnerFor !== undefined ||
+      (v.cardTypes?.length ?? 0) > 0 ||
+      (v.manaValues?.length ?? 0) > 0 ||
+      (v.q.length === 0 && v.colorIdentity !== undefined),
+    { message: 'Type at least 2 letters.', path: ['q'] },
+  );
+
+export const searchCardIdsInputSchema = z.object(
+  { q: codeSearchText.refine((q) => parseSearch(q).kind === 'query', 'That search has no codes.') },
+  request,
+);
 
 export const dealRaterCardsInputSchema = z
   .object(

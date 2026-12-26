@@ -1,5 +1,6 @@
 import type { FavoriteKind, TagAdminRow } from '../account';
 import type { CardDetail, CardRules, CardSummary, TagRef } from '../cards';
+import { parseSearch, type SearchNode } from '../../search/query';
 import type {
   CollectionArt,
   CollectionEntry,
@@ -249,6 +250,29 @@ const getCard = (id: number): CardSummary => {
 };
 
 const withinIdentity = (card: CardSummary, identity: string) => [...card.colorIdentity].every((color) => identity.includes(color));
+
+/**
+ * The mock's reading of a code search: names, types, color identity and mana value. The mock cards carry too little
+ * for the rest, which match every card.
+ */
+function mockMatches(card: CardSummary, node: SearchNode): boolean {
+  if ('op' in node) {
+    if (node.op === 'not') return !mockMatches(card, node.of);
+    return node.op === 'and' ? node.of.every((child) => mockMatches(card, child)) : node.of.some((child) => mockMatches(card, child));
+  }
+  switch (node.f) {
+    case 'name':
+      return node.exact ? card.name.toLowerCase() === node.v : card.name.toLowerCase().includes(node.v);
+    case 'type':
+      return card.typeLine.toLowerCase().includes(node.v);
+    case 'identity':
+      return node.cmp !== '<=' || [...card.colorIdentity].every((color) => (node.v & (1 << 'WUBRG'.indexOf(color))) !== 0);
+    case 'mv':
+      return node.cmp === '<=' ? card.manaValue <= node.v : node.cmp === '>=' ? card.manaValue >= node.v : card.manaValue === node.v;
+    default:
+      return true;
+  }
+}
 
 const unionIdentity = (cards: CardSummary[]) => [...'WUBRG'].filter((color) => cards.some((c) => c.colorIdentity.includes(color))).join('');
 
@@ -1431,6 +1455,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok(null));
     },
 
+    // As do buy presses.
+    async recordBuyPress() {
+      return delay(ok(null));
+    },
+
     // The mock visitor counts as signed in, so the pick round-trips as a signed-in one does.
     async getMyAffiliatePreferred() {
       return delay(ok({ signedIn: true, store: affiliatePreferred }));
@@ -1503,6 +1532,42 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
   };
 
   const catalog: CatalogApi = {
+    async searchPage(input, options) {
+      const parsed = parseSearch(input.q);
+      const { offset = 0, limit = 24 } = input;
+      if (parsed.kind === 'query') {
+        const { tree } = parsed;
+        const hits = tree ? mockCards.filter((card) => mockMatches(card, tree)) : [];
+        const cards = hits.slice(offset, offset + limit).map((card) => ({ card }));
+        return delay(ok({ cards, total: hits.length, notes: [] }), 50);
+      }
+      const { sort } = input;
+      const named = await catalog.searchCards(
+        {
+          q: input.q,
+          offset,
+          limit,
+          ...(sort === 'name_asc' || sort === 'name_desc' ? { sort } : {}),
+          ...(input.commanderEligible ? { commanderEligible: true } : {}),
+          ...(input.colorIdentity !== undefined ? { colorIdentity: input.colorIdentity } : {}),
+          ...(input.cardTypes ? { cardTypes: input.cardTypes } : {}),
+          ...(input.manaValues ? { manaValues: input.manaValues } : {}),
+          ...(input.ownedOnly ? { ownedOnly: input.ownedOnly } : {}),
+          ...(input.partnerFor !== undefined ? { partnerFor: input.partnerFor } : {}),
+        },
+        options,
+      );
+      if (!named.ok) return named;
+      return ok({ cards: named.data.map((card) => ({ card })), total: null, notes: [] });
+    },
+
+    async searchCardIds(q) {
+      const parsed = parseSearch(q, { allCards: true });
+      if (parsed.kind === 'name') return delay(fail('VALIDATION', 'That search has no codes.'), 50);
+      const { tree } = parsed;
+      return delay(ok(tree ? mockCards.filter((card) => mockMatches(card, tree)).map((card) => card.id) : []), 50);
+    },
+
     async searchCards({
       q,
       commanderEligible,

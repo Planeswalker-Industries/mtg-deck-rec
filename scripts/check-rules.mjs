@@ -537,6 +537,34 @@ export const MIRRORS = [
     ],
   },
   {
+    id: "buy-placements",
+    what: "the parts of the site a store link sits on, as its presses are counted",
+    places: [
+      {
+        file: "packages/core/src/shop/tcgplayer.ts",
+        pattern: /^export const BUY_PLACEMENTS = \[([^\]]*)\] as const;/m,
+        normalize: listOf(),
+      },
+      {
+        migration: /\bplacement text not null check \(placement in \(([^)]*)\)\)/,
+        definition: sqlTable("buy_counts"),
+        normalize: listOf(),
+      },
+    ],
+  },
+  {
+    id: "buy-stores",
+    what: "the stores a press is counted for",
+    places: [
+      {
+        file: "packages/core/src/contract/schemas.ts",
+        pattern: /^export const AFFILIATE_STORES = \[([^\]]*)\] as const/m,
+        normalize: listOf(),
+      },
+      { migration: /\bstore text not null check \(store in \(([^)]*)\)\)/, definition: sqlTable("buy_counts"), normalize: listOf() },
+    ],
+  },
+  {
     id: "deck-cap",
     what: "the most lines a deck can list",
     places: [
@@ -803,6 +831,15 @@ export const MIRRORS = [
       // The index's bar filter, and the Postgres fallback's default (the app passes the constant).
       { file: "services/search-api/internal/api/read.go", pattern: /^const manaValueTop = (\d+)$/m },
       { migration: /\bp_mana_value_top integer default (\d+)/, definition: sqlFunction("search_cards_filtered") },
+    ],
+  },
+  {
+    id: "search-terms",
+    what: "the most terms a code search holds, which the database functions refuse a tree past",
+    places: [
+      { file: "packages/core/src/search/query.ts", pattern: /^export const MAX_SEARCH_TERMS = (\d+);/m },
+      { migration: /\bmax_terms constant integer := (\d+);/, definition: sqlFunction("search_card_ids") },
+      { migration: /\bmax_terms constant integer := (\d+);/, definition: sqlFunction("search_cards_query") },
     ],
   },
   {
