@@ -41,6 +41,17 @@ export const DECK_TOOL_UPGRADE = "upgrade";
 /** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
 export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+/** The search results page: `?q=` holds the search, names or codes, so it can be shared. */
+export const SEARCH_HREF = "/search";
+/** `for=commander` keeps the results to cards that can lead a deck. */
+export const SEARCH_FOR_PARAM = "for";
+export const SEARCH_FOR_COMMANDER = "commander";
+export const searchHref = (q: string, { sort, forCommander = false }: { sort?: string; forCommander?: boolean } = {}) =>
+  `${SEARCH_HREF}?${new URLSearchParams({
+    q,
+    ...(sort ? { sort } : {}),
+    ...(forCommander ? { [SEARCH_FOR_PARAM]: SEARCH_FOR_COMMANDER } : {}),
+  }).toString()}` as Route;
 /** On Build, `collection=on` applies the player's collection for that visit, even with "Use my collection" left off. */
 export const BUILD_COLLECTION_PARAM = "collection";
 export const BUILD_COLLECTION_ON = "on";

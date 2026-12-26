@@ -2,10 +2,12 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
-import type { CardSummary, OwnershipInput } from "@mtg/core/contract";
-import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
+import type { CardSearchHit, CardSummary, OwnershipInput } from "@mtg/core/contract";
+import { enterTarget, MAX_CODE_SEARCH_CHARS, parseSearch } from "@mtg/core/search";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
+import { SearchCodesButton, SearchNotes } from "@/components/search/search-codes";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getApis } from "@/lib/api/client";
@@ -16,21 +18,40 @@ const SEARCH_DELAY_MS = 180;
 /** Results listed at once: enough to scan without scrolling past the box on a phone. */
 const SEARCH_LIMIT = 8;
 
+/** What the list shows, and the text it answers. `total` is told for searches with codes. */
+interface Found {
+  q: string;
+  hits: CardSearchHit[];
+  total: number | null;
+}
+
+const NOTHING: Found = { q: "", hits: [], total: null };
+
+const isCodeSearch = (q: string) => parseSearch(q, { typing: true }).kind === "query";
+
 /**
- * Finds a commander by name as the player types: a combobox with arrow keys and Enter, each result shown with its art.
- * `autoFocus` puts the cursor in the box on mount, for a page where picking a commander is the only thing to do.
- * `ownedOnly` limits the results to commanders the collection holds. `partnerFor` makes it the second commander's
- * field: only cards that pair legally with that one, all of them listed on focus before a letter is typed.
+ * Finds a commander by name or search code as the player types: a combobox with arrow keys and Enter, each result shown
+ * with its art. A name's first match is ready for Enter; a code can find hundreds, so Enter takes only a row the player
+ * has moved to, and More lists the rest. `autoFocus` puts the cursor in the box on mount, for a page where picking a
+ * commander is the only thing to do. `ownedOnly` limits the results to commanders the collection holds. `partnerFor`
+ * makes it the second commander's field: only cards that pair legally with that one, all of them listed on focus before
+ * a letter is typed. `submit` is for a page where Enter goes somewhere of its own (the Commanders page).
  */
 export function CommanderPicker({
   onPick,
+  submit,
   autoFocus = false,
   ownedOnly,
   partnerFor,
   label = "Commander",
   placeholder = "Search commanders…",
 }: {
-  onPick: (card: CardSummary) => void;
+  onPick: (card: CardSummary, hit: CardSearchHit) => void;
+  /**
+   * Enter with no row picked: given what the text found. A row starts highlighted only where `enterTarget` would open it,
+   * and each hit says whether it has a commander page.
+   */
+  submit?: (q: string, hits: readonly CardSearchHit[]) => void;
   autoFocus?: boolean;
   ownedOnly?: OwnershipInput | undefined;
   partnerFor?: CardSummary | undefined;
@@ -43,50 +64,82 @@ export function CommanderPicker({
     if (autoFocus) input.current?.focus();
   }, [autoFocus]);
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState<CardSummary[]>([]);
+  const [found, setFound] = useState<Found>(NOTHING);
   const [status, setStatus] = useState<"idle" | "searching" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
-  const [active, setActive] = useState(0);
+  /** The row the player moved to; null until they do. */
+  const [active, setActive] = useState<number | null>(null);
   const request = useRef(0);
   /** Whether a search has answered yet, so a partner field doesn't say "none" before it has asked. */
   const [searched, setSearched] = useState(false);
   const timer = useRef<number | undefined>(undefined);
 
+  /** One page of what `q` finds, from `offset`; null when it failed. */
+  async function ask(q: string, offset: number): Promise<{ hits: CardSearchHit[]; total: number | null } | string> {
+    const { catalog } = getApis();
+    const narrowed = {
+      commanderEligible: true,
+      limit: SEARCH_LIMIT,
+      ...(ownedOnly ? { ownedOnly } : {}),
+      ...(partnerFor ? { partnerFor: partnerFor.id } : {}),
+    };
+    if (isCodeSearch(q) || submit) {
+      const r = await catalog.searchPage({ q, ...narrowed, ...(offset > 0 ? { offset } : {}) });
+      return r.ok ? { hits: r.data.cards, total: r.data.total } : r.error.message;
+    }
+    const r = await catalog.searchCards({ q, ...narrowed });
+    return r.ok ? { hits: r.data.map((card) => ({ card })), total: null } : r.error.message;
+  }
+
+  async function send(q: string): Promise<CardSearchHit[] | null> {
+    timer.current = undefined;
+    const current = ++request.current;
+    const answer = await ask(q, 0);
+    if (current !== request.current) return null;
+    setSearched(true);
+    setActive(null);
+    if (typeof answer === "string") {
+      setFound(NOTHING);
+      setError(answer);
+      setStatus("error");
+      return null;
+    }
+    setFound({ q, ...answer });
+    setStatus("idle");
+    return answer.hits;
+  }
+
+  async function more() {
+    const current = ++request.current;
+    setStatus("searching");
+    const answer = await ask(found.q, found.hits.length);
+    if (current !== request.current) return;
+    if (typeof answer === "string") {
+      setError(answer);
+      setStatus("error");
+      return;
+    }
+    const shown = new Set(found.hits.map((hit) => hit.card.id));
+    setFound({ ...found, hits: [...found.hits, ...answer.hits.filter((hit) => !shown.has(hit.card.id))] });
+    setStatus("idle");
+  }
+
   function search(value: string) {
     setQuery(value);
+    setActive(null);
     window.clearTimeout(timer.current);
-    const current = ++request.current;
+    timer.current = undefined;
+    request.current++;
     const q = value.trim();
+    const parsed = parseSearch(q, { typing: true });
     // A partner field lists its few matches with no name typed; a commander search needs two letters.
-    if (q.length < 2 && !partnerFor) {
-      setResults([]);
+    if ((q.length < 2 && !partnerFor) || (parsed.kind === "query" && !parsed.tree)) {
+      setFound(NOTHING);
       setStatus("idle");
       return;
     }
     setStatus("searching");
-    timer.current = window.setTimeout(() => {
-      void getApis()
-        .catalog.searchCards({
-          q,
-          commanderEligible: true,
-          limit: SEARCH_LIMIT,
-          ...(ownedOnly ? { ownedOnly } : {}),
-          ...(partnerFor ? { partnerFor: partnerFor.id } : {}),
-        })
-        .then((r) => {
-          if (current !== request.current) return;
-          setSearched(true);
-          if (r.ok) {
-            setResults(r.data);
-            setActive(0);
-            setStatus("idle");
-          } else {
-            setResults([]);
-            setError(r.error.message);
-            setStatus("error");
-          }
-        });
-    }, SEARCH_DELAY_MS);
+    timer.current = window.setTimeout(() => void send(q), SEARCH_DELAY_MS);
   }
 
   // A change between owned and every commander searches the same name again.
@@ -100,17 +153,63 @@ export function CommanderPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownedKey]);
 
+  const q = query.trim();
+  const parsed = parseSearch(q, { typing: true });
+  const isCode = parsed.kind === "query";
+  const hits = found.hits;
+
+  /** The row Enter takes before the player moves, so the highlight is always what Enter does. */
+  function enterRow(): number {
+    const first = hits[0];
+    if (!first) return -1;
+    if (!submit) return isCode ? -1 : 0;
+    // Every hit is a commander, so the first can be built by name.
+    const target =
+      found.q === q
+        ? enterTarget(
+            q,
+            hits.map((hit) => hit.card),
+            first.card.id,
+          )
+        : null;
+    return target && target.kind !== "results" ? 0 : -1;
+  }
+  const highlighted = active ?? enterRow();
+
+  async function enter() {
+    // A name takes the highlighted row even while the next letter is being searched, as it always has.
+    const moved = active === null ? undefined : hits[active];
+    if (moved) return onPick(moved.card, moved);
+    if (submit) {
+      if (q.length < 2) return;
+      if (isCode) return submit(q, []);
+      window.clearTimeout(timer.current);
+      const answered = found.q === q ? hits : await send(q);
+      if (answered) submit(q, answered);
+      return;
+    }
+    const first = isCode ? undefined : hits[0];
+    if (first) return onPick(first.card, first);
+    // Never guess between a code's matches: Enter only hurries the search.
+    if (timer.current !== undefined) {
+      window.clearTimeout(timer.current);
+      void send(q);
+    }
+  }
+
   const listId = `${id}-results`;
-  const open = results.length > 0;
+  const open = hits.length > 0;
   const hint =
     status === "searching"
       ? "Searching…"
       : status === "error"
         ? error
-        : status === "idle" && searched && results.length === 0 && (partnerFor || query.trim().length >= 2)
-          ? query.trim() === ""
+        : status === "idle" && searched && hits.length === 0 && found.q === q && (partnerFor || q.length >= 2)
+          ? q === ""
             ? "None to pick from."
-            : "No commanders match that name."
+            : isCode
+              ? "No commanders match that search."
+              : "No commanders match that name."
           : "";
 
   return (
@@ -118,41 +217,50 @@ export function CommanderPicker({
       <Label htmlFor={`${id}-input`} className="text-base font-semibold">
         {label}
       </Label>
-      <Input
-        ref={input}
-        id={`${id}-input`}
-        role="combobox"
-        aria-expanded={open}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={open ? `${id}-option-${active}` : undefined}
-        value={query}
-        onChange={(e) => search(e.target.value)}
-        onFocus={() => {
-          if (partnerFor && query === "" && results.length === 0) search("");
-        }}
-        maxLength={MAX_SEARCH_QUERY_CHARS}
-        onKeyDown={(e) => {
-          if (!open) return;
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            setActive((a) => (a + 1) % results.length);
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setActive((a) => (a - 1 + results.length) % results.length);
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            const pick = results[active];
-            if (pick) onPick(pick);
-          }
-        }}
-        placeholder={placeholder}
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        className="h-11 text-base"
-      />
+      <div className="relative">
+        <Input
+          ref={input}
+          id={`${id}-input`}
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={open && highlighted >= 0 ? `${id}-option-${highlighted}` : undefined}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+          onFocus={() => {
+            if (partnerFor && query === "" && hits.length === 0) search("");
+          }}
+          maxLength={MAX_CODE_SEARCH_CHARS}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void enter();
+            } else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+              e.preventDefault();
+              const last = hits.length - 1;
+              if (e.key === "ArrowDown") setActive(highlighted >= last ? 0 : highlighted + 1);
+              else setActive(highlighted <= 0 ? last : highlighted - 1);
+            }
+          }}
+          placeholder={placeholder}
+          enterKeyHint="search"
+          autoComplete="off"
+          autoCapitalize="off"
+          autoCorrect="off"
+          spellCheck={false}
+          className="h-11 pr-10 text-base"
+        />
+        <SearchCodesButton
+          onPick={(code) => {
+            search(code);
+            input.current?.focus();
+          }}
+          className="absolute top-1/2 right-1.5 -translate-y-1/2"
+        />
+      </div>
+      <SearchNotes ignored={parsed.kind === "query" ? parsed.ignored : []} />
       {/* Out of the flow while the list is open, so the results sit right under the box (above a phone's keyboard). */}
       <p aria-live="polite" className={cn("text-sm text-muted-foreground", open ? "sr-only" : "min-h-5")}>
         {hint}
@@ -164,17 +272,19 @@ export function CommanderPicker({
           aria-label={partnerFor ? label : "Commanders"}
           className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam"
         >
-          {results.map((card, i) => {
+          {hits.map((hit, i) => {
+            const { card } = hit;
             const art = card.images?.front.artCrop;
             return (
               <li
                 key={card.id}
                 id={`${id}-option-${i}`}
                 role="option"
-                aria-selected={i === active}
-                onClick={() => onPick(card)}
-                onMouseEnter={() => setActive(i)}
-                className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === active && "bg-primary/10")}
+                aria-selected={i === highlighted}
+                onClick={() => onPick(card, hit)}
+                // Movement, not entry: a pointer resting where the list opens has picked nothing.
+                onMouseMove={() => setActive(i)}
+                className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === highlighted && "bg-primary/10")}
               >
                 {art ? (
                   <Image
@@ -197,6 +307,18 @@ export function CommanderPicker({
             );
           })}
         </ul>
+      )}
+      {open && isCode && found.total !== null && (
+        <div className="flex items-center justify-between gap-2">
+          <p role="status" className="text-sm">
+            {found.total.toLocaleString("en-US")} {found.total === 1 ? "match" : "matches"}
+          </p>
+          {hits.length < found.total && (
+            <Button type="button" variant="outline" size="lg" disabled={status === "searching"} onClick={() => void more()}>
+              More
+            </Button>
+          )}
+        </div>
       )}
     </div>
   );

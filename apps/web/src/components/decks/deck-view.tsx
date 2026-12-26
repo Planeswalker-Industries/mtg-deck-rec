@@ -20,8 +20,8 @@ import { SegmentedControl, type SegmentOption } from "@/components/ui/segmented-
 export type DeckView = "images" | "plates";
 
 /**
- * Where each page remembers its view in this browser, and what it shows first: a saved deck and a collection open on
- * images; a built deck and the assemble checklist open on plates, since the player reads them as a list before going
+ * Where each page remembers its view in this browser, and what it shows first: a saved deck, a collection and search
+ * results open on images; a built deck and the assemble checklist open on plates, since the player reads them as a list before going
  * through them card by card.
  */
 const VIEW_SETTINGS = {
@@ -29,6 +29,7 @@ const VIEW_SETTINGS = {
   build: { key: "mtg-deck-rec:build-view", fallback: "plates" },
   collection: { key: "mtg-deck-rec:collection-view", fallback: "images" },
   assemble: { key: "mtg-deck-rec:assemble-view", fallback: "plates" },
+  search: { key: "mtg-deck-rec:search-view", fallback: "images" },
 } as const satisfies Record<string, { key: string; fallback: DeckView }>;
 export type DeckViewPage = keyof typeof VIEW_SETTINGS;
 const VIEWS: readonly SegmentOption<DeckView>[] = [

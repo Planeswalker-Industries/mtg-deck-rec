@@ -14,7 +14,7 @@ import { GameChangerBadge } from "@/components/deck/card-label";
 import { ArtHeader } from "@/components/ui/art-header";
 import { ErrorText } from "@/components/ui/error-text";
 import { buttonVariants } from "@/components/ui/button";
-import { displayName } from "@/lib/cards";
+import { commanderShortName, displayName } from "@/lib/cards";
 import { emptySwapMessage } from "@/lib/labels";
 import { CARD_PAGE_ALTERNATIVES } from "@/lib/server/card-page";
 import { logError } from "@/lib/server/error-log";
@@ -23,7 +23,7 @@ import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
 import { AffiliateNote } from "@/components/decks/affiliate-note";
-import { TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { buildCommanderHref, SEAL_BUTTON, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { tcgplayerCardPage } from "@/lib/affiliate";
 import { CardBuy } from "@/components/cards/card-buy";
 import { PriceLink } from "@/components/cards/price-link";
@@ -98,6 +98,8 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
 
   const { card, identityMask, playedWith, commanderSlug, artist, tcgplayerProductIds } = page;
   const name = displayName(card);
+  // A Background can't lead alone.
+  const canLead = card.canBeCommander && card.legalCommander === "legal" && card.partner !== "background";
   const faces = card.faces ?? [{ name: card.name, manaCost: "", typeLine: card.typeLine, oracleText: card.oracleText ?? "" }];
 
   const commanderItems = playedWith.flatMap((entry): PocketItem[] => {
@@ -142,6 +144,12 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
                 <LegalityPip legality={card.legalCommander} />
               </div>
               <p className="mt-2 text-sm text-muted-foreground">{card.typeLine}</p>
+              {/* A card that can lead a deck leads to building it (owner, 2026-12-26). */}
+              {canLead && (
+                <Link href={buildCommanderHref(card.slug)} className={cn(SEAL_BUTTON, "mt-3 w-fit")}>
+                  Build {commanderShortName([card])}
+                </Link>
+              )}
             </div>
 
             {/* The rules text between rules on the paper, one band per face: no raised box on the sheet. */}
@@ -172,6 +180,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
                   name={card.name}
                   price={card.price ?? null}
                   tcgplayerPage={tcgplayerCardPage(card.name, tcgplayerProductIds[card.id])}
+                  outline={canLead}
                 />
               </li>
             </ul>

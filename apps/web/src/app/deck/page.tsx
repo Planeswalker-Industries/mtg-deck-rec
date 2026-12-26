@@ -4,7 +4,7 @@ import { DeckTool } from "@/components/deck/deck-tool";
 import { ToolAbout } from "@/components/deck/tool-about";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
-import { getBuildPopular, getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
+import { getBuildPopular, getCommanderCard, getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 import { logError } from "@/lib/server/error-log";
 import { RESUME_PARAM } from "@/lib/pending-save";
 import { shareMetadata } from "@/lib/share-metadata";
@@ -83,10 +83,11 @@ export default function DeckPage({ searchParams }: PageProps<"/deck">) {
 }
 
 /**
- * On Build, `?commander=<slug>` (a commander page's build seal) opens the picker with that commander, or
- * both partners of a pair, already picked. The slug is resolved here, from the cached commander page, so the picker
- * opens filled rather than filling in after a client request. An unknown slug, or a failed read, leaves the picker
- * empty: the prefill is a convenience, never a reason for the deck tool not to open.
+ * On Build, `?commander=<slug>` (a commander page's or a card page's build seal) opens the picker with that commander,
+ * or both partners of a pair, already picked. The slug is resolved here, from the cached commander page, or from the
+ * card itself for a commander with no decks yet, so the picker opens filled rather than filling in after a client
+ * request. An unknown slug, or a failed read, leaves the picker empty: the prefill is a convenience, never a reason for
+ * the deck tool not to open.
  *
  * Build's picker also offers the most-built commanders as links (`PopularCommanders`), read here so they are in the
  * page's HTML for crawlers. A failed read leaves the section out, for the same reason.
@@ -115,9 +116,17 @@ async function DeckToolEntry({ searchParams }: Pick<PageProps<"/deck">, "searchP
       return { topdeck: true };
     }),
   ]);
+  // No commander page means no decks for these commanders yet: the card alone still fills the picker.
+  const lone =
+    build && typeof commander === "string" && !page
+      ? await getCommanderCard(commander).catch((error: unknown) => {
+          logError({ area: "deck.page.buildPrefillCard", error, level: "warning", context: { commander } });
+          return null;
+        })
+      : null;
   return (
     <DeckTool
-      prefill={page?.key.commanders ?? null}
+      prefill={page?.key.commanders ?? (lone ? [lone] : null)}
       popular={popular}
       topdeck={credits.topdeck}
       about={<ToolAbout id="tool-about" title={tool.aboutTitle} lines={tool.about} />}
