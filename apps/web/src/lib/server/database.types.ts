@@ -118,6 +118,30 @@ export type Database = {
         }
         Relationships: []
       }
+      buy_counts: {
+        Row: {
+          day: string
+          placement: string
+          sessions: number
+          signed_in: boolean
+          store: string
+        }
+        Insert: {
+          day: string
+          placement: string
+          sessions?: number
+          signed_in: boolean
+          store: string
+        }
+        Update: {
+          day?: string
+          placement?: string
+          sessions?: number
+          signed_in?: boolean
+          store?: string
+        }
+        Relationships: []
+      }
       card_global_stats: {
         Row: {
           band_decks_with: number[] | null
@@ -2847,6 +2871,7 @@ export type Database = {
         Args: { p_kinds: string[]; p_refs: string[] }
         Returns: number
       }
+      admin_buy_counts: { Args: { p_days?: number }; Returns: Json }
       admin_crawl_overview: {
         Args: never
         Returns: {
@@ -3491,6 +3516,10 @@ export type Database = {
       rebuild_tag_closure: { Args: never; Returns: undefined }
       rec_functional_tag_count: { Args: { p_card_id: number }; Returns: number }
       rec_latency_buckets: { Args: never; Returns: number[] }
+      record_buy_press: {
+        Args: { p_placement: string; p_signed_in: boolean; p_store: string }
+        Returns: undefined
+      }
       record_journey_start: {
         Args: { p_kind: string; p_user_id?: string }
         Returns: undefined

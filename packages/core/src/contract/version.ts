@@ -275,6 +275,10 @@
  * v60 (2026-12-23): cards every deck runs. `BracketLimits` gains optional `everyDeckIds` (Sol Ring, Command Tower, Arcane Signet), so the
  * client never offers one to come out when it trims a deck over 100, pairs Fix's moves or prepares Fix Now's swaps. Additive.
  *
+ * v61 (2026-12-26): store links followed (owner approved). `ActionsApi.recordBuyPress` (POST /api/buy-presses) counts a
+ * browser session following a store link from a part of the site (BuyPress), with no player, deck, commander or card.
+ * Additive.
+ *
  * v62 (2026-12-26): card search codes (owner approved 2026-12-26). `CatalogApi.searchPage` (GET and POST
  * /api/cards/search/page) reads a search that may hold codes (`parseSearch` in @mtg/core/search) and returns
  * CardSearchPage: a page of CardSearchHit, the total where known and notes. `CatalogApi.searchCardIds`

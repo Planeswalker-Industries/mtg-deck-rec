@@ -6,7 +6,8 @@ import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, V
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
 import { PLAYER_STEPS, type StepCount } from './steps';
-import type { AffiliateStore } from './shop';
+import type { AffiliateStore, BuyPress } from './shop';
+import { BUY_PLACEMENTS } from '../shop/tcgplayer';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
 import { MAX_CODE_SEARCH_CHARS, parseSearch } from '../search/query';
@@ -394,6 +395,11 @@ export const storePricesInputSchema = z.object(
 export const AFFILIATE_STORES = ['tcgplayer', 'manapool', 'cardkingdom'] as const satisfies readonly AffiliateStore[];
 
 export const setAffiliatePreferredInputSchema = z.object({ store: z.enum(AFFILIATE_STORES, { error: 'Pick a store.' }) }, request);
+
+export const recordBuyPressInputSchema: InputSchema<BuyPress> = z.object(
+  { placement: z.enum(BUY_PLACEMENTS, { error: 'Invalid link.' }), store: z.enum(AFFILIATE_STORES, { error: 'Invalid link.' }) },
+  request,
+);
 
 export const addToursSeenInputSchema = z.object(
   {

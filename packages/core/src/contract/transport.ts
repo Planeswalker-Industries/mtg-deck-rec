@@ -3,7 +3,7 @@ import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput, CardS
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
 import type { DiscoverResult } from './discover';
-import type { AffiliatePreference, AffiliateStore, StorePrices } from './shop';
+import type { AffiliatePreference, AffiliateStore, BuyPress, StorePrices } from './shop';
 import type { StepCount } from './steps';
 
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
@@ -305,6 +305,13 @@ export interface ActionsApi {
    * player, commander or card. Works without an account; rate-limited per visitor.
    */
   recordStep(input: StepCount): Promise<Result<null>>;
+
+  /**
+   * v61. Counts one browser session following a store link. Only the day, the part of the site, the store and whether
+   * someone is signed in (the server decides) are kept: a counter, with no player, deck, commander or card. Works without
+   * an account; rate-limited per visitor.
+   */
+  recordBuyPress(input: BuyPress): Promise<Result<null>>;
 
   adminSetTagDisabled(input: {
     tagId: TagId;

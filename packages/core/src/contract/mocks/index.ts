@@ -1455,6 +1455,11 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok(null));
     },
 
+    // As do buy presses.
+    async recordBuyPress() {
+      return delay(ok(null));
+    },
+
     // The mock visitor counts as signed in, so the pick round-trips as a signed-in one does.
     async getMyAffiliatePreferred() {
       return delay(ok({ signedIn: true, store: affiliatePreferred }));

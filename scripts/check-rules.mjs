@@ -537,6 +537,34 @@ export const MIRRORS = [
     ],
   },
   {
+    id: "buy-placements",
+    what: "the parts of the site a store link sits on, as its presses are counted",
+    places: [
+      {
+        file: "packages/core/src/shop/tcgplayer.ts",
+        pattern: /^export const BUY_PLACEMENTS = \[([^\]]*)\] as const;/m,
+        normalize: listOf(),
+      },
+      {
+        migration: /\bplacement text not null check \(placement in \(([^)]*)\)\)/,
+        definition: sqlTable("buy_counts"),
+        normalize: listOf(),
+      },
+    ],
+  },
+  {
+    id: "buy-stores",
+    what: "the stores a press is counted for",
+    places: [
+      {
+        file: "packages/core/src/contract/schemas.ts",
+        pattern: /^export const AFFILIATE_STORES = \[([^\]]*)\] as const/m,
+        normalize: listOf(),
+      },
+      { migration: /\bstore text not null check \(store in \(([^)]*)\)\)/, definition: sqlTable("buy_counts"), normalize: listOf() },
+    ],
+  },
+  {
     id: "deck-cap",
     what: "the most lines a deck can list",
     places: [
