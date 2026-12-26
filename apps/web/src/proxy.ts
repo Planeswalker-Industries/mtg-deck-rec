@@ -4,6 +4,7 @@ import { isIndexLetter } from "@/lib/commander-letters";
 import { BUILD_DECK_HREF, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
+import { isOwnRequest } from "@/lib/server/own-traffic";
 import { fromIndex } from "@/lib/server/search-index";
 import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
 
@@ -243,6 +244,7 @@ function proxyFacts(request: NextRequest): RequestFacts {
     routeType: "proxy",
     userAgent: request.headers.get("user-agent") ?? undefined,
     requestId: request.headers.get("x-vercel-id") ?? undefined,
+    own: isOwnRequest(request.headers),
     cookieHeader: request.headers.get("cookie") ?? undefined,
   };
 }

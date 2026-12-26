@@ -118,7 +118,14 @@ export function startJourney(base: DeckInput, bought: CardSummary[] = []): Journ
 export const phaseIndex = (phase: JourneyPhase): number => JOURNEY_PHASES.indexOf(phase);
 
 /** The steps of the round `state` is in. */
-export const roundPhases = (state: JourneyState): readonly JourneyPhase[] => phasesFor(deckSize(state.base));
+/**
+ * The round's steps. A deck that falls short during a round that started full (an illegal card taken out with nothing
+ * in its place) gets Add too, ahead of the rest, so the slot can be filled.
+ */
+export const roundPhases = (state: JourneyState): readonly JourneyPhase[] => {
+  const phases = phasesFor(deckSize(state.base));
+  return phases.includes('add') || openSlots(state) === 0 ? phases : ['add', ...phases];
+};
 
 /** The step after `phase` in the round, or null on the last one (or on a step the round doesn't run). */
 export function nextPhase(state: JourneyState, phase: JourneyPhase = state.phase): JourneyPhase | null {

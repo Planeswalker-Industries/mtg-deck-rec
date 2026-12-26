@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import type { CardId, CardSummary, DeckAnalysis, DeckIssueCode } from "@mtg/core/contract";
 import {
+  countableCopies,
   coverageCounts,
   deckLegalityProblems,
   lineCounter,
@@ -63,11 +64,20 @@ export function useReviewOverview({
     return after.filter((e) => !commanders.has(e.card.id));
   }, [analysis, after]);
 
+  /** `main` without the copies that can't be in the deck: what the lines and the removal coverage count. */
+  const counted = useMemo(() => {
+    const allowed = countableCopies(analysis.issues);
+    return main.flatMap((e) => {
+      const quantity = Math.min(e.quantity, allowed.get(e.card.id) ?? e.quantity);
+      return quantity > 0 ? [{ card: e.card, quantity }] : [];
+    });
+  }, [analysis, main]);
+
   const cardsFor: CardsFor = useMemo(() => {
     const rolesOf = (card: CardSummary) => card.roles ?? analysis.cardRoles[card.id] ?? [];
-    const byLine = report ? cardsByLine(report, main, rolesOf) : new Map<string, DeckEntry[]>();
+    const byLine = report ? cardsByLine(report, counted, rolesOf) : new Map<string, DeckEntry[]>();
     return (line) => byLine.get(line.key) ?? [];
-  }, [report, main, analysis]);
+  }, [report, counted, analysis]);
 
   /**
    * The cards that may not be in the deck, each with how many copies of it may not (all, or those past its limit).
@@ -100,14 +110,14 @@ export function useReviewOverview({
     };
   }, [analysis, after, companion, main, poolIllegalIds]);
 
-  const tagsOf = useCardTags([...analysis.deck.commanders, ...main.map((e) => e.card.id)]);
+  const tagsOf = useCardTags([...analysis.deck.commanders, ...counted.map((e) => e.card.id)]);
   const sweeperOf = useSweepers(
-    main.map((e) => e.card),
+    counted.map((e) => e.card),
     tagsOf,
   );
   // Not memoised: a text arriving changes what `sweeperOf` answers, not what it is made from.
   const coverage = coverageCounts(
-    main.map((e) => ({ cardId: e.card.id, quantity: e.quantity })),
+    counted.map((e) => ({ cardId: e.card.id, quantity: e.quantity })),
     tagsOf,
     sweeperOf,
   );

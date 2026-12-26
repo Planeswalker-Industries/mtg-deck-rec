@@ -252,6 +252,26 @@ export function gatedLifts(
   return gatePairLifts(lifts, rates, corpus, pairGatePlayedMin, pairGateBands, band, pairGateOwnPairs);
 }
 
+/** Build's two modes, each with a scorer of its own: from a collection's cards, or from every card. */
+export type BuildMode = 'collection' | 'allCards';
+/** What scores a build's nonland cards: the card grade's row (`buildLearned`), the learned row (`learned`) or the blend. */
+export type BuildScorer = 'grade' | 'learned' | 'blend';
+
+/**
+ * Which score ranks a mode's nonland cards: the card grade's row when the mode's switch (`build.grade`) is on and the
+ * request carried the grade's inputs; else the learned add score, when a ranker is set and the mode's scorer
+ * (`build.scorer`) doesn't ask for the blend; the blend otherwise. `buildDeck` and the admin's "How Build works" both
+ * ask here, so the page can't name another one.
+ */
+export function buildScorerOf(
+  scoring: Pick<ScoringConfig, 'build' | 'learned' | 'buildLearned'>,
+  mode: BuildMode,
+  hasGradeInputs: boolean,
+): BuildScorer {
+  if (hasGradeInputs && scoring.build.grade?.[mode] === true && scoring.buildLearned) return 'grade';
+  return scoring.build.scorer?.[mode] !== 'blend' && scoring.learned ? 'learned' : 'blend';
+}
+
 /** Pair data for a build: the pairs among its candidates and every candidate's weight. */
 export interface BuildAffinity {
   lifts: PairLifts;
@@ -555,14 +575,11 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
     scoring.corpus,
   );
 
-  // Nonland cards score by the card grade's row (`buildLearned`) when the mode's switch (`build.grade`) is on and the
-  // request carried the grade's inputs; else by the learned add score (`scoring.learned`), when a ranker is set and the
-  // mode's scorer (`build.scorer`) doesn't ask for the blend; the blend otherwise.
-  const mode = fromCollection ? 'collection' : 'allCards';
-  const scorer = scoring.build.scorer?.[mode] ?? 'learned';
-  const graded = scoring.build.grade?.[mode] === true && input.gradeInputs ? (scoring.buildLearned ?? null) : null;
+  // Nonland cards score by the mode's row, or by the blend without one (`buildScorerOf`).
+  const scorer = buildScorerOf(scoring, fromCollection ? 'collection' : 'allCards', !!input.gradeInputs);
+  const rows = { grade: scoring.buildLearned ?? null, learned: scoring.learned ?? null, blend: null };
   const learned = learnedScorer(
-    graded ?? (scorer === 'blend' ? null : (scoring.learned ?? null)),
+    rows[scorer],
     [...new Set([...input.poolIds, ...(input.fillIds ?? [])])].map((cardId) => ({ cardId, rates: rates.get(cardId) ?? null })),
     cards,
     corpus,

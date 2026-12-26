@@ -3,9 +3,9 @@
 import { useState, type ReactNode } from "react";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { ChevronRight, MessageSquare, RefreshCw } from "lucide-react";
+import { ChevronRight, ExternalLink, MessageSquare, RefreshCw } from "lucide-react";
 import { cn } from "cn";
-import { WORKER_DUTIES, crawlDuty } from "@mtg/core/worker";
+import { crawlDuty } from "@mtg/core/worker";
 import { PLAYER_STEPS, type PlayerStep } from "@mtg/core/contract";
 import {
   ADMIN_RETIRED_SYNC_JOBS,
@@ -30,19 +30,22 @@ import { Bars, Columns } from "./console/charts";
 import { ConsolePage } from "./console/page";
 import { StatusIcon, type Tone } from "./console/status";
 import { Timeline, TimelineKey } from "./console/timeline";
-import { ago, capital, elapsed, percent, plural, utcDay, when } from "./format";
-import { DUTY_JOB, dutyLabel, dutyOfJob, JOB_LABEL, lateSince, runTrouble } from "./jobs";
-import { askedAt, crawlStuck, useLanes, usePipeline, type Pipeline } from "./pipeline";
+import { ago, capital, dailyWait, elapsed, inUnits, lastHourCount, percent, plural, sinceWithin, utcDay, when } from "./format";
+import { DUTY_JOB, dutyLabel, dutyOfJob, JOB_LABEL, runTrouble, SOURCE_NAME } from "./jobs";
+import { askedAt, crawlStuck, refusedJobs, useLanes, usePipeline, type Pipeline } from "./pipeline";
 import { notALook } from "./one-look";
 import { RunNow } from "./run-now";
 import { SiteAlertControl } from "./site-alert-control";
 import { p95InWords } from "./speed";
+import { SwitchOn } from "./switch-on";
 
 /** The day-by-day figures move slowly: kept for a few minutes rather than read on every visit. */
 const TRENDS_STALE_MS = 5 * 60_000;
 /** The window the overview's timeline draws, and the one its speed reading covers. */
 const TIMELINE_DAYS = 7;
 const SPEED_HOURS = 24;
+/** The daily card sync's runs on GitHub, where one is started by hand. */
+const SYNC_WORKFLOW_URL = "https://github.com/Planeswalker-Industries/mtg-deck-rec/actions/workflows/sync.yml";
 const SITE_STATS_QUERY = ["admin", "site-stats"] as const;
 /** Lines drawn on the sheet while what needs attention loads. */
 const LOADING_NEEDS = 3;
@@ -108,26 +111,70 @@ const Go = ({ to, quiet = false, children }: { to: string; quiet?: boolean; chil
   </Link>
 );
 
-const COUNT_WORDS = ["Nothing", "One thing", "Two things", "Three things", "Four things", "Five things", "Six things"];
+const COUNT_WORDS = [
+  "Nothing",
+  "One thing",
+  "Two things",
+  "Three things",
+  "Four things",
+  "Five things",
+  "Six things",
+  "Seven things",
+  "Eight things",
+  "Nine things",
+];
 const needsHeading = (count: number) =>
   `${COUNT_WORDS[count] ?? `${count} things`} ${count === 1 ? "needs" : count === 0 ? "needs" : "need"} you`;
 
+/** A duty of the worker's, or a crawl, that is past its time. */
+const lateNeed = (duty: string, since: string, asked: boolean): Need => ({
+  key: `late-${duty}`,
+  tone: "warn",
+  text: `${dutyLabel(duty)} is ${elapsed(since)} late`,
+  detail: asked ? "Asked for, waiting for the worker" : `Due ${when(since)}`,
+  action: <RunNow duty={duty} asked={asked} strong />,
+});
+
 function useNeeds(pipeline: Pipeline, stats: AdminSiteStats | undefined): Need[] {
-  const newest = useQuery({
-    queryKey: ["admin", "newest-error"],
-    queryFn: () => adminApi.getErrorTickets({ openOnly: true, level: null, source: null, area: null, muted: "hide", sort: "last_seen" }, 0),
+  // The one players run into most this hour; with none this hour, the newest.
+  const leading = useQuery({
+    queryKey: ["admin", "leading-error"],
+    queryFn: () =>
+      adminApi.getErrorTickets(
+        { openOnly: true, level: null, source: null, area: null, muted: "hide", origin: "visitor", sort: "last_hour" },
+        0,
+      ),
     enabled: (stats?.openErrors ?? 0) > 0,
   });
-  const { schedule, latest, sources, topdeck, next, now } = pipeline;
+  const { schedule, latest, sources, alarms, off, now } = pipeline;
+  const refused = refusedJobs(off);
   const needs: Need[] = [];
 
+  // A worker that is down is the cause: what it holds up is named in its row, not listed under it.
+  const quietSince = alarms?.quietSince ?? null;
+  if (alarms && quietSince !== null) {
+    const held = [...alarms.duties.map((late) => late.duty), ...Object.keys(alarms.crawls).map(crawlDuty)].map(dutyLabel);
+    needs.push({
+      key: "worker",
+      tone: "bad",
+      text: `Worker has been quiet for ${inUnits(now - Date.parse(quietSince))}`,
+      detail: held.length > 0 ? `Holding up: ${held.join(" · ")}` : `Last seen ${when(quietSince)}`,
+      action: <Go to="/sync-runs">See jobs</Go>,
+    });
+  }
+
   if (stats?.openErrors) {
-    const last = newest.data?.tickets[0];
+    const last = leading.data?.tickets[0];
+    const open = plural(stats.openErrors, "open error");
+    const failing = last?.lastHour
+      ? `${last.area}: ${lastHourCount(last.lastHour)} ${last.lastHour === 1 ? "time" : "times"} in the last hour`
+      : null;
     needs.push({
       key: "errors",
       tone: "bad",
-      text: plural(stats.openErrors, "open error"),
-      ...(last
+      text: failing ?? open,
+      ...(failing ? { detail: open } : {}),
+      ...(last && !failing
         ? {
             detail: (
               <>
@@ -140,7 +187,8 @@ function useNeeds(pipeline: Pipeline, stats: AdminSiteStats | undefined): Need[]
     });
   }
   for (const run of latest.data ?? []) {
-    if (ADMIN_RETIRED_SYNC_JOBS.has(run.job)) continue;
+    // A source that is off has its own row: its last run is the one that was refused, and another can't be asked for.
+    if (ADMIN_RETIRED_SYNC_JOBS.has(run.job) || refused.has(run.job)) continue;
     const trouble = runTrouble(run);
     if (!trouble) continue;
     const duty = dutyOfJob(run.job);
@@ -159,50 +207,72 @@ function useNeeds(pipeline: Pipeline, stats: AdminSiteStats | undefined): Need[]
       ),
     });
   }
-  if (topdeck.data?.disabledReason) {
+  for (const source of off) {
     needs.push({
-      key: "topdeck",
+      key: `off-${source.source}`,
       tone: "bad",
-      text: "TopDeck is switched off",
-      detail: topdeck.data.disabledReason,
-      action: <Go to="/crawls">See sources</Go>,
+      text: `${SOURCE_NAME[source.source]} is switched off`,
+      detail: source.reason,
+      action: (
+        <>
+          <Go to="/crawls" quiet>
+            See sources
+          </Go>
+          <SwitchOn off={source} now={now} />
+        </>
+      ),
+    });
+  }
+  if (alarms?.sync) {
+    const { since, jobs, all } = alarms.sync;
+    needs.push({
+      key: "sync",
+      tone: "warn",
+      text: `${all ? "Daily card sync" : "Part of the daily card sync"} hasn't run for ${dailyWait(now - Date.parse(since))}`,
+      detail: all ? `Last ran ${when(since)}` : jobs.map((job) => JOB_LABEL[job]).join(", "),
+      action: (
+        <>
+          <Go to="/sync-runs" quiet>
+            See jobs
+          </Go>
+          <a href={SYNC_WORKFLOW_URL} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "lg" })}>
+            <ExternalLink aria-hidden />
+            GitHub
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        </>
+      ),
     });
   }
   for (const source of sources.data ?? []) {
+    if (source.disabled) continue;
     const name = `${capital(source.source)} crawl`;
-    const see = <Go to="/crawls">See sources</Go>;
-    if (source.disabled)
-      needs.push({ key: `off-${source.source}`, tone: "bad", text: `${name} is switched off`, detail: source.disabledReason, action: see });
-    else if (crawlStuck(source, sources.dataUpdatedAt)) {
+    const duty = crawlDuty(source.source);
+    const asked = askedAt(schedule.data, duty) !== null;
+    const late = quietSince === null && source.runningRunId === null ? alarms?.crawls[source.source] : undefined;
+    if (crawlStuck(source, sources.dataUpdatedAt)) {
       needs.push({
         key: `stuck-${source.source}`,
         tone: "warn",
         text: `${name} is stuck`,
         detail: `Started ${ago(source.claimedAt)}`,
-        action: see,
+        action: <Go to="/crawls">See sources</Go>,
       });
+    } else if (late) {
+      needs.push(lateNeed(duty, late, asked));
     } else if (source.runningRunId === null && source.lastRun?.state === "failed") {
       needs.push({
         key: `crawl-${source.source}`,
         tone: "warn",
         text: `${name} failed`,
         detail: `${capital(ago(source.lastRun.startedAt))}${source.lastRun.error ? `: ${source.lastRun.error}` : ""}`,
-        action: <RunNow duty={crawlDuty(source.source)} asked={askedAt(schedule.data, crawlDuty(source.source)) !== null} strong />,
+        action: <RunNow duty={duty} asked={asked} strong />,
       });
     }
   }
-  for (const duty of WORKER_DUTIES) {
-    if (duty === "topdeck" && schedule.data?.topdeck?.disabled) continue;
-    const late = lateSince(next?.duties[duty], now);
-    if (late === null || needs.some((n) => n.key === `run-${DUTY_JOB[duty]}`)) continue;
-    const asked = askedAt(schedule.data, duty) !== null;
-    needs.push({
-      key: `late-${duty}`,
-      tone: "warn",
-      text: `${dutyLabel(duty)} is ${elapsed(late)} late`,
-      detail: asked ? "Asked for, waiting for the worker" : `Due ${when(late)}`,
-      action: <RunNow duty={duty} asked={asked} strong />,
-    });
+  for (const { duty, since } of quietSince === null ? (alarms?.duties ?? []) : []) {
+    if (needs.some((n) => n.key === `run-${DUTY_JOB[duty]}`)) continue;
+    needs.push(lateNeed(duty, since, askedAt(schedule.data, duty) !== null));
   }
   if (stats?.openReports) {
     needs.push({
@@ -250,7 +320,7 @@ function NeedsYou({
             <li key={need.key} className="flex min-h-15 flex-wrap items-center gap-x-3 gap-y-1 py-2">
               {need.tone === "inbox" ? <MessageSquare aria-hidden className="size-5 shrink-0" /> : <StatusIcon tone={need.tone} />}
               <div className="min-w-0 flex-1 basis-40">
-                <p className="font-semibold">{need.text}</p>
+                <p className="font-semibold break-words">{need.text}</p>
                 {need.detail && <p className="line-clamp-2 text-sm break-words text-muted-foreground">{need.detail}</p>}
               </div>
               <div className="ml-auto flex items-center gap-1">{need.action}</div>
@@ -263,7 +333,7 @@ function NeedsYou({
 }
 
 function Systems({ pipeline, health, error }: { pipeline: Pipeline; health: AdminServiceHealth | undefined; error: Error | null }) {
-  const { next, now, sources, latest, schedule } = pipeline;
+  const { alarms, sources, latest, off } = pipeline;
   const rows: { label: string; to: string; tone: Tone; reading: string }[] = [];
   if (health) {
     const { searchApi, queue, index } = health;
@@ -280,9 +350,14 @@ function Systems({ pipeline, health, error }: { pipeline: Pipeline; health: Admi
       reading: index === null ? "Not counted yet" : queue.pending > 0 ? `${queue.pending.toLocaleString()} waiting` : "Up to date",
     });
   }
-  if (schedule.data && next && latest.data) {
-    const late = WORKER_DUTIES.filter((d) => lateSince(next.duties[d], now) !== null).length;
-    const failed = latest.data.filter((run) => !ADMIN_RETIRED_SYNC_JOBS.has(run.job) && runTrouble(run) !== null).length;
+  if (alarms && alarms.quietSince !== null) {
+    rows.push({ label: "Worker", to: "/sync-runs", tone: "bad", reading: "Down" });
+  } else if (alarms && latest.data) {
+    const late = alarms.duties.length;
+    const refused = refusedJobs(off);
+    const failed = latest.data.filter(
+      (run) => !ADMIN_RETIRED_SYNC_JOBS.has(run.job) && !refused.has(run.job) && runTrouble(run) !== null,
+    ).length;
     rows.push({
       label: "Worker",
       to: "/sync-runs",
@@ -293,33 +368,39 @@ function Systems({ pipeline, health, error }: { pipeline: Pipeline; health: Admi
   for (const source of sources.data ?? []) {
     const stuck = crawlStuck(source, sources.dataUpdatedAt);
     const running = source.runningRunId !== null && !stuck;
+    const late = running ? undefined : alarms?.crawls[source.source];
     rows.push({
       label: `${capital(source.source)} crawl`,
       to: "/crawls",
-      tone: source.disabled ? "bad" : stuck || source.lastRun?.state === "failed" ? "warn" : running ? "live" : "ok",
+      tone: source.disabled ? "bad" : stuck || late || source.lastRun?.state === "failed" ? "warn" : running ? "live" : "ok",
       reading: source.disabled
         ? "Switched off"
         : stuck
           ? `Stuck for ${elapsed(source.claimedAt!)}`
-          : running
-            ? `${plural(source.lastRun?.commandersVisited ?? 0, "commander")} in`
-            : source.lastRun
-              ? `Last ran ${ago(source.lastRun.startedAt)}`
-              : "Never run",
+          : late
+            ? `${elapsed(late)} late`
+            : running
+              ? `${plural(source.lastRun?.commandersVisited ?? 0, "commander")} in`
+              : source.lastRun
+                ? `Last ran ${ago(source.lastRun.startedAt)}`
+                : "Never run",
     });
   }
   if (health) {
     const slowest = health.latency.toSorted((a, b) => b.p95Ms - a.p95Ms)[0];
-    const failures = health.latency.reduce((sum, r) => sum + r.failures, 0);
+    const gaveUp = health.latency.reduce((sum, r) => sum + r.gaveUp, 0);
+    const retried = health.latency.reduce((sum, r) => sum + r.failures, 0) - gaveUp;
     rows.push({
       label: "Recommendations",
       to: "/health",
-      tone: !slowest ? "off" : failures > 0 ? "warn" : "ok",
+      tone: !slowest ? "off" : gaveUp > 0 ? "bad" : "ok",
       reading: !slowest
         ? "No requests today"
-        : failures > 0
-          ? `${failures} failed today`
-          : `Slowest: ${slowest.route}, ${p95InWords(slowest.p95Ms, health.latencyBucketsMs)}`,
+        : gaveUp > 0
+          ? `${gaveUp.toLocaleString()} failed today`
+          : retried > 0
+            ? `${retried.toLocaleString()} retried today`
+            : `Slowest: ${slowest.route}, ${p95InWords(slowest.p95Ms, health.latencyBucketsMs)}`,
     });
   }
 
@@ -373,6 +454,8 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
   const lastWeek = weeks.data?.at(-2);
   const taken = series ? sum(series, "accepted") : null;
   const decided = series && taken !== null ? taken + sum(series, "declined") : null;
+  const recsSince = sinceWithin(trends.data?.recsSince, series?.[0]?.day);
+  const stepsSince = sinceWithin(steps.data?.since, steps.data?.dates[0]);
 
   const figures: { key: Figure; label: string; value: string | null; note: string; chart: string }[] = [
     {
@@ -393,14 +476,19 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
       key: "journeys",
       label: "Journeys",
       value: series && sum(series, "journeys").toLocaleString(),
-      note: stats ? `${stats.journeys.paste.toLocaleString()} pasted, ${stats.journeys.build.toLocaleString()} built` : "",
+      note: stats ? `${stats.journeys.total.toLocaleString()} in all` : "",
       chart: "Journeys started a day",
     },
     {
       key: "accepted",
       label: "Suggestions taken",
       value: taken === null ? null : taken.toLocaleString(),
-      note: decided === null ? "" : decided > 0 ? `${percent(taken! / decided)} of ${decided.toLocaleString()}` : "None answered",
+      note:
+        decided === null
+          ? ""
+          : [decided > 0 ? `${percent(taken! / decided)} of ${decided.toLocaleString()}` : "None answered", recsSince]
+              .filter(Boolean)
+              .join(", "),
       chart: "Suggestions taken a day",
     },
     {
@@ -473,6 +561,7 @@ function Players({ stats }: { stats: AdminSiteStats | undefined }) {
             >
               From collection to deck
             </Tip>
+            {stepsSince && <span className="ml-2 text-sm font-normal text-muted-foreground">{stepsSince}</span>}
           </h2>
           {steps.isError && <ErrorText>{steps.error.message}</ErrorText>}
           {steps.isPending && <Skeleton className="h-64 w-full" />}
