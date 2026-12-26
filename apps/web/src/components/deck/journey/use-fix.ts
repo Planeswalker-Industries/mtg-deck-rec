@@ -35,7 +35,6 @@ import { getApis } from "@/lib/api/client";
 import { CARD_IMAGES_AHEAD } from "@/lib/constants";
 import { LEGAL_LINE } from "../review/line-meta";
 import type { Async } from "../use-deck-tool";
-import { blockedWords } from "./blocked-words";
 import type { DeckJourney } from "./use-deck-journey";
 import { useFixPlan } from "./use-fix-plan";
 
@@ -387,9 +386,6 @@ export function useFix({
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };
   }
 
-  /** Why a line has a card to trade or not. */
-  const choiceFor = (line: string) => ({ collectionOnly: journey.add.collectionOnly, bought: choices[line] === "buy" });
-
   /**
    * Null while a line has a card to trade; otherwise empty, and the line offers no button (owner, 2026-12-26). Skipped
    * pairs don't count: opening the line offers them again.
@@ -412,9 +408,9 @@ export function useFix({
           ? "Not legal here"
           : (stat?.label ?? lineLabel(line).label);
     const reason = lines.find((l) => l.line === line)?.blocked;
-    if (reason) return reason === "skipped" ? `${name}: ${blockedWords(reason, choiceFor(line))}.` : "";
-    // A deck left short says so itself, in its list.
-    if (line === LEGAL_LINE) return journey.openSlots > 0 ? "" : "The cards in your 99 are legal now.";
+    if (reason) return reason === "skipped" ? `${name}: Skipped.` : "";
+    // A card taken out with nothing in its place leaves the deck short, which its list says instead.
+    if (line === LEGAL_LINE) return journey.openSlots > 0 && (state?.cuts.length ?? 0) > 0 ? "" : "The cards in your 99 are legal now.";
     if (line === BRACKET_LINE) return `The deck fits bracket ${chosenBracket ?? ""}.`;
     if (line === CURVE_LINE) return "The mana curve is on target.";
     if (stat?.group === "colours") return `${name} now meet what the deck needs.`;
