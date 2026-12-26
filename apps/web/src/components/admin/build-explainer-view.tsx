@@ -2,7 +2,6 @@
 
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Title, useDataProvider } from "react-admin";
 import { CircleAlert, CircleMinus, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
@@ -11,11 +10,14 @@ import type { AdminBuildExplainer } from "@/lib/admin/types";
 import { ErrorText } from "@/components/ui/error-text";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { AdminDataProvider } from "./data-provider";
-import { LABEL_TITLE, SECTION_TITLE } from "@/lib/constants";
+import { adminApi } from "./api";
+import { Board } from "./console/board";
+import { ConsolePage } from "./console/page";
+import { Sheet } from "@/components/ui/sheet";
+import { FOCUS_RING, LABEL_TITLE, SECTION_TITLE } from "@/lib/constants";
 
 const SECTION = "flex min-w-0 flex-col gap-2 border-t border-seam pt-4 first:border-t-0 first:pt-0";
-const STEP = "text-sm font-semibold text-brass";
+const STEP = "text-sm font-semibold text-muted-foreground";
 const PROSE = "max-w-prose text-sm";
 const FORMULA = "overflow-x-auto border-l-2 border-brass bg-sleeve px-3 py-2 font-mono text-sm whitespace-pre";
 const LIST = "flex max-w-prose list-decimal flex-col gap-1 pl-5 text-sm";
@@ -82,29 +84,62 @@ const Num = ({ children }: { children: ReactNode }) => <span className="font-mon
  * changes with it. The numbers can't drift: they're the stored settings.
  */
 export function BuildExplainerView() {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  const query = useQuery({ queryKey: ["admin", "build-explainer"], queryFn: () => dataProvider.getBuildExplainer() });
+  const query = useQuery({ queryKey: ["admin", "build-explainer"], queryFn: () => adminApi.getBuildExplainer() });
   const d = query.data;
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Title title="How Build works" />
-      <p className={cn(PROSE, "text-muted-foreground")}>
-        How a deck is built from a commander and a collection, step by step. The numbers are production&apos;s settings, read live on each
-        visit.
-      </p>
-      {query.isError && <ErrorText>{query.error.message}</ErrorText>}
-      {!d && !query.isError && (
-        <div className="flex flex-col gap-4" role="status" aria-label="Loading the settings">
-          {Array.from({ length: SKELETON_SECTIONS }, (_, i) => (
-            <Skeleton key={i} className="h-24 w-full" />
-          ))}
-        </div>
-      )}
-      {d && <Explainer d={d} />}
-    </div>
+    <ConsolePage title="How Build works">
+      <div className="grid min-w-0 items-start gap-3 sm:gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <Board flush label="Steps" className="max-lg:hidden lg:sticky lg:top-4">
+          <ol>
+            {CONTENTS.map(([id, label]) => (
+              <li key={id} className="border-b border-seam last:border-b-0">
+                <a
+                  href={`#${id}`}
+                  className={cn(
+                    FOCUS_RING,
+                    "flex min-h-10 items-center px-4 text-sm text-primary hover:bg-accent/60 focus-visible:-outline-offset-2",
+                  )}
+                >
+                  {label}
+                </a>
+              </li>
+            ))}
+          </ol>
+        </Board>
+        <Sheet as="div" padding="wide" inset className="paper flex min-w-0 flex-col gap-4">
+          <p className={cn(PROSE, "text-muted-foreground")}>The numbers are the settings Build runs on now.</p>
+          {query.isError && <ErrorText>{query.error.message}</ErrorText>}
+          {!d && !query.isError && (
+            <div className="flex flex-col gap-4" role="status" aria-label="Loading the settings">
+              {Array.from({ length: SKELETON_SECTIONS }, (_, i) => (
+                <Skeleton key={i} className="h-24 w-full" />
+              ))}
+            </div>
+          )}
+          {d && <Explainer d={d} />}
+        </Sheet>
+      </div>
+    </ConsolePage>
   );
 }
+
+/** The sheet's sections by their headings' ids, for the list beside it. */
+const CONTENTS: readonly (readonly [string, string])[] = [
+  ["bx-overview", "In short"],
+  ["bx-inputs", "1. What goes in"],
+  ["bx-pool", "2. The pool"],
+  ["bx-score", "3. The score"],
+  ["bx-targets", "4. The skeleton"],
+  ["bx-power", "5. Power first"],
+  ["bx-roles", "6. Role quotas"],
+  ["bx-bands", "7. Card types and curve"],
+  ["bx-fill", "8. The remaining spells"],
+  ["bx-lands", "9. Nonbasic lands"],
+  ["bx-basics", "10. Basics"],
+  ["bx-result", "11. What comes back"],
+  ["bx-pitfalls", "Pitfalls"],
+];
 
 function Explainer({ d }: { d: AdminBuildExplainer }) {
   const { minDecks, fullDecks, shrinkAlpha, edhrecPriorCap } = d.corpus;

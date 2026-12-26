@@ -6,7 +6,7 @@ import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route"
 /**
  * GET /api/admin/sync-runs/latest
  *
- * The newest run of every job, in one answer: the admin home and the Sync runs screen show a line per job.
+ * The newest run of every job, in one answer: the admin Overview and the Jobs screen show a line per job.
  */
 export async function GET(request: Request): Promise<Response> {
   const session = await beginAdminRequest(request);

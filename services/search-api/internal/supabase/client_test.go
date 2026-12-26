@@ -332,7 +332,7 @@ func TestAppConfigReadsTheValueColumn(t *testing.T) {
 		fmt.Fprint(w, `[{"value":{"requestIntervalMs":1000,"maxDecksPerRun":500}}]`)
 	})
 
-	got, err := c.AppConfig(context.Background(), "moxfield")
+	got, err := c.AppConfig(context.Background(), "archidekt")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,7 +8,7 @@ import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-ru
 /**
  * The collator (T054): every raw source → corpus, with one set of rules.
  *
- * - Decks (Archidekt, Moxfield and TopDeck raw, players' saved decks) → corpus.decks, when they pass the corpus rule
+ * - Decks (Archidekt and TopDeck raw, players' saved decks) → corpus.decks, when they pass the corpus rule
  *   (`checkCorpusDeck`), with the bracket their author or player declared (never scored; it checks the estimator).
  *   Cards are looked up in SQL; the rule runs here.
  * - EDHREC's raw pages → corpus.edhrec_commanders and corpus.edhrec_commander_cards.
@@ -20,7 +20,7 @@ import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-ru
  * so a raw table emptied by mistake can't empty the corpus. corpus.decks marks changed commanders dirty itself.
  */
 
-const DECK_SOURCES = ['archidekt', 'moxfield', 'topdeck', 'user'] as const;
+const DECK_SOURCES = ['archidekt', 'topdeck', 'user'] as const;
 type DeckSource = (typeof DECK_SOURCES)[number];
 export const COLLATE_SOURCES = [...DECK_SOURCES, 'edhrec', 'spellbook'] as const;
 export type CollateSource = (typeof COLLATE_SOURCES)[number];
@@ -83,7 +83,7 @@ interface DeckFacts {
   basic_lands: number;
   unresolved_cards: number;
   cards_identity: number;
-  /** The bracket the deck declares: an author's on Archidekt or Moxfield, a player's on a saved deck. */
+  /** The bracket the deck declares: an author's on Archidekt, a player's on a saved deck. */
   declared_bracket: number | null;
   /** A saved deck's main cards the app placed (deck_cards.app_placed), sorted; null when none and for other sources. */
   app_placed_card_ids: number[] | null;

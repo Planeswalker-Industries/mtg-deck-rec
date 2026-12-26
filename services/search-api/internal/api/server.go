@@ -102,7 +102,7 @@ func New(cfg config.Config, ts *typesense.Client, log *slog.Logger, crawls map[s
 	admin.Put("/aliases/:name", s.putAlias)
 	admin.Post("/snapshot", s.snapshot)
 
-	// The deck crawls, triggered by the web app's daily cron, one group per source (:source ∈ {moxfield, archidekt}).
+	// The deck crawls, triggered by the web app's daily cron, one group per source (:source, today archidekt alone).
 	// Only the cron token (and the admin token) reach them; the read token on Vercel cannot. They live outside /v1 on
 	// purpose: the read group's authorize is a Use on /v1 that would otherwise intercept every path below it (Fiber
 	// mounts a group's middleware at the prefix), and the whole point is that a cron trigger is not a read. When a

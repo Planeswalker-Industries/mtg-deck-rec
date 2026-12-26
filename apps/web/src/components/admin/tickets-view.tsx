@@ -1,212 +1,210 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Title, useDataProvider } from "react-admin";
-import { ChevronRight, Square, TriangleAlert } from "lucide-react";
-import type { ClosedTicket, OpenTicket, TicketSection } from "@mtg/core/tickets";
+import { Fragment, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ExternalLink, Square } from "lucide-react";
+import { cn } from "cn";
+import type { ClosedTicket, OpenTicket } from "@mtg/core/tickets";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TEXT_LINK, SUBSECTION_TITLE } from "@/lib/constants";
-import type { AdminDataProvider } from "./data-provider";
+import { FOCAL_TITLE, FOCUS_RING, LABEL_TITLE } from "@/lib/constants";
+import { Board, Nothing } from "./console/board";
+import { ConsolePage } from "./console/page";
+import { ListAndSheet, RecordSheet } from "./console/record-sheet";
+import { useKeys } from "./console/use-keys";
+import { useWide } from "./console/use-wide";
+import { useTicketBoard } from "./tickets-board";
 
-const SECTION = "flex min-w-0 flex-col gap-2 border-t border-seam pt-4 first:border-t-0 first:pt-0";
-/** A tappable row: a phone's 44 px touch target. */
-const ROW = "flex min-h-11 cursor-pointer list-none items-baseline gap-3 py-2 [&::-webkit-details-marker]:hidden";
-/** Placeholder blocks while the files are read. */
-const SKELETON_SECTIONS = 3;
-/** The ticket list changes only with a deploy, so the menu's count and the screen share one read for this long. */
-const TICKETS_STALE_MS = 300_000;
 /** Problems listed before the rest are summed up: a file in the wrong shape trips one per line. */
 const MAX_PROBLEMS_SHOWN = 10;
-/** Where the list lives, for the note under the title. */
 const OPEN_FILE_URL = "https://github.com/Planeswalker-Industries/mtg-deck-rec/blob/develop/docs/tasks_open.md";
 
-export const TICKETS_QUERY = ["admin", "tickets"] as const;
-
-/** The ticket board, shared by this screen and the menu's count. */
-export function useTicketBoard() {
-  const dataProvider = useDataProvider<AdminDataProvider>();
-  return useQuery({ queryKey: TICKETS_QUERY, queryFn: () => dataProvider.getTickets(), staleTime: TICKETS_STALE_MS });
-}
+type Shown = "open" | "closed";
 
 /**
- * The project's ticket list, read from docs/tasks_open.md and docs/tasks_closed.md (live from `develop` on Vercel,
- * this deploy's copy locally or when GitHub doesn't answer). Read-only: the files
- * are the record, and they change through commits, not here. Open tickets in priority order under Now, Next, Waiting
- * and Later; closed ones folded at the bottom, newest first.
+ * The project's tickets, read from docs/tasks_open.md and docs/tasks_closed.md. Read-only: the files are the record and
+ * change through commits. Open ones stand in priority order under their sections, and the one picked is on paper.
  */
 export function TicketsView() {
+  const navigate = useNavigate();
+  const wide = useWide("split");
+  const { id } = useParams();
   const board = useTicketBoard();
+  const [shown, setShown] = useState<Shown>("open");
   const data = board.data;
+  const open: OpenTicket[] = data?.sections.flatMap((s) => s.tickets) ?? [];
+  const list: readonly (OpenTicket | ClosedTicket)[] = shown === "open" ? open : (data?.closed ?? []);
+  const index = id ? list.findIndex((t) => t.id === id) : wide && list.length > 0 ? 0 : -1;
+  const ticket = list[index];
+  const go = (to: number) => (list[to] ? () => void navigate(`/tickets/${list[to]!.id}`, { replace: Boolean(id) }) : undefined);
+  const previous = index > 0 ? go(index - 1) : undefined;
+  const next = index >= 0 ? go(index + 1) : undefined;
+  useKeys({ j: next, k: previous });
+
+  const row = (t: OpenTicket | ClosedTicket) => {
+    const here = t.id === ticket?.id;
+    return (
+      <li
+        key={t.id}
+        className={cn("border-t border-seam", here ? "paper bg-background shadow-[inset_4px_0_0_var(--primary)]" : "hover:bg-accent/60")}
+      >
+        <Link
+          to={`/tickets/${t.id}`}
+          replace={Boolean(id)}
+          aria-current={here ? "true" : undefined}
+          className={cn(FOCUS_RING, "flex min-h-11 items-baseline gap-3 px-4 py-2 focus-visible:-outline-offset-2 sm:px-5")}
+        >
+          <span className="w-11 shrink-0 font-mono text-sm text-muted-foreground">{t.id}</span>
+          <span className={cn("line-clamp-2 min-w-0 flex-1", !here && "text-primary")}>
+            <Inline text={t.title} />
+          </span>
+          {"items" in t && t.items.length > 0 && <span className="shrink-0 text-sm text-muted-foreground">{t.items.length} to do</span>}
+          {"closedOn" in t && t.closedOn && <span className="shrink-0 text-sm text-muted-foreground">{t.closedOn}</span>}
+        </Link>
+      </li>
+    );
+  };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <Title title="Tickets" />
-      {board.isError && <ErrorText>{board.error.message}</ErrorText>}
-      {!data && !board.isError && (
-        <div className="flex flex-col gap-4" role="status" aria-label="Loading tickets">
-          {Array.from({ length: SKELETON_SECTIONS }, (_, i) => (
-            <Skeleton key={i} className="h-24 w-full" />
-          ))}
-        </div>
+    <ConsolePage
+      title="Tickets"
+      record={Boolean(id)}
+      beside={
+        <SegmentedControl<Shown>
+          label="Show"
+          options={[
+            { value: "open", label: data ? `Open ${data.openCount}` : "Open" },
+            { value: "closed", label: data ? `Closed ${data.closed.length}` : "Closed" },
+          ]}
+          value={shown}
+          onChange={(value) => {
+            setShown(value);
+            if (id) void navigate("/tickets", { replace: true });
+          }}
+        />
+      }
+      tools={
+        data && (
+          <>
+            <span className="text-sm text-muted-foreground">
+              {data.source === "develop" ? "Live from develop" : "This deploy's copy"}, next id{" "}
+              <span className="font-mono text-foreground">{data.nextId ?? "unknown"}</span>
+            </span>
+            <a href={OPEN_FILE_URL} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "ghost", size: "lg" })}>
+              <ExternalLink aria-hidden />
+              The file
+            </a>
+          </>
+        )
+      }
+    >
+      {board.isError && (
+        <Board>
+          <ErrorText>{board.error.message}</ErrorText>
+        </Board>
+      )}
+      {board.isPending && <Skeleton className="h-96 w-full" role="status" aria-label="Loading tickets" />}
+      {data && data.problems.length > 0 && (
+        <Board>
+          <Alert variant="warning">
+            <AlertTitle>The files break their own format</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc pl-5">
+                {data.problems.slice(0, MAX_PROBLEMS_SHOWN).map((p, i) => (
+                  <li key={i}>{p}</li>
+                ))}
+                {data.problems.length > MAX_PROBLEMS_SHOWN && (
+                  <li>and {(data.problems.length - MAX_PROBLEMS_SHOWN).toLocaleString()} more</li>
+                )}
+              </ul>
+            </AlertDescription>
+          </Alert>
+        </Board>
       )}
       {data && (
-        <>
-          <section aria-label="Open tickets" className="flex flex-wrap items-end gap-x-8 gap-y-3">
-            <p className="flex items-baseline gap-2">
-              <span className="font-mono text-4xl leading-none">{data.openCount}</span>
-              <span className="text-sm text-muted-foreground">open</span>
-            </p>
-            <ul className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              {data.sections.map((s) => (
-                <li key={s.name}>
-                  {s.name} <span className="font-mono">{s.tickets.length}</span>
-                </li>
-              ))}
-              <li className="text-muted-foreground">
-                Closed <span className="font-mono">{data.closed.length}</span>
-              </li>
-            </ul>
-            <p className="w-full text-sm text-muted-foreground">
-              The order is the priority. {data.source === "develop" ? "Live from the " : "From this deploy's copy of the "}
-              <a href={OPEN_FILE_URL} className={TEXT_LINK} target="_blank" rel="noreferrer">
-                ticket files
-              </a>
-              {data.source === "develop" ? " on develop" : ""}; the next new id is{" "}
-              <span className="font-mono">{data.nextId ?? "unknown"}</span>.
-            </p>
-          </section>
-          {data.problems.length > 0 && <Problems problems={data.problems} />}
-          {data.sections.map((s) => (
-            <OpenSection key={s.name} section={s} />
-          ))}
-          <ClosedSection closed={data.closed} />
-        </>
+        <ListAndSheet
+          list={
+            <Board flush label="Tickets">
+              {shown === "closed" &&
+                (data.closed.length > 0 ? (
+                  <ul className="*:first:border-t-0">{data.closed.map(row)}</ul>
+                ) : (
+                  <Nothing>No ticket is closed yet.</Nothing>
+                ))}
+              {shown === "open" &&
+                data.sections
+                  .filter((s) => s.tickets.length > 0)
+                  .map((s) => (
+                    <section key={s.name} aria-labelledby={`tickets-${s.name.toLowerCase()}`}>
+                      <h2 id={`tickets-${s.name.toLowerCase()}`} className={cn(LABEL_TITLE, "px-4 pt-4 pb-2 sm:px-5")}>
+                        {s.name} <span className="font-mono font-normal text-muted-foreground">{s.tickets.length}</span>
+                      </h2>
+                      <ul>{s.tickets.map(row)}</ul>
+                    </section>
+                  ))}
+              {shown === "open" && data.openCount === 0 && <Nothing>No open tickets.</Nothing>}
+            </Board>
+          }
+          sheet={
+            ticket && (
+              <RecordSheet
+                key={ticket.id}
+                label={ticket.id}
+                listName="Tickets"
+                closable={false}
+                place={`${index + 1} of ${list.length}`}
+                onPrevious={previous}
+                onNext={next}
+                onClose={() => void navigate("/tickets")}
+              >
+                <Ticket ticket={ticket} />
+              </RecordSheet>
+            )
+          }
+        />
       )}
-    </div>
+    </ConsolePage>
   );
 }
 
-function Problems({ problems }: { problems: string[] }) {
+function Ticket({ ticket }: { ticket: OpenTicket | ClosedTicket }) {
+  const meta = "items" in ticket ? ticket.meta : ticket.closedOn && `Closed ${ticket.closedOn}`;
+  const paragraphs = "items" in ticket ? ticket.notes : ticket.summary ? [ticket.summary] : [];
+  const items = "items" in ticket ? ticket.items : [];
   return (
-    <section aria-labelledby="tickets-problems" className="flex flex-col gap-1 text-sm">
-      <h2 id="tickets-problems" className="flex items-center gap-1.5 font-semibold text-warning">
-        <TriangleAlert aria-hidden className="size-4" /> The files break their own format
-      </h2>
-      <ul className="list-disc pl-5">
-        {problems.slice(0, MAX_PROBLEMS_SHOWN).map((p, i) => (
-          <li key={i}>{p}</li>
-        ))}
-        {problems.length > MAX_PROBLEMS_SHOWN && <li>and {(problems.length - MAX_PROBLEMS_SHOWN).toLocaleString()} more</li>}
-      </ul>
-    </section>
-  );
-}
-
-function OpenSection({ section }: { section: TicketSection }) {
-  const headingId = `tickets-${section.name.toLowerCase()}`;
-  return (
-    <section aria-labelledby={headingId} className={SECTION}>
-      <h2 id={headingId} className={SUBSECTION_TITLE}>
-        {section.name} <span className="font-sans text-sm font-normal text-muted-foreground">{section.tickets.length}</span>
-      </h2>
-      <ul className="flex flex-col divide-y divide-seam">
-        {section.tickets.map((t) => (
-          <li key={t.id}>{t.meta === null && !t.items.length && !t.notes.length ? <LaterRow ticket={t} /> : <TicketRow ticket={t} />}</li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function TicketRow({ ticket }: { ticket: OpenTicket }) {
-  return (
-    <details className="group">
-      <summary className={ROW}>
-        <ChevronRight aria-hidden className="size-4 shrink-0 self-center text-primary transition-transform group-open:rotate-90" />
-        <span className="w-12 shrink-0 font-mono text-sm text-muted-foreground">{ticket.id}</span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="font-semibold">
-            <Inline text={ticket.title} />
-          </span>
-          {ticket.meta && (
-            <span className="text-sm text-muted-foreground">
-              <Inline text={ticket.meta} />
-            </span>
-          )}
-        </span>
-        {ticket.items.length > 0 && (
-          <span className="shrink-0 text-sm text-muted-foreground">
-            <span className="font-mono">{ticket.items.length}</span> to do
-          </span>
-        )}
-      </summary>
-      <div className="flex max-w-prose flex-col gap-2 pb-3 pl-7 text-sm sm:pl-[4.75rem]">
-        {ticket.notes.map((n, i) => (
-          <p key={i}>
-            <Inline text={n} />
+    <div className="flex max-w-prose min-w-0 flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <span className="font-mono text-sm text-muted-foreground">{ticket.id}</span>
+        <h2 className={FOCAL_TITLE}>
+          <Inline text={ticket.title} />
+        </h2>
+        {meta && (
+          <p className="text-sm text-muted-foreground">
+            <Inline text={meta} />
           </p>
-        ))}
-        {ticket.items.length > 0 && (
-          <ul className="flex flex-col gap-1.5">
-            {ticket.items.map((item, i) => (
-              <li key={i} className="flex gap-2">
-                <Square aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <span className="min-w-0">
-                  <Inline text={item} />
-                </span>
-              </li>
-            ))}
-          </ul>
         )}
       </div>
-    </details>
-  );
-}
-
-function LaterRow({ ticket }: { ticket: OpenTicket }) {
-  return (
-    <div className="flex items-baseline gap-3 py-2 pl-7">
-      <span className="w-12 shrink-0 font-mono text-sm text-muted-foreground">{ticket.id}</span>
-      <span className="min-w-0 text-sm">
-        <Inline text={ticket.title} />
-      </span>
-    </div>
-  );
-}
-
-function ClosedSection({ closed }: { closed: ClosedTicket[] }) {
-  return (
-    <section aria-label="Closed tickets" className={SECTION}>
-      <details className="group">
-        <summary className={ROW}>
-          <ChevronRight aria-hidden className="size-4 shrink-0 self-center text-primary transition-transform group-open:rotate-90" />
-          <span className={SUBSECTION_TITLE}>
-            Closed <span className="font-sans text-sm font-normal text-muted-foreground">{closed.length}</span>
-          </span>
-        </summary>
-        <ul className="flex flex-col divide-y divide-seam">
-          {closed.map((t) => (
-            <li key={t.id} className="flex items-baseline gap-3 py-2 pl-7 text-sm">
-              <span className="w-12 shrink-0 font-mono text-muted-foreground">{t.id}</span>
-              <span className="min-w-0 flex-1">
-                <span className="font-semibold">
-                  <Inline text={t.title} />
-                </span>
-                {t.summary && (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    <Inline text={t.summary} />
-                  </span>
-                )}
+      {paragraphs.map((text, i) => (
+        <p key={i}>
+          <Inline text={text} />
+        </p>
+      ))}
+      {items.length > 0 && (
+        <ul aria-label="To do" className="divide-y divide-seam border-y border-seam">
+          {items.map((item, i) => (
+            <li key={i} className="flex gap-3 py-2.5">
+              <Square aria-hidden className="mt-1 size-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <Inline text={item} />
               </span>
-              {t.closedOn && <span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">{t.closedOn}</span>}
             </li>
           ))}
         </ul>
-      </details>
-    </section>
+      )}
+    </div>
   );
 }
 

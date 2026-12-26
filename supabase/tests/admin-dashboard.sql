@@ -59,7 +59,7 @@ select chk('a page counts its own rows'' decks',
 select chk('sorting by decks puts the player with the most first',
   (select bool_and(deck_count >= coalesce(prev, deck_count)) from (
      select deck_count, lag(deck_count) over (order by ord desc) as prev
-     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, cards_judged, total_count, ord)
+     from public.admin_list_users(p_sort => 'deck_count', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, private_deck_count, collection_count, copies_owned, collection_shared, last_import_at, journey_count, journeys_pasted, journeys_built, cards_judged, error_count, total_count, ord)
    ) s));
 select chk('the total counts every match, not the page',
   (select bool_and(total_count >= 2) from public.admin_list_users(p_search => 'dash-', p_limit => 1))
@@ -69,7 +69,7 @@ select chk('the list shows the cards a player judged',
 select chk('sorting by cards judged puts the player with the most first',
   (select bool_and(cards_judged <= coalesce(prev, cards_judged)) from (
      select cards_judged, lag(cards_judged) over (order by ord) as prev
-     from public.admin_list_users(p_sort => 'cards_judged', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, cards_judged, total_count, ord)
+     from public.admin_list_users(p_sort => 'cards_judged', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, private_deck_count, collection_count, copies_owned, collection_shared, last_import_at, journey_count, journeys_pasted, journeys_built, cards_judged, error_count, total_count, ord)
    ) s)
   and (select email from public.admin_list_users(p_search => 'dash-', p_sort => 'cards_judged', p_ascending => false, p_limit => 1))
       = 'dash-player@test.invalid');
@@ -94,7 +94,7 @@ select chk('last seen follows the session refresh, not the old sign-in',
 select chk('sorting by last seen puts the most recent first',
   (select bool_and(last_seen_at <= coalesce(prev, last_seen_at)) from (
      select last_seen_at, lag(last_seen_at) over (order by ord) as prev
-     from public.admin_list_users(p_sort => 'last_seen_at', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, collection_count, journey_count, cards_judged, total_count, ord)
+     from public.admin_list_users(p_sort => 'last_seen_at', p_ascending => false, p_limit => 200) with ordinality as x(id, email, display_name, is_admin, admin_note, admin_since, created_at, last_seen_at, email_confirmed_at, banned_until, deck_count, private_deck_count, collection_count, copies_owned, collection_shared, last_import_at, journey_count, journeys_pasted, journeys_built, cards_judged, error_count, total_count, ord)
      where last_seen_at is not null
    ) s));
 select refused('no API role calls the last-seen helper directly',
@@ -201,6 +201,8 @@ grant all on deck_before to authenticated;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
 select refused('non-admin cannot list decks', 'select * from public.admin_list_decks()');
+select refused('non-admin cannot list private decks', $q$select * from public.admin_list_decks(p_visibility => 'all')$q$);
+select refused('non-admin cannot read the crawl runs', 'select public.admin_crawl_runs()');
 select refused('non-admin cannot hide a deck', $q$select public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000e2')$q$);
 select refused('non-admin cannot rename a deck', $q$select public.admin_rename_deck('dddddddd-0000-4000-8000-0000000000e2', 'x')$q$);
 
@@ -217,9 +219,33 @@ select chk('paging walks equal times by id, none twice',
   (select count(distinct id) = 2 from (
      select id from public.admin_list_decks(p_search => 'Mod Fine', p_limit => 1)
      union all
-     select n.id from public.admin_list_decks(p_search => 'Mod Fine', p_limit => 1) f,
-       lateral public.admin_list_decks(p_search => 'Mod Fine', p_before_updated => f.updated_at, p_before_id => f.id, p_limit => 1) n
+     select id from public.admin_list_decks(p_search => 'Mod Fine', p_limit => 1, p_offset => 1)
    ) s));
+select chk('the total counts every deck that matches, not the page',
+  (select total_count = 3 from public.admin_list_decks(p_search => 'Mod ', p_limit => 1)));
+select chk('a deck is found by its id, whatever its visibility',
+  (select count(*) = 1 and bool_and(not is_public) from public.admin_list_decks(
+     p_search => (select d.id::text from public.admin_list_decks(p_search => 'Mod ', p_visibility => 'private', p_limit => 1) d),
+     p_visibility => 'all')));
+select chk('private lists private decks only, and all lists both',
+  (select count(*) > 0 and bool_and(not is_public) from public.admin_list_decks(p_search => 'Mod ', p_visibility => 'private', p_limit => 200))
+  and (select count(*) from public.admin_list_decks(p_search => 'Mod ', p_visibility => 'all', p_limit => 200))
+    = (select count(*) from public.admin_list_decks(p_search => 'Mod ', p_visibility => 'private', p_limit => 200)) + 3);
+select chk('decks sort by name both ways',
+  (select array_agg(lower(name) order by ord) = array_agg(lower(name) order by lower(name)) from (
+     select name, row_number() over () as ord from public.admin_list_decks(p_search => 'Mod ', p_visibility => 'all', p_sort => 'name', p_ascending => true, p_limit => 200)) a)
+  and (select name from public.admin_list_decks(p_search => 'Mod ', p_sort => 'name', p_ascending => true, p_limit => 1))
+    <> (select name from public.admin_list_decks(p_search => 'Mod ', p_sort => 'name', p_ascending => false, p_limit => 1)));
+do $$ begin
+  perform public.admin_list_decks(p_visibility => 'everything');
+  insert into t values ('an unknown visibility is refused', false, 'no error raised');
+exception when others then
+  insert into t values ('an unknown visibility is refused', sqlstate = '22023', sqlstate || ' ' || sqlerrm);
+end $$;
+select chk('the crawl runs come back as a list, newest first',
+  (select coalesce(bool_and((x.value->>'startedAt')::timestamptz <= coalesce(prev, 'infinity')), true) from (
+     select e.value, lag((e.value->>'startedAt')::timestamptz) over (order by e.ord) as prev
+     from jsonb_array_elements(public.admin_crawl_runs(30)) with ordinality e(value, ord)) x));
 
 select public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000e1');
 select public.admin_hide_deck('dddddddd-0000-4000-8000-0000000000e1');

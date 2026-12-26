@@ -59,7 +59,7 @@ import type {
   AdminGameChangerList,
   AdminGameChangerCategory,
 } from "@/lib/admin/types";
-import { ADMIN_SHOWN_ONLY_MODES } from "@/lib/admin/types";
+import { ADMIN_CRAWL_SOURCES, type AdminCrawlRun, ADMIN_SHOWN_ONLY_MODES } from "@/lib/admin/types";
 import { createAuthClient, getCurrentUser, type CurrentUser } from "./auth";
 import { fetchCardsById, toCardSummary } from "./cards";
 import { forgetBracketCards } from "./brackets";
@@ -215,9 +215,16 @@ function toAdminUser(row: Database["public"]["Functions"]["admin_list_users"]["R
     banned: row.banned_until != null && Date.parse(row.banned_until) > Date.now(),
     bannedUntil: row.banned_until,
     deckCount: row.deck_count,
+    privateDeckCount: row.private_deck_count,
     collectionCount: row.collection_count,
+    copiesOwned: Number(row.copies_owned),
+    collectionShared: row.collection_shared,
+    lastImportAt: row.last_import_at,
     journeyCount: row.journey_count,
+    journeysPasted: row.journeys_pasted,
+    journeysBuilt: row.journeys_built,
     cardsJudged: row.cards_judged,
+    errorCount: row.error_count,
   };
 }
 
@@ -423,7 +430,9 @@ export async function setAdminTopdeckCounted(db: AuthedClient, counted: boolean)
 export async function listAdminCrawlSources(db: AuthedClient): Promise<AdminCrawlSource[]> {
   const { data, error } = await db.rpc("admin_crawl_overview");
   if (error) throw asAdminError(error);
-  return (data ?? []).map((row) => ({
+  // A source that was given up keeps its row in the database; only the ones in use are shown.
+  const rows = (data ?? []).filter((row) => ADMIN_CRAWL_SOURCES.includes(row.source));
+  return rows.map((row) => ({
     source: row.source,
     decks: Number(row.decks),
     lastFetchedAt: row.last_fetched_at,
@@ -557,12 +566,20 @@ const deckPath = (commanderSlug: string | undefined, code: string) =>
 export async function getAdminDeckCards(db: AuthedClient, deckId: string): Promise<AdminDeckCard[]> {
   const { data, error } = await db.rpc("admin_deck_cards", { p_deck_id: deckId });
   if (error) throw asAdminError(error);
-  return (Array.isArray(data) ? data : []) as unknown as AdminDeckCard[];
+  const rows = (Array.isArray(data) ? data : []) as unknown as Omit<AdminDeckCard, "card">[];
+  const byId = await fetchCardsById(
+    db,
+    rows.map((row) => row.cardId),
+  );
+  return rows.map((row) => {
+    const card = byId.get(row.cardId);
+    return { ...row, card: card ? toCardSummary(card) : null };
+  });
 }
 
 /**
  * One account's collection totals and import history, for the user page's Collection tab. One audit row per call.
- * The entries themselves are reached only through a search (`searchAdminUserCollection`).
+ * The entries themselves come a page at a time (`listAdminUserCollection`).
  */
 export async function getAdminUserCollection(db: AuthedClient, userId: string): Promise<AdminUserCollection> {
   const { data, error } = await db.rpc("admin_user_collection", { p_user_id: userId });
@@ -571,11 +588,11 @@ export async function getAdminUserCollection(db: AuthedClient, userId: string): 
 }
 
 /**
- * Entries of one account's collection whose card name contains the search, a page at a time. The search is
+ * One account's collection, a page at a time: every entry, or those whose card name contains the search. The search is
  * normalized the way `cards.name_normalized` is built, so "Seance" finds "Séance". One audit row per call, holding the
  * search's length, never its text.
  */
-export async function searchAdminUserCollection(
+export async function listAdminUserCollection(
   db: AuthedClient,
   userId: string,
   input: SearchAdminCollectionInput,
@@ -585,6 +602,8 @@ export async function searchAdminUserCollection(
     p_search: normalizeName(input.search),
     p_offset: input.offset,
     p_limit: input.limit,
+    p_sort: input.sort,
+    p_ascending: input.ascending,
   });
   if (error) throw asAdminError(error);
   return data as unknown as AdminCollectionItemPage;
@@ -764,14 +783,20 @@ export async function listAdminAuditLog(db: AuthedClient, input: ListAdminAuditL
 }
 
 // ---------------------------------------------------------------------------
-// Public decks: moderation
+// Saved decks: every player's, and moderation
 // ---------------------------------------------------------------------------
 
-/** A page of public decks, newest edit first, keyed on (updated_at, id) so "More" never repeats or skips one. */
+/**
+ * A page of saved decks. Public ones by default; a page asked for private or all of them writes one audit row in the
+ * database, as opening an account's decks does.
+ */
 export async function listAdminDecks(db: AuthedClient, input: ListAdminDecksInput): Promise<AdminDeckPage> {
   const { data, error } = await db.rpc("admin_list_decks", {
     ...(input.search ? { p_search: input.search } : {}),
-    ...(input.beforeUpdated && input.beforeId ? { p_before_updated: input.beforeUpdated, p_before_id: input.beforeId } : {}),
+    p_visibility: input.visibility,
+    p_sort: input.sort,
+    p_ascending: input.ascending,
+    p_offset: input.offset,
     p_limit: input.limit,
   });
   if (error) throw asAdminError(error);
@@ -789,14 +814,15 @@ export async function listAdminDecks(db: AuthedClient, input: ListAdminDecksInpu
       ownerName: row.owner_name,
       commanderNames: commanderIds.map((id) => commanders.get(id)?.name ?? `Card ${id}`),
       cardCount: row.card_count,
+      bracket: row.bracket,
+      isPublic: row.is_public,
       isBuilt: row.is_built,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
-      path: deckPath(commanders.get(commanderIds[0] ?? -1)?.slug, row.code),
+      path: row.is_public ? deckPath(commanders.get(commanderIds[0] ?? -1)?.slug, row.code) : null,
     };
   });
-  const last = decks.at(-1);
-  return { decks, nextBefore: rows.length === input.limit && last ? { updatedAt: last.updatedAt, id: last.id } : null };
+  return { decks, total: Number(rows[0]?.total_count ?? 0) };
 }
 
 /** Makes a deck private (`admin.deck_hide`). Already private, nothing changes. */
@@ -810,6 +836,17 @@ export async function renameAdminDeck(db: AuthedClient, deckId: string, name: st
   const { data, error } = await db.rpc("admin_rename_deck", { p_deck_id: deckId, p_name: name });
   if (error) throw asAdminError(error);
   return data;
+}
+
+// ---------------------------------------------------------------------------
+// Crawl runs, for the worker's timeline
+// ---------------------------------------------------------------------------
+
+/** The crawls' runs over the last days, newest first. Sources that were given up are left out. */
+export async function listAdminCrawlRuns(db: AuthedClient, days: number): Promise<AdminCrawlRun[]> {
+  const { data, error } = await db.rpc("admin_crawl_runs", { p_days: days });
+  if (error) throw asAdminError(error);
+  return (data as unknown as AdminCrawlRun[]).filter((run) => ADMIN_CRAWL_SOURCES.includes(run.source));
 }
 
 // ---------------------------------------------------------------------------

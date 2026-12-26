@@ -1,4 +1,4 @@
-// Package crawl is the shared engine behind the deck crawlers (Moxfield, Archidekt): politeness, budget, fetching,
+// Package crawl is the shared engine behind the deck crawlers (Archidekt): politeness, budget, fetching,
 // the run loop and the Supabase REST store. A Source plugs in the two things that differ between sites - the URL to
 // list one commander's decks and the parsing of a list and a deck - so nothing downstream sees which site a deck came
 // from.

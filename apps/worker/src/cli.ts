@@ -42,7 +42,7 @@ Commands:
                             Mana Pool's and Card Kingdom's price lists → store_prices (or one store: manapool, cardkingdom);
                             fetched only if changed, at most hourly by Card Kingdom's terms (the worker keeps the schedule)
   collate [--force] [--only source,...]
-                            Raw sources → corpus: decks (archidekt, moxfield, topdeck, user), edhrec, spellbook; only what changed
+                            Raw sources → corpus: decks (archidekt, topdeck, user), edhrec, spellbook; only what changed
                             (--force: every source, and the removal gate lets a big drop through)
   sync:typesense [--rebuild]
                             Drain public.search_index_queue into the search index (--rebuild: build every

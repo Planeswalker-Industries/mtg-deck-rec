@@ -25,7 +25,7 @@ function searchableText(oracleText: string | null, faces: { oracleText: string }
 const price = (value: number | string | null): number | null => (value === null ? null : Number(value));
 
 /** The printings asked for, with their set, collector number and price per finish. */
-async function fetchPrintings(db: PublicClient, ids: readonly string[]): Promise<CollectionPrintingDetail[]> {
+export async function fetchPrintings(db: PublicClient, ids: readonly string[]): Promise<CollectionPrintingDetail[]> {
   const unique = [...new Set(ids)];
   const chunks: string[][] = [];
   for (let i = 0; i < unique.length; i += PRINTINGS_PER_READ) chunks.push(unique.slice(i, i + PRINTINGS_PER_READ));

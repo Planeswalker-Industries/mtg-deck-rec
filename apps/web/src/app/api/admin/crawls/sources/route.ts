@@ -6,7 +6,7 @@ import { adminErrorResponse, beginAdminRequest } from "@/lib/server/admin-route"
 /**
  * GET /api/admin/crawls/sources
  *
- * The state of each crawl source, for the admin home and the Deck crawls screen. Apart from the decks
+ * The state of each crawl source, for the admin Overview and the Deck sources screen. Apart from the decks
  * (`/api/admin/crawls`), so a search or "More decks" doesn't read the sources again.
  */
 export async function GET(request: Request): Promise<Response> {
