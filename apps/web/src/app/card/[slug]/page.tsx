@@ -22,8 +22,9 @@ import { getCardAlternatives, getCardPage, getCorpusCredits } from "@/lib/server
 import { cardDescription, cardTitle } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 import { NOT_INDEXED } from "@/lib/server/indexing";
-import { AFFILIATE_DISCLOSURE, TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { affiliateOn, tcgplayerCardPage } from "@/lib/affiliate";
+import { AffiliateNote } from "@/components/decks/affiliate-note";
+import { TEXT_LINK, LABEL_TITLE, PAGE_TITLE, SECTION_TITLE, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { tcgplayerCardPage } from "@/lib/affiliate";
 import { CardBuy } from "@/components/cards/card-buy";
 import { PriceLink } from "@/components/cards/price-link";
 import { SourceLinks } from "@/components/cards/deck-sources";
@@ -229,7 +230,7 @@ async function CardDetails({ params }: Pick<PageProps<"/card/[slug]">, "params">
       )}
 
       <Sheet as="footer" padding="note" className="flex flex-col gap-1 text-xs text-muted-foreground">
-        {affiliateOn() && <p>{AFFILIATE_DISCLOSURE}</p>}
+        <AffiliateNote />
         <p>
           Decks: <SourceLinks topdeck={credits.topdeck} />
         </p>

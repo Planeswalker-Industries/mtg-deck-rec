@@ -17,11 +17,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink } from "@/lib/affiliate";
+import { cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
 import { useCartOffer } from "@/lib/cart-offer";
-import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred } from "@/lib/store-preference";
+import { AffiliateNote } from "./affiliate-note";
 import type { ShoppingCart } from "./use-shopping-cart";
 
 /** Where the Buy button's deck went when it saved it for a signed-in player (or why it couldn't). */
@@ -231,7 +232,7 @@ export function BuyButtons({
   linkName?: (store: string, totalUsd: number | null) => string;
   /** TCGplayer's page for a single card (its product page, or a search), sent instead of a Mass Entry cart. */
   tcgplayerPage?: string;
-  /** False where the page carries the affiliate disclosure once for all its links (the card and commander pages). */
+  /** False where something around it carries "Support the site": a card page's Buy, and a page's footer for its grids of prices. */
   disclose?: boolean;
   /** Which side the buttons and the save line sit on. */
   align?: "start" | "end";
@@ -328,7 +329,7 @@ export function BuyButtons({
         </p>
       )}
       {saved.status === "error" && <ErrorText>{`Not saved: ${saved.message}`}</ErrorText>}
-      {disclose && affiliateOn() && <p className="text-xs text-muted-foreground">{AFFILIATE_DISCLOSURE}</p>}
+      {disclose && <AffiliateNote align={align} />}
     </div>
   );
 }
@@ -421,23 +422,33 @@ function StoreMenu({
   );
 }
 
+/** Whether a default-label Buy for this cart carries its total: there is a choice of stores, and one cart holds it all. */
+function buyShowsTotal({ store, buyLines, totalUsd }: ShoppingCart, placement: BuyPlacement): boolean {
+  return totalUsd !== null && storesOn().length > 1 && storeCarts(store, buyLines, placement).length === 1;
+}
+
 /**
  * The cart's total in one line, beside or above its Buy (T102): "12 cards to buy, $54.20 (Nov 16, 2026)", the same
  * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). Nothing renders
- * when there is nothing to buy, or while the collection is checked.
+ * when there is nothing to buy, or while the collection is checked. `besideBuy`: where a default-label Buy for the same
+ * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy · Prices from
+ * Nov 16, 2026".
  */
-export function CartTotal({ cart, className }: { cart: ShoppingCart; className?: string }) {
+export function CartTotal({ cart, besideBuy, className }: { cart: ShoppingCart; besideBuy?: BuyPlacement; className?: string }) {
   const { list, lacking } = cart;
   if (!list || list.count === 0) return null;
+  const onButton = besideBuy !== undefined && buyShowsTotal(cart, besideBuy);
   return (
     <p className={cn("text-sm", className)}>
       {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
-      {cart.totalUsd !== null && (
+      {cart.totalUsd !== null && !onButton && (
         <>
           , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
         </>
       )}
-      <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
+      <span className="text-xs text-muted-foreground">
+        {onButton ? cart.asOf && ` · Prices from ${formatAsOf(cart.asOf)}` : asOfSuffix(cart.asOf)}
+      </span>
       {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
     </p>
   );

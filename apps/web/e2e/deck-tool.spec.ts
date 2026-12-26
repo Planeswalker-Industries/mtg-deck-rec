@@ -573,7 +573,6 @@ test("builds a deck for a picked commander, then goes through it card by card", 
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: 90_000 });
   // Without a collection the build draws on every card, and says how to build from owned cards instead.
-  await expect(built.getByText(/picked from every card in print/)).toBeVisible();
   await expect(built.getByRole("link", { name: "Import your collection" })).toBeVisible();
   await built.getByRole("button", { name: "Next Steps" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 90_000 });

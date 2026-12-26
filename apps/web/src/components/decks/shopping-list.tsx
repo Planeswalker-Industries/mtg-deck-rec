@@ -276,7 +276,7 @@ export function ShoppingList({
         The page's seal wherever the list is. Nothing to buy shows no Buy at all (T102). Unfolded, the total over it says
         what it can't supply; folded, the notes under it do.
       */}
-      {!folded && <CartTotal cart={cart} />}
+      {!folded && <CartTotal cart={cart} besideBuy={buyLabel ? undefined : buy} />}
       {showBuy ? (
         <div className="flex flex-wrap items-start gap-2">
           {list.count > 0 && (
