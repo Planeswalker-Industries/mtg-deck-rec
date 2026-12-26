@@ -29,10 +29,8 @@ export function CorrectionHeading({
   const stat = report?.stats.find((s) => s.key === line);
   const issue = issues.find((i) => i.key === (line === LEGAL_LINE ? ILLEGAL_ISSUE : line));
   const words = issue && issueWords(issue, report?.bracket.limits ?? []);
-  // A legality issue's detail only says a card isn't allowed, and an under-bracket one that the deck reads below it:
-  // either way the reason has said so.
-  const said = reason !== null && (line === LEGAL_LINE || issue?.kind === "under-bracket");
-  const detail = said ? "" : (words?.detail ?? "");
+  // A legality issue's detail only says a card isn't allowed, which the reason says of this one.
+  const detail = line === LEGAL_LINE && reason !== null ? "" : (words?.detail ?? "");
   return (
     // From lg the two parts are the caller's grid cells: the name beside the round's controls, what follows under both.
     <div className="flex flex-col gap-1 lg:contents">

@@ -332,7 +332,7 @@ test("an ignored check is named apart and not counted as passed", async ({ page 
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
   await keepShortBuild(page);
   await ignoreBuildGaps(page);
-  await built.getByRole("button", { name: "Next Steps" }).click();
+  await built.getByRole("button", { name: "Tune deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
@@ -363,7 +363,7 @@ test("Find opens the pair at its line, Swap moves the count, and one Undo takes 
   await expect(undoButton(recs)).toBeDisabled();
 });
 
-test("a correction returns to the overview by itself when its line has no pair left, and says why", async ({ page }) => {
+test("a correction returns to the overview by itself when its line has no pair left", async ({ page }) => {
   const recs = await reviewAt100(page);
   // The rule break: one move mends it.
   await openCorrection(page, "Find a replacement");
@@ -376,7 +376,7 @@ test("a correction returns to the overview by itself when its line has no pair l
   await expect(reviewHeadline(page)).toHaveAccessibleName("Deck legality issue");
   await expect(undoButton(recs)).toBeDisabled();
 
-  // A line that stays short: the mocks run out of creatures to bring in.
+  // A line that stays short: the mocks run out of creatures that can come in without costing a check.
   await openOptional(page);
   await openCorrection(page, "Find creatures");
   const swap = move.getByRole("button", { name: SWAP_CARDS });
@@ -389,8 +389,13 @@ test("a correction returns to the overview by itself when its line has no pair l
       await expect(move.getByRole("button", { name: pair!, exact: true })).toHaveCount(0, { timeout: 1_000 });
     }).toPass();
   }
-  await expect(recs.getByRole("status").filter({ hasText: /^Creatures: .+\.$/ })).toBeVisible();
+  await expect(move).toHaveCount(0);
   await expect(reviewHeadline(page)).toBeFocused();
+  // Nothing says why: the line is still listed, short, with no button to find it a trade.
+  await openOptional(page);
+  await expect(issue(page, "Creatures: ")).toBeVisible();
+  await expect(toReview(page).getByRole("button", { name: "Find creatures" })).toHaveCount(0);
+  await expect(recs.getByRole("status").filter({ hasText: /Creatures/ })).toHaveCount(0);
 });
 
 /** A Commander deck's cards beside its one commander. */

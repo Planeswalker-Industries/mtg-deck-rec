@@ -1,4 +1,12 @@
-import { WORKER_DUTIES, crawlDuty, crawlDutySource, type NextRun, type WorkerDuty } from "@mtg/core/worker";
+import {
+  WORKER_DUTIES,
+  crawlDuty,
+  crawlDutySource,
+  lateSince,
+  type NextRun,
+  type SwitchableSource,
+  type WorkerDuty,
+} from "@mtg/core/worker";
 import { ADMIN_RETIRED_SYNC_JOBS, ADMIN_SYNC_JOBS, type AdminSyncJob, type AdminSyncRun, type AdminSyncStatus } from "@/lib/admin/types";
 import type { Tone } from "./console/status";
 import { capital, elapsed, upcoming } from "./format";
@@ -60,6 +68,23 @@ export const DUTY_JOB: Record<WorkerDuty, AdminSyncJob> = {
   topdeck: "topdeck_entries",
 };
 const DUTY_OF_JOB = new Map(WORKER_DUTIES.map((duty) => [DUTY_JOB[duty], duty]));
+
+/** The outside sources a refusal can switch off. */
+export const SOURCE_NAME: Record<SwitchableSource, string> = {
+  archidekt: "Archidekt",
+  topdeck: "TopDeck",
+  edhrec: "EDHREC",
+  manapool: "Mana Pool",
+  cardkingdom: "Card Kingdom",
+};
+/** The job each one's runs are recorded as; the crawl keeps its own runs. */
+export const SOURCE_JOB: Record<Exclude<SwitchableSource, "archidekt">, AdminSyncJob> = {
+  topdeck: "topdeck_entries",
+  edhrec: "edhrec_pages",
+  manapool: "manapool_prices",
+  cardkingdom: "cardkingdom_prices",
+};
+
 /** The jobs with no Run now of their own: the syncs, and the steps a collation runs. */
 export const OTHER_JOBS = ADMIN_SYNC_JOBS.filter((job) => !ADMIN_RETIRED_SYNC_JOBS.has(job) && !DUTY_OF_JOB.has(job));
 /** The duty that would run this job again, or null when it has none of its own. */
@@ -97,18 +122,6 @@ export function runTrouble(run: AdminSyncRun): string | null {
   return null;
 }
 
-/**
- * How long a due duty may wait before it reads as late. The worker takes one duty at a time, and a collation or a
- * baseline ahead of it takes minutes; an hour behind means the worker isn't reaching it.
- */
-const LATE_AFTER_MS = 60 * 60_000;
-
-/** Since when a due duty is late, or null while it is within the grace (or has never run, so has no slot). */
-export function lateSince(next: NextRun | undefined, now: number): string | null {
-  if (next?.kind !== "due" || next.since === null) return null;
-  return now - Date.parse(next.since) > LATE_AFTER_MS ? next.since : null;
-}
-
 /** When a duty runs next, in a few words. */
 export function nextInWords(next: NextRun, now: number): string {
   const late = lateSince(next, now);
@@ -121,7 +134,7 @@ export function nextInWords(next: NextRun, now: number): string {
     case "every":
       return `Every ${next.minutes} min`;
     case "onChange":
-      return "When settings change";
+      return "After each collation";
     case "off":
       return "Not scheduled";
   }

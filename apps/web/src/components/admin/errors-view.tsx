@@ -6,12 +6,13 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { BellOff, Check, ClipboardCopy, MonitorSmartphone, RotateCcw, Server } from "lucide-react";
+import { BellOff, Check, ClipboardCopy, MonitorSmartphone, RotateCcw, Server, Wrench } from "lucide-react";
 import { cn } from "cn";
 import {
   MAX_ERROR_AREA_CHARS,
   type AdminErrorEvent,
   type AdminErrorMuted,
+  type AdminErrorOrigins,
   type AdminErrorSort,
   type AdminErrorTicket,
   type AdminErrorTicketPage,
@@ -33,7 +34,7 @@ import { Facts, ListAndSheet, RecordSheet } from "./console/record-sheet";
 import { Status, StatusIcon } from "./console/status";
 import { useKeys } from "./console/use-keys";
 import { useWide } from "./console/use-wide";
-import { elapsed, plural, when } from "./format";
+import { elapsed, lastHourCount, plural, when } from "./format";
 import { OPEN_COUNTS_QUERY } from "./open-counts";
 import { useEditPages, useOffsetPages } from "./paged";
 
@@ -44,13 +45,21 @@ const COPIED_NOTICE_MS = 2000;
 /** Indent for the copied JSON: readable when pasted into a chat or an issue. */
 const COPY_JSON_INDENT = 2;
 
-/** The list as it opens: open tickets, muted ones left out, most recently seen first. */
-const DEFAULT_FILTER: AdminErrorFilter = { openOnly: true, level: null, source: null, area: null, muted: "hide", sort: "last_seen" };
+/** The list as it opens: players' open tickets, muted ones left out, most recently seen first. */
+const DEFAULT_FILTER: AdminErrorFilter = {
+  openOnly: true,
+  level: null,
+  source: null,
+  area: null,
+  muted: "hide",
+  origin: "visitor",
+  sort: "last_seen",
+};
 
 /**
  * The filter a link opens the list with: `?area=` narrows to an area, `open=all` keeps resolved tickets (the database
- * keeps those 90 days after resolving: `app_config.error_tickets.resolvedKeepDays`) and `muted=all` muted ones (a
- * feedback report links to the tickets around it this way). Anything else is the default.
+ * keeps those 90 days after resolving: `app_config.error_tickets.resolvedKeepDays`), `muted=all` muted ones and
+ * `origin=all` our own (a feedback report links to the tickets around it this way). Anything else is the default.
  */
 function filterFromAddress(params: URLSearchParams): AdminErrorFilter {
   const area = params.get("area");
@@ -59,6 +68,7 @@ function filterFromAddress(params: URLSearchParams): AdminErrorFilter {
     ...(area && area.length <= MAX_ERROR_AREA_CHARS ? { area } : {}),
     ...(params.get("open") === "all" ? { openOnly: false } : {}),
     ...(params.get("muted") === "all" ? { muted: "all" as const } : {}),
+    ...(params.get("origin") === "all" ? { origin: "all" as const } : {}),
   };
 }
 
@@ -68,7 +78,8 @@ const TRIAGE_QUERY = ["admin", "error-triage"] as const;
 /**
  * Error tickets, one per kind of failure: the list on its board and the open ticket on paper beside it. J and K walk
  * the list and E resolves, which moves on to the next open one; the notice that says so takes it back. Several can be
- * picked and resolved together. A muted area, or one code in it, keeps recording but doesn't alert or count.
+ * picked and resolved together. A muted area, or one code in it, keeps recording but doesn't alert or count; nor do our
+ * own scripts' and previews' tickets, which are marked Ours and listed when asked for.
  */
 export function ErrorsView() {
   const router = useRouter();
@@ -162,7 +173,8 @@ export function ErrorsView() {
   useKeys({ j: next, k: previous, e: open ? resolveOpen : undefined });
 
   const mutes = triage.data?.mutes ?? [];
-  const filtered = filter.level !== null || filter.source !== null || filter.area !== null || filter.muted !== "hide";
+  const filtered =
+    filter.level !== null || filter.source !== null || filter.area !== null || filter.muted !== "hide" || filter.origin !== "visitor";
 
   return (
     <ConsolePage
@@ -180,8 +192,18 @@ export function ErrorsView() {
         />
       }
       tools={
-        // One line that scrolls on a phone, where four filters would push the list off the screen.
+        // One line that scrolls on a phone, where five filters would push the list off the screen.
         <div className="flex min-w-0 items-center gap-2 *:shrink-0 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 sm:flex-wrap sm:justify-end">
+          <Choice<AdminErrorOrigins>
+            label="From"
+            value={filter.origin}
+            options={[
+              { value: "visitor", label: "Players" },
+              { value: "own", label: "Ours" },
+              { value: "all", label: "Both" },
+            ]}
+            onChange={(origin) => update({ origin })}
+          />
           <Choice
             label="Level"
             value={filter.level ?? ""}
@@ -204,7 +226,7 @@ export function ErrorsView() {
           />
           <Choice
             label="Area"
-            className="sm:max-w-52"
+            className="sm:max-w-36"
             value={filter.area ?? ""}
             options={[
               { value: "", label: "Every area" },
@@ -348,13 +370,13 @@ export function ErrorsView() {
             </RecordSheet>
           ) : id && tickets !== null ? (
             <RecordSheet label="Ticket" listName="Errors" onClose={() => void navigate("/errors")}>
-              <p>Ticket #{id} isn&apos;t in this list. It may be resolved, muted or further down.</p>
+              <p>Ticket #{id} isn&apos;t in this list. It may be resolved, muted, ours or further down.</p>
               <Button
                 type="button"
                 variant="outline"
                 size="lg"
                 className="mt-3"
-                onClick={() => setFilter({ ...DEFAULT_FILTER, openOnly: false, muted: "all" })}
+                onClick={() => setFilter({ ...DEFAULT_FILTER, openOnly: false, muted: "all", origin: "all" })}
               >
                 Look in every ticket
               </Button>
@@ -408,7 +430,10 @@ function TicketRow({ ticket, open, picked, onPick }: { ticket: AdminErrorTicket;
       >
         <StatusIcon tone={ticket.level === "error" ? "bad" : "warn"} className="size-4.5" />
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate font-semibold", !open && "text-primary")}>{ticket.area}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className={cn("truncate font-semibold", !open && "text-primary")}>{ticket.area}</span>
+            {ticket.origin === "own" && <Ours />}
+          </span>
           <span className="block truncate text-sm text-muted-foreground">{ticket.message}</span>
         </span>
         <span className="shrink-0 text-right text-sm">
@@ -422,6 +447,14 @@ function TicketRow({ ticket, open, picked, onPick }: { ticket: AdminErrorTicket;
     </li>
   );
 }
+
+/** Marks a ticket from our own scripts or a preview: it never alerts or counts. */
+const Ours = () => (
+  <span className="flex shrink-0 items-center gap-1.5 text-sm text-muted-foreground">
+    <Wrench aria-hidden className="size-4" />
+    Ours
+  </span>
+);
 
 const eventsQuery = (id: number) => ({
   queryKey: ["admin", "error-events", id],
@@ -455,6 +488,7 @@ function Ticket({
             {ticket.source === "server" ? "Server" : "Browser"}
           </span>
           <span className="font-mono">#{ticket.id}</span>
+          {ticket.origin === "own" && <Ours />}
           {isDone && <Status tone="ok">Resolved</Status>}
           {ticket.muted && (
             <span className="flex items-center gap-1.5">
@@ -499,7 +533,11 @@ function Ticket({
       </div>
       <Facts
         facts={[
-          ["Happened", plural(ticket.occurrences, "time")],
+          [
+            "Happened",
+            // All of them this hour: the total says it already.
+            `${plural(ticket.occurrences, "time")}${ticket.lastHour && ticket.lastHour < ticket.occurrences ? `, ${lastHourCount(ticket.lastHour)} in the last hour` : ""}`,
+          ],
           ["Accounts", ticket.accounts > 0 ? `At least ${ticket.accounts.toLocaleString()}` : "None signed in"],
           ["First seen", when(ticket.firstSeenAt)],
           ["Last seen", when(ticket.lastSeenAt)],

@@ -1,5 +1,6 @@
 import type { ApiError } from "@mtg/core/contract";
 import { normalizeName } from "@mtg/core/parse";
+import type { SwitchableSource } from "@mtg/core/worker";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
   ListAdminAcceptRatesInput,
@@ -120,7 +121,7 @@ export async function listAdminUsers(db: AuthedClient, input: ListAdminUsersInpu
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listUsers");
 
   const rows = data ?? [];
   const first = rows[0];
@@ -144,7 +145,7 @@ export async function getAdminUser(db: AuthedClient, id: string): Promise<AdminU
 export async function updateAdminUser(db: AuthedClient, id: string, input: UpdateAdminUserInput): Promise<void> {
   if (input.displayName !== undefined) {
     const { error } = await db.rpc("admin_set_display_name", { p_user_id: id, p_display_name: input.displayName ?? "" });
-    if (error) throw asAdminError(error);
+    if (error) throw asAdminError(error, "admin.setDisplayName");
   }
   if (input.isAdmin !== undefined) {
     const { error } = await db.rpc("admin_set_platform_admin", {
@@ -152,17 +153,17 @@ export async function updateAdminUser(db: AuthedClient, id: string, input: Updat
       p_is_admin: input.isAdmin,
       ...(input.adminNote == null ? {} : { p_note: input.adminNote }),
     });
-    if (error) throw asAdminError(error);
+    if (error) throw asAdminError(error, "admin.setPlatformAdmin");
   }
   if (input.banned !== undefined) {
     const { error } = await db.rpc("admin_set_user_banned", { p_user_id: id, p_banned: input.banned });
-    if (error) throw asAdminError(error);
+    if (error) throw asAdminError(error, "admin.setUserBanned");
   }
 }
 
 export async function deleteAdminUser(db: AuthedClient, id: string): Promise<void> {
   const { error } = await db.rpc("admin_delete_user", { p_user_id: id });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.deleteUser");
 }
 
 /**
@@ -184,8 +185,8 @@ interface PostgrestError {
   message: string;
 }
 
-/** A database refusal as the admin API reports it; anything unexpected is logged under `area` (a screen's own, if given). */
-export function asAdminError(error: PostgrestError, area = "admin.call"): Error {
+/** A database refusal as the admin API reports it; anything unexpected is logged under `area`, named after what failed. */
+export function asAdminError(error: PostgrestError, area: `admin.${string}`): Error {
   switch (error.code) {
     // insufficient_privilege: the caller lost admin between the guard and the call.
     case "42501":
@@ -244,7 +245,7 @@ export async function listAdminTags(db: AuthedClient, input: ListAdminTagsInput)
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listTags");
   const rows = data ?? [];
   return { tags: rows.map(toAdminTag), total: rows[0] ? Number(rows[0].total_count) : 0 };
 }
@@ -269,7 +270,7 @@ export async function setAdminTagDisabled(db: AuthedClient, id: string, input: U
     p_disabled: input.disabled,
     ...(input.disabledReason ? { p_reason: input.disabledReason } : {}),
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.setTagDisabled");
 }
 
 function toAdminTag(row: Database["public"]["Functions"]["admin_list_tags"]["Returns"][number]): AdminTag {
@@ -315,7 +316,7 @@ export async function listAdminAcceptRates(db: AuthedClient, input: ListAdminAcc
     ...(input.mode ? { p_mode: input.mode } : {}),
     p_max_position: ACCEPT_RATE_MAX_POSITION,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listAcceptRates");
   return (data ?? []).map((row) => {
     const mode = row.mode as AdminRecMode;
     const shown = Number(row.shown);
@@ -341,7 +342,7 @@ export async function listAdminSyncRuns(db: AuthedClient, input: ListAdminSyncRu
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listSyncRuns");
   const rows = data ?? [];
   return { runs: rows.map(toAdminSyncRun), total: rows[0] ? Number(rows[0].total_count) : 0 };
 }
@@ -349,7 +350,7 @@ export async function listAdminSyncRuns(db: AuthedClient, input: ListAdminSyncRu
 /** The newest run of every job that has run, one round trip (`admin_latest_sync_runs`). */
 export async function listAdminLatestSyncRuns(db: AuthedClient): Promise<AdminSyncRun[]> {
   const { data, error } = await db.rpc("admin_latest_sync_runs");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listLatestSyncRuns");
   return (data ?? []).map(toAdminSyncRun);
 }
 
@@ -386,28 +387,35 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
  */
 export async function getAdminSiteStats(db: AuthedClient): Promise<AdminSiteStats> {
   const { data, error } = await db.rpc("admin_site_stats");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getSiteStats");
   return data as unknown as AdminSiteStats;
 }
 
 /** The worker's schedule, each scheduled job's last start and success, the crawl sources and the waiting asks. */
 export async function getAdminWorkerSchedule(db: AuthedClient): Promise<AdminWorkerSchedule> {
   const { data, error } = await db.rpc("admin_worker_schedule");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getWorkerSchedule");
   return data as unknown as AdminWorkerSchedule;
 }
 
 /** Asks the worker to run a duty on its next pass; one waiting ask per duty, so asking twice changes nothing. */
 export async function requestAdminWorkerRun(db: AuthedClient, duty: string): Promise<{ duty: string; requestedAt: string }> {
   const { data, error } = await db.rpc("admin_request_worker_run", { p_duty: duty });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.requestWorkerRun");
   return data as unknown as { duty: string; requestedAt: string };
+}
+
+/** Switches a source that refused us back on. False when it was on already, and then nothing was written. */
+export async function enableAdminSource(db: AuthedClient, source: SwitchableSource): Promise<boolean> {
+  const { data, error } = await db.rpc("admin_enable_source", { p_source: source });
+  if (error) throw asAdminError(error, "admin.enableSource");
+  return data;
 }
 
 /** The TopDeck panel's numbers and whether recommendations count TopDeck's decks. */
 export async function getAdminTopdeckOverview(db: AuthedClient): Promise<AdminTopdeckOverview> {
   const { data, error } = await db.rpc("admin_topdeck_overview");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getTopdeckOverview");
   return data as unknown as AdminTopdeckOverview;
 }
 
@@ -417,7 +425,7 @@ export async function getAdminTopdeckOverview(db: AuthedClient): Promise<AdminTo
  */
 export async function setAdminTopdeckCounted(db: AuthedClient, counted: boolean): Promise<AdminTopdeckOverview> {
   const { data, error } = await db.rpc("admin_set_topdeck_counted", { p_counted: counted });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.setTopdeckCounted");
   return data as unknown as AdminTopdeckOverview;
 }
 
@@ -430,7 +438,7 @@ export async function setAdminTopdeckCounted(db: AuthedClient, counted: boolean)
  */
 export async function listAdminCrawlSources(db: AuthedClient): Promise<AdminCrawlSource[]> {
   const { data, error } = await db.rpc("admin_crawl_overview");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listCrawlSources");
   // A source that was given up keeps its row in the database; only the ones in use are shown.
   const rows = (data ?? []).filter((row) => ADMIN_CRAWL_SOURCES.includes(row.source));
   return rows.map((row) => ({
@@ -468,7 +476,7 @@ export async function listAdminCrawledDecks(db: AuthedClient, input: ListAdminCr
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listCrawledDecks");
   const rows = data ?? [];
   return {
     decks: rows.map((row) => ({
@@ -483,13 +491,14 @@ export async function listAdminCrawledDecks(db: AuthedClient, input: ListAdminCr
       fetchedAt: row.fetched_at,
       contentHash: row.content_hash,
     })),
-    total: rows[0] ? Number(rows[0].total_count) : 0,
+    // The same on every row; past the last deck there are no rows, and no more.
+    hasMore: rows[0]?.has_more ?? false,
   };
 }
 
 export async function getAdminCrawledDeckCards(db: AuthedClient, deckId: number): Promise<AdminCrawledDeckCard[]> {
   const { data, error } = await db.rpc("admin_crawled_deck_cards", { p_deck_id: deckId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getCrawledDeckCards");
   return (data ?? []).map((row) => ({
     oracleId: row.oracle_id,
     name: row.name,
@@ -522,7 +531,7 @@ interface UserDeckRow {
  */
 export async function getAdminUserDecks(db: AuthedClient, userId: string): Promise<AdminUserDeck[]> {
   const { data, error } = await db.rpc("admin_user_decks", { p_user_id: userId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getUserDecks");
   const rows = (Array.isArray(data) ? data : []) as unknown as UserDeckRow[];
 
   const commanders = await commanderCards(
@@ -554,7 +563,7 @@ async function commanderCards(db: AuthedClient, ids: number[]): Promise<Map<numb
   const unique = [...new Set(ids)];
   if (unique.length === 0) return commanders;
   const { data, error } = await db.from("cards").select("id, name, slug").in("id", unique);
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.commanderCards");
   for (const card of data ?? []) commanders.set(card.id, { name: card.name, slug: card.slug });
   return commanders;
 }
@@ -566,7 +575,7 @@ const deckPath = (commanderSlug: string | undefined, code: string) =>
 /** One saved deck's cards, commanders first. One audit row per call, naming the deck and its owner. */
 export async function getAdminDeckCards(db: AuthedClient, deckId: string): Promise<AdminDeckCard[]> {
   const { data, error } = await db.rpc("admin_deck_cards", { p_deck_id: deckId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getDeckCards");
   const rows = (Array.isArray(data) ? data : []) as unknown as Omit<AdminDeckCard, "card">[];
   const byId = await fetchCardsById(
     db,
@@ -584,7 +593,7 @@ export async function getAdminDeckCards(db: AuthedClient, deckId: string): Promi
  */
 export async function getAdminUserCollection(db: AuthedClient, userId: string): Promise<AdminUserCollection> {
   const { data, error } = await db.rpc("admin_user_collection", { p_user_id: userId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getUserCollection");
   return data as unknown as AdminUserCollection;
 }
 
@@ -606,7 +615,7 @@ export async function listAdminUserCollection(
     p_sort: input.sort,
     p_ascending: input.ascending,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listUserCollection");
   return data as unknown as AdminCollectionItemPage;
 }
 
@@ -616,7 +625,7 @@ export async function listAdminFeedbackReports(db: AuthedClient, input: ListAdmi
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listFeedbackReports");
   const rows = data ?? [];
   const replies = await feedbackReplies(
     db,
@@ -665,7 +674,7 @@ async function feedbackReplies(db: AuthedClient, reportIds: number[]): Promise<M
 
 export async function setAdminFeedbackReportResolved(db: AuthedClient, id: number, resolved: boolean): Promise<void> {
   const { error } = await db.rpc("admin_set_feedback_report_resolved", { p_id: id, p_resolved: resolved });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.setFeedbackReportResolved");
 }
 
 export async function listAdminErrorTickets(db: AuthedClient, input: ListAdminErrorTicketsInput): Promise<AdminErrorTicketPage> {
@@ -675,11 +684,13 @@ export async function listAdminErrorTickets(db: AuthedClient, input: ListAdminEr
     ...(input.source ? { p_source: input.source } : {}),
     ...(input.area ? { p_area: input.area } : {}),
     p_muted: input.muted,
+    // Only when it isn't the default, so a database without the parameter still lists players' tickets.
+    ...(input.origin !== "visitor" ? { p_origin: input.origin } : {}),
     p_sort: input.sort,
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listErrorTickets");
   const rows = data ?? [];
   return {
     tickets: rows.map((row) => ({
@@ -691,12 +702,15 @@ export async function listAdminErrorTickets(db: AuthedClient, input: ListAdminEr
       message: row.message,
       pagePath: row.page_path,
       occurrences: row.occurrences,
+      // Missing from a database without the migration, as null for a warning.
+      lastHour: (row.last_hour as number | null | undefined) ?? null,
       accounts: row.accounts,
       firstSeenAt: row.first_seen_at,
       lastSeenAt: row.last_seen_at,
       recurrenceOf: row.recurrence_of === null ? null : Number(row.recurrence_of),
       resolvedAt: row.resolved_at,
       muted: row.muted,
+      origin: row.origin === "own" ? "own" : "visitor",
     })),
     total: rows[0] ? Number(rows[0].total_count) : 0,
   };
@@ -704,7 +718,7 @@ export async function listAdminErrorTickets(db: AuthedClient, input: ListAdminEr
 
 export async function getAdminErrorTicketEvents(db: AuthedClient, ticketId: number): Promise<AdminErrorEvent[]> {
   const { data, error } = await db.rpc("admin_error_ticket_events", { p_ticket_id: ticketId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getErrorTicketEvents");
   return (data ?? []).map((row) => ({
     id: Number(row.id),
     occurredAt: row.occurred_at,
@@ -718,21 +732,21 @@ export async function getAdminErrorTicketEvents(db: AuthedClient, ticketId: numb
 
 export async function setAdminErrorTicketResolved(db: AuthedClient, id: number, resolved: boolean): Promise<void> {
   const { error } = await db.rpc("admin_set_error_ticket_resolved", { p_id: id, p_resolved: resolved });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.setErrorTicketResolved");
 }
 
 /** Resolves the open tickets among `ids` at once, one audit row each. Returns how many it resolved. */
 export async function resolveAdminErrorTickets(db: AuthedClient, ids: number[]): Promise<number> {
   const { data, error } = await db.rpc("admin_resolve_error_tickets", { p_ids: ids });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.resolveErrorTickets");
   return data;
 }
 
 /** The areas with open tickets and the mutes, for the error screen's filter and its Muted panel. */
 export async function getAdminErrorTriage(db: AuthedClient): Promise<AdminErrorTriage> {
   const [areas, mutes] = await Promise.all([db.rpc("admin_error_areas"), db.rpc("admin_list_error_mutes")]);
-  if (areas.error) throw asAdminError(areas.error);
-  if (mutes.error) throw asAdminError(mutes.error);
+  if (areas.error) throw asAdminError(areas.error, "admin.listErrorAreas");
+  if (mutes.error) throw asAdminError(mutes.error, "admin.listErrorMutes");
   return {
     areas: (areas.data ?? []).map((row) => ({ area: row.area, openCount: row.open_count, muted: row.muted })),
     mutes: (mutes.data ?? []).map((row) => ({
@@ -749,13 +763,13 @@ export async function getAdminErrorTriage(db: AuthedClient): Promise<AdminErrorT
 /** Mutes an area, or one code in it (`admin.error_mute`). Already muted, nothing changes. */
 export async function muteAdminErrors(db: AuthedClient, area: string, code: string | undefined): Promise<void> {
   const { error } = await db.rpc("admin_mute_errors", { p_area: area, ...(code ? { p_code: code } : {}) });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.muteErrors");
 }
 
 /** Lifts a mute (`admin.error_unmute`). */
 export async function unmuteAdminErrors(db: AuthedClient, id: number): Promise<void> {
   const { error } = await db.rpc("admin_unmute_errors", { p_id: id });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.unmuteErrors");
 }
 
 /** A page of the audit log, newest first, keyed by id so "More" never repeats or skips a row. */
@@ -766,7 +780,7 @@ export async function listAdminAuditLog(db: AuthedClient, input: ListAdminAuditL
     ...(input.before ? { p_before_id: input.before } : {}),
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listAuditLog");
   const rows = data ?? [];
   return {
     entries: rows.map((row) => ({
@@ -800,7 +814,7 @@ export async function listAdminDecks(db: AuthedClient, input: ListAdminDecksInpu
     p_offset: input.offset,
     p_limit: input.limit,
   });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listDecks");
   const rows = data ?? [];
   const ids = rows.flatMap((row) => [row.commander_1, row.commander_2]).filter((id): id is number => id !== null);
   const commanders = await commanderCards(db, ids);
@@ -829,13 +843,13 @@ export async function listAdminDecks(db: AuthedClient, input: ListAdminDecksInpu
 /** Makes a deck private (`admin.deck_hide`). Already private, nothing changes. */
 export async function hideAdminDeck(db: AuthedClient, deckId: string): Promise<void> {
   const { error } = await db.rpc("admin_hide_deck", { p_deck_id: deckId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.hideDeck");
 }
 
 /** Renames a deck (`admin.deck_rename`, with the old name). Returns the name as stored. */
 export async function renameAdminDeck(db: AuthedClient, deckId: string, name: string): Promise<string> {
   const { data, error } = await db.rpc("admin_rename_deck", { p_deck_id: deckId, p_name: name });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.renameDeck");
   return data;
 }
 
@@ -846,7 +860,7 @@ export async function renameAdminDeck(db: AuthedClient, deckId: string, name: st
 /** The crawls' runs over the last days, newest first. Sources that were given up are left out. */
 export async function listAdminCrawlRuns(db: AuthedClient, days: number): Promise<AdminCrawlRun[]> {
   const { data, error } = await db.rpc("admin_crawl_runs", { p_days: days });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.listCrawlRuns");
   return (data as unknown as AdminCrawlRun[]).filter((run) => ADMIN_CRAWL_SOURCES.includes(run.source));
 }
 
@@ -857,7 +871,7 @@ export async function listAdminCrawlRuns(db: AuthedClient, days: number): Promis
 /** The site's numbers day by day over the window, and its funnel. `mode` narrows the suggestion counts to one list. */
 export async function getAdminTrends(db: AuthedClient, input: GetAdminTrendsInput): Promise<AdminTrends> {
   const { data, error } = await db.rpc("admin_daily_trends", { p_days: input.days, ...(input.mode ? { p_mode: input.mode } : {}) });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getTrends");
   return data as unknown as AdminTrends;
 }
 
@@ -868,21 +882,21 @@ export async function getAdminTrends(db: AuthedClient, input: GetAdminTrendsInpu
 /** Sessions per step per day over the window, and the return figures over the longest one. */
 export async function getAdminStepCounts(db: AuthedClient, input: GetAdminStepsInput): Promise<AdminStepCounts> {
   const { data, error } = await db.rpc("admin_step_counts", { p_days: input.days });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getStepCounts");
   return data as unknown as AdminStepCounts;
 }
 
 /** Sessions that followed a store link, per part of the site, store and day over the window. */
 export async function getAdminBuyCounts(db: AuthedClient, input: GetAdminStepsInput): Promise<AdminBuyCounts> {
   const { data, error } = await db.rpc("admin_buy_counts", { p_days: input.days });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getBuyCounts");
   return data as unknown as AdminBuyCounts;
 }
 
 /** Deck builders and returning ones per week, oldest first, the running week last. */
 export async function getAdminWeeklyBuilders(db: AuthedClient): Promise<AdminBuilderWeek[]> {
   const { data, error } = await db.rpc("admin_weekly_builders");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getWeeklyBuilders");
   return data as unknown as AdminBuilderWeek[];
 }
 
@@ -893,8 +907,10 @@ export async function getAdminWeeklyBuilders(db: AuthedClient): Promise<AdminBui
 /** The database's half of the Health screen: the index as the worker last saw it, the queue, fallbacks, latency. */
 export async function getAdminServiceHealth(db: AuthedClient, hours: number): Promise<Omit<AdminServiceHealth, "searchApi">> {
   const { data, error } = await db.rpc("admin_service_health", { p_hours: hours });
-  if (error) throw asAdminError(error);
-  return data as unknown as Omit<AdminServiceHealth, "searchApi">;
+  if (error) throw asAdminError(error, "admin.getServiceHealth");
+  const health = data as unknown as Omit<AdminServiceHealth, "searchApi">;
+  // A database without the migration sends no gaveUp.
+  return { ...health, latency: health.latency.map((r) => ({ ...r, gaveUp: (r.gaveUp as number | undefined) ?? 0 })) };
 }
 
 // ---------------------------------------------------------------------------
@@ -904,14 +920,14 @@ export async function getAdminServiceHealth(db: AuthedClient, hours: number): Pr
 /** Every setting the Settings screen edits, with its value and when its row last changed. */
 export async function getAdminSettings(db: AuthedClient): Promise<AdminSetting[]> {
   const { data, error } = await db.rpc("admin_get_settings");
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getSettings");
   return data as unknown as AdminSetting[];
 }
 
 /** Saves one setting, refused when it changed since `expected` was read. Returns its row's new updated_at. */
 export async function setAdminSetting(db: AuthedClient, input: UpdateAdminSettingInput): Promise<string> {
   const { data, error } = await db.rpc("admin_set_config", { p_key: input.key, p_value: input.value, p_expected: input.expected });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.setSetting");
   return data;
 }
 
@@ -922,7 +938,7 @@ export async function setAdminSetting(db: AuthedClient, input: UpdateAdminSettin
 /** The error tickets around one feedback report, newest event first. */
 export async function getAdminReportErrorTickets(db: AuthedClient, reportId: number): Promise<AdminReportErrorTicket[]> {
   const { data, error } = await db.rpc("admin_report_error_tickets", { p_report_id: reportId });
-  if (error) throw asAdminError(error);
+  if (error) throw asAdminError(error, "admin.getReportErrorTickets");
   return data as unknown as AdminReportErrorTicket[];
 }
 

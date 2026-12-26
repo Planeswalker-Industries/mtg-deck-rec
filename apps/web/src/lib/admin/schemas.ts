@@ -1,5 +1,5 @@
 import { MAX_DECK_NAME_CHARS, type InputSchema } from "@mtg/core/schemas";
-import { WORKER_REQUEST_DUTY } from "@mtg/core/worker";
+import { SWITCHABLE_SOURCES, WORKER_REQUEST_DUTY, type SwitchableSource } from "@mtg/core/worker";
 import { z } from "zod";
 import { SITE_ALERT_MAX_CHARS } from "@/lib/constants";
 import { SITE_ALERT_LEVELS, type SiteAlertLevel } from "@/lib/site-alert";
@@ -21,10 +21,12 @@ import {
   ADMIN_HEALTH_HOURS,
   ADMIN_BULK_RESOLVE_MAX,
   ADMIN_ERROR_MUTED,
+  ADMIN_ERROR_ORIGINS,
   ADMIN_ERROR_SORTS,
   MAX_ERROR_AREA_CHARS,
   MAX_ERROR_CODE_CHARS,
   type AdminErrorMuted,
+  type AdminErrorOrigins,
   type AdminErrorSort,
   ADMIN_PER_PAGE_MAX,
   ADMIN_REC_MODES,
@@ -250,6 +252,7 @@ export interface ListAdminErrorTicketsInput {
   source?: "server" | "client";
   area?: string;
   muted: AdminErrorMuted;
+  origin: AdminErrorOrigins;
   sort: AdminErrorSort;
   offset: number;
   limit: number;
@@ -261,6 +264,7 @@ export const listAdminErrorTicketsInputSchema: InputSchema<ListAdminErrorTickets
   source: z.enum(["server", "client"]).optional(),
   area: z.string().min(1).max(MAX_ERROR_AREA_CHARS).optional(),
   muted: z.enum(ADMIN_ERROR_MUTED).default("hide"),
+  origin: z.enum(ADMIN_ERROR_ORIGINS).default("visitor"),
   sort: z.enum(ADMIN_ERROR_SORTS).default("last_seen"),
   offset: z.int().min(0).max(100_000).default(0),
   limit: z.int().min(1).max(ADMIN_PER_PAGE_MAX).default(25),
@@ -302,6 +306,15 @@ export interface RequestWorkerRunInput {
 /** A worker duty or `crawl:<source>`, as worker_requests.duty's check takes it. */
 export const requestWorkerRunInputSchema: InputSchema<RequestWorkerRunInput> = z.object({
   duty: z.string({ error: "Say which duty to run." }).regex(WORKER_REQUEST_DUTY, "That isn't a duty the worker runs."),
+});
+
+export interface EnableSourceInput {
+  source: SwitchableSource;
+}
+
+/** One of the sources a refusal switches off; Moxfield isn't one. */
+export const enableSourceInputSchema: InputSchema<EnableSourceInput> = z.object({
+  source: z.enum(SWITCHABLE_SOURCES, { error: "That source can't be switched on here." }),
 });
 
 export interface SetTopdeckCountedInput {

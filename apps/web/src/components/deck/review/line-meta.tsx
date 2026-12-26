@@ -29,6 +29,8 @@ export const REMOVAL_ROLE_ID = COVERAGE[0]!.roleId;
 export { LEGAL_LINE } from "@mtg/core/journey";
 /** The Lands line's key: its detail carries the odds of hitting land drops. */
 export const LANDS_LINE = "lands";
+/** The four counts the built page leads with, in this order: what every deck needs. */
+export const HEADLINE_LINES: readonly string[] = [LANDS_LINE, RAMP_ROLE_ID, CARD_ADVANTAGE_ROLE_ID, REMOVAL_ROLE_ID];
 /** A chance of 1, shown as a percentage. */
 const PERCENT = 100;
 /** Rendered size of a mana symbol beside a line, in px (size-5). */

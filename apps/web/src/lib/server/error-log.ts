@@ -19,6 +19,7 @@ import {
   type ErrorSource,
 } from "@mtg/core/errors";
 import type { Database } from "./database.types";
+import { isOwnRequest } from "./own-traffic";
 import { createAdminClient } from "./supabase-admin";
 
 /**
@@ -74,6 +75,8 @@ export interface RequestFacts {
   requestId?: string;
   /** Set on a Server Action call: which action it was. */
   actionId?: string;
+  /** Our own script or preview (`isOwnRequest`), whose ticket is marked Ours. Left out, it is a visitor's unless this is a preview. */
+  own?: boolean;
   /** The request's Cookie header, read for the signed-in account only when the ticket is written (after the response). */
   cookieHeader?: string;
 }
@@ -125,12 +128,13 @@ export async function recordFailure(
     const area = cleanArea(report.area);
     const code = report.code ? truncate(report.code, MAX_ERROR_CODE_CHARS) : undefined;
     const message = truncate(redactPersonalData(error.message.trim()) || "(no message)", MAX_ERROR_MESSAGE_CHARS);
-    const fingerprint = await sha256Hex(errorFingerprintSource({ source, area, code, message }));
+    const request = facts ?? (await withTimeout(currentRequestFacts(), REQUEST_FACTS_TIMEOUT_MS, {}));
+    const own = request.own ?? isOwnRequest(null);
+    const fingerprint = await sha256Hex(errorFingerprintSource({ source, area, code, message, origin: own ? "own" : "visitor" }));
     const level = report.level ?? "error";
     const skipped = level === "warning" ? throttleWarning(fingerprint) : 0;
     if (skipped === null) return null;
 
-    const request = facts ?? (await withTimeout(currentRequestFacts(), REQUEST_FACTS_TIMEOUT_MS, {}));
     const userId = request.userId ?? (await withTimeout(userIdFromCookies(request.cookieHeader), REQUEST_FACTS_TIMEOUT_MS, undefined));
     const detail = redactDetail({
       error,
@@ -159,6 +163,8 @@ export async function recordFailure(
       ...(userId ? { p_user_id: userId } : {}),
       p_detail: detail as Database["public"]["Functions"]["log_error_event"]["Args"]["p_detail"],
       ...(skipped > 0 ? { p_skipped: skipped } : {}),
+      // Only for our own: a database without the migration refuses it, and must still take every visitor's failure.
+      ...(own ? { p_origin: "own" } : {}),
     });
     if (rpcError) throw new Error(rpcError.message);
     return Number(data);
@@ -246,6 +252,7 @@ async function currentRequestFacts(): Promise<RequestFacts> {
       userAgent: h.get("user-agent") ?? undefined,
       requestId: h.get("x-vercel-id") ?? undefined,
       actionId: h.get("next-action") ?? undefined,
+      own: isOwnRequest(h),
       cookieHeader: h.get("cookie") ?? undefined,
     };
   } catch {

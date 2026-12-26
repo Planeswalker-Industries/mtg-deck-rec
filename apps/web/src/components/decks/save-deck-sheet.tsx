@@ -48,7 +48,7 @@ interface Confirm {
 const isSignedIn = (source: CollectionSource) => source.kind === "account" || source.kind === "loading" || source.signedIn;
 
 /**
- * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save for Later): the deck's name,
+ * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save deck): the deck's name,
  * who can see it, one Save. Closing it leaves that page as it was. Saving is deliberately explicit: a new deck is
  * public unless the player says otherwise, so a throwaway paste must never become a page on its own.
  *

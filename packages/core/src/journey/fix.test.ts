@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest';
+import { createMockApis } from '../contract/mocks';
 import type { CardId, CardSummary, ComboRef, DeckCombo, IsoDateTime, OracleId, StatChoices, StatTargets } from '../contract';
 import { limitOver, limitUseText } from '../formats/commander/bracket';
 import {
   applyCard,
   BRACKET_LINE,
   buildTally,
+  countableCopies,
   CURVE_CARDS_OFF_MAX,
   CURVE_LINE,
   gradeDeck,
   reportWithMoves,
+  SOURCES_PREFIX,
   scoreWithMoves,
   stateFlips,
   toTallyCard,
@@ -16,12 +19,14 @@ import {
   type DeckTally,
   type TallyEntry,
 } from './deck-tally';
+import { targetsAtBracket } from './bracket-targets';
 import {
   addBreaksBand,
   comboPiecesToKeep,
   fixBrowser,
   fixSelectionAllowed,
   fixLines,
+  legalTakeOut,
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_MOVES,
   MAX_FIX_OUT_OPTIONS,
@@ -794,7 +799,7 @@ describe('a move that would put a passing line off', () => {
     expect(nextFixMove(given)?.line).toBe(RAMP);
   });
 
-  it('breaks the bracket and brings it back with the next weakest card', () => {
+  it('breaks the bracket and brings it back in the plan, and offers neither trade one at a time', () => {
     // Card draw is one over its band, and the only draw card free to leave is the Game Changer.
     const spare = rampCard;
     const { built, changer, protectedIds } = held(
@@ -813,20 +818,27 @@ describe('a move that would put a passing line off', () => {
     expect(after.bracket.under).toBe(false);
     expect(after.okCount).toBe(score(given, []).okCount + 1);
     expect(fixSelectionAllowed(given, moves)).toBe(true);
-    // One by one: the first trade says what the next one brings back.
-    const browser = fixBrowser({ ...given, focusLine: DRAW })!;
-    expect([browser.line, browser.out(0)?.id, browser.out(1), browser.restores]).toEqual([DRAW, changer, null, [BRACKET_LINE]]);
-    expect(fixLines(given)).toEqual([{ line: DRAW, gap: 1, blocked: null }]);
-    // Once the first trade is made, the deck is under its bracket and the next one brings it back.
-    const tally = buildTally([...built.entries], built.tally.commanders);
-    const first = moves[0]!;
-    applyCard(tally, toTallyCard(first.in, rolesOf(given, first.in.id)), 1);
-    applyCard(tally, tally.main.get(first.out.id)!.card, -1);
-    const next = { ...given, tally, addedIds: [first.in.id], floorHeld: true, focusLine: BRACKET_LINE };
-    expect(nextFixMove(next)).toEqual(moves[1]);
-    expect(fixBrowser(next)?.restores).toEqual([]);
-    // A deck that was under its bracket before Fix touched it is left there.
-    expect(nextFixMove({ ...next, floorHeld: undefined })).toBeNull();
+    // The first trade alone drops the bracket, so one at a time there is nothing to offer.
+    expect(nextFixMove(given)).toBeNull();
+    expect(fixBrowser({ ...given, focusLine: DRAW })).toBeNull();
+    expect(fixLines(given)).toEqual([{ line: DRAW, gap: 1, blocked: 'noCardIn' }]);
+  });
+
+  it('takes a deck over its bracket down and back up in the plan, never one trade at a time', () => {
+    // Mass land denial puts the deck over bracket 3; without it, and with no Game Changer, it reads 2.
+    const built = deck({ ramp: 12 });
+    const denial = bracket({ signals: { ...read2.signals, massLandDenialIds: [2 as CardId] } });
+    const protectedIds = built.cards.map((c) => c.card.id).filter((id) => id !== 2 && id !== rampCard);
+    const given = input(built, { bracket: denial, protectedIds, pool: { ins: [...ins, gcIn], deck: built.cards } });
+    expect(gradeDeck(given.tally, targets, denial).bracket.state).toBe('over');
+    const moves = planFixes(given);
+    expect(moves.map((m) => [m.line, m.out.id])).toEqual([
+      [BRACKET_LINE, 2],
+      [BRACKET_LINE, rampCard],
+    ]);
+    expect(score(given, moves).bracket.state).toBe('ok');
+    expect(nextFixMove(given)).toBeNull();
+    expect(fixLines(given).map((l) => [l.line, l.blocked])).toEqual([[BRACKET_LINE, 'noCardIn']]);
   });
 
   it('refuses a selection that passes fewer checks than the deck does now', () => {
@@ -845,8 +857,10 @@ describe('a move that would put a passing line off', () => {
     // Without the clean move the line still misses and the bracket drops.
     expect(score(given, [moves[1]!]).okCount).toBeLessThan(score(given, []).okCount);
     expect(fixSelectionAllowed(given, [moves[1]!])).toBe(false);
-    // Leaving out what brings the bracket back trades a check for a check: no fewer, so it may be applied.
-    expect(fixSelectionAllowed(given, moves.slice(0, 2))).toBe(true);
+    // Leaving out what brings the bracket back would pass as many checks, and still drop the deck below its bracket.
+    expect(score(given, moves.slice(0, 2)).okCount).toBe(score(given, []).okCount);
+    expect(fixSelectionAllowed(given, moves.slice(0, 2))).toBe(false);
+    expect(fixSelectionAllowed(given, moves.slice(0, 1))).toBe(true);
   });
 
   it('plans the same from a copy of its input, as the web worker that runs it gets one', () => {
@@ -859,19 +873,209 @@ describe('a move that would put a passing line off', () => {
     expect(planFixes(structuredClone(given))).toEqual(planFixes(given));
     expect(planFixes(given)).toHaveLength(3);
   });
+});
 
-  it('still takes out a card that breaks a rule where the bracket falls with it', () => {
-    const built = deck({ ramp: 12, spell: (i) => (i === 1 ? { gameChanger: true } : {}) });
-    const given = input(built, { bracket: read2, illegalIds: [2 as CardId] });
-    expect(nextFixMove(given)).toMatchObject({ line: 'legal', out: { id: 2 } });
-    // The plan applies nothing that costs a check, though: the player makes that trade knowingly.
-    expect(planFixes(given)).toEqual([]);
-    // The new Game Changer can't replace it (ramp is full), so the card goes first and the next trade takes a ramp card
-    // out for the Game Changer, one by one as in the plan.
-    const restoring = { ...given, pool: { ins: [...ins, gcIn], deck: built.cards } };
-    expect(fixBrowser({ ...restoring, focusLine: 'legal' })?.restores).toEqual([BRACKET_LINE]);
-    const moves = planFixes(restoring);
-    expect(moves.map((m) => m.line)).toEqual(['legal', BRACKET_LINE]);
-    expect(score(restoring, moves).bracket.under).toBe(false);
+describe('a card that cannot be in the deck', () => {
+  const read2 = bracket({ signals: { ...bracket().signals, powerBracket: 2 } });
+  const gcIn = fixCard(summary(390, 'Changer In', 'Creature — Elf', { manaValue: 3, gameChanger: true }), 0.6);
+  /** A deck on its targets whose card 2 is a Game Changer that isn't allowed. */
+  const barred = deck({ spell: (i) => (i === 1 ? { gameChanger: true } : {}) });
+  const outlaw = 2 as CardId;
+  const given = input(barred, { bracket: read2, illegalIds: [outlaw], pool: { ins: [...ins, gcIn], deck: barred.cards } });
+  const counting = buildTally(barred.entries, [commander], new Map([[outlaw, 0]]));
+
+  it('counts toward no line and no bracket', () => {
+    const report = gradeDeck(counting, targets, read2);
+    expect(counting.cards).toBe(barred.tally.cards);
+    expect(counting.gameChangers).toBe(0);
+    expect(counting.types.get('instant') ?? 0).toBe((barred.tally.types.get('instant') ?? 0) - 1);
+    // The Game Changer was all that held the deck at bracket 3.
+    expect(gradeDeck(barred.tally, targets, read2).bracket.under).toBe(false);
+    expect(report.bracket.under).toBe(true);
+    // Taking it out drops nothing further.
+    const without = buildTally(
+      barred.entries.filter((e) => e.card.id !== outlaw),
+      [commander],
+    );
+    expect(gradeDeck(without, targets, read2).okCount).toBe(report.okCount);
+    expect(gradeDeck(without, targets, read2).bracket.under).toBe(true);
+  });
+
+  it('counts a card held too many times up to its limit', () => {
+    const twice = barred.entries.map((e) => (e.card.id === outlaw ? { ...e, quantity: 2 } : e));
+    const allowed = countableCopies([{ code: 'SINGLETON_VIOLATION', cardId: outlaw, limit: 1 }]);
+    expect(buildTally(twice, [commander], allowed).gameChangers).toBe(1);
+    expect(countableCopies([{ code: 'OUTSIDE_COLOR_IDENTITY', cardId: outlaw }]).get(outlaw)).toBe(0);
+    expect(countableCopies([{ code: 'WRONG_DECK_SIZE' }]).size).toBe(0);
+  });
+
+  it('is replaced by a card that brings the failing bracket back first', () => {
+    const move = nextFixMove(given)!;
+    expect([move.line, move.out.id, move.in.id]).toEqual(['legal', outlaw, gcIn.card.id]);
+    const browser = fixBrowser({ ...given, focusLine: 'legal' })!;
+    expect(browser.in(0, 0)?.id).toBe(gcIn.card.id);
+    expect(planFixes(given)[0]?.in.id).toBe(gcIn.card.id);
+  });
+
+  it('goes even where no card coming in shortens any other line', () => {
+    // Every card on offer adds to a line that is already over, and none of the lines passing is touched.
+    const over = input(deck({ ramp: 14, spell: (i) => (i === 1 ? { gameChanger: true } : {}) }), {
+      illegalIds: [outlaw],
+      pool: { ins: ins.filter((c) => c.roles.includes(RAMP)), deck: deck({ ramp: 14 }).cards },
+    });
+    expect(nextFixMove(over)).toMatchObject({ line: 'legal', out: { id: outlaw } });
+  });
+
+  it('leaves even where the plan would keep it as a combo piece', () => {
+    expect(nextFixMove({ ...given, protectedIds: [outlaw] })).toMatchObject({ line: 'legal', out: { id: outlaw } });
+  });
+
+  it('can always be taken out: with nothing that fits, on its own', () => {
+    // Lands are at the top of their band, so not even a basic land can take its place, and no other card is on offer.
+    const full = deck({ basics: 20 });
+    const lands = full.entries.map((e) => (e.card.id === FOREST ? { ...e, quantity: 27 } : e));
+    const stuck = input(full, {
+      tally: buildTally(lands, [commander]),
+      illegalIds: [outlaw],
+      pool: { ins: [forest], deck: full.cards },
+    });
+    expect(nextFixMove(stuck)?.line).not.toBe('legal');
+    expect(legalTakeOut(stuck)?.id).toBe(outlaw);
+    expect(fixLines(stuck).find((l) => l.line === 'legal')?.blocked).toBeNull();
+    // Where a card can take its place, or once it is gone, there is nothing to take out on its own.
+    expect(legalTakeOut(given)).toBeNull();
+    expect(legalTakeOut(input(full))).toBeNull();
+    // A player who passed on every replacement may still take it out.
+    const skipped = given.pool.ins.map((c) => ({ inId: c.card.id, outId: outlaw }));
+    expect(legalTakeOut({ ...given, skipped })?.id).toBe(outlaw);
+  });
+});
+
+/** Swaps or skips walked on one line: more than a player takes on one. */
+const WALK_STEPS = 12;
+
+/**
+ * Takes every pair a correction offers, the browsed ones included, as the player moves through each line, swapping or
+ * skipping: none may leave a passing check failing or drop the deck below its bracket. Returns how many were checked.
+ */
+function walkOneAtATime(start: FixInput): number {
+  const cardsIn = [...start.pool.ins, ...start.pool.deck];
+  const tallyCard = (card: CardSummary) => toTallyCard(card, card.roles ?? cardsIn.find((c) => c.card.id === card.id)?.roles ?? []);
+  /** The deck graded as Review grades it: the cards that may not be in it counting toward nothing. */
+  const graded = (input: FixInput, moves: Parameters<typeof reportWithMoves>[4]) => {
+    const allowed = new Map<CardId, number>(input.illegalIds.map((id) => [id, 0]));
+    for (const [id, limit] of input.copyLimits ?? []) allowed.set(id, limit);
+    const tally = buildTally([...input.tally.main.values()], input.tally.commanders, allowed);
+    return reportWithMoves(tally, input.targets, input.bracket, input.choices, moves);
+  };
+  let checked = 0;
+  const check = (input: FixInput, out: CardSummary, cardIn: CardSummary | null) => {
+    const now = graded(input, []);
+    const after = graded(input, [{ in: cardIn && tallyCard(cardIn), out: tallyCard(out) }]);
+    const lost = [...stateFlips(now, after)].filter(([, state]) => state === 'off').map(([line]) => line);
+    expect(lost, `${out.name} -> ${cardIn?.name ?? 'nothing'}`).toEqual([]);
+    expect(after.bracket.under && !now.bracket.under, `${out.name} -> ${cardIn?.name} drops the bracket`).toBe(false);
+    checked += 1;
+  };
+  const made = (input: FixInput, out: CardSummary, cardIn: CardSummary | null): FixInput => {
+    const tally = buildTally([...input.tally.main.values()], input.tally.commanders, input.tally.allowed);
+    if (cardIn) applyCard(tally, tallyCard(cardIn), 1);
+    applyCard(tally, tally.main.get(out.id)!.card, -1);
+    return { ...input, tally, addedIds: cardIn && cardIn.id !== FOREST ? [...input.addedIds, cardIn.id] : input.addedIds };
+  };
+  for (const skipping of [false, true]) {
+    let input = start;
+    for (const { line } of fixLines(start)) {
+      for (let step = 0; step < WALK_STEPS; step += 1) {
+        const takeOut = line === 'legal' ? legalTakeOut(input) : null;
+        const browser = fixBrowser({ ...input, focusLine: line });
+        if (takeOut) {
+          check(input, takeOut, null);
+          input = made(input, takeOut, null);
+          continue;
+        }
+        if (!browser || browser.line !== line) break;
+        for (let o = 0; browser.out(o); o += 1) {
+          for (let i = 0; browser.in(o, i); i += 1) check(input, browser.out(o)!, browser.in(o, i)!);
+        }
+        const [out, cardIn] = [browser.out(0)!, browser.in(0, 0)!];
+        input = skipping ? { ...input, skipped: [...input.skipped, { inId: cardIn.id, outId: out.id }] } : made(input, out, cardIn);
+      }
+    }
+  }
+  const next = nextFixMove(start);
+  if (next) check(start, next.out, next.in);
+  return checked;
+}
+
+describe('every pair a correction offers one at a time, browsed ones included', () => {
+  const read2 = bracket({ signals: { ...bracket().signals, powerBracket: 2 } });
+  const gcIn = fixCard(summary(390, 'Changer In', 'Creature — Elf', { manaValue: 3, gameChanger: true }), 0.6);
+  const priced = (c: FixCard, usd: number): FixCard => ({
+    ...c,
+    card: { ...c.card, price: { usd, finish: 'nonfoil', asOf: '2026-11-15T00:00:00Z' as IsoDateTime, source: 'scryfall' } },
+  });
+  const changers = (ids: readonly number[]) => ({ spell: (i: number) => (ids.includes(i + 1) ? { gameChanger: true } : {}) });
+  const off = deck({ ramp: 4, draw: 18, basics: 28 });
+  const barred = deck({ ramp: 5, draw: 16, ...changers([2]) });
+  const over = deck({ ramp: 5, ...changers([2, 3, 4, 5]) });
+  const held = deck({ ramp: 3, draw: 16, ...changers([1]) });
+  const owned = [ins[0]!, ins[10]!, ins[20]!, forest].map((c) => ({ ...c, owned: { quantity: 1 } }));
+  const cases: [string, FixInput][] = [
+    ['a deck far off its targets', input(off)],
+    ['a deck held at its bracket by one Game Changer', input(held, { bracket: read2, pool: { ins: [...ins, gcIn], deck: held.cards } })],
+    [
+      'an illegal Game Changer',
+      input(barred, { bracket: read2, illegalIds: [2 as CardId], pool: { ins: [...ins, gcIn], deck: barred.cards } }),
+    ],
+    ['a deck over its bracket', input(over, { bracket: read2 })],
+    [
+      'a tight budget',
+      input(off, { spendLeftUsd: 1, pool: { ins: [...ins.map((c) => priced(c, 2)), priced(ins[1]!, 1), forest], deck: off.cards } }),
+    ],
+    ['a small collection', input(off, { pool: { ins: owned, deck: off.cards } })],
+  ];
+
+  it.each(cases)('costs nothing on %s', (_, given) => {
+    expect(walkOneAtATime(given)).toBeGreaterThan(0);
+  });
+
+  it('costs nothing on the mock deck', async () => {
+    const api = createMockApis();
+    const spells = ['Sol Ring', 'Arcane Signet', 'Cultivate', 'Counterspell', 'Swords to Plowshares', 'Lightning Bolt', 'Command Tower'];
+    const text = ['Commander', '1 Chulane, Teller of Tales', '', 'Deck', ...spells.map((name) => `1 ${name}`), '92 Forest'].join('\n');
+    const parsed = await api.actions.parseDeck({ text });
+    if (!parsed.ok || !parsed.data.analysis) throw new Error('The mock deck was not read.');
+    const { analysis, lines } = parsed.data;
+    const cards = new Map(
+      lines.flatMap((l) => (l.resolution.status === 'resolved' ? [[l.resolution.card.id, l.resolution.card] as const] : [])),
+    );
+    const fix = await api.recs.fix({
+      context: { deck: analysis.deck, bracket: 3, bracketSource: 'inferred', includeGameChangers: true, ownership: null },
+    });
+    if (!fix.ok) throw new Error(fix.error.message);
+    const counted = (id: CardId) => toTallyCard(cards.get(id)!, cards.get(id)?.roles ?? analysis.cardRoles[id] ?? []);
+    const commanders = new Set(analysis.deck.commanders);
+    const tally = buildTally(
+      analysis.deck.cards
+        .filter((c) => !commanders.has(c.cardId) && c.section === 'main')
+        .map((c) => ({ card: counted(c.cardId), quantity: c.quantity })),
+      analysis.commanderKey.commanders.map((c) => toTallyCard(c, analysis.cardRoles[c.id] ?? [])),
+    );
+    const chosen = targetsAtBracket(analysis.statTargets, 3, undefined)!;
+    const given: FixInput = {
+      tally,
+      targets: chosen,
+      bracket: { chosen: 3, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds: new Map() },
+      pool: fix.data.pool,
+      skipped: [],
+      choices: {},
+      addedIds: [],
+      protectedIds: comboPiecesToKeep(bracket(), chosen.bracketLimits),
+      illegalIds: fix.data.illegalIds,
+    };
+    // Lightning Bolt is outside Chulane's colours, so the walk covers a card that breaks a rule as well.
+    expect(fix.data.illegalIds.length).toBeGreaterThan(0);
+    expect(walkOneAtATime(given)).toBeGreaterThan(0);
   });
 });

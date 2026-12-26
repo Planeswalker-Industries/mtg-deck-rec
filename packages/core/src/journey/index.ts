@@ -12,6 +12,7 @@ export * from './mana-base-thresholds';
 export * from './fix';
 export * from './buy-for';
 export * from './round-spend';
+export * from './built-upgrades';
 export * from './card-sort';
 export * from './stat-ring';
 export * from './bracket-targets';

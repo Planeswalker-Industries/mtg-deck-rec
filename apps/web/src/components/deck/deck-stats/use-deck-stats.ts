@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import type { Bracket, CardId, CardSummary, ComboRef, DeckAnalysis, StatChoices } from "@mtg/core/contract";
-import { tallyCache, targetsAtBracket, toTallyCard, type DeckStatsReport, type TallyEntry } from "@mtg/core/journey";
+import { countableCopies, tallyCache, targetsAtBracket, toTallyCard, type DeckStatsReport, type TallyEntry } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 
 const NO_ADDS: ReadonlyMap<CardId, readonly ComboRef[]> = new Map();
@@ -81,5 +81,7 @@ export function deckStatsReport(
     { chosen: bracket, competitive, signals: analysis.bracketSignals, combos: analysis.combos, overBracketAdds },
     start && tallied(start),
     choices,
+    // A card that can't be in the deck counts toward no line and no bracket.
+    countableCopies(analysis.issues),
   );
 }

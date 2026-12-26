@@ -111,8 +111,15 @@ export function crawlDutySource(duty: string): string | null {
 }
 
 /**
+ * The outside sources a refusal switches off and an admin switches back on (`admin_enable_source`, which holds the same
+ * list). Moxfield isn't one: it stays off.
+ */
+export const SWITCHABLE_SOURCES = ['archidekt', 'topdeck', 'edhrec', 'manapool', 'cardkingdom'] as const;
+export type SwitchableSource = (typeof SWITCHABLE_SOURCES)[number];
+
+/**
  * When a duty runs next on its own: at a time, already due (the worker takes it on its next pass), every few minutes,
- * whenever the scoring settings change, or never (a crawl source switched off or left out of the schedule). A due
+ * whenever the scoring settings change, or never (a source switched off, or a crawl left out of the schedule). A due
  * duty says since when, so a duty the worker hasn't reached for days reads as late rather than as "now"; `since` is
  * null for a duty that has never run.
  */
@@ -128,12 +135,26 @@ export interface WorkerScheduleFacts {
   schedule: Partial<WorkerSchedule>;
   /** By sync job: the newest run's start and the newest successful run's start. */
   jobs: Partial<Record<string, { lastStartedAt: string | null; lastSucceededAt: string | null }>>;
-  crawls: Partial<Record<string, { disabled: boolean; lastStartedAt: string | null }>>;
+  /** `lastStartedAt` leaves out a run refused as "already running", as the worker does. `running`: a live claim is held. */
+  crawls: Partial<Record<string, { disabled: boolean; lastStartedAt: string | null; running?: boolean; disabledAt?: string | null }>>;
   /** TopDeck is switched off while `app_config.topdeck.disabledReason` is set; absent reads as on. */
   topdeck?: { disabled: boolean };
+  // Absent from a database without 20261226000700_admin_alarms.sql, as `running` is: the alarms then raise nothing.
+  /** The serving worker's last check-in; null when none ever checked in. */
+  workerSeenAt?: string | null;
+  /** `app_config.admin_alerts.workerSilentMinutes`: past this without a check-in the worker counts as down. */
+  silentMinutes?: number;
+  /** By daily card sync job: its newest run's start, whatever came of it; null when it never ran. */
+  dailySync?: Partial<Record<string, string | null>>;
+  /** Why a refusal switched off each of `edhrec`, `manapool` and `cardkingdom`; null while it is on. */
+  switchedOff?: Partial<Record<string, string | null>>;
+  // Absent from a database without 20261226000800_admin_enable_source.sql, as a crawl's `disabledAt` is.
+  /** When a person last switched each source back on: what fell due before that was not missed. */
+  switchedOnAt?: Partial<Record<string, string>>;
 }
 
-const MS_PER_HOUR = 3_600_000;
+const MS_PER_MINUTE = 60_000;
+const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
 function at(ms: number, now: number): NextRun {
@@ -179,6 +200,12 @@ export function nextIntervalRun(
   return at(Math.max(afterSuccess, afterStart), now);
 }
 
+/** A source's next run counted from its switch-on: what fell due while it was off is due since then, not late by weeks. */
+function sinceSwitchedOn(next: NextRun, switchedOnAt: string | undefined): NextRun {
+  if (next.kind !== 'due' || next.since === null || switchedOnAt === undefined) return next;
+  return Date.parse(switchedOnAt) > Date.parse(next.since) ? { kind: 'due', since: switchedOnAt } : next;
+}
+
 /** When each worker duty, and each crawl source, runs next on its own. */
 export function nextWorkerRuns(
   facts: WorkerScheduleFacts,
@@ -192,8 +219,15 @@ export function nextWorkerRuns(
     crawls[source] =
       crawl.disabled || !schedule.crawlSources.includes(source)
         ? { kind: 'off' }
-        : nextDailyRun(schedule.crawlHourUtc, crawl.lastStartedAt, now);
+        : sinceSwitchedOn(nextDailyRun(schedule.crawlHourUtc, crawl.lastStartedAt, now), facts.switchedOnAt?.[source]);
   }
+  const everyFewDays = (source: SwitchableSource, name: string, everyDays: number, off: boolean): NextRun =>
+    off
+      ? { kind: 'off' }
+      : sinceSwitchedOn(
+          nextIntervalRun(everyDays, schedule.retryHours, job(name).lastSucceededAt, job(name).lastStartedAt, now),
+          facts.switchedOnAt?.[source],
+        );
   return {
     duties: {
       // The worker counts the half hour from its own last pass, which a restart resets: "every 30 min" is the honest
@@ -208,23 +242,127 @@ export function nextWorkerRuns(
         job('precompute_global_pairs').lastStartedAt,
         now,
       ),
-      edhrec: nextIntervalRun(
-        schedule.edhrecEveryDays,
-        schedule.retryHours,
-        job('edhrec_pages').lastSucceededAt,
-        job('edhrec_pages').lastStartedAt,
-        now,
-      ),
-      topdeck: facts.topdeck?.disabled
-        ? { kind: 'off' }
-        : nextIntervalRun(
-            schedule.topdeckEveryDays,
-            schedule.retryHours,
-            job('topdeck_entries').lastSucceededAt,
-            job('topdeck_entries').lastStartedAt,
-            now,
-          ),
+      edhrec: everyFewDays('edhrec', 'edhrec_pages', schedule.edhrecEveryDays, Boolean(facts.switchedOff?.edhrec)),
+      topdeck: everyFewDays('topdeck', 'topdeck_entries', schedule.topdeckEveryDays, Boolean(facts.topdeck?.disabled)),
     },
     crawls,
   };
+}
+
+/** When a switched-off source would run next were it switched on at `now`, for the question before the switch. */
+export function nextRunOnceOn(facts: WorkerScheduleFacts, source: SwitchableSource, now: number): NextRun {
+  const schedule = workerSchedule(facts.schedule);
+  if (source === 'manapool' || source === 'cardkingdom') return { kind: 'every', minutes: schedule.storePricesEveryMinutes };
+  const crawl = facts.crawls[source];
+  const next = nextWorkerRuns(
+    {
+      ...facts,
+      crawls: crawl ? { ...facts.crawls, [source]: { ...crawl, disabled: false } } : facts.crawls,
+      ...(facts.topdeck ? { topdeck: { disabled: false } } : {}),
+      switchedOff: { ...facts.switchedOff, edhrec: null },
+      switchedOnAt: { ...facts.switchedOnAt, [source]: new Date(now).toISOString() },
+    },
+    now,
+  );
+  if (source === 'edhrec' || source === 'topdeck') return next.duties[source];
+  const scheduled = next.crawls[source] ?? { kind: 'off' };
+  // Refused during a run of today's, which failed: the worker follows it with another the same day (shouldStartCrawl).
+  if (scheduled.kind === 'at' && crawl?.disabledAt && crawl.lastStartedAt && schedule.crawlResumesPerDay > 0) {
+    const refused = Date.parse(crawl.disabledAt);
+    const started = Date.parse(crawl.lastStartedAt);
+    if (started >= startOfUtcDay(now) && refused >= started) {
+      const hour = startOfUtcDay(now) + schedule.crawlHourUtc * MS_PER_HOUR;
+      return at(Math.max(hour, refused + schedule.crawlResumeMinutes * MS_PER_MINUTE), now);
+    }
+  }
+  return scheduled;
+}
+
+/**
+ * What stopped. The panel shows these, and `admin_alerts_collect` decides the late crawl's and the late sync's emails by
+ * the same rules in SQL (scripts/check-rules.mjs holds the numbers and the job list equal). All judge what was read at
+ * `now`, and none raises anything for what this database can't tell.
+ */
+
+/**
+ * How long past its time a duty may start before it reads as late. The worker takes one duty at a time, and a collation
+ * or a baseline ahead of it takes minutes; an hour behind means the worker isn't reaching it.
+ */
+export const LATE_AFTER_HOURS = 1;
+/**
+ * How long a daily card sync may go without starting. GitHub starts it hours after its cron and never at the same time:
+ * hosted's longest gap in the 30 days to 2026-12-26 was 32 h 37 min, with nothing wrong. 42 is nine hours over that, and
+ * still short of two days.
+ */
+export const DAILY_SYNC_LATE_HOURS = 42;
+/** One daily sync's jobs start within this of each other: its workflow is cut off after two hours. */
+export const DAILY_SYNC_RUN_HOURS = 2;
+/** The jobs of the daily card sync (.github/workflows/sync.yml), in the order it runs them. */
+export const DAILY_SYNC_JOBS = ['scryfall_catalog', 'scryfall_printings', 'oracle_tags', 'spellbook_combos'] as const;
+export type DailySyncJob = (typeof DAILY_SYNC_JOBS)[number];
+
+/** Since when a due duty is late, or null while it is within the grace (or has never run, so has no slot). */
+export function lateSince(next: NextRun | undefined, now: number): string | null {
+  if (next?.kind !== 'due' || next.since === null) return null;
+  return now - Date.parse(next.since) > LATE_AFTER_HOURS * MS_PER_HOUR ? next.since : null;
+}
+
+/** The worker's last check-in once it has been quiet for too long, or null while it is up (or never checked in here). */
+export function workerQuietSince(facts: WorkerScheduleFacts, now: number): string | null {
+  const { workerSeenAt, silentMinutes } = facts;
+  if (!workerSeenAt || silentMinutes === undefined) return null;
+  return now - Date.parse(workerSeenAt) > silentMinutes * MS_PER_MINUTE ? workerSeenAt : null;
+}
+
+/**
+ * Since when a source's daily crawl is late: the first slot missed since its last run, or null. The newest slot over an
+ * hour old decides. A run on that UTC day or since, by hand or failed, is that day's; without one the day was missed, and
+ * stays so past midnight until a run starts. A source that is off, not scheduled, crawling now or never crawled isn't late,
+ * and a slot from before it was switched back on wasn't missed.
+ */
+export function crawlLateSince(facts: WorkerScheduleFacts, source: string, now: number): string | null {
+  const { crawlHourUtc, crawlSources } = workerSchedule(facts.schedule);
+  const crawl = facts.crawls[source];
+  if (!crawl || crawl.disabled || crawl.running !== false || crawl.lastStartedAt === null) return null;
+  if (!crawlSources.includes(source)) return null;
+  const slotDay = startOfUtcDay(now - (crawlHourUtc + LATE_AFTER_HOURS) * MS_PER_HOUR);
+  const lastStarted = Date.parse(crawl.lastStartedAt);
+  if (lastStarted >= slotDay) return null;
+  const hourMs = crawlHourUtc * MS_PER_HOUR;
+  const firstMissed = startOfUtcDay(lastStarted) + MS_PER_DAY + hourMs;
+  const switchedOnAt = facts.switchedOnAt?.[source];
+  if (switchedOnAt === undefined) return new Date(firstMissed).toISOString();
+  const switchedOn = Date.parse(switchedOnAt);
+  if (switchedOn > slotDay + hourMs) return null;
+  // The first slot at or after the switch-on.
+  const switchedOnDaySlot = startOfUtcDay(switchedOn) + hourMs;
+  const firstOn = switchedOnDaySlot >= switchedOn ? switchedOnDaySlot : switchedOnDaySlot + MS_PER_DAY;
+  return new Date(Math.max(firstMissed, firstOn)).toISOString();
+}
+
+/** Daily card sync jobs that didn't start in time. `all`: every one that runs here, so the sync itself didn't run. */
+export interface DailySyncLate {
+  /** The newest start among them. */
+  since: string;
+  jobs: DailySyncJob[];
+  all: boolean;
+}
+
+/**
+ * The daily card sync's late jobs, or null. With no job started for DAILY_SYNC_LATE_HOURS the sync didn't run. When some
+ * did start, the jobs their run left out are late, once that run is over: until then the rest may still be on their way. A
+ * job that never ran here (Spellbook, where it is off) is left out.
+ */
+export function dailySyncLate(facts: WorkerScheduleFacts, now: number): DailySyncLate | null {
+  const ran = DAILY_SYNC_JOBS.flatMap((job) => {
+    const startedAt = facts.dailySync?.[job];
+    return startedAt ? [{ job, startedAt, ms: Date.parse(startedAt) }] : [];
+  });
+  const overdue = now - DAILY_SYNC_LATE_HOURS * MS_PER_HOUR;
+  const runMs = DAILY_SYNC_RUN_HOURS * MS_PER_HOUR;
+  const newest = Math.max(...ran.map((r) => r.ms));
+  const late = newest <= overdue ? ran : ran.filter((r) => newest <= now - runMs && r.ms <= overdue && r.ms < newest - runMs);
+  if (late.length === 0) return null;
+  const since = late.reduce((latest, r) => (r.ms > latest.ms ? r : latest)).startedAt;
+  return { since, jobs: late.map((r) => r.job), all: late.length === ran.length };
 }
