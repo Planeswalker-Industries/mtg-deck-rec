@@ -1,5 +1,5 @@
 import type { ExportFormat, FavoriteRef, SyncStatusRow, TagAdminRow, TourPreferences } from './account';
-import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput } from './cards';
+import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput, CardSearchPage, CardSearchPageInput } from './cards';
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
 import type { DiscoverResult } from './discover';
@@ -103,6 +103,13 @@ export interface CatalogApi {
    * can lead a deck. An aborted call answers like a failed one, which the caller's request counter already discards.
    */
   searchCards(input: CardSearchInput, options?: CallOptions): Promise<Result<CardSummary[]>>;
+  /** A search that may hold codes, a page at a time with its total (POST with `ownedOnly`, GET without). */
+  searchPage(input: CardSearchPageInput, options?: CallOptions): Promise<Result<CardSearchPage>>;
+  /**
+   * Every card a code search finds, as ids: the same for everyone, so a collection is narrowed where it already is
+   * and no owned card is sent. Fails for a text with no code in it.
+   */
+  searchCardIds(q: string, options?: CallOptions): Promise<Result<CardId[]>>;
   /** Functional tags per card, for grouping a deck by what its cards do. Cards with no tags are omitted. */
   cardTags(input: { cardIds: CardId[] }): Promise<Result<{ cardId: CardId; tags: TagRef[] }[]>>;
   /** Rules text and printed stats per card, for the cards on screen. Cards the catalog no longer has are left out. */

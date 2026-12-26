@@ -24,6 +24,7 @@ export type SearchSource =
   | "postgres-filtered" // the deckbuilder's search, fallen back to search_cards_filtered
   | "postgres-owned" // the deckbuilder's search limited to a collection, which only Postgres answers
   | "postgres-partners" // a second commander for the build start, which only Postgres answers
+  | "postgres-code" // a search with codes (card-query.ts), which only Postgres answers
   | "postgres-unconfigured" // no SEARCH_API_URL or SEARCH_API_TOKEN in this environment
   | "postgres-index-failed" // the index is configured but did not answer; the warning is in the server log
   | "empty"; // the query was too short to run
@@ -190,7 +191,7 @@ interface PartnerRow {
  * Only Postgres answers: the index can't filter on partner kinds, and the cards that have one are a few hundred, so
  * they are read whole and the pair rules (`isValidPartnerPair`) run here.
  */
-async function searchPartners(
+export async function searchPartners(
   db: PublicClient,
   partnerFor: CardId,
   query: string,

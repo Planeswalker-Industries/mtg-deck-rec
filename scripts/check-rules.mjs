@@ -806,6 +806,15 @@ export const MIRRORS = [
     ],
   },
   {
+    id: "search-terms",
+    what: "the most terms a code search holds, which the database functions refuse a tree past",
+    places: [
+      { file: "packages/core/src/search/query.ts", pattern: /^export const MAX_SEARCH_TERMS = (\d+);/m },
+      { migration: /\bmax_terms constant integer := (\d+);/, definition: sqlFunction("search_card_ids") },
+      { migration: /\bmax_terms constant integer := (\d+);/, definition: sqlFunction("search_cards_query") },
+    ],
+  },
+  {
     id: "card-types",
     what: "the types the deckbuilder's type filter matches (the legendary supertype and the eight card types)",
     places: [

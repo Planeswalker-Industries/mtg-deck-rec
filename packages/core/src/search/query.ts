@@ -1,0 +1,779 @@
+/**
+ * Card search codes (`t:dragon id:gruul mv<=5`), from text to the tree `search_cards_query` reads.
+ *
+ * A text is a code search only when it holds a known code with its operator attached. Anything else is a card name and
+ * is searched as it always was, typos included, so `Summon: Anima` and `Circle of Protection: Red` stay names.
+ *
+ * Pure, never throws, and bounded in length, terms and depth. What it can't use is listed with a plain reason rather
+ * than dropped in silence.
+ */
+
+import { normalizeName } from '../parse/normalize';
+
+/** Longest code search read; the rest is listed as ignored. Longer than a name box, since codes add up quickly. */
+export const MAX_CODE_SEARCH_CHARS = 200;
+/** Terms read in one search. The database function refuses a tree far past this. */
+export const MAX_SEARCH_TERMS = 20;
+/** Brackets inside brackets: deeper than anybody types, shallow enough to walk. */
+export const MAX_SEARCH_DEPTH = 5;
+/** Symbols in one mana cost term; no printed cost has this many. */
+const MAX_MANA_SYMBOLS = 30;
+/** Generic mana past this is a typo, and the database refuses it. */
+const MAX_GENERIC_MANA = 1000;
+/** A set code is three to five characters today; the room is for Scryfall adding longer ones. */
+const SET_CODE = /^[a-z0-9]{2,6}$/;
+/** Tagger slugs are lower-case words joined by dashes. */
+const TAG_SLUG = /^[a-z0-9-]+$/;
+/** A plain number, small enough to mean something: up to four digits and two decimals. */
+const NUMBER = /^-?(\d{1,4}(\.\d{1,2})?|\.\d{1,2})$/;
+/** How much of a long leftover is shown back in the ignored list. */
+const IGNORED_PREVIEW_CHARS = 30;
+
+export type Comparison = '=' | '!=' | '<' | '<=' | '>' | '>=';
+export type NumberStat = 'power' | 'toughness' | 'loyalty';
+
+/** The words `is:` and `not:` know. */
+export const IS_WORDS = [
+  'commander',
+  'gamechanger',
+  'partner',
+  'background',
+  'companion',
+  'reserved',
+  'dfc',
+  'mdfc',
+  'permanent',
+  'spell',
+  'historic',
+  'vanilla',
+] as const;
+export type IsWord = (typeof IS_WORDS)[number];
+
+/** printings.rarity: a card's rarity is its number here, from 1. */
+export const RARITIES = ['common', 'uncommon', 'rare', 'mythic', 'special', 'bonus'] as const;
+/** Rarities that can be compared with < and >; special and bonus have no place among them. */
+const ORDERED_RARITIES = 4;
+
+export type SearchTerm =
+  | { f: 'name'; v: string; exact?: true }
+  | { f: 'type' | 'oracle' | 'keyword' | 'otag' | 'set'; v: string }
+  /** `v` is a colour mask, W=1 U=2 B=4 R=8 G=16. */
+  | { f: 'color' | 'identity'; cmp: Comparison; v: number }
+  | { f: 'color_count' | 'identity_count'; cmp: Comparison; v: number }
+  | { f: 'mv' | 'usd'; cmp: Comparison; v: number }
+  | { f: NumberStat; cmp: Comparison; v: number }
+  | { f: NumberStat; cmp: Comparison; other: NumberStat }
+  /** `v` holds one symbol per copy, braces and all; `generic` the numbered mana. */
+  | { f: 'mana'; cmp: '>=' | '='; v: string[]; generic: number }
+  /** `v` is printings.rarity: 1 common to 4 mythic, 5 special, 6 bonus. */
+  | { f: 'rarity'; cmp: Comparison; v: number }
+  | { f: 'is'; v: IsWord }
+  | { f: 'produces'; v: string[] }
+  | { f: 'legal'; v: 'legal' | 'banned' };
+
+export type SearchNode = { op: 'and' | 'or'; of: SearchNode[] } | { op: 'not'; of: SearchNode } | SearchTerm;
+
+/** A part of the search that wasn't used, as typed, with why. */
+export interface IgnoredTerm {
+  text: string;
+  reason: string;
+}
+
+export type ParsedSearch =
+  | { kind: 'name'; name: string }
+  | {
+      kind: 'query';
+      /** Null when nothing could be used: that finds no cards, never every card. */
+      tree: SearchNode | null;
+      ignored: IgnoredTerm[];
+      /** What was searched, in words; empty when the tree is null. */
+      sentence: string;
+    };
+
+export interface ParseSearchOptions {
+  /** The player is still typing: a last code with no value yet (`t:`) is left out without a complaint. */
+  typing?: boolean;
+  /** The search covers every card (a collection), so the sentence doesn't say Commander-legal. */
+  allCards?: boolean;
+}
+
+// --- Codes --------------------------------------------------------------------------------------------------------
+
+type Key =
+  | 'name'
+  | 'type'
+  | 'oracle'
+  | 'identity'
+  | 'color'
+  | 'mv'
+  | 'mana'
+  | NumberStat
+  | 'keyword'
+  | 'rarity'
+  | 'set'
+  | 'is'
+  | 'not'
+  | 'produces'
+  | 'format'
+  | 'banned'
+  | 'usd'
+  | 'otag';
+
+const KEYS = new Map<string, Key>(
+  (
+    [
+      ['name', ['name']],
+      ['type', ['t', 'type']],
+      ['oracle', ['o', 'oracle']],
+      ['identity', ['id', 'identity', 'ci']],
+      ['color', ['c', 'color', 'colour', 'colors']],
+      ['mv', ['mv', 'cmc', 'manavalue']],
+      ['mana', ['m', 'mana']],
+      ['power', ['pow', 'power']],
+      ['toughness', ['tou', 'toughness']],
+      ['loyalty', ['loy', 'loyalty']],
+      ['keyword', ['kw', 'keyword']],
+      ['rarity', ['r', 'rarity']],
+      ['set', ['s', 'set', 'e', 'edition']],
+      ['is', ['is']],
+      ['not', ['not']],
+      ['produces', ['produces']],
+      ['format', ['f', 'format', 'legal']],
+      ['banned', ['banned']],
+      ['usd', ['usd']],
+      ['otag', ['otag', 'function', 'oracletag']],
+    ] as const
+  ).flatMap(([key, aliases]) => aliases.map((alias): [string, Key] => [alias, key])),
+);
+
+const NO_ART_TAGS = 'Spell Chasm can’t search by what the art shows.';
+const SORT_MENU = 'Use the Sort menu.';
+const NO_PRINTING_DETAIL = 'Spell Chasm can’t search by that printing detail.';
+const ONE_PER_CARD = 'Each card is listed once.';
+const US_DOLLARS = 'Prices are searched in US dollars: use usd.';
+const NO_RELEASE_DATE = 'Spell Chasm can’t search by release date.';
+
+/** Codes Scryfall has that we don't: they still make a text a code search, so they are answered, not read as a name. */
+const UNSUPPORTED = new Map<string, string>([
+  ['a', 'Spell Chasm can’t search by artist.'],
+  ['artist', 'Spell Chasm can’t search by artist.'],
+  ['art', NO_ART_TAGS],
+  ['atag', NO_ART_TAGS],
+  ['arttag', NO_ART_TAGS],
+  ['ft', 'Spell Chasm can’t search flavor text.'],
+  ['flavor', 'Spell Chasm can’t search flavor text.'],
+  ['fo', 'Reminder text isn’t searched: use o:.'],
+  ['wm', NO_PRINTING_DETAIL],
+  ['watermark', NO_PRINTING_DETAIL],
+  ['frame', NO_PRINTING_DETAIL],
+  ['border', NO_PRINTING_DETAIL],
+  ['stamp', NO_PRINTING_DETAIL],
+  ['cn', NO_PRINTING_DETAIL],
+  ['number', NO_PRINTING_DETAIL],
+  ['st', 'Spell Chasm can’t search by kind of set.'],
+  ['cube', 'Spell Chasm has no cube lists.'],
+  ['lang', 'Only English cards are listed.'],
+  ['language', 'Only English cards are listed.'],
+  ['game', 'Only paper cards are listed.'],
+  ['year', NO_RELEASE_DATE],
+  ['date', NO_RELEASE_DATE],
+  ['new', NO_RELEASE_DATE],
+  ['devotion', 'Spell Chasm can’t search by devotion.'],
+  ['eur', US_DOLLARS],
+  ['tix', US_DOLLARS],
+  ['order', SORT_MENU],
+  ['sort', SORT_MENU],
+  ['direction', SORT_MENU],
+  ['dir', SORT_MENU],
+  ['unique', ONE_PER_CARD],
+  ['prefer', ONE_PER_CARD],
+  ['in', 'Spell Chasm can’t search where a card was printed this way: use s:.'],
+  ['include', 'Spell Chasm has nothing extra to include.'],
+  ['has', 'Spell Chasm can’t search that.'],
+  ['block', 'Spell Chasm can’t search by block: use s:.'],
+  ['b', 'Spell Chasm can’t search by block: use s:.'],
+  ['pt', 'Use pow and tou.'],
+  ['powtou', 'Use pow and tou.'],
+  ['def', 'Spell Chasm can’t search by defense.'],
+  ['defense', 'Spell Chasm can’t search by defense.'],
+  ['indicator', 'Spell Chasm can’t search by color indicator.'],
+  ['layout', 'Use is:dfc or is:mdfc.'],
+]);
+
+// --- Colours ------------------------------------------------------------------------------------------------------
+
+const COLOR_BITS: Record<string, number> = { w: 1, u: 2, b: 4, r: 8, g: 16 };
+const COLOR_WORDS = ['white', 'blue', 'black', 'red', 'green'] as const;
+
+const NICKNAMES = new Map<string, string>(
+  Object.entries({
+    white: 'w',
+    blue: 'u',
+    black: 'b',
+    red: 'r',
+    green: 'g',
+    azorius: 'wu',
+    dimir: 'ub',
+    rakdos: 'br',
+    gruul: 'rg',
+    selesnya: 'gw',
+    orzhov: 'wb',
+    izzet: 'ur',
+    golgari: 'bg',
+    boros: 'rw',
+    simic: 'gu',
+    bant: 'gwu',
+    esper: 'wub',
+    grixis: 'ubr',
+    jund: 'brg',
+    naya: 'rgw',
+    abzan: 'wbg',
+    jeskai: 'urw',
+    sultai: 'bgu',
+    mardu: 'rwb',
+    temur: 'gur',
+    chaos: 'ubrg',
+    glint: 'ubrg',
+    aggression: 'brgw',
+    dune: 'brgw',
+    altruism: 'rgwu',
+    ink: 'rgwu',
+    growth: 'gwub',
+    witch: 'gwub',
+    artifice: 'wubr',
+    yore: 'wubr',
+    lorehold: 'rw',
+    prismari: 'ur',
+    quandrix: 'gu',
+    silverquill: 'wb',
+    witherbloom: 'bg',
+    brokers: 'gwu',
+    obscura: 'wub',
+    maestros: 'ubr',
+    riveteers: 'brg',
+    cabaretti: 'rgw',
+    five: 'wubrg',
+    rainbow: 'wubrg',
+  }),
+);
+
+type ColorValue = { mask: number } | { count: number } | 'multicolor';
+
+function parseColors(value: string): ColorValue | null {
+  const word = value.toLowerCase();
+  if (word === 'c' || word === 'colorless') return { mask: 0 };
+  if (word === 'm' || word === 'multi' || word === 'multicolor') return 'multicolor';
+  if (/^[0-5]$/.test(word)) return { count: Number(word) };
+  const letters = NICKNAMES.get(word) ?? word;
+  if (!/^[wubrg]+$/.test(letters)) return null;
+  return { mask: [...letters].reduce((mask, letter) => mask | (COLOR_BITS[letter] ?? 0), 0) };
+}
+
+// --- Reading the text ---------------------------------------------------------------------------------------------
+
+type Token =
+  | { kind: 'open' | 'close' | 'not'; end: number }
+  | {
+      kind: 'word';
+      /** As typed, for the ignored list. */
+      raw: string;
+      /** The code's name, lower case, when the word has one. */
+      key: string | null;
+      op: string;
+      value: string;
+      quoted: boolean;
+      exact: boolean;
+      /** A /pattern/, which we don't run. */
+      pattern: boolean;
+      end: number;
+    };
+
+type Word = Extract<Token, { kind: 'word' }>;
+
+const CODE_AT_START = /^([a-z]+)(:|!=|<=|>=|=|<|>)/i;
+/** Codes whose value may be a /pattern/ on Scryfall. A slash inside {w/u} is a mana symbol, not one of these. */
+const PATTERN_KEYS = new Set(['o', 'oracle', 't', 'type', 'name', 'ft', 'fo']);
+
+/** The index past a quoted stretch starting at `from` (the closing quote included, or the end of the text). */
+function quotedEnd(text: string, from: number): { value: string; end: number } {
+  const close = text.indexOf('"', from + 1);
+  return close === -1 ? { value: text.slice(from + 1), end: text.length } : { value: text.slice(from + 1, close), end: close + 1 };
+}
+
+/** The index where a bare stretch starting at `from` stops: at a space or a bracket. */
+function bareEnd(text: string, from: number): number {
+  let i = from;
+  while (i < text.length && !/[\s()]/.test(text[i] as string)) i++;
+  return i;
+}
+
+function readWord(text: string, start: number): Word {
+  let i = start;
+  const exact = text[i] === '!';
+  if (exact) i++;
+  const word = (fields: Pick<Word, 'key' | 'op' | 'value' | 'quoted' | 'pattern' | 'end'>): Word => ({
+    kind: 'word',
+    exact,
+    raw: text.slice(start, fields.end),
+    ...fields,
+  });
+
+  if (text[i] === '"') {
+    const { value, end } = quotedEnd(text, i);
+    return word({ key: null, op: '', value, quoted: true, pattern: false, end });
+  }
+  const code = exact ? null : CODE_AT_START.exec(text.slice(i));
+  if (!code) {
+    const end = Math.max(bareEnd(text, i), start + 1);
+    return word({ key: null, op: '', value: text.slice(i, end), quoted: false, pattern: false, end });
+  }
+  const key = (code[1] as string).toLowerCase();
+  const op = code[2] as string;
+  i += code[0].length;
+  if (text[i] === '"') {
+    const { value, end } = quotedEnd(text, i);
+    return word({ key, op, value, quoted: true, pattern: false, end });
+  }
+  if (text[i] === '/' && PATTERN_KEYS.has(key)) {
+    let j = i + 1;
+    while (j < text.length && !(text[j] === '/' && text[j - 1] !== '\\')) j++;
+    const end = Math.min(j + 1, text.length);
+    return word({ key, op, value: text.slice(i, end), quoted: false, pattern: true, end });
+  }
+  const end = bareEnd(text, i);
+  return word({ key, op, value: text.slice(i, end), quoted: false, pattern: false, end });
+}
+
+function tokenize(text: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+  while (i < text.length) {
+    const char = text[i] as string;
+    if (/\s/.test(char)) i++;
+    else if (char === '(' || char === ')') tokens.push({ kind: char === '(' ? 'open' : 'close', end: ++i });
+    else if (char === '-') {
+      // A lone dash is punctuation; one against the next thing excludes it.
+      i++;
+      if (i < text.length && !/\s/.test(text[i] as string)) tokens.push({ kind: 'not', end: i });
+    } else {
+      const word = readWord(text, i);
+      tokens.push(word);
+      i = word.end;
+    }
+  }
+  return tokens;
+}
+
+const isCode = (token: Token): boolean =>
+  token.kind === 'word' && token.key !== null && (KEYS.has(token.key) || UNSUPPORTED.has(token.key));
+
+const isJoiner = (token: Token | undefined, joiner: 'and' | 'or'): boolean =>
+  token?.kind === 'word' && token.key === null && !token.quoted && !token.exact && token.value.toLowerCase() === joiner;
+
+// --- One term -----------------------------------------------------------------------------------------------------
+
+/** Lower case, with the quotes, apostrophes and minus signs a keyboard types. */
+const fold = (value: string): string => capped(value.toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/−/g, '-').replace(/\s+/g, ' ').trim());
+
+/** Folding a character can lengthen it, and the database refuses a longer value than a search can be. */
+const capped = (value: string): string => value.slice(0, MAX_CODE_SEARCH_CHARS);
+
+type Read = { node: SearchNode } | { reason: string } | null;
+
+const toComparison = (op: string, plain: Comparison): Comparison => (op === ':' ? plain : (op as Comparison));
+const isWordOp = (op: string): boolean => op === ':' || op === '=';
+
+function readColor(key: 'color' | 'identity', op: string, value: string): Read {
+  const colors = parseColors(value);
+  if (colors === null) return { reason: 'Name colors by letter (wubrg), by name, or as a pair like gruul.' };
+  const countKey = key === 'color' ? 'color_count' : 'identity_count';
+  if (colors === 'multicolor') {
+    if (op === '!=') return { node: { f: countKey, cmp: '<', v: 2 } };
+    return isWordOp(op) ? { node: { f: countKey, cmp: '>=', v: 2 } } : { reason: 'Use : with multicolor.' };
+  }
+  if ('count' in colors) return { node: { f: countKey, cmp: toComparison(op, '='), v: colors.count } };
+  // "c:wu" means at least white and blue; "id:wu" means nothing outside them. Colorless is exactly colorless.
+  const plain: Comparison = colors.mask === 0 ? '=' : key === 'color' ? '>=' : '<=';
+  return { node: { f: key, cmp: toComparison(op, plain), v: colors.mask } };
+}
+
+function readMana(op: string, value: string): Read {
+  const cmp = op === '=' ? '=' : op === ':' || op === '>=' ? '>=' : null;
+  if (!cmp) return { reason: 'Use :, >= or = with a mana cost.' };
+  const symbols: string[] = [];
+  let generic = 0;
+  const parts = value.toUpperCase().match(/\{[^{}]*\}|\d+|./g) ?? [];
+  for (const part of parts) {
+    const inside = part.startsWith('{') ? part.slice(1, -1) : part;
+    if (/^\d+$/.test(inside)) generic += Number(inside);
+    else if (/^([WUBRGCXYZS]|[WUBRG2C]\/[WUBRGP](\/P)?)$/.test(inside)) symbols.push(`{${inside}}`);
+    else return { reason: 'Write a cost as symbols, like m:{g}{g} or m:2ww.' };
+  }
+  if (symbols.length > MAX_MANA_SYMBOLS || generic > MAX_GENERIC_MANA) return { reason: 'That cost is larger than any card’s.' };
+  return { node: { f: 'mana', cmp, v: symbols, generic } };
+}
+
+function readRarity(op: string, value: string): Read {
+  const word = value.toLowerCase();
+  const index = RARITIES.findIndex((rarity) => rarity === word || rarity.charAt(0) === word);
+  if (index === -1) return { reason: 'Rarities are common, uncommon, rare, mythic, special and bonus.' };
+  const cmp = toComparison(op, '=');
+  if (cmp !== '=' && cmp !== '!=' && index >= ORDERED_RARITIES) return { reason: `Use : with ${RARITIES[index]}.` };
+  return { node: { f: 'rarity', cmp, v: index + 1 } };
+}
+
+const STAT_WORDS = new Map<string, NumberStat>([
+  ['pow', 'power'],
+  ['power', 'power'],
+  ['tou', 'toughness'],
+  ['toughness', 'toughness'],
+  ['loy', 'loyalty'],
+  ['loyalty', 'loyalty'],
+]);
+
+function readNumber(key: 'mv' | 'usd' | NumberStat, op: string, value: string): Read {
+  const cmp = toComparison(op, '=');
+  const text = key === 'usd' ? value.replace(/^\$/, '') : value;
+  if (key !== 'mv' && key !== 'usd') {
+    const other = STAT_WORDS.get(text.toLowerCase());
+    if (other) return { node: { f: key, cmp, other } };
+  }
+  if (!NUMBER.test(text)) return { reason: 'That needs a number.' };
+  const v = Number(text);
+  // Written twice so each branch keeps its own kind of term.
+  return { node: key === 'mv' || key === 'usd' ? { f: key, cmp, v } : { f: key, cmp, v } };
+}
+
+const COMMANDER_FORMATS = new Set(['commander', 'edh']);
+
+function readValue(key: Key, typed: string, op: string, value: string, exact: boolean): Read {
+  switch (key) {
+    case 'color':
+    case 'identity':
+      return readColor(key, op, value);
+    case 'mv':
+    case 'usd':
+    case 'power':
+    case 'toughness':
+    case 'loyalty':
+      return readNumber(key, op, value);
+    case 'mana':
+      return readMana(op, value);
+    case 'rarity':
+      return readRarity(op, value);
+    default:
+      break;
+  }
+  if (!isWordOp(op)) return { reason: `Use : with ${typed}.` };
+  switch (key) {
+    case 'name': {
+      const name = capped(normalizeName(value));
+      return name ? { node: exact ? { f: 'name', v: name, exact: true } : { f: 'name', v: name } } : null;
+    }
+    case 'type':
+    case 'oracle':
+    case 'keyword':
+      return { node: { f: key, v: fold(value) } };
+    case 'otag': {
+      const slug = fold(value).replace(/ /g, '-');
+      return TAG_SLUG.test(slug) ? { node: { f: 'otag', v: slug } } : { reason: 'A tag is words joined by dashes.' };
+    }
+    case 'set': {
+      const code = value.toLowerCase();
+      return SET_CODE.test(code) ? { node: { f: 'set', v: code.toUpperCase() } } : { reason: 'Use the set’s short code, like mh3.' };
+    }
+    case 'is':
+    case 'not': {
+      const word = value.toLowerCase().replace(/[_-]/g, '');
+      const known = IS_WORDS.find((is) => is === word);
+      if (!known) return { reason: `Spell Chasm can’t search ${key}:${value}.` };
+      const node: SearchNode = { f: 'is', v: known };
+      return { node: key === 'is' ? node : { op: 'not', of: node } };
+    }
+    case 'produces': {
+      const colors =
+        value.toLowerCase() === 'c' || value.toLowerCase() === 'colorless'
+          ? 'c'
+          : (NICKNAMES.get(value.toLowerCase()) ?? value.toLowerCase());
+      if (!/^[wubrgc]+$/.test(colors)) return { reason: 'Name the mana by letter: w, u, b, r, g or c.' };
+      return { node: { f: 'produces', v: [...new Set(colors.toUpperCase())] } };
+    }
+    case 'format':
+    case 'banned':
+      if (!COMMANDER_FORMATS.has(value.toLowerCase())) return { reason: 'Spell Chasm is Commander only.' };
+      return { node: { f: 'legal', v: key === 'banned' ? 'banned' : 'legal' } };
+    default:
+      return null;
+  }
+}
+
+// --- The tree -----------------------------------------------------------------------------------------------------
+
+function join(op: 'and' | 'or', nodes: (SearchNode | null)[]): SearchNode | null {
+  const of = nodes.flatMap((node) => (node === null ? [] : 'op' in node && node.op === op ? node.of : [node]));
+  if (of.length === 0) return null;
+  return of.length === 1 ? (of[0] as SearchNode) : { op, of };
+}
+
+const negate = (node: SearchNode): SearchNode => ('op' in node && node.op === 'not' ? node.of : { op: 'not', of: node });
+
+function buildTree(tokens: Token[], typing: boolean, ignored: IgnoredTerm[]): SearchNode | null {
+  let position = 0;
+  let terms = 0;
+  const peek = () => tokens[position];
+
+  function term(token: Word): SearchNode | null {
+    const skip = (reason: string) => {
+      ignored.push({ text: token.raw, reason });
+      return null;
+    };
+    const count = (node: SearchNode) => {
+      if (terms >= MAX_SEARCH_TERMS) return skip(`A search takes ${MAX_SEARCH_TERMS} terms at most.`);
+      terms++;
+      return node;
+    };
+    const nameTerm = (text: string) => {
+      const name = capped(normalizeName(text));
+      return name ? count(token.exact ? { f: 'name', v: name, exact: true } : { f: 'name', v: name }) : null;
+    };
+
+    if (token.key === null) return nameTerm(token.value);
+    const key = KEYS.get(token.key);
+    if (!key) {
+      const unsupported = UNSUPPORTED.get(token.key);
+      if (unsupported) return skip(unsupported);
+      // "Summon:" or "Protection:" in a name, beside a real code.
+      if (token.value === '' && !token.quoted) return nameTerm(token.raw);
+      return skip(`Spell Chasm has no “${token.key}” code.`);
+    }
+    if (token.pattern) return skip('Patterns between slashes aren’t supported.');
+    const value = token.value.trim();
+    if (value === '') return typing && position === tokens.length ? null : skip(`Add a value after “${token.raw}”.`);
+    const read = readValue(key, token.key, token.op, value, token.exact);
+    if (read === null) return null;
+    return 'reason' in read ? skip(read.reason) : count(read.node);
+  }
+
+  /** Past a bracket too deep to read, to the one that closes it. */
+  function skipGroup() {
+    let open = 1;
+    while (position < tokens.length && open > 0) {
+      const kind = (tokens[position] as Token).kind;
+      if (kind === 'open') open++;
+      if (kind === 'close') open--;
+      position++;
+    }
+  }
+
+  function unary(depth: number): SearchNode | null {
+    let excluded = false;
+    while (peek()?.kind === 'not') {
+      excluded = !excluded;
+      position++;
+    }
+    const token = peek();
+    if (!token || token.kind === 'close' || token.kind === 'not') return null;
+    position++;
+    let node: SearchNode | null;
+    if (token.kind === 'word') node = term(token);
+    else if (depth >= MAX_SEARCH_DEPTH) {
+      ignored.push({ text: '( … )', reason: `Brackets can sit ${MAX_SEARCH_DEPTH} deep at most.` });
+      skipGroup();
+      node = null;
+    } else {
+      node = either(depth + 1);
+      if (peek()?.kind === 'close') position++;
+    }
+    return node && excluded ? negate(node) : node;
+  }
+
+  function all(depth: number): SearchNode | null {
+    const nodes: (SearchNode | null)[] = [];
+    for (let token = peek(); token && token.kind !== 'close' && !isJoiner(token, 'or'); token = peek()) {
+      if (isJoiner(token, 'and')) position++;
+      else nodes.push(unary(depth));
+    }
+    return join('and', nodes);
+  }
+
+  function either(depth: number): SearchNode | null {
+    const nodes = [all(depth)];
+    while (isJoiner(peek(), 'or')) {
+      position++;
+      nodes.push(all(depth));
+    }
+    return join('or', nodes);
+  }
+
+  const nodes: (SearchNode | null)[] = [];
+  while (position < tokens.length) {
+    nodes.push(either(0));
+    // A closing bracket nothing opened.
+    if (position < tokens.length) position++;
+  }
+  return join('and', nodes);
+}
+
+// --- In words -----------------------------------------------------------------------------------------------------
+
+/** "red", "red and green", "white, blue and black". */
+function listed(words: readonly string[]): string {
+  if (words.length < 2) return words.join('');
+  return `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`;
+}
+
+const colorNames = (mask: number): string => listed(COLOR_WORDS.filter((_, i) => (mask & (1 << i)) !== 0));
+
+const amount = (cmp: Comparison, value: string): string =>
+  ({ '=': value, '!=': `not ${value}`, '<': `under ${value}`, '<=': `${value} or less`, '>': `over ${value}`, '>=': `${value} or more` })[
+    cmp
+  ];
+
+const AGAINST: Record<Comparison, string> = {
+  '=': 'equal to',
+  '!=': 'not equal to',
+  '<': 'less than',
+  '<=': 'at most',
+  '>': 'more than',
+  '>=': 'at least',
+};
+
+const IS_PHRASES: Record<IsWord, [string, string]> = {
+  commander: ['can be your commander', 'can’t be your commander'],
+  gamechanger: ['is a Game Changer', 'isn’t a Game Changer'],
+  partner: ['has partner', 'doesn’t have partner'],
+  background: ['is a Background', 'isn’t a Background'],
+  companion: ['is a companion', 'isn’t a companion'],
+  reserved: ['is on the Reserved List', 'isn’t on the Reserved List'],
+  dfc: ['is double-faced', 'isn’t double-faced'],
+  mdfc: ['is a modal double-faced card', 'isn’t a modal double-faced card'],
+  permanent: ['is a permanent', 'isn’t a permanent'],
+  spell: ['is a spell', 'isn’t a spell'],
+  historic: ['is historic', 'isn’t historic'],
+  vanilla: ['has no rules text', 'has rules text'],
+};
+
+function termPhrase(term: SearchTerm, not: boolean): string {
+  const either = (yes: string, no: string) => (not ? no : yes);
+  switch (term.f) {
+    case 'name':
+      return term.exact
+        ? either(`name is “${term.v}”`, `name isn’t “${term.v}”`)
+        : either(`name has “${term.v}”`, `name doesn’t have “${term.v}”`);
+    case 'type':
+      return either(`type has “${term.v}”`, `type doesn’t have “${term.v}”`);
+    case 'oracle':
+      return either(`text says “${term.v}”`, `text doesn’t say “${term.v}”`);
+    case 'keyword':
+      return either(`has ${term.v}`, `doesn’t have ${term.v}`);
+    case 'otag':
+      return either(`is tagged ${term.v}`, `isn’t tagged ${term.v}`);
+    case 'set':
+      return either(`is printed in ${term.v}`, `isn’t printed in ${term.v}`);
+    case 'color':
+    case 'identity': {
+      if (term.v === 0 && term.cmp !== '!=') return either('is colorless', 'isn’t colorless');
+      if (term.v === 0) return either('isn’t colorless', 'is colorless');
+      const names = colorNames(term.v);
+      if (term.f === 'identity' && term.cmp === '<=') return either(`fits in ${names}`, `doesn’t fit in ${names}`);
+      const subject = term.f === 'identity' ? 'color identity' : 'color';
+      const words: Record<Comparison, string> = {
+        '=': `is exactly ${names}`,
+        '!=': `isn’t exactly ${names}`,
+        '>=': `includes ${names}`,
+        '>': `includes ${names} and more`,
+        '<=': `stays within ${names}`,
+        '<': `is only part of ${names}`,
+      };
+      return either(`${subject} ${words[term.cmp]}`, `not (${subject} ${words[term.cmp]})`);
+    }
+    case 'color_count':
+    case 'identity_count': {
+      const subject = term.f === 'identity_count' ? 'number of identity colors' : 'number of colors';
+      return either(`${subject} is ${amount(term.cmp, String(term.v))}`, `${subject} isn’t ${amount(term.cmp, String(term.v))}`);
+    }
+    case 'mv':
+      return either(`mana value is ${amount(term.cmp, String(term.v))}`, `mana value isn’t ${amount(term.cmp, String(term.v))}`);
+    case 'usd':
+      return either(`price is ${amount(term.cmp, `$${term.v}`)}`, `price isn’t ${amount(term.cmp, `$${term.v}`)}`);
+    case 'power':
+    case 'toughness':
+    case 'loyalty': {
+      const value = 'other' in term ? `${AGAINST[term.cmp]} ${term.other}` : amount(term.cmp, String(term.v));
+      return either(`${term.f} is ${value}`, `${term.f} isn’t ${value}`);
+    }
+    case 'mana': {
+      const cost = `${term.generic > 0 || term.v.length === 0 ? `{${term.generic}}` : ''}${term.v.join('')}`;
+      return term.cmp === '='
+        ? either(`cost is exactly ${cost}`, `cost isn’t exactly ${cost}`)
+        : either(`cost has ${cost}`, `cost doesn’t have ${cost}`);
+    }
+    case 'rarity': {
+      const rarity = RARITIES[term.v - 1] ?? 'common';
+      const words: Record<Comparison, string> = {
+        '=': rarity,
+        '!=': `other than ${rarity}`,
+        '<': `below ${rarity}`,
+        '<=': `${rarity} or below`,
+        '>': `above ${rarity}`,
+        '>=': `${rarity} or above`,
+      };
+      return either(`is printed as ${words[term.cmp]}`, `isn’t printed as ${words[term.cmp]}`);
+    }
+    case 'is':
+      return IS_PHRASES[term.v][not ? 1 : 0];
+    case 'produces': {
+      const mana = term.v.map((color) => `{${color}}`).join('');
+      return either(`can add ${mana}`, `can’t add ${mana}`);
+    }
+    case 'legal':
+      return term.v === 'banned'
+        ? either('is banned in Commander', 'isn’t banned in Commander')
+        : either('is legal in Commander', 'isn’t legal in Commander');
+  }
+}
+
+function phrase(node: SearchNode, not: boolean): string {
+  if (!('op' in node)) return termPhrase(node, not);
+  if (node.op === 'not') return phrase(node.of, !not);
+  const parts = node.of.map((child) => phrase(child, false));
+  const joined = node.op === 'and' ? listed(parts) : `either ${parts.join(' or ')}`;
+  return not ? `not (${joined})` : joined;
+}
+
+const asksAboutLegality = (node: SearchNode): boolean =>
+  'op' in node ? (node.op === 'not' ? asksAboutLegality(node.of) : node.of.some(asksAboutLegality)) : node.f === 'legal';
+
+/** What a tree searches, as a sentence. */
+export function describeSearch(tree: SearchNode, { allCards = false }: { allCards?: boolean } = {}): string {
+  const words = phrase(tree, false);
+  const sentence = `${words.charAt(0).toUpperCase()}${words.slice(1)}.`;
+  return allCards || asksAboutLegality(tree) ? sentence : `${sentence} Commander-legal cards.`;
+}
+
+// --- The whole ----------------------------------------------------------------------------------------------------
+
+export function parseSearch(input: string, { typing = false, allCards = false }: ParseSearchOptions = {}): ParsedSearch {
+  // Control characters and lone surrogates can't be sent to the database, and nobody types them.
+  const text = input
+    .replace(/[\p{Cc}\p{Cs}]/gu, ' ')
+    .replace(/[“”]/g, '"')
+    .trim();
+  // Read a little past the limit, so a code that starts just before it still counts as one.
+  const tokens = tokenize(text.slice(0, MAX_CODE_SEARCH_CHARS * 2));
+  if (!tokens.some(isCode)) return { kind: 'name', name: input.trim() };
+
+  const ignored: IgnoredTerm[] = [];
+  let read = tokens;
+  if (text.length > MAX_CODE_SEARCH_CHARS) {
+    // Whole tokens only: half a word would be a different search.
+    read = tokens.filter((token) => token.end <= MAX_CODE_SEARCH_CHARS);
+    const rest = text.slice(read.at(-1)?.end ?? 0).trim();
+    ignored.push({
+      text: `${rest.slice(0, IGNORED_PREVIEW_CHARS)}…`,
+      reason: `A search can be ${MAX_CODE_SEARCH_CHARS} characters at most.`,
+    });
+  }
+  const tree = buildTree(read, typing, ignored);
+  return { kind: 'query', tree, ignored, sentence: tree ? describeSearch(tree, { allCards }) : '' };
+}
