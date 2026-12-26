@@ -5,6 +5,7 @@ import {
   copiesInDeck,
   deckBeforeFixes,
   deckBeforeSwaps,
+  deckBeforeUpgrades,
   deckKey,
   decklistFor,
   deckDiff,
@@ -19,6 +20,7 @@ import {
   roundPhases,
   UNDO_DEPTH,
   startJourney,
+  upgradeSwaps,
   workingDeck,
   type JourneyAction,
   type JourneyState,
@@ -164,6 +166,20 @@ describe('journey reducer', () => {
     const undone = journeyReducer(state, { type: 'unadd', cardId: 60 as CardId });
     expect(undone.adds.map((c) => c.id)).toEqual([60]);
     expect(journeyReducer(undone, { type: 'unadd', cardId: 61 as CardId })).toBe(undone);
+  });
+
+  it('picked upgrades are swaps of the deck, taken back one by one and left out of the deck they are found for', () => {
+    const swapped = run({ type: 'swap', target: card(3), replacement: card(20) });
+    const pick = { type: 'swap', target: card(PLAINS), replacement: card(21), upgrade: true } as const;
+    const state = journeyReducer(swapped, pick);
+    expect(copiesInDeck(state, 21 as CardId)).toBe(1);
+    expect(deckSize(workingDeck(state))).toBe(deckSize(workingDeck(swapped)));
+    expect(upgradeSwaps(state).map((s) => s.replacement.id)).toEqual([21]);
+    expect(deckKey(deckBeforeUpgrades(state))).toBe(deckKey(workingDeck(swapped)));
+
+    const unpicked = journeyReducer(state, { type: 'unswap', targetId: PLAINS as CardId });
+    expect(deckKey(workingDeck(unpicked))).toBe(deckKey(workingDeck(swapped)));
+    expect(upgradeSwaps(unpicked)).toEqual([]);
   });
 
   it('a second swap for the same card replaces the first, and keeping the card clears it', () => {

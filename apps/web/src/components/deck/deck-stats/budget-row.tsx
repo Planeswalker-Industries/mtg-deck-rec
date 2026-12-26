@@ -57,7 +57,7 @@ export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | 
  * with ⚠ once the cart passes the budget; it moves only when the cart changes, never for the card on screen. The prices'
  * date is in its accessible name only: the docked bar has no room for it, and the Budget dialog shows it.
  */
-export function MoneySlot({ money }: { money: RoundBudget }) {
+export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "asOf" | "budget"> }) {
   const { totalUsd, asOf, budget } = money;
   if (totalUsd === null || totalUsd <= 0) return <span />;
   const over = overBudget(money);

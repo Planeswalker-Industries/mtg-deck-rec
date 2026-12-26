@@ -230,6 +230,9 @@ export const CURVE_LINE = 'curve';
 /** The bracket's key among the lines a move can flip (`stateFlips`). It can't be ignored. */
 export const BRACKET_LINE = 'bracket';
 
+/** The lands' key: the one line Finish still holds to the top of its range (`finishedReport`). */
+const LANDS_KEY = 'lands';
+
 /** A colour row's key is this and the colour's letter; it is stored in `StatChoices`, so it can't change. */
 export const SOURCES_PREFIX = 'sources:';
 
@@ -247,6 +250,8 @@ export interface StatLine {
   ok: boolean;
   /** What the score counts: `ok` as it stands, or 'ignored'. */
   state: StatState;
+  /** Outside its range and counted as in line all the same, on Finish (`finishedReport`): shown green with its count. */
+  met?: true;
   /** The value when the round started: the faint tick on the bar. */
   start: number;
 }
@@ -309,6 +314,9 @@ export interface DeckStatsReport {
  */
 export const towardTarget = (value: number, target: number, delta: number, minimum = false, targetAfter = target): boolean =>
   minimum ? value + delta - targetAfter > value - target : Math.abs(value + delta - targetAfter) < Math.abs(value - target);
+
+const levelOf = (okCount: number, total: number): DeckStatsLevel =>
+  okCount === total ? 'ok' : okCount >= total * STAT_MILD_SHARE ? 'mild' : 'urgent';
 
 const inDeck = (tally: DeckTally, id: CardId) => tally.main.has(id) || tally.commanderIds.has(id);
 
@@ -373,7 +381,7 @@ function statLines(tally: DeckTally, targets: StatTargets): Omit<StatLine, 'star
     ok: withinTolerance(value, target),
   });
   return [
-    line('lands', 'mana', 'Lands', tally.lands, targets.lands),
+    line(LANDS_KEY, 'mana', 'Lands', tally.lands, targets.lands),
     line('basicLands', 'mana', 'Basic lands', tally.basicLands, targets.basicLands),
     ...targets.roles.map((r) => line(r.roleId, 'roles', r.label, tally.roles.get(r.roleId) ?? 0, r.target)),
     ...targets.types.map((t) => line(t.cardType, 'types', t.label, tally.types.get(t.cardType) ?? 0, t.target)),
@@ -443,7 +451,7 @@ export function gradeDeck(
   const okCount = counted.filter((state) => state === 'ok').length + (fit.ok && !fit.under ? 1 : 0);
   // The counted lines, and the bracket.
   const total = counted.length + 1;
-  const level: DeckStatsLevel = okCount === total ? 'ok' : okCount >= total * STAT_MILD_SHARE ? 'mild' : 'urgent';
+  const level = levelOf(okCount, total);
   return {
     label: targets.label,
     tournamentTargets: targets.groups?.cedh !== undefined && askedBandOf(bracket.chosen, bracket.competitive) === 'cedh',
@@ -455,6 +463,22 @@ export function gradeDeck(
     level,
     mana: { hardToCast: mana.hardToCast, byTurn: mana.byTurn, deck },
   };
+}
+
+/**
+ * The deck as Finish grades it (owner, 2026-12-26): whether it has enough of what it needs, where the steps before it
+ * tune toward the typical deck. More than the range is met, but for lands, since a deck can flood; so is any count of a
+ * card type, which is style. The curve, the colours and the bracket read as ever, and the score stays out of the same
+ * total, so it never changes scale between steps.
+ */
+export function finishedReport(report: DeckStatsReport): DeckStatsReport {
+  const stats = report.stats.map((line): StatLine => {
+    if (line.state !== 'off') return line;
+    const enough = line.group !== 'colours' && line.key !== LANDS_KEY && line.value > line.target;
+    return enough || line.group === 'types' ? { ...line, ok: true, state: 'ok', met: true } : line;
+  });
+  const okCount = report.okCount + stats.filter((line) => line.met).length;
+  return { ...report, stats, okCount, level: levelOf(okCount, report.total) };
 }
 
 /** One copy of a card in, one out, or both: a card on screen answered, or a Fix move. */

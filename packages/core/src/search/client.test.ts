@@ -23,6 +23,19 @@ describe('SearchClient.cardsByID', () => {
   });
 });
 
+describe('SearchClient.searchCardsPage', () => {
+  it('reads how many cards match, and says null for a search API that does not tell', async () => {
+    const answers = ['{"cards":[{"card_id":1}],"found":41}', '{"cards":[{"card_id":1}]}', '{"cards":[{"card_id":1}],"found":41}'];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(answers.shift())),
+    );
+    expect(await client().searchCardsPage({ q: 'angel' })).toEqual({ cards: [{ card_id: 1 }], found: 41 });
+    expect(await client().searchCardsPage({ q: 'angel' })).toEqual({ cards: [{ card_id: 1 }], found: null });
+    expect(await client().searchCards({ q: 'angel' })).toEqual([{ card_id: 1 }]);
+  });
+});
+
 describe('SearchClient.snapshot', () => {
   it('posts to the admin route with no body, and a failed answer throws with its status', async () => {
     const calls: { url: string; method: string | undefined; body: unknown }[] = [];
@@ -30,7 +43,9 @@ describe('SearchClient.snapshot', () => {
       'fetch',
       vi.fn(async (url: string, init: RequestInit) => {
         calls.push({ url, method: init.method, body: init.body });
-        return calls.length === 1 ? new Response('{"success":true}') : new Response('{"error":"the search service could not answer"}', { status: 500 });
+        return calls.length === 1
+          ? new Response('{"success":true}')
+          : new Response('{"error":"the search service could not answer"}', { status: 500 });
       }),
     );
     await client().snapshot();

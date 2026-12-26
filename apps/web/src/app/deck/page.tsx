@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DeckTool } from "@/components/deck/deck-tool";
 import { ToolAbout } from "@/components/deck/tool-about";
-import { SHEET_STACK } from "@/components/ui/sheet";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { getBuildPopular, getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
@@ -19,7 +18,7 @@ import { PageLoading } from "@/components/ui/page-loading";
 
 type Query = Awaited<PageProps<"/deck">["searchParams"]>;
 
-/** What each address is, for search engines and for the sheet under the tool. */
+/** What each address is, for search engines and for the sheet under its start screen. */
 const TOOLS = {
   build: {
     href: BUILD_DECK_HREF,
@@ -76,22 +75,11 @@ export async function generateMetadata({ searchParams }: PageProps<"/deck">): Pr
 
 export default function DeckPage({ searchParams }: PageProps<"/deck">) {
   return (
-    <div className={SHEET_STACK}>
-      {/* The tool reads ?deck=<code> and ?commander=<slug>, and a search param is request-time data under cacheComponents. */}
-      <Suspense fallback={<PageLoading shape="form" label="Loading the deck tool" />}>
-        <DeckToolEntry searchParams={searchParams} />
-      </Suspense>
-      {/* Which sheet depends on the rewrite's query too; it streams with the page's HTML, so crawlers read it. */}
-      <Suspense>
-        <ToolAboutEntry searchParams={searchParams} />
-      </Suspense>
-    </div>
+    // The tool reads ?deck=<code> and ?commander=<slug>, and a search param is request-time data under cacheComponents.
+    <Suspense fallback={<PageLoading shape="form" label="Loading the deck tool" />}>
+      <DeckToolEntry searchParams={searchParams} />
+    </Suspense>
   );
-}
-
-async function ToolAboutEntry({ searchParams }: Pick<PageProps<"/deck">, "searchParams">) {
-  const tool = toolOf(await searchParams);
-  return <ToolAbout id="tool-about" title={tool.aboutTitle} lines={tool.about} />;
 }
 
 /**
@@ -106,7 +94,8 @@ async function ToolAboutEntry({ searchParams }: Pick<PageProps<"/deck">, "search
 async function DeckToolEntry({ searchParams }: Pick<PageProps<"/deck">, "searchParams">) {
   const query = await searchParams;
   const commander = query[BUILD_COMMANDER_PARAM];
-  const build = toolOf(query) === TOOLS.build;
+  const tool = toolOf(query);
+  const build = tool === TOOLS.build;
   const [page, popular, credits] = await Promise.all([
     build && typeof commander === "string"
       ? getCommanderPage(commander).catch((error: unknown) => {
@@ -126,5 +115,12 @@ async function DeckToolEntry({ searchParams }: Pick<PageProps<"/deck">, "searchP
       return { topdeck: true };
     }),
   ]);
-  return <DeckTool prefill={page?.key.commanders ?? null} popular={popular} topdeck={credits.topdeck} />;
+  return (
+    <DeckTool
+      prefill={page?.key.commanders ?? null}
+      popular={popular}
+      topdeck={credits.topdeck}
+      about={<ToolAbout id="tool-about" title={tool.aboutTitle} lines={tool.about} />}
+    />
+  );
 }

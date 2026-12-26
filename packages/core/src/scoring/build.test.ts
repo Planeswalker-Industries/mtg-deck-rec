@@ -639,18 +639,252 @@ describe('buildDeck', () => {
       expect(ids).toContain(blueLand);
     });
 
-    it('takes an untapped land before one that may enter tapped, and that before a tapped one', () => {
-      // Two blue lands for a deck short of blue and room for one nonbasic land (35 basics of 36 lands): by play rate
-      // the better one, unless it enters tapped and the other doesn't, or may not.
-      const [best, worst] = [lands[0]!.summary.id as number, lands[29]!.summary.id as number];
-      const fixing = new Map(cards);
-      for (const id of [best, worst]) fixing.set(id, card(id, `Blue ${id}`, 'Land', { manaCost: '', identity: WU, producedMana: 'U' }));
-      const oneSlot = { ...corpus, basicLandCount: corpus.landCount! - 1 };
-      const taken = (landEntry: ReturnType<typeof entry>) => nonbasicLands(buildDeck(input({ cards: fixing, corpus: oneSlot, landEntry })));
-      expect(taken(entry([]))).toEqual([best]);
-      expect(taken(entry([best]))).toEqual([worst]);
-      expect(taken(entry([best], [worst]))).toEqual([worst]);
-      expect(taken(entry([], [best]))).toEqual([worst]);
+    describe('best played first, an always-tapped land only where it makes more of the short colours', () => {
+      const [TAPPED_BEST, MAY_TAP, UNTAPPED, TAPPED_NEXT] = landIds as [number, number, number, number];
+      /** These lands make these colours; the fixture's others make none. */
+      const making = (made: Record<number, string>) =>
+        new Map([
+          ...cards,
+          ...Object.entries(made).map(
+            ([id, producedMana]) =>
+              [Number(id), card(Number(id), `Dual ${id}`, 'Land', { manaCost: '', identity: WU, producedMana })] as const,
+          ),
+        ]);
+      /** The play rates with these lands' own. */
+      const played = (over: Record<number, CardPlayRates>) =>
+        new Map([...playRates, ...Object.entries(over).map(([id, r]) => [Number(id), r] as const)]);
+      const slotsFor = (nonbasic: number): RankCorpus => ({ ...corpus, basicLandCount: corpus.landCount! - nonbasic });
+      const taken = (over: Partial<BuildInput>) => nonbasicLands(buildDeck(input(over))).sort((a, b) => a - b);
+      /** A commander of these colours, one mana of each. */
+      const led = (colours: string, identity: number, made: Record<number, string>) => {
+        const manaCost = [...colours].map((c) => `{${c}}`).join('');
+        const head = card(COMMANDER, 'Hanna', 'Legendary Creature — Human', { manaCost, identity, colorIdentity: colours as never });
+        return new Map([...making(made)].map(([id, c]) => [id, { ...c, colorIdentity: c.colorIdentity & identity }] as const)).set(
+          COMMANDER,
+          head,
+        );
+      };
+
+      it('takes a land that may enter tapped by its score', () => {
+        const landEntry = entry([], [MAY_TAP]);
+        expect(taken({ cards: making({ [MAY_TAP]: 'U', [UNTAPPED]: 'U' }), corpus: slotsFor(1), landEntry })).toEqual([MAY_TAP]);
+      });
+
+      it('puts a better played tapped land first only when it makes more of the short colours', () => {
+        const landEntry = entry([TAPPED_BEST], [MAY_TAP]);
+        const ask = (made: Record<number, string>) => taken({ cards: making(made), corpus: slotsFor(1), landEntry });
+        expect(ask({ [TAPPED_BEST]: 'WU', [MAY_TAP]: 'U', [UNTAPPED]: 'U' })).toEqual([TAPPED_BEST]);
+        // A tapped dual is no better than an untapped one, however much more it is played.
+        expect(ask({ [TAPPED_BEST]: 'WU', [MAY_TAP]: 'WU' })).toEqual([MAY_TAP]);
+        expect(ask({ [TAPPED_BEST]: 'WU', [UNTAPPED]: 'WU' })).toEqual([UNTAPPED]);
+        // It is held to the best scoring land, the one Build would take, not to the one that makes the most.
+        expect(ask({ [TAPPED_BEST]: 'WU', [MAY_TAP]: 'U', [UNTAPPED]: 'WU' })).toEqual([TAPPED_BEST]);
+      });
+
+      it('leaves a tapped land that makes more behind a better played one that can enter untapped', () => {
+        const made = making({ [UNTAPPED]: 'U', [TAPPED_NEXT]: 'WU' });
+        expect(taken({ cards: made, corpus: slotsFor(1), landEntry: entry([TAPPED_NEXT]) })).toEqual([UNTAPPED]);
+      });
+
+      it('takes a three-colour land over a dual while three colours are short', () => {
+        const landEntry = entry([TAPPED_BEST]);
+        const made = { [TAPPED_BEST]: 'WUB', [UNTAPPED]: 'WU' };
+        expect(taken({ cards: led('WUB', 7, made), corpus: slotsFor(1), landEntry })).toEqual([TAPPED_BEST]);
+        // Under a commander of two colours it makes no more than the dual.
+        expect(taken({ cards: led('WU', WU, made), corpus: slotsFor(1), landEntry })).toEqual([UNTAPPED]);
+      });
+
+      it('never puts a tapped utility land ahead of an untapped land in a one-colour deck', () => {
+        const made = led('W', 1, { [TAPPED_BEST]: 'W', [MAY_TAP]: 'W', [UNTAPPED]: 'W', [TAPPED_NEXT]: 'W' });
+        const landEntry = entry([TAPPED_BEST, TAPPED_NEXT]);
+        const white = {
+          cards: made,
+          poolIds: [...spells.filter((_, i) => i % 2 === 0), ...lands].map((c) => c.summary.id as number),
+          landEntry,
+        };
+        expect(taken({ ...white, corpus: slotsFor(1) })).toEqual([MAY_TAP]);
+        expect(taken({ ...white, corpus: slotsFor(2) })).toEqual([MAY_TAP, UNTAPPED]);
+      });
+
+      it('stops at the count the decks run, then takes the best of the rest', () => {
+        const landEntry = entry([TAPPED_BEST, MAY_TAP]);
+        const all = making({ [TAPPED_BEST]: 'WU', [MAY_TAP]: 'WU', [UNTAPPED]: 'U', [TAPPED_NEXT]: 'U' });
+        // 0.8 + 0.4 of a tapped land a deck rounds to one: the second waits behind a land played less.
+        const one = played({ [MAY_TAP]: rates(0.4), [UNTAPPED]: rates(0.3), [TAPPED_NEXT]: rates(0.2) });
+        expect(taken({ cards: all, rates: one, corpus: slotsFor(2), landEntry })).toEqual([TAPPED_BEST, UNTAPPED]);
+        // 0.8 + 0.78 rounds to two.
+        expect(taken({ cards: all, corpus: slotsFor(2), landEntry })).toEqual([TAPPED_BEST, MAY_TAP]);
+      });
+
+      it('from a collection, holds a tapped dual to the owned land it would replace, one under the floor being none', () => {
+        const held = [...spells.map((c) => c.summary.id as number), UNTAPPED, TAPPED_NEXT];
+        const own = {
+          context: context({ ownership: { kind: 'account' }, ownershipMode: 'only' }),
+          availability: availability({ owned: new Map(held.map((id) => [id, 1])), builtDecks: [] }, new Map()),
+          poolIds: held,
+          landEntry: entry([TAPPED_NEXT]),
+          corpus: slotsFor(1),
+        };
+        const ask = (untapped: string, untappedRate: number, tappedRate: number) =>
+          taken({
+            ...own,
+            cards: making({ [UNTAPPED]: untapped, [TAPPED_NEXT]: 'WU' }),
+            rates: played({ [UNTAPPED]: rates(untappedRate), [TAPPED_NEXT]: rates(tappedRate) }),
+          });
+        expect(ask('U', 0.6, 0.7)).toEqual([TAPPED_NEXT]);
+        expect(ask('WU', 0.6, 0.7)).toEqual([UNTAPPED]);
+        // Under the floor Build wouldn't take the untapped land, so nothing stands in the tapped one's way.
+        expect(ask('WU', 0, 0.7)).toEqual([TAPPED_NEXT]);
+      });
+
+      it('counts lands alone toward the count, not a spell with a tapped land on its back', () => {
+        // Spell 1 goes in first; production lists such a spell among the tapped cards too.
+        const spell = 1;
+        const made = making({ [TAPPED_BEST]: 'WU', [UNTAPPED]: 'U' });
+        const result = buildDeck(input({ cards: made, corpus: slotsFor(1), landEntry: entry([TAPPED_BEST, spell]) }));
+        expect(deckIds(result)).toContain(spell);
+        expect(nonbasicLands(result)).toEqual([TAPPED_BEST]);
+      });
+
+      it('holds to the count under the floor too, where a land goes in because basics leave a colour short', () => {
+        const held = [...spells.map((c) => c.summary.id as number), TAPPED_BEST, UNTAPPED, TAPPED_NEXT];
+        const ask = (tappedNextRate: number) =>
+          taken({
+            context: context({ ownership: { kind: 'account' }, ownershipMode: 'only' }),
+            availability: availability({ owned: new Map(held.map((id) => [id, 1])), builtDecks: [] }, new Map()),
+            poolIds: held,
+            cards: making({ [TAPPED_BEST]: 'WU', [UNTAPPED]: 'U', [TAPPED_NEXT]: 'WU' }),
+            rates: played({ [TAPPED_BEST]: rates(0.8), [TAPPED_NEXT]: rates(tappedNextRate), [UNTAPPED]: rates(0.3) }),
+            landEntry: entry([TAPPED_BEST, TAPPED_NEXT]),
+            corpus: slotsFor(2),
+            // No land reaches this floor, and 34 basics can't give white and blue 25 sources each.
+            scoring: { ...TEST_SCORING, build: { ...TEST_SCORING.build, qualityFloor: 1, colourSourceCaps: [null, null, 25] } },
+          });
+        // 0.8 + 0.4 a deck is one tapped land, so the better played second one waits; 0.8 + 0.75 is two.
+        expect(ask(0.4)).toEqual([TAPPED_BEST, UNTAPPED]);
+        expect(ask(0.75)).toEqual([TAPPED_BEST, TAPPED_NEXT]);
+      });
+
+      it('goes past the count when nothing else makes a colour still short', () => {
+        const landEntry = entry([TAPPED_BEST, TAPPED_NEXT]);
+        const rare = played({ [TAPPED_BEST]: rates(0.1), [TAPPED_NEXT]: rates(0.1) });
+        expect(taken({ cards: making({ [TAPPED_BEST]: 'U', [TAPPED_NEXT]: 'U' }), rates: rare, corpus: slotsFor(2), landEntry })).toEqual([
+          TAPPED_BEST,
+          TAPPED_NEXT,
+        ]);
+      });
+
+      it('with no colour short takes the best land that can enter untapped, never a tapped one', () => {
+        // A cap of one source a colour: basics-worth of blue and white from two lands leaves neither short.
+        const scoring = { ...TEST_SCORING, build: { ...TEST_SCORING.build, colourSourceCaps: [1, 1, 1, 1, 1, 1] } };
+        const dual = card(UNTAPPED, 'Dual', 'Land', { manaCost: '', identity: WU, producedMana: 'WU' });
+        const made = new Map(cards).set(UNTAPPED, dual);
+        const ids = taken({ cards: made, scoring, corpus: slotsFor(2), landEntry: entry([TAPPED_BEST], [MAY_TAP]) });
+        expect(ids).toEqual([MAY_TAP, UNTAPPED]);
+      });
+
+      it('counts the tapped lands the player kept', () => {
+        const landEntry = entry([TAPPED_BEST, TAPPED_NEXT]);
+        const all = making({ [TAPPED_BEST]: 'WU', [UNTAPPED]: 'U', [TAPPED_NEXT]: 'WU' });
+        // 0.8 + 0.4 a deck: one, and the kept land is it.
+        const one = played({ [TAPPED_BEST]: rates(0.8), [TAPPED_NEXT]: rates(0.4), [UNTAPPED]: rates(0.3) });
+        const kept = context({
+          deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: TAPPED_NEXT as CardId, quantity: 1, section: 'main' }] },
+        });
+        expect(taken({ cards: all, rates: one, corpus: slotsFor(2), landEntry })).toEqual([TAPPED_BEST, UNTAPPED]);
+        expect(taken({ cards: all, rates: one, corpus: slotsFor(2), landEntry, context: kept })).toEqual([UNTAPPED, TAPPED_NEXT]);
+      });
+
+      it("reads the colours' rates until the commander's decks count, and nothing for a card with no rate", () => {
+        const landEntry = entry([TAPPED_BEST]);
+        const all = making({ [TAPPED_BEST]: 'WU', [UNTAPPED]: 'U' });
+        const typical = (baseline: number): CardPlayRates => ({ ...rates(0), baseline, commanderDeckCount: 0, commanderRate: null });
+        const ask = (tapped: CardPlayRates | null) => {
+          const over = played({ [UNTAPPED]: typical(0.1) });
+          if (tapped) over.set(TAPPED_BEST, tapped);
+          else over.delete(TAPPED_BEST);
+          // With no decks the land counts are the typical ones: one nonbasic land here too.
+          const build = { ...TEST_SCORING.build, landCounts: Array(6).fill(36), basicLandCounts: Array(6).fill(35) };
+          return taken({
+            cards: all,
+            rates: over,
+            corpus: { ...corpus, effectiveDeckCount: 0 },
+            scoring: { ...TEST_SCORING, build },
+            landEntry,
+          });
+        };
+        expect(ask(typical(0.7))).toEqual([TAPPED_BEST]);
+        expect(ask(typical(0.4))).toEqual([UNTAPPED]);
+        // A few decks of its own say nothing yet: the land still reads the colours' rate.
+        expect(ask({ ...typical(0.4), commanderDeckCount: 5, commanderRate: { inclusion: 0.9, synergy: 0.5 } })).toEqual([UNTAPPED]);
+        // No rate scores like a typical card, over the untapped land, and adds nothing to the count.
+        expect(ask(null)).toEqual([UNTAPPED]);
+      });
+
+      it('counts what the decks run, not what the budget or the collection leaves', () => {
+        const landEntry = entry([TAPPED_BEST, TAPPED_NEXT]);
+        const made = making({ [TAPPED_BEST]: 'WU', [UNTAPPED]: 'U', [TAPPED_NEXT]: 'WU' });
+        const half = played({ [TAPPED_BEST]: rates(0.4), [TAPPED_NEXT]: rates(0.4), [UNTAPPED]: rates(0.3) });
+        // 0.4 + 0.4 a deck is one tapped land, though the dear one is over the card cap.
+        const dear = made.get(TAPPED_BEST)!;
+        const priced = new Map(made).set(TAPPED_BEST, {
+          ...dear,
+          summary: { ...dear.summary, price: { ...dear.summary.price!, usd: 50 } },
+        });
+        const capped = context({ budget: { cardCapUsd: 5 } });
+        expect(taken({ cards: priced, rates: half, corpus: slotsFor(1), landEntry, context: capped })).toEqual([TAPPED_NEXT]);
+        // The same from a collection that holds one of them.
+        const held = [...spells.map((c) => c.summary.id as number), UNTAPPED, TAPPED_NEXT];
+        const own = {
+          context: context({ ownership: { kind: 'account' }, ownershipMode: 'only' }),
+          availability: availability({ owned: new Map(held.map((id) => [id, 1])), builtDecks: [] }, new Map()),
+          poolIds: held,
+          scoring: { ...TEST_SCORING, build: { ...TEST_SCORING.build, qualityFloor: 0 } },
+        };
+        expect(taken({ ...own, cards: made, rates: half, corpus: slotsFor(1), landEntry, fillIds: landIds })).toEqual([TAPPED_NEXT]);
+      });
+
+      it('holds lands bought for a colour to the same rule', () => {
+        const landEntry = entry([TAPPED_BEST, MAY_TAP]);
+        const made = making({ [TAPPED_BEST]: 'WU', [MAY_TAP]: 'WU', [UNTAPPED]: 'U' });
+        const one = played({ [MAY_TAP]: rates(0.4), [UNTAPPED]: rates(0.3) });
+        const held = spells.map((c) => c.summary.id as number);
+        const result = taken({
+          context: context({ ownership: { kind: 'account' }, ownershipMode: 'only', buyFor: ['sources:U'] }),
+          availability: availability({ owned: new Map(held.map((id) => [id, 1])), builtDecks: [] }, new Map()),
+          poolIds: held,
+          fillIds: landIds,
+          cards: made,
+          rates: one,
+          corpus: slotsFor(2),
+          landEntry,
+        });
+        expect(result).toEqual([TAPPED_BEST, UNTAPPED]);
+      });
+
+      it('reads a build that says nothing of how lands enter as every land untapped', () => {
+        const made = making(Object.fromEntries(landIds.slice(0, 5).map((id) => [id, 'U'])));
+        const plain = buildDeck(input({ cards: made }));
+        expect(nonbasicLands(plain).length).toBeGreaterThan(0);
+        expect(buildDeck(input({ cards: made, landEntry: null }))).toEqual(plain);
+        expect(buildDeck(input({ cards: made, landEntry: entry([]) }))).toEqual(plain);
+        expect(buildDeck(input({ cards: made, landEntry: entry([], landIds) }))).toEqual(plain);
+      });
+
+      it('builds the same deck every time within the budget, whatever the tries', () => {
+        const usdOf = (id: number) => (id % 5 === 0 ? 4 : 0.1);
+        const priced = new Map(
+          [...making(Object.fromEntries(landIds.map((id, i) => [id, i < 10 ? 'WU' : 'U'])))].map(
+            ([id, c]) => [id, { ...c, summary: { ...c.summary, price: { ...cards.get(1)!.summary.price!, usd: usdOf(id) } } }] as const,
+          ),
+        );
+        const ask = () =>
+          buildDeck(input({ context: context({ budget: { spendLeftUsd: 20 } }), cards: priced, landEntry: entry(landIds.slice(0, 10)) }));
+        const result = ask();
+        expect(ask()).toEqual(result);
+        expect(result.feasibility.open).toBe(0);
+        expect(deckIds(result).reduce((sum, id) => sum + usdOf(id), 0)).toBeLessThanOrEqual(20);
+      });
     });
   });
 
@@ -1805,6 +2039,27 @@ describe('win plans', () => {
       const result = at4(infinite, { context: { ...collection.context, deck: { ...kept, cards: brought } } });
       expect(result.estimatedBracket).toBe(4);
       expect(deckIds(result)).toEqual(expect.arrayContaining([70, 71, 72, 79, 80]));
+    });
+
+    it('lays the lands by the same rule on the second pass', () => {
+      // Every land makes blue, the first five white too, but always enter tapped, and the decks run 5 x 0.45 of them: two, where score alone takes four.
+      const landIds = lands.map((c) => c.summary.id as number);
+      const tapped = new Set(landIds.slice(0, 5));
+      const blue = new Map([
+        ...cards,
+        ...landIds.map(
+          (id) => [id, card(id, `Blue ${id}`, 'Land', { manaCost: '', identity: WU, producedMana: tapped.has(id) ? 'WU' : 'U' })] as const,
+        ),
+      ]);
+      const played = new Map([...playRates, ...[...tapped].map((id) => [id, rates(0.45)] as const)]);
+      const ask = (on: boolean) =>
+        at4(infinite, { cards: blue, rates: played, landEntry: { tapped, mayTap: new Set() }, scoring: switched(on) });
+      const reached = ask(true);
+      expect(reached.estimatedBracket).toBe(4);
+      expect(ask(true)).toEqual(reached);
+      for (const result of [ask(false), reached]) expect(deckIds(result).filter((id) => tapped.has(id))).toHaveLength(2);
+      const score = at4(infinite, { cards: blue, rates: played, scoring: switched() });
+      expect(deckIds(score).filter((id) => tapped.has(id))).toHaveLength(4);
     });
 
     it('changes nothing at brackets 1 and 2', () => {

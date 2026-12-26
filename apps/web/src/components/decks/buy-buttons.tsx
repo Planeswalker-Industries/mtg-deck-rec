@@ -17,11 +17,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ErrorText } from "@/components/ui/error-text";
-import { affiliateOn, cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink } from "@/lib/affiliate";
+import { cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
+import { countBuyPress } from "@/lib/buy-presses";
 import { useCartOffer } from "@/lib/cart-offer";
-import { AFFILIATE_DISCLOSURE, FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
+import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred } from "@/lib/store-preference";
+import { AffiliateNote } from "./affiliate-note";
 import type { ShoppingCart } from "./use-shopping-cart";
 
 /** Where the Buy button's deck went when it saved it for a signed-in player (or why it couldn't). */
@@ -36,6 +38,9 @@ export interface RoundBuy {
   onBuy: () => void;
   saved: BuySaveState;
 }
+
+/** `MouseEvent.button` for the wheel, which opens a link in a new tab without a click event. */
+const MIDDLE_BUTTON = 1;
 
 /** A Buy's words for one cart at a store, given the store's name and its total (null while unknown). */
 export type BuyLabel = (store: string, totalUsd: number | null) => ReactNode;
@@ -185,7 +190,8 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
  * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
  * product page instead of a cart: TCGplayer's when the page passes `tcgplayerPage`, and Mana Pool's or Card Kingdom's
- * when the store's price list gave one (T156), else that store's deck importer with the one card.
+ * when the store's price list gave one (T156), else that store's deck importer with the one card. Following any of these
+ * links is counted here, by placement and store (`countBuyPress`), so no page counts its own.
  */
 export function BuyButtons({
   lines,
@@ -231,7 +237,7 @@ export function BuyButtons({
   linkName?: (store: string, totalUsd: number | null) => string;
   /** TCGplayer's page for a single card (its product page, or a search), sent instead of a Mass Entry cart. */
   tcgplayerPage?: string;
-  /** False where the page carries the affiliate disclosure once for all its links (the card and commander pages). */
+  /** False where something around it carries "Support the site": a card page's Buy, and a page's footer for its grids of prices. */
   disclose?: boolean;
   /** Which side the buttons and the save line sit on. */
   align?: "start" | "end";
@@ -273,7 +279,20 @@ export function BuyButtons({
       <div className={cn("flex max-w-full flex-wrap gap-2", align === "end" && "justify-end")}>
         {carts.map((href, i) => {
           const link = (classes: string, fit = false) => (
-            <a key={href} href={href} {...OUTBOUND} onClick={onBuy} aria-label={linkName?.(name, total)} className={classes}>
+            <a
+              key={href}
+              href={href}
+              {...OUTBOUND}
+              onClick={() => {
+                countBuyPress(placement, store);
+                onBuy?.();
+              }}
+              onAuxClick={(e) => {
+                if (e.button === MIDDLE_BUTTON) countBuyPress(placement, store);
+              }}
+              aria-label={linkName?.(name, total)}
+              className={classes}
+            >
               {fit ? (
                 <FitLabel
                   full={words(i)}
@@ -328,7 +347,7 @@ export function BuyButtons({
         </p>
       )}
       {saved.status === "error" && <ErrorText>{`Not saved: ${saved.message}`}</ErrorText>}
-      {disclose && affiliateOn() && <p className="text-xs text-muted-foreground">{AFFILIATE_DISCLOSURE}</p>}
+      {disclose && <AffiliateNote align={align} />}
     </div>
   );
 }
@@ -421,31 +440,50 @@ function StoreMenu({
   );
 }
 
+/** Whether a default-label Buy for this cart carries its total: there is a choice of stores, and one cart holds it all. */
+function buyShowsTotal({ store, buyLines, totalUsd }: ShoppingCart, placement: BuyPlacement): boolean {
+  return totalUsd !== null && storesOn().length > 1 && storeCarts(store, buyLines, placement).length === 1;
+}
+
 /**
  * The cart's total in one line, beside or above its Buy (T102): "12 cards to buy, $54.20 (Nov 16, 2026)", the same
- * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). `emptyText` stands in when there is nothing to buy; nothing renders while the
- * collection is checked.
+ * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). Nothing renders
+ * when there is nothing to buy, or while the collection is checked. `besideBuy`: where a default-label Buy for the same
+ * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy · Prices from
+ * Nov 16, 2026". `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
+ * the total leaves out is said ("2 not in stock"). `as` and `id`: where the line is itself the list's heading.
  */
-export function CartTotal({ cart, emptyText, className }: { cart: ShoppingCart; emptyText?: string; className?: string }) {
+export function CartTotal({
+  cart,
+  besideBuy,
+  counted = false,
+  className,
+  as: Tag = "p",
+  id,
+}: {
+  cart: ShoppingCart;
+  besideBuy?: BuyPlacement;
+  counted?: boolean;
+  className?: string;
+  as?: "p" | "h2";
+  id?: string;
+}) {
   const { list, lacking } = cart;
-  // Without `emptyText` an empty cart says nothing here: the caller says it elsewhere.
-  if (!list || (list.count === 0 && emptyText === undefined)) return null;
+  if (!list || list.count === 0) return null;
+  const onButton = besideBuy !== undefined && buyShowsTotal(cart, besideBuy);
+  if (onButton && counted) return lacking && <p className={cn("text-sm text-muted-foreground", className)}>{lacking}</p>;
   return (
-    <p className={cn("text-sm", className)}>
-      {list.count === 0 ? (
-        emptyText
-      ) : (
+    <Tag id={id} className={cn("text-sm", className)}>
+      {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
+      {cart.totalUsd !== null && !onButton && (
         <>
-          {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
-          {cart.totalUsd !== null && (
-            <>
-              , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
-            </>
-          )}
-          <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
-          {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
+          , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
         </>
       )}
-    </p>
+      <span className="text-xs text-muted-foreground">
+        {onButton ? cart.asOf && ` · Prices from ${formatAsOf(cart.asOf)}` : asOfSuffix(cart.asOf)}
+      </span>
+      {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
+    </Tag>
   );
 }

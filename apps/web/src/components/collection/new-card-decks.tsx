@@ -132,7 +132,7 @@ function DeckCheck({ deck, newCards, topdeck }: { deck: SavedDeckSummary; newCar
   );
 }
 
-/** Pairs what a check read, as the built page's Upgrades pairs its own (`playedUpgrades`), with no total. */
+/** Pairs what a check read by how often the commander's decks play each card (`playedUpgrades`), with no total. */
 function Swaps({
   read,
   code,

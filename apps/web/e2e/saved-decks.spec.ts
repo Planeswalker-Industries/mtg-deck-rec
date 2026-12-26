@@ -9,8 +9,10 @@ import {
   openReview,
   leaveSwap,
   openSwap,
+  openSaveSheet,
+  saveFromRound,
   test,
-  toDeckbuilder,
+  DECK_PAGE_URL,
   type Page,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
@@ -22,9 +24,6 @@ async function openDeckPage(page: Page) {
   await savedDeckMenu(page).click();
   await page.getByRole("menuitem", { name: "Deck page" }).click();
 }
-
-/** A saved deck's own page, by its address. */
-const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}$/;
 
 /**
  * Saving a deck lands on its own page; its Edit opens the deckbuilder, at the address it keeps from then on, with
@@ -51,7 +50,7 @@ test("signed out, the deck list asks you to sign in", async ({ page }) => {
   expect(new URL(page.url()).searchParams.get("next")).toBe("/decks");
 });
 
-test("saves a deck with its last edit, the deckbuilder saves every change, and the list copies and deletes", async ({ page, request }) => {
+test("saves a deck, the deckbuilder saves every change, and the list copies and deletes", async ({ page, request }) => {
   const email = `decks-${Date.now()}@test.invalid`;
   await signIn(page, request, email, "/decks");
 
@@ -68,22 +67,18 @@ test("saves a deck with its last edit, the deckbuilder saves every change, and t
     .click({ timeout: 10_000 })
     .catch(() => undefined);
 
-  // The round's Save opens the deckbuilder with the name form up.
-  const recs = await toDeckbuilder(page);
-  // Take a card out and save at once, well inside the pause before the edit would reach the decklist on its own.
-  await recs.getByRole("region", { name: "Deck list" }).getByRole("button", { name: "Remove Sol Ring" }).click();
-  const name = page.getByRole("textbox", { name: /deck name/i });
-  await expect(name).toBeVisible();
-  // The name is prefilled from the commander, so saving is one click.
+  // The round's Save opens the sheet over the step, the name filled in from the commander.
+  const sheet = await openSaveSheet(page);
+  const name = sheet.getByRole("textbox", { name: "Name" });
   await expect(name).not.toHaveValue("");
   const deckName = await name.inputValue();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  // Fail here, not on the list, if the save itself was refused. Saving hands the deck to the tool, which says so.
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  // Fail here, not on the list, if the save itself was refused.
   await expectEditor(page);
-  // The saved deck has the edit made just before saving.
   const deckList = page.getByRole("region", { name: "Deck list" });
   const anyRemove = deckList.getByRole("button", { name: /^Remove / }).first();
   await expect(anyRemove).toBeVisible({ timeout: 30_000 });
+  await deckList.getByRole("button", { name: "Remove Sol Ring" }).click();
   await expect(deckList.getByRole("button", { name: "Remove Sol Ring" })).toHaveCount(0);
 
   // Take another card out (both samples run Arcane Signet); the editor writes it back on its own.
@@ -140,8 +135,7 @@ test("a saved deck has its own page, and hiding it keeps strangers out", async (
     .getByRole("button", { name: "Not now" })
     .click({ timeout: 10_000 })
     .catch(() => undefined);
-  await toDeckbuilder(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveFromRound(page);
   await expectEditor(page);
 
   await page.goto("/decks");
@@ -236,15 +230,15 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
 
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
-  const decklist = await page.getByRole("textbox", { name: "Decklist" }).inputValue();
+  // By id: the collection offer can open over the page here, and a role locator then can't see the box.
+  const decklist = await page.locator("#decklist").inputValue();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Not now" })
     .click({ timeout: 10_000 })
     .catch(() => undefined);
-  await toDeckbuilder(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveFromRound(page);
   await expectEditor(page);
 
   // Come back to it from the list, by its own link rather than the deck page.
@@ -319,9 +313,8 @@ test("saving a journey's result keeps the original, which the deck page compares
   await openSwap(page);
   await leaveSwap(page);
 
-  // Save from Finish opens the name form in the editor, prefilled.
-  await recs.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click({ timeout: 60_000 });
+  // Save from Finish opens the sheet, prefilled.
+  await saveFromRound(page);
   await expectEditor(page);
 
   // The deck page shows what changed since the original. The editor links to it from its header.
@@ -363,8 +356,7 @@ test("saving asks to add the cards the collection lacks, and explicit add adds t
     .getByRole("button", { name: "Not now" })
     .click({ timeout: 10_000 })
     .catch(() => undefined);
-  await toDeckbuilder(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveFromRound(page);
 
   const prompt = page.getByRole("dialog", { name: /\d+ (?:card isn't|cards aren't) in your collection/ });
   await expect(prompt.getByText("Sol Ring")).toBeVisible({ timeout: 30_000 });
@@ -390,8 +382,7 @@ test("a saved deck shows its owner's collection coverage in its deckbuilder, not
     .getByRole("button", { name: "Not now" })
     .click({ timeout: 10_000 })
     .catch(() => undefined);
-  await toDeckbuilder(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveFromRound(page);
   await expectEditor(page);
 
   // The deckbuilder's summary row carries it.
@@ -419,8 +410,7 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
     .getByRole("button", { name: "Not now" })
     .click({ timeout: 10_000 })
     .catch(() => undefined);
-  await toDeckbuilder(page);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await saveFromRound(page);
   await expectEditor(page);
   await page.goto("/decks");
   await page.getByRole("listitem").getByRole("link").first().click();
@@ -429,28 +419,25 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
 
   // The owner's collection holds Sol Ring, so the list leaves it out; basics are never listed. The panel leads with
   // the count, the total and Buy; the lines open under "Show the N cards".
-  const missing = page.getByRole("region", { name: "Complete This Deck!" });
+  const missing = page.getByRole("region", { name: /^\d+ cards? to buy/ });
   await expect(missing).toBeVisible({ timeout: 30_000 });
-  await expect(missing.getByText(/^\d+ cards? missing from your collection\.$/)).toBeVisible();
+  await expect(missing.getByText("Basic lands not included.")).toBeVisible();
   // Buy names its store: whichever is on and has the lowest total.
-  await expect(missing.getByRole("link", { name: /^\$[\d,.]+ on (TCGplayer|Mana Pool|Card Kingdom)$/ })).toHaveAttribute(
-    "rel",
-    /sponsored/,
-  );
-  // Assemble partners Buy; the owner has a collection, so the header offers no upload.
+  await expect(missing.getByRole("link", { name: /^Buy (on )?(TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveAttribute("rel", /sponsored/);
+  // Assemble partners Buy; the owner has a collection, so the page offers no import.
   await expect(missing.getByRole("link", { name: "Assemble", exact: true })).toHaveAttribute("href", /\/assemble$/);
-  await expect(page.getByRole("link", { name: "Upload collection" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Import your collection" })).toHaveCount(0);
   await missing.getByRole("button", { name: /^Show the \d+ cards?$/ }).click();
   await expect(missing.getByText("Sol Ring", { exact: true })).toBeHidden();
 
-  // A stranger with no collection is offered the whole deck, the upload as the header's pill, and Edit through sign-in.
+  // A stranger with no collection is offered the whole deck, the import as a quiet line, and Edit through sign-in.
   const stranger = await browser.newContext();
   const strangerPage = await stranger.newPage();
   await strangerPage.goto(url);
-  const whole = strangerPage.getByRole("region", { name: "Build this Deck!" });
+  const whole = strangerPage.getByRole("region", { name: /^\d+ cards? to buy/ });
   await expect(whole).toBeVisible({ timeout: 30_000 });
   await expect(whole.getByRole("link", { name: "Assemble", exact: true })).toBeVisible();
-  await expect(strangerPage.getByRole("link", { name: "Upload collection" })).toHaveAttribute("href", /collection\/import/);
+  await expect(whole.getByRole("link", { name: "Import your collection" })).toHaveAttribute("href", /collection\/import\?next=/);
   await expect(strangerPage.getByRole("link", { name: "Edit", exact: true })).toHaveAttribute("href", /sign-in\?next=.*edit%3D1/);
   await whole.getByRole("button", { name: /^Show the \d+ cards?$/ }).click();
   await expect(whole.getByText("Sol Ring", { exact: true })).toBeVisible();

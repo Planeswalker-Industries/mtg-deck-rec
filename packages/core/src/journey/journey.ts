@@ -32,6 +32,8 @@ export function phasesFor(size: number): readonly JourneyPhase[] {
 export interface JourneySwap {
   target: CardSummary;
   replacement: CardSummary;
+  /** Picked from Finish's Upgrades, which are found for the deck without them (`deckBeforeUpgrades`). */
+  upgrade?: true;
 }
 
 /** A replacement the player passed on for one card, so it isn't offered for that card again this round. */
@@ -80,7 +82,7 @@ export type JourneyAction =
   | { type: 'add'; card: CardSummary }
   | { type: 'unadd'; cardId: CardId }
   | { type: 'declineAdd'; cardId: CardId }
-  | { type: 'swap'; target: CardSummary; replacement: CardSummary }
+  | { type: 'swap'; target: CardSummary; replacement: CardSummary; upgrade?: true }
   | { type: 'unswap'; targetId: CardId }
   | { type: 'keepInReplace'; cardId: CardId }
   | { type: 'declineSwap'; targetId: CardId; replacementId: CardId }
@@ -191,7 +193,7 @@ function reduce(state: JourneyState, action: JourneyAction): JourneyState {
       if ((mainCounts({ ...state, swaps }).get(action.target.id) ?? 0) <= 0) return state;
       return {
         ...state,
-        swaps: [...swaps, { target: action.target, replacement: action.replacement }],
+        swaps: [...swaps, { target: action.target, replacement: action.replacement, ...(action.upgrade ? { upgrade: true } : {}) }],
         keptInReplace: without(state.keptInReplace, action.target.id),
         // A replacement passed on and then swapped in after all (‹ back to it) is no longer declined for that card.
         declinedSwaps: state.declinedSwaps.filter((d) => d.targetId !== action.target.id || d.replacementId !== action.replacement.id),
@@ -279,6 +281,14 @@ function countsBeforeSwaps(state: JourneyState): Map<CardId, number> {
  */
 export function deckBeforeSwaps(state: JourneyState): DeckInput {
   return deckFromCounts(state, countsBeforeSwaps(state));
+}
+
+/** The swaps picked from Finish's Upgrades, in the order they were picked. */
+export const upgradeSwaps = (state: JourneyState): JourneySwap[] => state.swaps.filter((s) => s.upgrade);
+
+/** The deck with the picked upgrades taken back: what they are found for, so picking one doesn't change the ones on offer. */
+export function deckBeforeUpgrades(state: JourneyState): DeckInput {
+  return workingDeck({ ...state, swaps: state.swaps.filter((s) => !s.upgrade) });
 }
 
 /** Main-deck copies as the deck stands. A swap whose card is already gone is skipped. */

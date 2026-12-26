@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, CardSummary, IsoDateTime, OracleId } from '../contract';
 import type { DeckCoverage } from '../collection/coverage';
-import { cartLines, cartTotal, missingFromCoverage, shoppingList, type ShoppingLine } from './shopping-list';
+import { cartLines, cartTotal, expectedMissing, learnMissing, missingFromCoverage, shoppingList, type ShoppingLine } from './shopping-list';
 import { splitIntoCarts } from './tcgplayer';
 
 const OLD = '2026-11-10T00:00:00Z' as IsoDateTime;
@@ -134,6 +134,21 @@ describe('cartLines', () => {
       { cardId: elf.id, name: 'Elf', quantity: 1, usd: 0.25 },
       { cardId: bolt.id, name: 'Bolt', quantity: 2, usd: 1.1 },
     ]);
+  });
+});
+
+describe('expectedMissing', () => {
+  it('counts a deck one pick away before it is read: the pick comes on, the card it replaces goes', () => {
+    const known = learnMissing(new Map(), [elf.id, bolt.id], new Map([[bolt.id, 1]]));
+    const picked = expectedMissing(known, [elf.id, grove.id], new Set([grove.id]));
+    expect([...picked]).toEqual([[grove.id, 1]]);
+    // Taken back: the card that returns is still one to buy.
+    expect([...expectedMissing(known, [elf.id, bolt.id], new Set())]).toEqual([[bolt.id, 1]]);
+  });
+
+  it('believes a count once it is in, over the guess', () => {
+    const known = learnMissing(new Map(), [elf.id, grove.id], new Map());
+    expect(expectedMissing(known, [elf.id, grove.id], new Set([grove.id])).size).toBe(0);
   });
 });
 

@@ -65,6 +65,10 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   in them: written by `record_step` from `/api/steps` (the browser's side is `lib/steps.ts`, once per session), read by
   `admin_step_counts` for the admin Overview. Its weekly returning deck builders are worked out from `rec_events` and
   `decks` when read (`admin_weekly_builders`): nothing is stored for them.
+- **Buy counts** (`buy_counts`) are daily session counts of followed store links by part of the site (`BUY_PLACEMENTS`),
+  store and signed in or not, with no player, deck or card in them: written by `record_buy_press` from
+  `/api/buy-presses` (the browser's side is `lib/buy-presses.ts`, once per session, sent by `BuyButtons`, which every
+  store link renders through), read by `admin_buy_counts` for the admin Overview.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.
@@ -102,10 +106,10 @@ built once per limit on a card's price (`FAIR_SHARE_TRIES`, fair shares of the m
 The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
 Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 
-The built page's Upgrades don't use `upgrades`: they send `add` and `cut` together and pair them in the browser (`playedUpgrades`, `@mtg/core/shop`): a card comes in only when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often than the one it replaces and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces, mass removal and removal are never taken out (`keptCards`). The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`).
+Finish's Upgrades (`components/deck/journey/upgrades.tsx`) don't use `upgrades`: once opened, for a deck of 100 with a collection, they send `cut`, then `swap` for each of its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
 
 The collection import's check of a saved deck (`components/collection/new-card-decks.tsx`, `lib/new-card-check.ts`,
-after cards are added to an account collection) pairs the same way, one deck at a time when asked: `add` over a session
+after cards are added to an account collection) pairs by play rate and roles alone (`playedUpgrades`: combo pieces and any removal stay, `keptCards`), one deck at a time when asked: `add` over a session
 collection holding only the added cards and `cut` without a collection, sent together, then deck coverage with the
 account's collection, which drops a card whose copies other built decks hold. No total is set, and one Game Changer may
 come in where the bracket has room.
@@ -134,6 +138,14 @@ else the app does (saving decks, collections, feedback, admin) is a Server Actio
 broken; every caller then reads Postgres instead. Card search, card and commander pages, tag lookups and
 `proxy.ts`'s 404 check use it; recommendations and anything a player owns never do.
 
+A search holding a code (`t:dragon id:gruul`) is answered by Postgres alone: the index matches whole words and can't
+read codes the same way. `parseSearch` (`@mtg/core/search`) turns the text into a tree, or says it is a name, and
+`lib/server/card-query.ts` sends a tree to `search_cards_query` (a page with its total) or `search_card_ids` (every
+match, which My Collection intersects in the browser). Both functions run as the caller and are stable, and the SQL
+they build never holds a byte of input (`search_filter_sql`). `printings.rarity` and a double-faced card's
+`cards.colors` are filled by the syncs for it. Routes: `/api/cards/search/page` and `/api/cards/search/ids`.
+`apps/worker/src/checks/search-query-check.ts` runs the searches in `@mtg/core/search-cases` against a real catalog.
+
 ## `packages/core`
 
 | Folder | Holds |
@@ -145,7 +157,7 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), the commanders a collection suits (`discover.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
 | `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection |
-| `search/` | The search API client, documents and aliases |
+| `search/` | The search API client, documents and aliases, and the code-search parser (`query.ts`) |
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
 | `crawl/`, `worker/` | The crawl and worker schedules |
 | `errors/`, `tickets/` | Error codes; the parser behind `/admin/tickets` for the two task files |

@@ -47,6 +47,7 @@ import { cardCategoryLabel } from "@/lib/labels";
 import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useAssembleChecklist } from "./use-assemble-checklist";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
 
 /** Percent of the progress bar a fully found deck fills. */
 const FULL_PERCENT = 100;
@@ -130,6 +131,12 @@ export function DeckAssemble({
   const [built, setBuilt] = useState(alreadyBuilt);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [mark, setMark] = useState<MarkState>({ kind: "ask" });
+  // Back from the copy BUILT! made: the page is shown again as it was left, so the dialog's "Copying…" goes.
+  useResetWhenHidden(() => {
+    if (mark.kind !== "saving") return;
+    setMark({ kind: "ask" });
+    setDialogOpen(false);
+  });
 
   /**
    * The owner's BUILT! turns the deck's Built switch on and says so. Anyone else's makes their own copy, already built

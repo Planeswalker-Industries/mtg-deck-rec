@@ -9,6 +9,7 @@ import { notifyTour, useTour } from "@/components/tour/tour-provider";
 import { LevelBadge, ScoreResult } from "./level";
 import { DeckStatsPanel, type StatAction } from "./deck-stats-panel";
 import { MoneySlot } from "./budget-row";
+import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { DeckImpact, DeckImpactLine, IMPACT_TARGET } from "../swap/deck-impact";
 import type { SwapImpact } from "../swap/use-swap-impact";
 
@@ -16,7 +17,7 @@ import type { SwapImpact } from "../swap/use-swap-impact";
 const SWIPE_OPEN_PX = 24;
 /** A drag this far down the sheet's handle closes it. */
 const SWIPE_CLOSE_PX = 48;
-/** The bar's height, which the page reserves and sticky bars sit on (globals.css holds its usual value, 3rem and a rule). */
+/** The bar's height, which the page reserves and sticky bars sit on (globals.css holds its usual value, 3.75rem and a rule). */
 const DOCK_HEIGHT_VAR = "--deck-stats-dock-height";
 
 /**
@@ -88,9 +89,12 @@ export function DeckStatsFooter({
   view: heldView,
   onViewChange,
   stats,
+  cart = null,
 }: {
   /** What Deck stats reads; null for a deck with no stat targets. */
   stats: PanelProps | null;
+  /** The cart's total as Buy shows it, for the money slot where Deck stats shows no money of its own (Finish, budgeted). */
+  cart?: Pick<ShoppingCart, "totalUsd" | "asOf"> | null;
   className?: string;
   dock: "lg" | "xl";
   comparing?: boolean;
@@ -149,7 +153,7 @@ export function DeckStatsFooter({
           // The sheet is only in the document while open, so the reference is too.
           aria-controls={open ? "deck-stats-sheet" : undefined}
           className={cn(
-            "page-column min-h-12 w-full cursor-pointer touch-none items-center gap-3 px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
+            "page-column min-h-15 w-full cursor-pointer touch-none items-center gap-3 px-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary",
             impact
               ? "flex justify-between @max-[18rem]:grid @max-[18rem]:grid-cols-[minmax(0,1fr)_auto] @max-[18rem]:gap-y-1 @max-[18rem]:py-2"
               : "grid grid-cols-[1fr_auto_1fr]",
@@ -208,7 +212,7 @@ export function DeckStatsFooter({
                     />
                   )}
                 </span>
-                {stats.money ? <MoneySlot money={stats.money} /> : <span />}
+                {stats.money ? <MoneySlot money={stats.money} /> : cart ? <MoneySlot money={{ ...cart, budget: undefined }} /> : <span />}
                 <span className="flex shrink-0 items-center gap-2 justify-self-end">
                   {stats.after ? (
                     <ScoreResult

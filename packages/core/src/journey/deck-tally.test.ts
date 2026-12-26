@@ -6,6 +6,7 @@ import {
   CURVE_CARDS_OFF_MAX,
   cardsShort,
   curveCardsOff,
+  finishedReport,
   gradeDeck,
   shortOfTarget,
   statDeltas,
@@ -334,6 +335,42 @@ describe('gradeDeck', () => {
       [],
     );
     expect(gradeDeck(t, targets, bracket()).bracket.ok).toBe(false); // bracket 3 allows 3
+  });
+});
+
+describe('finishedReport', () => {
+  const withTypes: StatTargets = {
+    ...targets,
+    types: [
+      { cardType: 'instant', label: 'Instants', target: 10 },
+      { cardType: 'enchantment', label: 'Enchantments', target: 10 },
+    ],
+  };
+  const main = (lands: number, ramp: number, instants: number): TallyEntry[] => [
+    { card: forest, quantity: lands },
+    ...Array.from({ length: ramp }, () => ({ card: card({ roles: [RAMP] }), quantity: 1 })),
+    ...Array.from({ length: instants }, () => ({ card: card({ typeLine: 'Instant' }), quantity: 1 })),
+  ];
+  const line = (report: ReturnType<typeof gradeDeck>, key: string) => report.stats.find((s) => s.key === key)!;
+
+  it('counts more than the range and any card type as met, out of the same total', () => {
+    const tuned = gradeDeck(buildTally(main(34, 20, 30), []), withTypes, bracket());
+    const finished = finishedReport(tuned);
+    expect(line(tuned, RAMP).state).toBe('off');
+    expect(line(finished, RAMP)).toMatchObject({ state: 'ok', ok: true, met: true, value: 20 });
+    expect(line(finished, 'instant').met).toBe(true); // over
+    expect(line(finished, 'enchantment').met).toBe(true); // short
+    expect(finished.total).toBe(tuned.total);
+    // Basics (34 of 20), ramp and both types; draw at 0 stays short.
+    expect(finished.okCount).toBe(tuned.okCount + 4);
+    expect(line(finished, DRAW).state).toBe('off');
+  });
+
+  it('still holds lands to the top of their range, and leaves an ignored line ignored', () => {
+    const finished = finishedReport(gradeDeck(buildTally(main(50, 20, 0), []), withTypes, bracket(), undefined, { [RAMP]: 'ignore' }));
+    expect(line(finished, 'lands').state).toBe('off');
+    expect(line(finished, RAMP)).toMatchObject({ state: 'ignored' });
+    expect(line(finished, RAMP).met).toBeUndefined();
   });
 });
 

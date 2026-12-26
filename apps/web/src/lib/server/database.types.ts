@@ -118,6 +118,30 @@ export type Database = {
         }
         Relationships: []
       }
+      buy_counts: {
+        Row: {
+          day: string
+          placement: string
+          sessions: number
+          signed_in: boolean
+          store: string
+        }
+        Insert: {
+          day: string
+          placement: string
+          sessions?: number
+          signed_in: boolean
+          store: string
+        }
+        Update: {
+          day?: string
+          placement?: string
+          sessions?: number
+          signed_in?: boolean
+          store?: string
+        }
+        Relationships: []
+      }
       card_global_stats: {
         Row: {
           band_decks_with: number[] | null
@@ -2030,6 +2054,7 @@ export type Database = {
           is_digital: boolean
           lang: string
           prices_as_of: string | null
+          rarity: number | null
           released_at: string | null
           set_code: string
           tcgplayer_etched_id: number | null
@@ -2049,6 +2074,7 @@ export type Database = {
           is_digital: boolean
           lang: string
           prices_as_of?: string | null
+          rarity?: number | null
           released_at?: string | null
           set_code: string
           tcgplayer_etched_id?: number | null
@@ -2068,6 +2094,7 @@ export type Database = {
           is_digital?: boolean
           lang?: string
           prices_as_of?: string | null
+          rarity?: number | null
           released_at?: string | null
           set_code?: string
           tcgplayer_etched_id?: number | null
@@ -2844,6 +2871,7 @@ export type Database = {
         Args: { p_kinds: string[]; p_refs: string[] }
         Returns: number
       }
+      admin_buy_counts: { Args: { p_days?: number }; Returns: Json }
       admin_crawl_overview: {
         Args: never
         Returns: {
@@ -3488,6 +3516,10 @@ export type Database = {
       rebuild_tag_closure: { Args: never; Returns: undefined }
       rec_functional_tag_count: { Args: { p_card_id: number }; Returns: number }
       rec_latency_buckets: { Args: never; Returns: number[] }
+      record_buy_press: {
+        Args: { p_placement: string; p_signed_in: boolean; p_store: string }
+        Returns: undefined
+      }
       record_journey_start: {
         Args: { p_kind: string; p_user_id?: string }
         Returns: undefined
@@ -3568,6 +3600,7 @@ export type Database = {
         Args: { p_cards: Json; p_deck_id: string }
         Returns: boolean
       }
+      search_card_ids: { Args: { p_tree: Json }; Returns: number[] }
       search_cards: {
         Args: { p_commander_only?: boolean; p_limit?: number; p_query: string }
         Returns: {
@@ -3591,6 +3624,38 @@ export type Database = {
           card_id: number
         }[]
       }
+      search_cards_query: {
+        Args: {
+          p_card_types?: string[]
+          p_commander_only?: boolean
+          p_identity_mask?: number
+          p_legal_only?: boolean
+          p_limit?: number
+          p_mana_value_top?: number
+          p_mana_values?: number[]
+          p_offset?: number
+          p_owned_ids?: number[]
+          p_sort?: string
+          p_tree: Json
+        }
+        Returns: {
+          card_id: number
+          has_commander_page: boolean
+          total: number
+        }[]
+      }
+      search_filter_sql: {
+        Args: {
+          p_depth: number
+          p_node: Json
+          p_nodes: number
+          p_printing: boolean
+          p_values: string[]
+        }
+        Returns: Record<string, unknown>
+      }
+      search_from_sql: { Args: { p_clause: string }; Returns: string }
+      search_stat_number: { Args: { p_value: string }; Returns: number }
       serving_add_pool: {
         Args: {
           p_allow_game_changers: boolean

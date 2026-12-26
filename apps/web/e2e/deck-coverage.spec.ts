@@ -7,7 +7,7 @@ import {
   swapOut,
   openReview,
   test,
-  toDeckbuilder,
+  openSaveSheet,
   type Page,
 } from "./fixtures";
 
@@ -167,10 +167,9 @@ test("browser quantities and a live round update the two-line summary and the ke
   await recs.getByRole("group", { name: "This round" }).getByRole("button", { name: "Undo" }).click();
   await expect(trigger).toHaveText("3/9 available", { timeout: 60_000 });
 
-  // Save opens the deckbuilder, which has no summary; cancelling the save goes back to Upgrade, and it returns.
-  await toDeckbuilder(page);
-  await expect(trigger).toHaveCount(0);
-  await recs.getByRole("button", { name: "Cancel", exact: true }).click();
+  // Save opens its sheet over the round; closing it leaves the summary as it was.
+  const save = await openSaveSheet(page);
+  await save.getByRole("button", { name: "Close", exact: true }).click();
   await expect(trigger).toHaveText("3/9 available", { timeout: 60_000 });
 });
 
