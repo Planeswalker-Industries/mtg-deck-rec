@@ -6,7 +6,7 @@ import type { OwnershipInput, StatChoices } from "@mtg/core/contract";
 import { loadBuiltDeck, saveBuiltDeck } from "@/lib/built-deck";
 import { BUILD_DECK_HREF, START_BUILD, START_PARAM, START_SAVE } from "@/lib/constants";
 import { RESUME_BUILD, RESUME_PARAM } from "@/lib/pending-save";
-import { buildDecklist, type BuildRequest, type BuildState, type useDeckBuild } from "./use-deck-build";
+import type { BuildRequest, BuildState, useDeckBuild } from "./use-deck-build";
 
 /** A new address for the page on screen: the tool stays mounted and no history entry is added. */
 const replaceAddress = (url: string) => window.history.replaceState(null, "", url);
@@ -110,7 +110,7 @@ export function useSaveOnArrival({
 }: {
   state: BuildState;
   collectionLoaded: boolean;
-  onSave: (decklist: string, choices: StatChoices) => void;
+  onSave: (choices: StatChoices) => void;
 }) {
   const pathname = usePathname();
   const params = useSearchParams();
@@ -121,7 +121,7 @@ export function useSaveOnArrival({
     started.current = true;
     replaceAddress(`${pathname}?${RESUME_PARAM}=${RESUME_BUILD}`);
     // As the built page's own Save for Later: unanswered collection lines don't hold a save back.
-    onSave(buildDecklist(state.result), state.request.choices ?? {});
+    onSave(state.request.choices ?? {});
     // Once per visit, when the built deck is back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wanted, state.status, collectionLoaded]);

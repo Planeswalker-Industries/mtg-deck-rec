@@ -25,6 +25,11 @@ export interface SavedDeck {
   commanderName?: string | null;
   /** A name the player gave a deck not saved to an account yet; null keeps the commanders' names. */
   deckName?: string | null;
+  /**
+   * False once the player chose Private in the Save sheet for a deck not saved yet (a sign-in not finished): the sheet
+   * opens on it again, and no save of this deck makes it public by default.
+   */
+  isPublic?: boolean;
   /** The player's choices for Deck stats lines (ignore, or allow buying), until the deck is saved to an account. */
   statChoices?: StatChoices;
   /** The player's budget (T091), until the deck is saved to an account. */
@@ -119,6 +124,7 @@ export function peekSavedDeck(): SavedDeck | null {
     competitive,
     placement,
     accountCode,
+    isPublic,
     savedAt,
   } = stored;
   // Extras for Home: a bad one is dropped rather than costing the player the deck itself.
@@ -135,6 +141,8 @@ export function peekSavedDeck(): SavedDeck | null {
     ...(competitive === undefined ? {} : { competitive }),
     ...(placement ? { placement } : {}),
     ...(accountCode ? { accountCode } : {}),
+    // Anything but a plain yes stays private, as a save waiting on sign-in does.
+    ...(isPublic === undefined || isPublic === true ? {} : { isPublic: false }),
     ...(deck.success ? { deck: deck.data } : {}),
     ...(commanders.success ? { commanders: commanders.data } : {}),
     savedAt,
@@ -155,7 +163,9 @@ export function saveDeck(deck: SavedDeck): void {
  * saved deck, if there is one.
  */
 export function updateSavedDeck(
-  changes: Partial<Pick<SavedDeck, "bracketOverride" | "competitive" | "deckName" | "statChoices" | "budget" | "accountCode">>,
+  changes: Partial<
+    Pick<SavedDeck, "bracketOverride" | "competitive" | "deckName" | "isPublic" | "statChoices" | "budget" | "accountCode">
+  >,
 ): void {
   const stored = loadSavedDeck();
   if (!stored) return;

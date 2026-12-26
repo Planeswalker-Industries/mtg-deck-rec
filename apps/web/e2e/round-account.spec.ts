@@ -4,10 +4,12 @@ import {
   SWAP_CARDS,
   expect,
   openCorrection,
+  openSaveSheet,
   openSwap,
   reviewHeadline,
   test,
   toReview,
+  DECK_PAGE_URL,
   type Page,
   type Request,
 } from "./fixtures";
@@ -30,8 +32,6 @@ const WAIT_MS = 60_000;
 const DECK_SIZE = 100;
 /** Where the round's choices are kept in the browser (lib/saved-deck.ts). */
 const JOURNEY_KEY = "mtg-deck-rec:last-journey";
-
-const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}$/;
 
 /** Cards by front-face name, with their copies: the same for a decklist, an export and a button's label. */
 type Cards = Record<string, number>;
@@ -92,7 +92,8 @@ async function startRound(page: Page, request: Parameters<typeof signIn>[1], who
   await signIn(page, request, `round-${who}-${Date.now()}@test.invalid`, "/decks");
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
-  const box = page.getByRole("textbox", { name: "Decklist" });
+  // By id: the collection offer can open over the page here, and a role locator then can't see the box.
+  const box = page.locator("#decklist");
   await expect(box).not.toHaveValue("");
   const original = cardsOf(await box.inputValue());
   expect(size(original)).toBe(DECK_SIZE);
@@ -152,15 +153,14 @@ async function keepDealt(page: Page) {
   await answer(page, (await button.getAttribute("aria-label"))!);
 }
 
-/** Saves a deck that isn't saved yet: the round's Save, then the name form in the editor. Lands on the deck page. */
+/** Saves a deck that isn't saved yet: the round's Save, then the sheet. Lands on the deck page, whose address it returns. */
 async function saveNew(page: Page, name: string): Promise<string> {
-  await recsOf(page).getByRole("button", { name: "Save", exact: true }).click();
-  const field = page.getByRole("textbox", { name: "Deck name" });
-  await expect(field).toBeVisible({ timeout: WAIT_MS });
-  await field.fill(name);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  const sheet = await openSaveSheet(page);
+  await sheet.getByRole("textbox", { name: "Name" }).fill(name);
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
   await page.waitForURL(DECK_PAGE_URL, { timeout: WAIT_MS });
-  return page.url();
+  await expect(page.getByRole("heading", { level: 1, name: `Saved ${name}` })).toBeVisible({ timeout: WAIT_MS });
+  return page.url().split("?")[0]!;
 }
 
 /** Save changes on an open saved deck, which lands on the deck page it came from. */
@@ -275,7 +275,7 @@ test("Save from Swap stores a swap made there, and a later swap goes into the sa
   // A choice alone writes nothing: the account keeps what was last saved.
   expect(await stored(page, url)).toEqual(once);
 
-  expect(await saveChanges(page)).toBe(url);
+  expect(await saveChanges(page)).toBe(`${url}?saved=1`);
   const twice = await stored(page, url);
   expect(twice).toEqual(after(once, second));
   expect(size(twice)).toBe(DECK_SIZE);
@@ -297,9 +297,11 @@ test("Undo and Start over before a save are what gets saved; after one, the roun
   const url = await saveNew(page, `T158 round e2e undo ${Date.now()}`);
   expect(await stored(page, url)).toEqual(original);
 
-  // Start over, then Undo: the choice is back, and it is what Save changes writes.
-  await openSaved(page, url);
-  await openSwap(page);
+  // Start over, then Undo: the choice is back, and it is what Save changes writes. Nothing changed in that save, so
+  // the saved deck still holds the round's deck, and opening it picks the round up on Swap.
+  await page.goto(`/upgrade?deck=${url.split("/").pop()}`);
+  await dismissLookup(page);
+  await expect(currentStep(page)).toHaveText("Swap", { timeout: WAIT_MS });
   const move = await swapDealt(page);
   await control(page, "Start over").click();
   await page.getByRole("dialog", { name: "Start this round over?" }).getByRole("button", { name: "Start over" }).click();
@@ -455,11 +457,11 @@ test("a Save changes that fails stays in the round, says why, and can be tried a
   expect(again).toEqual(swapped);
 
   await page.unroute("**/upgrade**");
-  expect(await saveChanges(page)).toBe(url);
+  expect(await saveChanges(page)).toBe(`${url}?saved=1`);
   expect(await stored(page, url)).toEqual(after(original, swapped));
 });
 
-test("Save then Cancel on a new deck returns to the round as it was, Undo included", async ({ page, request, context }) => {
+test("closing the Save sheet leaves the round as it was, Undo included", async ({ page, request, context }) => {
   test.setTimeout(300_000);
   await startRound(page, request, "cancel");
   await correct(page);
@@ -468,17 +470,11 @@ test("Save then Cancel on a new deck returns to the round as it was, Undo includ
   await expect(progress(page, 1, 1)).toBeVisible();
   const swapping = await swapState(page);
 
-  const nameField = page.getByRole("textbox", { name: "Deck name" });
-  const openForm = async () => {
-    await recsOf(page).getByRole("button", { name: "Save", exact: true }).click();
-    await expect(nameField).toBeVisible({ timeout: WAIT_MS });
-  };
-  const cancel = page.getByRole("button", { name: "Cancel", exact: true });
-  await openForm();
-  await cancel.click();
-  await expect(currentStep(page)).toHaveText("Swap", { timeout: WAIT_MS });
-  await expect(nameField).toHaveCount(0);
-  await expect(progress(page, 1, 1)).toBeVisible({ timeout: WAIT_MS });
+  const sheet = await openSaveSheet(page);
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(currentStep(page)).toHaveText("Swap");
+  await expect(progress(page, 1, 1)).toBeVisible();
   expect(await swapState(page)).toEqual(swapping);
 
   // Nothing reached the account.
@@ -494,12 +490,33 @@ test("Save then Cancel on a new deck returns to the round as it was, Undo includ
   await expect(currentStep(page)).toHaveText("Review");
   await expect(control(page, "Undo")).toBeDisabled();
   expect(await fixesMade(page)).toHaveLength(0);
+});
 
-  // A deck edited in the deckbuilder before Cancel keeps the edit: a card short, the round opens on Add.
-  await openForm();
-  await page.getByRole("region", { name: "Deck list" }).getByRole("button", { name: "Remove Sol Ring" }).click();
-  await cancel.click();
-  await expect(steps(page).getByRole("button", { name: "Add" })).toBeVisible({ timeout: WAIT_MS });
+test("an open saved deck says its changes are unsaved, and asks before a link leaves", async ({ page, request }) => {
+  test.setTimeout(300_000);
+  await startRound(page, request, "unsaved");
+  const url = await saveNew(page, `T158 round e2e unsaved ${Date.now()}`);
+  await openSaved(page, url);
+  const mark = page.getByRole("button", { name: /^Saved deck: / });
+  await expect(mark).toHaveAccessibleName("Saved deck: Saved");
+
+  await openSwap(page);
+  await swapDealt(page);
+  await expect(mark).toHaveAccessibleName("Saved deck: Unsaved changes");
+
+  await mark.click();
+  await page.getByRole("menuitem", { name: "Deck page" }).click();
+  const ask = page.getByRole("dialog", { name: "Unsaved changes" });
+  await ask.getByRole("button", { name: "Stay" }).click();
+  await expect(ask).toBeHidden();
+  await expect(page).toHaveURL(/\/upgrade\?deck=/);
+
+  // Undone to what is saved, it says so again and leaving asks nothing.
+  await control(page, "Undo").click();
+  await expect(mark).toHaveAccessibleName("Saved deck: Saved");
+  await mark.click();
+  await page.getByRole("menuitem", { name: "Deck page" }).click();
+  await page.waitForURL(DECK_PAGE_URL, { timeout: WAIT_MS });
 });
 
 test("a reload or a visit elsewhere brings the round back on its step, with its decisions", async ({ page, request }) => {

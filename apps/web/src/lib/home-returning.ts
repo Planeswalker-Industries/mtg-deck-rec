@@ -29,7 +29,8 @@ export const RETURNING_KEYS: ReturningKeys = {
   maxAgeMs: SAVED_MAX_AGE_MS,
   count: DECK_COUNT_KEY,
   rows: HOME_RECENT_DECKS,
-  unknownRows: 2,
+  // As many as are shown: an account signed in for the first time here most often has that many.
+  unknownRows: HOME_RECENT_DECKS,
 };
 
 /**

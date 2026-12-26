@@ -19,6 +19,7 @@ import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DeckRowPlaces } from "./returning-skeleton";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
 import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
@@ -95,7 +96,8 @@ function Unsaved({ unsaved }: { unsaved: UnsavedDeck }) {
   return (
     <div className="flex flex-col gap-4">
       <CommanderPlate as="div" commanders={unsaved.commanders} bright priority className="max-w-2xl">
-        <div className="flex min-h-28 flex-col justify-between gap-3 p-4">
+        {/* Room for a name of two lines, so its loading place is the same height. */}
+        <div className="flex min-h-32 flex-col justify-between gap-3 p-4">
           <h2 className={cn(SECTION_TITLE, "max-w-[75%] text-(--wood-ink) shade-on-bright-art")}>{name}</h2>
           <ColorIdentity identity={commandersIdentity(unsaved.commanders)} />
         </div>
@@ -158,8 +160,11 @@ function CollectionState({ deckId }: { deckId: string }) {
       {cart.totalUsd !== null && (
         <span className="text-sm">
           <span className="font-mono text-base">{formatUsd(cart.totalUsd)}</span> on {STORE_NAMES[cart.store]}
-          <span className="text-xs text-muted-foreground">{asOfSuffix(cart.asOf)}</span>
-          {cart.lacking && <span className="text-xs text-muted-foreground"> · {cart.lacking}</span>}
+          {/* On a line of its own everywhere, so a row's height doesn't depend on where the date happens to wrap. */}
+          <span className="block text-xs text-muted-foreground">
+            {asOfSuffix(cart.asOf).trim()}
+            {cart.lacking && ` · ${cart.lacking}`}
+          </span>
         </span>
       )}
     </>
@@ -176,8 +181,9 @@ function HomeDeckRow({ deck, cards }: HomeDeck) {
           companionSrc={deck.companion?.images?.front.normal}
           className="w-28 shrink-0 sm:w-32"
         />
-        {/* At least the height of its loading place (`ReturningSkeleton`), so the state arriving moves nothing. */}
-        <span className="flex min-h-32 min-w-0 flex-1 flex-col items-start justify-center gap-1">
+        {/* One height for every row and its loading place (`DeckRowPlaces`): a two-line name over a state, a total and
+            its date is the tallest, so nothing moves as states arrive. */}
+        <span className="flex min-h-38 min-w-0 flex-1 flex-col items-start justify-center gap-0.5">
           <span className={cn(SECTION_TITLE, "line-clamp-2 break-words text-primary group-hover:underline")}>{deck.name}</span>
           <ColorIdentity identity={identityOf(deck)} />
           {deck.isBuilt ? (
@@ -198,7 +204,7 @@ function HomeDeckRow({ deck, cards }: HomeDeck) {
 
 type Decks = HomeDecks | "loading" | { error: string };
 
-function YourDecks({ decks, id }: { decks: Decks; id: string }) {
+function YourDecks({ decks, rows, id }: { decks: Decks; rows: number; id: string }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex min-h-11 items-center justify-between gap-3">
@@ -212,7 +218,7 @@ function YourDecks({ decks, id }: { decks: Decks; id: string }) {
         )}
       </div>
       {decks === "loading" ? (
-        <Skeleton className="h-38" />
+        <DeckRowPlaces rows={rows} />
       ) : "error" in decks ? (
         <ErrorText>{decks.error}</ErrorText>
       ) : (
@@ -230,7 +236,16 @@ function YourDecks({ decks, id }: { decks: Decks; id: string }) {
  * "Pick up where you left off": the deck only this browser holds, then the account's recent decks with their states,
  * then the ways to start another. `onNothing`: there turns out to be neither.
  */
-export default function ReturningView({ startAnother, onNothing }: { startAnother: ReactNode; onNothing: () => void }) {
+export default function ReturningView({
+  rows,
+  startAnother,
+  onNothing,
+}: {
+  /** The places held for saved decks while they load. */
+  rows: number;
+  startAnother: ReactNode;
+  onNothing: () => void;
+}) {
   /** Read on every show, not only the first: a deck saved since is no longer unsaved. */
   const [unsaved, setUnsaved] = useState<UnsavedDeck | null | undefined>(undefined);
   const [signedIn, setSignedIn] = useState(false);
@@ -265,6 +280,8 @@ export default function ReturningView({ startAnother, onNothing }: { startAnothe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nothing]);
   if (unsaved === undefined || nothing) return null;
+  // With no place held (an account last seen without decks) the list appears only once there is one to show.
+  const listed = !noDecks && (rows > 0 || decks !== "loading");
 
   const heading = (
     <h1 id="returning-heading" className={PAGE_TITLE}>
@@ -275,11 +292,12 @@ export default function ReturningView({ startAnother, onNothing }: { startAnothe
     <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
       <Sheet padding="wide" aria-labelledby="returning-heading" className="flex flex-col gap-4">
         {heading}
-        {unsaved ? <Unsaved unsaved={unsaved} /> : <YourDecks decks={decks} id="your-decks" />}
+        {unsaved && <Unsaved unsaved={unsaved} />}
+        {!unsaved && listed && <YourDecks decks={decks} rows={rows} id="your-decks" />}
       </Sheet>
-      {unsaved && !noDecks && (
-        <Sheet padding="wide" aria-labelledby="your-decks" className="flex flex-col gap-2">
-          <YourDecks decks={decks} id="your-decks" />
+      {unsaved && listed && (
+        <Sheet padding="wide" aria-labelledby="your-decks">
+          <YourDecks decks={decks} rows={rows} id="your-decks" />
         </Sheet>
       )}
       {startAnother}

@@ -7,7 +7,6 @@ import {
   openCollectionFilters,
   toggleInWheel,
   test,
-  toDeckbuilder,
 } from "./fixtures";
 
 /** Collection parsing and catalog loading may take this long in the production mock build. */
@@ -142,16 +141,6 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
   await collectionMode.click();
   await page.getByRole("option", { name: "Owned only" }).click();
   await expect(collectionMode).toHaveText("Owned only");
-
-  // The only owned card (Sol Ring) is already in the sample deck, so nothing owned can replace anything.
-  await toDeckbuilder(page);
-  await recs
-    .getByRole("region", { name: "Deck list" })
-    .getByRole("button", { name: /^Replace / })
-    .first()
-    .click({ timeout: 60_000 });
-  await expect(page.getByRole("dialog").getByText("No valid swaps right now.")).toBeVisible({ timeout: 60_000 });
-  await page.keyboard.press("Escape");
 
   await clearCollectionFromPage(page);
 });

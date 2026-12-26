@@ -138,8 +138,6 @@ export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-bold lg:
 /** The ink rule under a sheet's main heading. Parts further down are separated by hairlines (`border-seam`). */
 export const HEADING_RULE = "border-b border-foreground/45 pb-3";
 
-/** Disclosure beside store links, shown only when the deploy has a tracking link or referral code (`affiliateOn()`). */
-export const AFFILIATE_DISCLOSURE = "Store links help pay for the servers.";
 /** How long a shopping list removal can be undone: the floor a phone user can still catch (owner may tune). */
 export const SHOPPING_UNDO_MS = 5000;
 /** How long an armed remove button (first tap on a phone) waits for the confirming tap before it disarms. */
@@ -223,7 +221,7 @@ export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-pr
 /** The site's name as link previews and the title template show it. */
 export const SITE_NAME = "Spell Chasm";
 
-/** The owner's Ko-fi page: voluntary, for the servers. A plain link, never a widget, and nothing on the site depends on it. */
+/** The owner's Ko-fi page: voluntary, for the servers. A link behind their button image, never a widget, and nothing on the site depends on it. */
 export const SUPPORT_URL = "https://ko-fi.com/spellchasm";
 
 /** Identifies the app honestly on every outbound request; defined once in core, which the worker reads too. */
@@ -291,6 +289,10 @@ export const ASSEMBLE_BUILT_VALUE = "1";
 /** `?edit=1` on a saved deck's page, back from sign-in: a visitor pressed Edit on someone else's deck (it copies). */
 export const DECK_EDIT_PARAM = "edit";
 export const DECK_EDIT_VALUE = "1";
+
+/** `?saved=1` on a saved deck's page: a save just landed there, so the page's heading says so. Only its owner sees it. */
+export const DECK_SAVED_PARAM = "saved";
+export const DECK_SAVED_VALUE = "1";
 
 /** `?built=copy` on a saved deck's page: Assemble's BUILT! just made this copy, so the page says so once. */
 export const DECK_BUILT_COPY_PARAM = "built";

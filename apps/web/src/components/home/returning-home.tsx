@@ -21,12 +21,15 @@ export function ReturningHome({ children, startAnother }: { children: ReactNode;
   const root = useRef<HTMLDivElement>(null);
   /** Null until this browser has been asked, as on the server: both are rendered, and CSS shows one. */
   const [back, setBack] = useState<boolean | null>(null);
+  /** The places the skeleton held for saved decks, which the view holds in turn until they load. */
+  const [rows, setRows] = useState(0);
   useLayoutEffect(() => {
     const el = root.current;
     if (!el) return;
     markReturning(el, RETURNING_KEYS);
     const returning = el.dataset.view === "back";
     setBack(returning);
+    setRows(Number(el.dataset.rows ?? 0));
     // A player whose account had no decks may have saved one elsewhere: asked quietly, for their next visit, so the
     // page in front of them never changes under their thumb.
     if (returning || !hasSessionCookie()) return;
@@ -55,7 +58,7 @@ export function ReturningHome({ children, startAnother }: { children: ReactNode;
         <div className="hidden group-data-[view=back]/home:block">
           {back ? (
             <Suspense fallback={<ReturningSkeleton />}>
-              <ReturningView startAnother={startAnother} onNothing={showPublic} />
+              <ReturningView rows={rows} startAnother={startAnother} onNothing={showPublic} />
             </Suspense>
           ) : (
             <ReturningSkeleton />

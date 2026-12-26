@@ -138,7 +138,9 @@ else the app does (saving decks, collections, feedback, admin) is a Server Actio
 | `last-build` (`lib/built-deck.ts`) | The built deck as its page shows it, without the collection; validated on read, retired by a new `CONTRACT_VERSION` | `use-built-deck.ts` | the built page, Home |
 
 A deck saved to the account drops the built one and marks `last-deck` with its code (`markDeckSaved`, from `saveDeck` in
-`lib/api/real.ts`); Clear drops both.
+`lib/api/real.ts`); Clear drops both. A player sent from the Save sheet to sign in keeps the name they typed and their
+choice of Private with both (`SavedDeck.deckName`/`isPublic`, `BuildRequest.savedAs`): the sheet opens on them again, and
+Buy's save honours Private.
 
 The built deck has its own address, `?resume=build`, and Next Steps adds a history entry for the round, so Back and a
 reload show the built deck (`components/deck/build/use-built-deck.ts`). Links may ask the tool for more on arrival:

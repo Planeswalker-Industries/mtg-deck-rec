@@ -1,5 +1,5 @@
 import type { CardId, CardSummary } from "@mtg/core/contract";
-import { deckBudgetSchema, recContextSchema, statChoicesSchema } from "@mtg/core/schemas";
+import { deckBudgetSchema, MAX_DECK_NAME_CHARS, recContextSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { z } from "zod";
 import type { BuildState } from "@/components/deck/build/use-deck-build";
 import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
@@ -71,6 +71,7 @@ const storedBuildSchema = z.object({
     list: z.object({ entries: z.array(entry), cards: z.array(storedCardSchema) }).optional(),
     choices: statChoicesSchema.optional(),
     budget: deckBudgetSchema.optional(),
+    savedAs: z.object({ name: z.string().max(MAX_DECK_NAME_CHARS), isPublic: z.boolean() }).optional(),
   }),
   context: recContextSchema,
   upgrade: z.object({ budget: deckBudgetSchema.nullable() }).optional(),
@@ -157,6 +158,16 @@ export function markDeckSaved(commanderIds: readonly CardId[], code: string): vo
   if (deck?.commanders && !deck.accountCode && sameCommanders(idsOf(deck.commanders), commanderIds)) updateSavedDeck({ accountCode: code });
 }
 
+/**
+ * What the Save sheet should open on for a deck with these commanders, as the remembered deck holds it: a round's save
+ * given up at sign-in is the built deck's choice too.
+ */
+export function rememberedSaveChoice(commanderIds: readonly CardId[]): { name: string | null; isPrivate: boolean } | null {
+  const deck = peekSavedDeck();
+  if (!deck?.commanders || deck.accountCode || !sameCommanders(idsOf(deck.commanders), commanderIds)) return null;
+  return { name: deck.deckName ?? null, isPrivate: deck.isPublic === false };
+}
+
 /** The player cleared the deck: nothing of theirs stays remembered, the built one included (/privacy names Clear). */
 export function discardRememberedDeck(): void {
   clearBuiltDeck();
@@ -176,7 +187,7 @@ export function readUnsavedDeck(): UnsavedDeck | null {
   const stored = peekSavedDeck();
   const deck = stored && !stored.accountCode && stored.commanders && stored.deck ? stored : null;
   if (build && (!deck || build.savedAt >= (deck.savedAt ?? 0))) {
-    return { kind: "build", commanders: build.request.commanders, name: null, build };
+    return { kind: "build", commanders: build.request.commanders, name: build.request.savedAs?.name ?? null, build };
   }
   if (!deck?.commanders) return null;
   const began = build && sameCommanders(idsOf(build.request.commanders), idsOf(deck.commanders)) ? build : null;
