@@ -269,9 +269,9 @@ test("build start tour: a welcome, the form, the budget; then the built deck's o
 
   await expect(tour(page)).toContainText("Here's your new DECK!", { timeout: PAGE_WAIT_MS });
   await expectWelcome(page, 2);
-  await nextUntil(page, "NEXT STEPS shows what to improve.");
+  await nextUntil(page, "You can improve this deck even more by using TUNE DECK");
   await expectRingOn(page, "build-result.actions");
-  await expect(page.locator('[data-tour="build-result.actions"]').getByRole("button", { name: "Next Steps" })).toBeVisible();
+  await expect(page.locator('[data-tour="build-result.actions"]').getByRole("button", { name: "Tune deck" })).toBeVisible();
   await expectLastStep(page, 2);
   await tour(page).getByRole("button", { name: "Done" }).click();
   await expect(tour(page)).toBeHidden();

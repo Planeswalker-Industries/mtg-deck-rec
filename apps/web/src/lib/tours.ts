@@ -120,8 +120,8 @@ const BUILD_RESULT: readonly TourStep[] = [
   {
     target: "build-result.actions",
     prompt: "read",
-    text: "NEXT STEPS shows what to improve. Happy already? BUY it or save it for later.",
-    otherwise: [{ target: "build-result.actions-owned", text: "NEXT STEPS shows what to improve. Happy already? Save it for later." }],
+    text: "You can improve this deck even more by using TUNE DECK or tap BUY to grab the cards you still need!",
+    otherwise: [{ target: "build-result.actions-owned", text: "You can improve this deck even more by using TUNE DECK!" }],
   },
 ];
 

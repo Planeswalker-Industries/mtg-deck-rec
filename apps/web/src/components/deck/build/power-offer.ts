@@ -126,7 +126,9 @@ export async function preparePowerOffer(
   const quote = paid.length ? paid : added;
   const usd = paid.reduce((sum, card) => sum + cents(card), 0) / 100;
   const { spendLeftUsd, cardCapUsd } = context.budget ?? {};
-  const total = groups.flatMap((g) => g.cards).reduce((sum, c) => sum + (c.owned ? 0 : cents(c.card)), 0) / 100;
+  // The commanders come out of the same money (Build takes them off too); with a collection it is the build's to tell.
+  const commanderCents = context.ownership ? 0 : before.commanderKey.commanders.reduce((sum, card) => sum + cents(card), 0);
+  const total = (commanderCents + groups.flatMap((g) => g.cards).reduce((sum, c) => sum + (c.owned ? 0 : cents(c.card)), 0)) / 100;
   const overBudget =
     (spendLeftUsd !== undefined && total > spendLeftUsd) ||
     (cardCapUsd !== undefined && paid.some((card) => cents(card) > Math.round(cardCapUsd * 100)));
