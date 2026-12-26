@@ -65,8 +65,8 @@ import {
   bandsBroken as cardBandsBroken,
   colourDeficits,
   colourNeeds,
-  fixesShortColour as cardFixesShortColour,
   lowerEdge,
+  shortColoursMade as cardShortColoursMade,
   upperEdge,
   type BandCounts,
   type BandTargets,
@@ -132,8 +132,11 @@ export { pairGateRate } from './pair-gate';
  *    pieces, more Game Changers or stronger cards, from what the build may place and pay for. Then the lands are laid.
  *    With it on, a combo the commander's decks don't play may also be the win route, ranked behind the ones they do.
  * 6. The mana base: nonbasic lands, those making a colour still short of its source target first (Karsten's number,
- *    capped by `colourSourceCaps`), leaving the basic land count; each basic goes to the colour furthest under its
- *    target, the rest split by the spells' mana symbols.
+ *    capped by `colourSourceCaps`), leaving the basic land count. The best scoring goes in first. A land
+ *    that always enters tapped competes only while it makes more of the short colours than the best land that can enter
+ *    untapped, up to as many as the commander's decks run (`tappedCap`); otherwise it goes in only while no
+ *    land that can enter untapped makes any short colour, and never with no colour short. Each basic goes to the colour
+ *    furthest under its target, the rest split by the spells' mana symbols.
  * 7. From a collection, nonland picks go on while the collection has cards left (a weak owned card beats an empty slot),
  *    but nonbasic lands stop once the best one left scores under `qualityFloor`, leaving those slots to basics, unless
  *    basics can't finish the mana base: a land under the floor still goes in while a colour would stay short of its
@@ -256,16 +259,15 @@ export interface BuildAffinity {
 
 /** Which lands enter tapped (T144), by card id. A land in neither set enters untapped. */
 export interface LandEntry {
-  /** Lands that always enter tapped (Tagger `tapland`, not `conditional-tapland`). */
+  /** Lands that always enter tapped (Tagger `tapland`, not `conditional-tapland`): the ones Build limits. */
   tapped: ReadonlySet<number>;
-  /** Lands that may enter untapped on a condition: shock, check, fast lands (Tagger `conditional-tapland`). */
+  /**
+   * Lands that may enter untapped on a condition: shock, check, fast lands (Tagger `conditional-tapland`). Build picks
+   * them as it picks untapped lands (T163): their play rate already says how often the condition is met.
+   */
   mayTap: ReadonlySet<number>;
 }
 
-/** How a land enters, in the order Build takes them: untapped, may enter tapped, always tapped. */
-const ENTERS_UNTAPPED = 0;
-const ENTERS_MAYBE_TAPPED = 1;
-const ENTERS_TAPPED = 2;
 /** Deck stats' creature line: its target is the board a win route chosen before the fill reads (T130). */
 const CREATURE_TYPE: StatCardType = 'creature';
 /** Colourless mana's letter in `producedMana`. */
@@ -282,7 +284,10 @@ export interface BuildInput {
   context: RecContext;
   /** Candidates in pool order: the collection's pool with a collection, everyone's without one. */
   poolIds: readonly number[];
-  /** The open pool, for `fill: 'value'`: candidates the collection doesn't supply. */
+  /**
+   * The open pool, for `fill: 'value'`: candidates the collection doesn't supply. Its lands also count toward how many
+   * always-tapped lands the commander's decks run, whether or not anything is bought.
+   */
   fillIds?: readonly number[];
   /** Rows for the commanders, the kept cards, both pools and the missing pieces of the combos. */
   cards: ReadonlyMap<number, RankCard>;
@@ -304,8 +309,9 @@ export interface BuildInput {
   basics: ReadonlyMap<BasicColour, RankCard>;
   /**
    * How the candidate lands enter (`serving_build_pool`, from Tagger, T144): those that always enter tapped and those
-   * that may. Build takes untapped lands first, then the may-tap ones, then the tapped ones, and leaves a slot to a basic
-   * rather than a tapped land unless a colour would stay short. Absent: every land reads as untapped.
+   * that may. Build takes an always-tapped land ahead of the others only where it makes more of the short colours, up to
+   * as many as the commander's decks run, and otherwise only while no land that can enter untapped makes any short colour.
+   * With none short it takes only lands that can enter untapped. Absent: every land reads as untapped.
    */
   landEntry?: LandEntry | null;
   fill?: BuildFill;
@@ -820,29 +826,38 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
     return (byStaple(scored.score, best.scored.score) || name.localeCompare(cards.get(best.id)?.summary.name ?? '') || id - best.id) < 0;
   };
 
+  /** The candidates a phase may take: known cards passing its rule, once each. */
+  const liveFor = (candidates: readonly number[], rule: PhaseRule) =>
+    [...new Set(candidates)].filter((id) => cards.has(id) && (rule.only?.(id) ?? true));
+  /** The card a phase would take next: null when none is allowed, or the best one scores under `stopBelow`. */
+  const nextPick = (live: readonly number[], stopBelow: number | null, rule: PhaseRule): Pick | null => {
+    let best: Pick | null = null;
+    const shortfalls = roleShortfalls(roleCounts, targets);
+    for (const id of live) {
+      if (!allowed(id) || !affordable(id)) continue;
+      const scored = marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
+      let key = scored.score.total;
+      if (rule.byValue) {
+        const usd = cards.get(id)?.summary.price?.usd;
+        if (usd === undefined || scored.score.total <= floor) continue;
+        key = (scored.score.total - floor) / Math.max(usd, scoring.collection.priceFloorUsd);
+      }
+      const broken = bandsBroken(id);
+      if (broken > 0 && !rule.anyBand) continue;
+      if (ahead(best, id, key, broken, scored)) best = { id, key, broken, scored };
+    }
+    return best && (stopBelow === null || best.scored.score.total >= stopBelow) ? best : null;
+  };
+
   /**
    * One greedy phase: while `room()` allows, the best allowed candidate by m(c | deck) (by score above the floor per
    * dollar for the value fill), stopping under `stopBelow`. Cards that keep every line inside its band come first.
    */
   const phase = (candidates: readonly number[], room: () => boolean, origin: BuildOrigin, stopBelow: number | null, rule: PhaseRule) => {
-    const live = [...new Set(candidates)].filter((id) => cards.has(id) && (rule.only?.(id) ?? true));
+    const live = liveFor(candidates, rule);
     while (room()) {
-      let best: Pick | null = null;
-      const shortfalls = roleShortfalls(roleCounts, targets);
-      for (const id of live) {
-        if (!allowed(id) || !affordable(id)) continue;
-        const scored = marginal(id, tracker?.of(id) ?? null, shortfalls, curveCounts);
-        let key = scored.score.total;
-        if (rule.byValue) {
-          const usd = cards.get(id)?.summary.price?.usd;
-          if (usd === undefined || scored.score.total <= floor) continue;
-          key = (scored.score.total - floor) / Math.max(usd, scoring.collection.priceFloorUsd);
-        }
-        const broken = bandsBroken(id);
-        if (broken > 0 && !rule.anyBand) continue;
-        if (ahead(best, id, key, broken, scored)) best = { id, key, broken, scored };
-      }
-      if (!best || (stopBelow !== null && best.scored.score.total < stopBelow)) return;
+      const best = nextPick(live, stopBelow, rule);
+      if (!best) return;
       // Read before the card is shown: once shown, its own copy no longer counts as free.
       if (spendLeft !== undefined && bought(best.id)) spendLeft = round2(spendLeft - (cards.get(best.id)?.summary.price?.usd ?? 0));
       const suggestion = suggestionOf(best.id, best.scored);
@@ -1354,10 +1369,10 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
   const needs = colourNeeds(mainEntries(), commanderMana, deckColours, colourCap);
   /** Each colour's sources short of its target, with `extra` (basics so far) in the deck. */
   const deficits = (extra: readonly ManaEntry[] = []) => colourDeficits(needs, mainEntries(extra), deckColours);
-  /** Whether a land makes (or finds) a colour still short of its target. */
-  const fixesShortColour = (id: number, short: ReadonlyMap<string, number>) => {
+  /** How many of the colours still short of their targets a land makes (or finds). */
+  const shortColoursMade = (id: number, short: ReadonlyMap<string, number>) => {
     const card = manaCard(id);
-    return card !== null && cardFixesShortColour(card, needs, short, deckColours);
+    return card === null ? 0 : cardShortColoursMade(card, needs, short, deckColours);
   };
 
   // Basic lands make up the land count: each to the colour furthest under its source target, the rest split by the
@@ -1406,22 +1421,52 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
   // A land that would push a role over its band (a cycling land once card draw is full) leaves its slot to a basic. A colour opened to buying
   // takes an unowned land that makes it once no owned one does, and 'basicLands' opened to buying takes unowned lands
   // above the floor rather than leave their slots to basics.
-  // Lands by how they enter (T144): each phase takes an untapped land before one that may enter tapped, and that
-  // before one that always does, each in score order. A tapped land takes a basic's slot only for a colour still short.
-  const entryOf = (id: number) =>
-    input.landEntry?.tapped.has(id) ? ENTERS_TAPPED : input.landEntry?.mayTap.has(id) ? ENTERS_MAYBE_TAPPED : ENTERS_UNTAPPED;
+  // Lands by how they enter (T144, T163): the best scoring goes in first, and one that may enter tapped counts as
+  // untapped, since how often it does is part of why players run it. One that always enters tapped has to be worth the
+  // turn: it competes only while it makes more of the short colours than the best land that can enter untapped, up to
+  // what the commander's decks run (`tappedCap`). Otherwise it goes in only while no candidate that can enter untapped, over
+  // the floor, makes any short colour, and never where none is short.
+  /** A land that always enters tapped. Lands only: the served set also names spells with a tapped land on their back. */
+  const alwaysTapped = (id: number) => isLand(id) && (input.landEntry?.tapped.has(id) ?? false);
+  /**
+   * About how many always-tapped lands the commander's decks run: the play rates of those among the candidates served
+   * (both pools, so a collection's own lands too, whatever is affordable) and those the deck holds, summed. Lands played
+   * too little to be served are missing, so it reads a little under the decks' true average. The rates are the ones lands
+   * are scored on: the commander's as its decks earn a share, the colours' for the rest. A card with no rate adds nothing.
+   */
+  const tappedCap = Math.round(
+    [...new Set([...input.poolIds, ...(input.fillIds ?? []), ...deck])].filter(alwaysTapped).reduce((sum, id) => {
+      const r = blendPlayRates(cards.get(id), rates.get(id), corpus, askedBandOf(bracket, context.competitive), scoring);
+      if (!r) return sum;
+      const share = r.commanderRate ? commanderShare(r.commanderDeckCount, corpus.settings) : 0;
+      return sum + share * (r.commanderRate?.inclusion ?? 0) + (1 - share) * r.baseline;
+    }, 0),
+  );
+  /** Takes the best land; with `short`, the best one that makes a colour in it, which is what lets always-tapped lands in. */
   const landPhase = (
     candidates: readonly number[],
     room: () => boolean,
     origin: BuildOrigin,
     stopBelow: number | null,
-    rule: PhaseRule,
-    latest: number,
+    short?: ReadonlyMap<string, number>,
   ) => {
-    for (let entry = ENTERS_UNTAPPED; entry <= latest && room(); entry++) {
-      const at = entry;
-      phase(candidates, room, origin, stopBelow, { ...rule, only: (id) => entryOf(id) === at && (rule.only?.(id) ?? true) });
-    }
+    const untapped = (id: number) => !alwaysTapped(id);
+    if (!short) return phase(candidates, room, origin, stopBelow, { only: untapped, anyBand: false });
+    const made = (id: number) => shortColoursMade(id, short);
+    const forColour = (enters: (id: number) => boolean): PhaseRule => ({ only: (id) => made(id) > 0 && enters(id), anyBand: false });
+    const rule = forColour(untapped);
+    // The land Build would take instead. One under the floor is none: Build wouldn't take it.
+    const instead = nextPick(liveFor(candidates, rule), stopBelow, rule);
+    if (!instead) return phase(candidates, room, origin, stopBelow, forColour(alwaysTapped));
+    const toBeat = made(instead.id);
+    const underCap = deck.filter(alwaysTapped).length < tappedCap;
+    phase(
+      candidates,
+      room,
+      origin,
+      stopBelow,
+      forColour((id) => untapped(id) || (underCap && made(id) > toBeat)),
+    );
   };
   const landPool = pool.filter(isLand);
   const landRoom = () => landCount() < landTarget - basicTarget && deck.length < slots;
@@ -1430,23 +1475,22 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
     const before = deck.length;
     const once = () => landRoom() && deck.length === before;
     if ([...short.values()].some((d) => d > 0)) {
-      landPhase(landPool, once, 'pick', landStop, { only: (id) => fixesShortColour(id, short), anyBand: false }, ENTERS_TAPPED);
+      landPhase(landPool, once, 'pick', landStop, short);
       const toBuy = new Map([...short].filter(([colour, d]) => d > 0 && buys(`${SOURCES_PREFIX}${colour}`)));
       if (deck.length === before && toBuy.size > 0) {
-        landPhase(openLands, once, 'fill', null, { only: (id) => fixesShortColour(id, toBuy), anyBand: false }, ENTERS_TAPPED);
+        landPhase(openLands, once, 'fill', null, toBuy);
       }
     }
-    if (deck.length === before) landPhase(landPool, once, 'pick', landStop, { anyBand: false }, ENTERS_MAYBE_TAPPED);
+    if (deck.length === before) landPhase(landPool, once, 'pick', landStop);
     // Under the floor a land still earns its slot when basics can't finish the mana base without it.
     if (deck.length === before && landStop !== null) {
       const ahead = withBasicsOnly();
       if ([...ahead.short.values()].some((d) => d > 0)) {
-        landPhase(landPool, once, 'pick', null, { only: (id) => fixesShortColour(id, ahead.short), anyBand: false }, ENTERS_TAPPED);
+        landPhase(landPool, once, 'pick', null, ahead.short);
       }
-      if (deck.length === before && ahead.basicsOver) landPhase(landPool, once, 'pick', null, { anyBand: false }, ENTERS_MAYBE_TAPPED);
+      if (deck.length === before && ahead.basicsOver) landPhase(landPool, once, 'pick', null);
     }
-    if (deck.length === before && buys(BASIC_LANDS_LINE))
-      landPhase(openLands, once, 'fill', floor, { anyBand: false }, ENTERS_MAYBE_TAPPED);
+    if (deck.length === before && buys(BASIC_LANDS_LINE)) landPhase(openLands, once, 'fill', floor);
     if (deck.length === before) break;
   }
 

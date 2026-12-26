@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Build · Owner, 2026-12-23: a collection with the cards for a bracket must reach it; Sol Ring, Command Tower and Arcane Signet are auto-includes
 
-- [ ] Build from all cards picks shock, check and three-color lands, which it never does today
 - [ ] Sprint end
 
 ### T162: Shorter tutorials, kept with the account

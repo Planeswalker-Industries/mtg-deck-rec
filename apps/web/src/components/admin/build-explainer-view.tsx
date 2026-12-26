@@ -434,6 +434,11 @@ function Explainer({ d }: { d: AdminBuildExplainer }) {
           <li>Each color&apos;s source target is the Karsten number of its hardest card, capped for the color count.</li>
           <li>While a color is short, take the best owned land that makes it; otherwise the best land.</li>
           <li>
+            A land that always enters tapped has to make more of the short colors than the best land that can enter untapped, and stops at
+            as many as the commander&apos;s decks run on average. Otherwise it goes in only while no land that can enter untapped makes a
+            short color.
+          </li>
+          <li>
             Stop when the best land left scores under <Num>{floor}</Num>, unless basics alone would leave a color short or sit over their
             band.
           </li>
