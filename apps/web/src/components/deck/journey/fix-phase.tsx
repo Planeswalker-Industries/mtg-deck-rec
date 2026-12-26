@@ -313,7 +313,7 @@ export function FixPhase({
         padding="compact"
         inset
         // A correction's heading sits closer to its pair where height is short, which keeps the pair's text on screen.
-        className={cn("flex min-w-0 flex-col gap-3", correcting ? "long-correction:gap-2 lg:gap-2" : CLEAR_OF_BAR)}
+        className={cn("flex min-w-0 flex-col gap-3", correcting ? "short-phone:gap-2 long-correction:gap-2 lg:gap-2" : CLEAR_OF_BAR)}
         onFocus={correcting ? undefined : bringClear}
       >
         {/*
@@ -325,7 +325,7 @@ export function FixPhase({
           className={cn(
             HEADING_RULE,
             "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
-            correcting && "long-correction:pb-1.5 lg:gap-y-0.5 lg:pb-1.5",
+            correcting && "short-phone:gap-1.5 short-phone:pb-1.5 long-correction:pb-1.5 lg:gap-y-0.5 lg:pb-1.5",
           )}
         >
           {/* A correction's way back shares the round's controls row, so the pair keeps the height: the margin lets its

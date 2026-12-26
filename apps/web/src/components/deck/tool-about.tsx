@@ -3,9 +3,9 @@ import { Sheet } from "@/components/ui/sheet";
 import { FOCUS_RING, SECTION_TITLE } from "@/lib/constants";
 
 /**
- * What a deck tool page (Build, Upgrade) does, in a few short lines on a one-row sheet under the tool, closed until
- * opened. Server rendered, so search engines read the lines with the page even while closed (T154); the tool above it
- * stays terse.
+ * What a deck tool page (Build, Upgrade) does, in a few short lines on a one-row sheet under its start screen, closed
+ * until opened. Server rendered, so search engines read the lines with the page even while closed (T154). `DeckTool`
+ * takes it off once there is a deck: under a round it reads as a second docked bar (owner, 2026-12-26).
  */
 export function ToolAbout({ id, title, lines }: { id: string; title: string; lines: readonly string[] }) {
   return (
