@@ -28,7 +28,6 @@ import {
 } from "@mtg/core/journey";
 import {
   ADD_POOL_SIZE,
-  WIDE_POOL_SIZE,
   BASIC_LAND_NAMES,
   forbidsCombos,
   overBracket,
@@ -527,7 +526,7 @@ export async function getBuild(
   const mode = available ? "collection" : "allCards";
   // Build's scoring first (cached): whether the mode reads the card grade decides what the round carries (T131).
   const scoringPromise = loadBuildScoringConfig();
-  const readPool = (limit: number) =>
+  const [served, standIns, roleTargets, roleTags, scoring, bracket, statInputs] = await Promise.all([
     scoringPromise.then((scoring) =>
       loadServedBuild(db, {
         commanderIds: context.deck.commanders,
@@ -535,12 +534,10 @@ export async function getBuild(
         tournament: isTournament(context.bracket, context.competitive),
         allowGameChangers: context.includeGameChangers,
         owned: available ? available.poolIds() : null,
-        limit,
+        limit: ADD_POOL_SIZE,
         ...(gradedBuild(scoring, mode) ? { grade: true } : {}),
       }),
-    );
-  const [firstRead, standIns, roleTargets, roleTags, scoring, bracket, statInputs] = await Promise.all([
-    readPool(ADD_POOL_SIZE),
+    ),
     loadStandIns(db, available),
     loadRoleTargets(db),
     loadRoleTags(db),
@@ -549,7 +546,6 @@ export async function getBuild(
     // Deck stats' inputs, so the build meets the check the build page and the journey grade it with.
     loadStatInputs(db, context.deck.commanders, []),
   ]);
-  let served = firstRead;
   const { corpus } = served;
   const statTargets = statInputs ? statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket, context) : null;
   const commanderKey: BuildResult["commanderKey"] = {
@@ -605,18 +601,7 @@ export async function getBuild(
       month: monthOf(new Date()),
       gradeInputs,
     });
-  let deck = run(served, await gradeInputsOf(served, gradedBuild(scoring, mode)));
-  // A small budget can run out of low-priced cards among those the commander's decks play most: look further down the
-  // list, once, and only then.
-  if (deck.feasibility.open > 0 && (context.budget?.spendLeftUsd ?? 0) > 0) {
-    const wider = await readPool(WIDE_POOL_SIZE);
-    const again = run(wider, await gradeInputsOf(wider, gradedBuild(scoring, mode)));
-    if (again.feasibility.open < deck.feasibility.open) {
-      deck = again;
-      served = wider;
-    }
-  }
-  const { winPlan, ...built } = deck;
+  const { winPlan, ...built } = run(served, await gradeInputsOf(served, gradedBuild(scoring, mode)));
   // How the build got to its bracket is for the evaluations.
   delete built.reachedBy;
   let shortfall: BuildResult["shortfall"];
