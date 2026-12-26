@@ -79,7 +79,10 @@ function leftoverText({ line, label }: Leftover): string {
  * and the ones the player chose to ignore.
  */
 function leftoversOf(fix: Fix, report: DeckStatsReport | null, choices: StatChoices): Leftover[] {
-  const counted: Leftover[] = fix.lines.map((l) => ({ line: l.line, label: fix.lineLabel(l.line), reason: l.blocked ?? "open" }));
+  // A line Finish counts as met is nothing left to fix, whatever Fix would still trim.
+  const met = new Set((report?.stats ?? []).filter((s) => s.met).map((s) => s.key));
+  const open = fix.lines.filter((l) => !met.has(l.line));
+  const counted: Leftover[] = open.map((l) => ({ line: l.line, label: fix.lineLabel(l.line), reason: l.blocked ?? "open" }));
   const offKeys = new Set([
     ...(report?.stats ?? []).filter((s) => !s.ok).map((s) => s.key),
     ...(report && !report.curve.ok ? [CURVE_LINE] : []),
@@ -205,7 +208,7 @@ export function ReviewPhase({
   /** Suggestions keep to the collection's cards: a line with nothing to bring in is a gap in the collection. */
   collectionOnly: boolean;
   journey: DeckJourney;
-  /** Deck stats for the deck as it stands, with each line's value when the round started; null without targets. */
+  /** Deck stats as Finish grades them (`finishedReport`), with each line's value when the round started; null without targets. */
   report: DeckStatsReport | null;
   /** A commit is under way (re-parsing the result); the actions wait. */
   busy: boolean;
@@ -391,6 +394,7 @@ export function ReviewPhase({
           state={state}
           analysis={analysis}
           context={context}
+          choices={choices}
           topdeck={topdeck}
           cart={cart}
           open={upgradesOpen}

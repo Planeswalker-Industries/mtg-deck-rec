@@ -25,6 +25,7 @@ import {
   builtBuys,
   deckBeforeUpgrades,
   deckKey,
+  finishedReport,
   missingSpendUsd,
   placementIn,
   placementOf,
@@ -621,9 +622,12 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
   // bar shows Buy's, where a pick from Upgrades is seen to count on a phone.
   const budgeted = isBudgeted(tool.budget);
   const showsMoney = !(budgeted && journey.state?.phase === "review");
-  const statsPanel = deckStats
+  // Finish asks whether the deck has enough of what it needs, so its page and docked bar read the lines that way.
+  const onFinish = journey.state?.phase === "review";
+  const shownStats = useMemo(() => (deckStats && onFinish ? finishedReport(deckStats) : deckStats), [deckStats, onFinish]);
+  const statsPanel = shownStats
     ? {
-        report: deckStats,
+        report: shownStats,
         cards: journey.cards,
         actionFor: statAction,
         curveAction,
@@ -1774,7 +1778,7 @@ function DeckToolSession({ prefill, popular, topdeck }: DeckToolProps) {
                         {journey.state.phase === "review" && (
                           <ReviewPhase
                             journey={journey}
-                            report={deckStats}
+                            report={shownStats}
                             busy={committing}
                             stale={tool.stale}
                             fix={fix}

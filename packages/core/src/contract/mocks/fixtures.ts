@@ -27,6 +27,7 @@ export const mockTags = {
   bounce: tag(7, 'bounce', 'Bounce'),
   counter: tag(8, 'counterspell', 'Counterspell'),
   draw: tag(9, 'card-advantage', 'Card advantage'),
+  landTutor: tag(10, 'tutor-land-to-battlefield', 'Land tutor to battlefield'),
 } as const;
 
 /** child tag id → parent tag */
@@ -47,12 +48,12 @@ const TAGS_BY_NAME: Record<string, TagRef[]> = {
   'Mind Stone': [t.manaRock, t.draw],
   'Fellwar Stone': [t.manaRock],
   'Talisman of Unity': [t.manaRock],
-  Cultivate: [t.landRamp],
-  "Kodama's Reach": [t.landRamp],
-  Farseek: [t.landRamp],
-  "Nature's Lore": [t.landRamp],
-  'Three Visits': [t.landRamp],
-  'Rampant Growth': [t.landRamp],
+  Cultivate: [t.landRamp, t.landTutor],
+  "Kodama's Reach": [t.landRamp, t.landTutor],
+  Farseek: [t.landRamp, t.landTutor],
+  "Nature's Lore": [t.landRamp, t.landTutor],
+  'Three Visits': [t.landRamp, t.landTutor],
+  'Rampant Growth': [t.landRamp, t.landTutor],
   'Growth Spiral': [t.landRamp, t.draw],
   'Birds of Paradise': [t.manaDork],
   'Llanowar Elves': [t.manaDork],

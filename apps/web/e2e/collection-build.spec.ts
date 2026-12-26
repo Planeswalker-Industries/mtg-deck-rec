@@ -400,8 +400,8 @@ test("Use my collection off builds from every card, and the paste screen shares 
 });
 
 /**
- * A collection the build is supplied from in full: in the mocks a basic land lets the basics fill every slot. Its spells
- * are ones for upgrades to replace.
+ * A collection the build is supplied from in full: in the mocks a basic land lets the basics fill every slot. Nature's
+ * Lore has a card that does the same job in more decks, Kodama's Reach.
  */
 const FULL_COLLECTION = [
   "1 Chulane, Teller of Tales",
@@ -411,6 +411,7 @@ const FULL_COLLECTION = [
   "1 Llanowar Elves",
   "1 Elvish Mystic",
   "1 Cultivate",
+  "1 Nature's Lore",
   "1 Swords to Plowshares",
   "30 Forest",
 ].join("\n");
@@ -456,6 +457,10 @@ test("Finish offers upgrades to a deck built from a collection: a pick swaps in,
   await expect(upgrades).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(upgrades.getByText(/^[\d,]+ of [\d,]+ decks$/).first()).toBeVisible();
   await expect(upgrades.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  // Land ramp for land ramp. Nothing else here is one card's better: not the other land ramp for Cultivate, which would
+  // cost the deck a card of its Ramp, nor anything for the mana rocks, the elves or the removal.
+  await expect(upgrades.getByRole("checkbox")).toHaveCount(1);
+  await expect(upgrades.getByRole("checkbox", { name: "Nature's Lore out, Kodama's Reach in" })).toBeVisible();
 
   // The whole tile picks it (here its outgoing card's word, clear of the magnifier).
   const first = upgrades.getByRole("listitem").first();
@@ -500,4 +505,17 @@ test("Finish offers upgrades to a deck built from a collection: a pick swaps in,
   await again.uncheck();
   await again.check();
   await expect(cart).toHaveAccessibleName("Cart 1");
+  await again.uncheck();
+
+  // Whatever is picked, one after another, the deck's score never goes down.
+  const score = async () =>
+    /(\d+) of (\d+) stats on target/.exec((await page.getByRole("button", { name: FOOTER_NAME }).textContent()) ?? "")!;
+  let [, met, total] = await score();
+  for (const pick of await upgrades.getByRole("checkbox").all()) {
+    await pick.check();
+    const [, now, of] = await score();
+    expect(Number(now)).toBeGreaterThanOrEqual(Number(met));
+    expect(of).toBe(total);
+    [met, total] = [now, of];
+  }
 });

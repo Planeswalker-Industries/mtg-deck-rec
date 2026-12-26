@@ -113,9 +113,11 @@ function spokenRing(line: StatLine, zone: RingZone, minimum: boolean, preview: {
   const where =
     line.state === "ignored"
       ? "ignored"
-      : zone === "ok"
-        ? "on target"
-        : `${offWords(line.value, line.target, zone === "over", minimum)} ${high === null ? `of ${low} needed` : `${zone === "over" ? "" : "of "}the target range of ${low} to ${high}`}`;
+      : line.met
+        ? `${line.value > line.target ? "above" : "below"} the target range of ${low} to ${high}, which counts as on target here`
+        : zone === "ok"
+          ? "on target"
+          : `${offWords(line.value, line.target, zone === "over", minimum)} ${high === null ? `of ${low} needed` : `${zone === "over" ? "" : "of "}the target range of ${low} to ${high}`}`;
   const withCard = preview ? `; ${preview.value} with this card, ${preview.effect}` : "";
   return `${line.label}: ${line.value}, ${where}${withCard}`;
 }
@@ -234,7 +236,8 @@ export function StatRing({
   // In range: a check grows in, then OK takes its place. Tapped: the count.
   /** Where a closing ring's centre is: still the count while the lap closes, the check, then OK. */
   const [closing, setClosing] = useState<"count" | "check" | "ok">("count");
-  const okNow = zone === "ok" && !ignored && inView;
+  // A line met outside its range keeps its count in the centre: green, and still telling how many.
+  const okNow = zone === "ok" && !ignored && !line.met && inView;
   // Out of range again: the next closing starts from the count. Adjusted while rendering, not in an effect.
   if (!okNow && closing !== "count") setClosing("count");
   // Read when the ring comes in range, not a dependency: the fill delay drops to 0 as the ring opens, often at the very
@@ -400,6 +403,7 @@ export function StatRing({
     high: range.high,
     zone: ignored ? "low" : ownZone,
     ignored,
+    met: line.met,
     preview: previewing ? { value: after.value, zone: statRing(after.value, after.target, after.ok, minimum).zone, better } : undefined,
   });
 

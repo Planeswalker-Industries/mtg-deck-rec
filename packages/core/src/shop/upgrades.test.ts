@@ -9,16 +9,21 @@ import type {
   IsoDateTime,
   OracleId,
   SwapResult,
+  SwapSuggestion,
+  TagMatch,
 } from '../contract';
 import { REMOVAL_ROLE_ID, SWEEPER_TAG_ID } from '../journey/coverage';
 import {
+  everyPickHolds,
   keptCards,
   pickUpgrades,
   playedUpgrades,
+  straightUpgrades,
   upgradeSetProblem,
   upgradesThatHold,
   type PlayedUpgrade,
   type PlayedUpgradesInput,
+  type StraightUpgradesInput,
   type UpgradeDeck,
 } from './upgrades';
 
@@ -257,6 +262,105 @@ describe('upgradeSetProblem', () => {
   it('fails a role newly under its target, not one that already was', () => {
     expect(upgradeSetProblem(3, deck(), deck({ roles: [line(9)] }))).toBe('role');
     expect(upgradeSetProblem(3, deck({ roles: [line(8)] }), deck({ roles: [line(7)] }))).toBeNull();
+  });
+});
+
+describe('straightUpgrades', () => {
+  const evidence = (decksWith: number): CorpusEvidence => ({
+    scope: 'commander',
+    decksWith,
+    commanderDeckCount: 100,
+    inclusionRate: decksWith / 100,
+    synergy: 0,
+    limited: false,
+  });
+  const tag = (id: string, distance = 0): TagMatch =>
+    ({ targetTag: { id }, candidateTag: { id }, via: distance ? { id: 'removal' } : null, distance }) as unknown as TagMatch;
+  const cut = (id: number, name: string, over: Partial<CardSummary> = {}): CutSuggestion =>
+    ({ card: { ...card(id, name, 1), typeLine: 'Sorcery', manaValue: 2, ...over }, corpus: evidence(5) }) as CutSuggestion;
+  const better = (
+    id: number,
+    name: string,
+    decksWith: number,
+    {
+      tags = [tag('spot'), tag('creature')],
+      owned = null,
+      ...over
+    }: Partial<CardSummary> & { tags?: TagMatch[]; owned?: object | null } = {},
+  ): SwapSuggestion =>
+    ({
+      card: { ...card(id, name, 1), typeLine: 'Instant', manaValue: 1, ...over },
+      functionalTwin: false,
+      match: 'tags',
+      matchedTags: tags,
+      corpus: evidence(decksWith),
+      owned,
+    }) as unknown as SwapSuggestion;
+  const run = (targets: StraightUpgradesInput['targets'], over: Partial<StraightUpgradesInput> = {}) =>
+    straightUpgrades({
+      targets,
+      deckRoles: {},
+      surplus: {},
+      keep: new Set(),
+      leaveOut: new Set(),
+      sweeper: () => false,
+      holds: () => true,
+      limit: 5,
+      ...over,
+    });
+  const names = (...args: Parameters<typeof run>) => run(...args).upgrades.map((u) => `${u.target.name}>${u.card.name}`);
+  const swarm = cut(1, 'Swarm');
+
+  it('offers the card that does the same job in more decks, the widest gap first', () => {
+    expect(names([{ cut: swarm, replacements: [better(10, 'Unmaking', 30), better(11, 'Swords', 60)] }])).toEqual(['Swarm>Swords']);
+  });
+
+  it('never pairs cards that share one job, a looser one, or a different place on the curve', () => {
+    expect(names([{ cut: swarm, replacements: [better(10, 'One', 60, { tags: [tag('lifegain')] })] }])).toEqual([]);
+    expect(names([{ cut: swarm, replacements: [better(10, 'Loose', 60, { tags: [tag('spot'), tag('creature', 2)] })] }])).toEqual([]);
+    expect(names([{ cut: swarm, replacements: [better(10, 'Late', 60, { manaValue: 5 })] }])).toEqual([]);
+  });
+
+  it('leaves out lands, owned cards, what was turned down, kept cards and cards played about as often', () => {
+    const land = better(10, 'Land', 60, { typeLine: 'Land' });
+    expect(names([{ cut: swarm, replacements: [land, better(11, 'Owned', 60, { owned: {} }), better(12, 'Level', 9)] }])).toEqual([]);
+    const swords = { cut: swarm, replacements: [better(13, 'Swords', 60)] };
+    expect(names([swords], { leaveOut: new Set([13]) })).toEqual([]);
+    expect(names([swords], { keep: new Set([1]) })).toEqual([]);
+  });
+
+  it('takes mass removal out only for mass removal', () => {
+    const wrath = { cut: cut(1, 'Wrath'), replacements: [better(10, 'Swords', 60)] };
+    expect(names([wrath], { sweeper: () => true })).toEqual([]);
+    const sweep = better(11, 'Damn', 40, { tags: [tag(SWEEPER_TAG_ID), tag('creature')] });
+    expect(names([{ ...wrath, replacements: [...wrath.replacements, sweep] }], { sweeper: () => true })).toEqual(['Wrath>Damn']);
+  });
+
+  it('keeps a role the deck has none to spare of', () => {
+    const target = { cut: swarm, replacements: [better(10, 'Swords', 60, { roles: [] })] };
+    expect(names([target], { deckRoles: { 1: ['removal'] } })).toEqual([]);
+    expect(names([target], { deckRoles: { 1: ['removal'] }, surplus: { removal: 1 } })).toEqual(['Swarm>Swords']);
+  });
+
+  it('falls to the next card within the total, and counts what the total and the score kept out', () => {
+    const dear = better(10, 'Dear', 60, { price: card(0, '', 30).price });
+    const target = { cut: swarm, replacements: [dear, better(11, 'Fair', 30)] };
+    expect(names([target])).toEqual(['Swarm>Dear']);
+    expect(names([target], { totalUsd: 10 })).toEqual(['Swarm>Fair']);
+    expect(run([target], { holds: () => false })).toEqual({ upgrades: [], overTotal: 0, lowered: 2 });
+  });
+});
+
+describe('everyPickHolds', () => {
+  const off = (table: Record<string, number>) => (mix: readonly string[]) => table[mix.join('')] ?? 0;
+
+  it('asks that no pick leaves more lines off, whatever was picked before it', () => {
+    expect(everyPickHolds(['a', 'b'], off({ '': 2, a: 1, b: 2, ab: 1 }))).toBe(true);
+    // Fine alone, worse together.
+    expect(everyPickHolds(['a', 'b'], off({ '': 2, a: 2, b: 2, ab: 3 }))).toBe(false);
+    // The whole set ends level, but b undoes what a fixed.
+    expect(everyPickHolds(['a', 'b'], off({ '': 2, a: 1, b: 2, ab: 2 }))).toBe(false);
+    expect(everyPickHolds([], off({ '': 5 }))).toBe(true);
   });
 });
 

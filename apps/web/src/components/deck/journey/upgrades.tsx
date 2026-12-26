@@ -4,19 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
 import type {
-  AddResult,
   CardId,
   CardSummary,
   CorpusEvidence,
-  CutResult,
+  CutSuggestion,
   DeckAnalysis,
   DeckInput,
   RecContext,
   Result,
+  StatChoices,
 } from "@mtg/core/contract";
 import {
   deckBeforeUpgrades,
+  isSweeper,
   deckKey,
+  finishedReport,
   roundAddedIds,
   tallyCache,
   upgradeSwaps,
@@ -26,14 +28,17 @@ import {
 } from "@mtg/core/journey";
 import {
   DEFAULT_UPGRADES_LIMIT,
-  keptCards,
-  playedUpgrades,
+  everyPickHolds,
   roleSurplus,
+  straightUpgrades,
   upgradeSetProblem,
   upgradesThatHold,
   type PlayedUpgrade,
+  type StraightUpgradesResult,
   type UpgradeDeck,
+  type UpgradePair,
   type UpgradeSetProblem,
+  type UpgradeTarget,
 } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
 import { SourceLinks } from "@/components/cards/deck-sources";
@@ -46,10 +51,11 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
+import { isFrontLand } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
-import { ADDS_PER_TYPE, FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { upgradeContext } from "./upgrade-context";
@@ -61,7 +67,15 @@ type UpgradeBudget = (typeof UPGRADE_BUDGETS)[number];
 /** A first guess at the total a player with a finished deck would spend, to be tested. */
 const DEFAULT_UPGRADE_BUDGET_USD: UpgradeBudget = 10;
 
-type Answer = [Result<AddResult>, Result<CutResult>];
+/** The deck's weakest cards looked up for a better one: as many requests at once, well inside the visitor's rate limit. */
+const TARGETS_READ = 20;
+/** Cuts asked for: the lands among them are left out, and that many are still wanted. */
+const CUTS_READ = 40;
+/** Replacements asked for each: the player's own cards lead the list, and what is wanted here comes after them. */
+const REPLACEMENTS_READ = 20;
+
+/** The weaker cards with their replacements, and whether there are decks enough with this commander to go by. */
+type Answer = { ok: true; targets: UpgradeTarget[]; tooFewDecks: boolean } | { ok: false; message: string };
 /** A deck read for the checks; null when that failed. */
 type ReadDeck = { analysis: DeckAnalysis; stats: DeckStatsReport } | null;
 
@@ -73,9 +87,8 @@ interface Offer {
   targetEvidence: CorpusEvidence | null;
 }
 
-type Pair = Pick<Offer, "card" | "target">;
-const pairKey = (pair: Pair) => `${pair.target.id}>${pair.card.id}`;
-const pairOf = (swap: JourneySwap): Pair => ({ card: swap.replacement, target: swap.target });
+const pairKey = (pair: UpgradePair) => `${pair.target.id}>${pair.card.id}`;
+const pairOf = (swap: JourneySwap): UpgradePair => ({ card: swap.replacement, target: swap.target });
 
 /** Cards the player took out or passed on this round: never offered back. */
 const turnedDown = (state: JourneyState): CardId[] => [
@@ -89,10 +102,12 @@ const turnedDown = (state: JourneyState): CardId[] => [
 ];
 
 /**
- * Finish's offer of upgrades, the round's last decision, under "Deck Complete!" and before the cart: cards decks with
- * this commander run that the player doesn't own, each beside a card those decks run less (`playedUpgrades`), the set
- * checked against the deck with all of them in it (`upgradesThatHold`). They are found for the deck as every other step
- * left it, so picking one changes neither the rest nor their order.
+ * Finish's offer of upgrades, the round's last decision, under "Deck Complete!" and before the cart: cards the player
+ * doesn't own, each beside a card of the deck whose job it does in more of this commander's decks (`straightUpgrades`,
+ * over the replacements Swap finds for the deck's weakest cards), the set
+ * checked against the deck with all of them in it (`upgradesThatHold`). None is offered that would lower the score
+ * Finish shows, whatever else is picked (`everyPickHolds`). They are found for the deck as every other step left it, so
+ * picking one changes neither the rest nor their order.
  *
  * A pick is a swap of the round: the card goes in for the one beside it, onto the cart and its total, and Undo, Changes,
  * the decklist and a save all follow. Unticking takes it back. Closed until the player asks, and nothing is read before
@@ -103,6 +118,7 @@ export function Upgrades({
   state,
   analysis,
   context,
+  choices,
   topdeck,
   cart,
   open,
@@ -114,6 +130,8 @@ export function Upgrades({
   analysis: DeckAnalysis;
   /** The round's settings; its deck is replaced by the one the upgrades are for. */
   context: RecContext;
+  /** The player's choices for Deck stats lines: an ignored line lowers no score. */
+  choices: StatChoices;
   /** TopDeck.gg's decks count in the play rates, so it is credited. */
   topdeck: boolean;
   /** The round's cart, which a pick joins: its store prices the tiles. */
@@ -125,7 +143,7 @@ export function Upgrades({
   const [attempt, setAttempt] = useState(0);
   const base = useMemo(() => deckBeforeUpgrades(state), [state]);
   const baseKey = deckKey(base);
-  /** Answers by deck and budget, so switching back reads nothing twice. A failure isn't kept. */
+  /** Answers by deck, so another budget reads nothing again. A failure isn't kept. */
   const answers = useRef(new Map<string, Promise<Answer>>());
   /** Decks read for the checks, so a set is analyzed once. A failure isn't kept. */
   const decks = useRef(new Map<string, Promise<ReadDeck>>());
@@ -158,8 +176,35 @@ export function Upgrades({
     return read;
   }
 
+  /**
+   * The Deck stats lines off with `mix` swapped in, graded as Finish grades the deck on screen, from the round's own
+   * analysis; 0 for a deck with no targets, which has no score to lower.
+   */
+  const [grades] = useState(tallyCache);
+  function offWith(mix: readonly UpgradePair[]): number {
+    const out = new Set(mix.map((u) => u.target.id));
+    const report = deckStatsReport(grades, {
+      analysis,
+      entries: [
+        ...base.cards.flatMap((e) => {
+          const card = e.section === "main" && !out.has(e.cardId) ? journey.cards.get(e.cardId) : undefined;
+          return card ? [{ card, quantity: e.quantity }] : [];
+        }),
+        ...mix.map(({ card }) => ({ card, quantity: 1 })),
+      ],
+      bracket: context.bracket,
+      competitive: context.competitive,
+      overBracketAdds: journey.overBracketAdds,
+      choices,
+    });
+    if (!report) return 0;
+    const { okCount, total } = finishedReport(report);
+    return total - okCount;
+  }
+
   /** What is wrong with the deck once all of `set` is swapped in; undefined when it couldn't be read. */
-  async function problemOf(set: readonly Pair[]): Promise<UpgradeSetProblem | null | undefined> {
+  async function problemOf(set: readonly UpgradePair[]): Promise<UpgradeSetProblem | null | undefined> {
+    if (!everyPickHolds(set, offWith)) return "score";
     const out = new Set(set.map((u) => u.target.id));
     const swapped: DeckInput = {
       commanders: base.commanders,
@@ -174,18 +219,12 @@ export function Upgrades({
   }
 
   function load(): Promise<Answer> {
-    const key = `${baseKey}|${budget}`;
-    const kept = answers.current.get(key);
+    const kept = answers.current.get(baseKey);
     if (kept) return kept;
-    const { recs } = getApis();
-    const asked = upgradeContext(context, base, capUsd);
-    const answer: Promise<Answer> = Promise.all([
-      recs.add({ context: asked, limitPerCategory: ADDS_PER_TYPE, excludeCardIds: turnedDown(state) }),
-      recs.cut({ context: asked }),
-    ]);
-    answers.current.set(key, answer);
-    void answer.then(([add, cut]) => {
-      if (!add.ok || !cut.ok) answers.current.delete(key);
+    const answer = readTargets(upgradeContext(context, base));
+    answers.current.set(baseKey, answer);
+    void answer.then((read) => {
+      if (!read.ok) answers.current.delete(baseKey);
     });
     return answer;
   }
@@ -229,6 +268,7 @@ export function Upgrades({
               load={load}
               readBase={() => readDeck(base, [])}
               problemOf={problemOf}
+              holds={(pair) => everyPickHolds([pair], offWith)}
               onRetry={() => setAttempt((n) => n + 1)}
               totalCapUsd={capUsd}
               store={cart.store}
@@ -246,10 +286,27 @@ export function Upgrades({
   );
 }
 
+/** The deck's weakest nonland cards, each with what Swap would put in its place. */
+async function readTargets(context: RecContext): Promise<Answer> {
+  const { recs } = getApis();
+  const cut = await recs.cut({ context, limit: CUTS_READ });
+  if (!cut.ok) return { ok: false, message: cut.error.message };
+  const cuts: CutSuggestion[] = cut.data.suggestions.filter((s) => !isFrontLand(s.card.typeLine)).slice(0, TARGETS_READ);
+  const swaps = await Promise.all(cuts.map((c) => recs.swap({ context, targetCardId: c.card.id, limit: REPLACEMENTS_READ })));
+  // One card's list that failed only leaves that card out; none in at all is a failure to say.
+  const failed = swaps.find((r) => !r.ok);
+  if (failed && !failed.ok && swaps.every((r) => !r.ok)) return { ok: false, message: failed.error.message };
+  const targets = cuts.flatMap((c, i): UpgradeTarget[] => {
+    const r = swaps[i];
+    return r?.ok ? [{ cut: c, replacements: r.data.suggestions }] : [];
+  });
+  return { ok: true, targets, tooFewDecks: cut.data.confidence === "none" };
+}
+
 type Read =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "done"; add: AddResult; cut: CutResult; deck: NonNullable<ReadDeck> };
+  | { status: "done"; targets: UpgradeTarget[]; tooFewDecks: boolean; deck: NonNullable<ReadDeck> };
 
 /**
  * As many across as the sheet has room for, each pair's cards large enough to know by their art. A control reached by
@@ -287,17 +344,19 @@ const MIX_PROBLEM: Record<UpgradeSetProblem, string> = {
   bracket: "These swaps on their own take the deck above its bracket.",
   combo: "These swaps on their own complete a combo above the deck's bracket.",
   role: "These swaps on their own leave the deck short on a role.",
+  score: "These swaps on their own lower the deck's score.",
 };
 
 /** Why nothing is recommended, in one plain line. */
-function noneReason(tooFewDecks: boolean, qualified: number, totalCapUsd: number | undefined): string {
+function noneReason(
+  tooFewDecks: boolean,
+  { upgrades, overTotal, lowered }: StraightUpgradesResult,
+  totalCapUsd: number | undefined,
+): string {
   if (tooFewDecks) return "Not enough decks with this commander to suggest upgrades yet.";
-  if (qualified > 0) {
-    return totalCapUsd === undefined
-      ? "The cards that qualified would not keep the deck in its bracket or its roles."
-      : `Nothing worth adding fits within ${formatUsd(totalCapUsd)} in total and keeps the deck as sound.`;
-  }
-  return "Decks with this commander don't run anything you don't own much more often than a card it could replace.";
+  if (upgrades.length > 0 || lowered > 0) return "The cards that qualified would not keep the deck as sound.";
+  if (overTotal > 0 && totalCapUsd !== undefined) return `Nothing worth adding fits within ${formatUsd(totalCapUsd)} in total.`;
+  return "Nothing you don't own does the same job as a card here in many more decks with this commander.";
 }
 
 /** The upgrades for one deck and one total, read when it appears: give it a new `key` for another. */
@@ -306,6 +365,7 @@ function UpgradeOffers({
   load,
   readBase,
   problemOf,
+  holds,
   onRetry,
   totalCapUsd,
   store,
@@ -315,30 +375,31 @@ function UpgradeOffers({
   load: () => Promise<Answer>;
   /** The deck without its picked upgrades. */
   readBase: () => Promise<ReadDeck>;
-  problemOf: (set: readonly Pair[]) => Promise<UpgradeSetProblem | null | undefined>;
+  problemOf: (set: readonly UpgradePair[]) => Promise<UpgradeSetProblem | null | undefined>;
+  /** Whether one swap leaves the score where it is or better. */
+  holds: (pair: UpgradePair) => boolean;
   /** Remounts the panel, which reads again whatever failed. */
   onRetry: () => void;
   totalCapUsd: number | undefined;
   /** The store the cart's Buy opens on. */
   store: ShoppingCart["store"];
-  onPick: (pair: Pair, on: boolean) => void;
+  onPick: (pair: UpgradePair, on: boolean) => void;
 }) {
   const [read, setRead] = useState<Read>({ status: "loading" });
   /**
    * The upgrades already in the deck as the panel opened (another budget, back on Finish, a reload): they lead the
    * offer and count toward the total. Held from then, so a tick never moves a tile.
    */
-  const [held] = useState<readonly Pair[]>(() => upgradeSwaps(state).map(pairOf));
+  const [held] = useState<readonly UpgradePair[]>(() => upgradeSwaps(state).map(pairOf));
   /** Cards the round put in were the player's choice just now, so none is offered to go out. */
   const [chosenThisRound] = useState(() => roundAddedIds({ ...state, swaps: state.swaps.filter((s) => !s.upgrade) }));
   useEffect(() => {
     let live = true;
-    void Promise.all([load(), readBase()]).then(([[add, cut], deck]) => {
+    void Promise.all([load(), readBase()]).then(([answer, deck]) => {
       if (!live) return;
-      if (!add.ok) setRead({ status: "error", message: add.error.message });
-      else if (!cut.ok) setRead({ status: "error", message: cut.error.message });
+      if (!answer.ok) setRead({ status: "error", message: answer.message });
       else if (!deck) setRead({ status: "error", message: DECK_UNREAD });
-      else setRead({ status: "done", add: add.data, cut: cut.data, deck });
+      else setRead({ status: "done", targets: answer.targets, tooFewDecks: answer.tooFewDecks, deck });
     });
     return () => {
       live = false;
@@ -346,26 +407,29 @@ function UpgradeOffers({
     // Once per mount: the key names the deck and the budget it was read for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // Which cut cards are mass removal: read only once the section is open, and only for the cuts.
-  const cutIds = useMemo(() => (read.status === "done" ? read.cut.suggestions.map((s) => s.card.id) : []), [read]);
+  // Which of the weaker cards are mass removal: read only once the section is open.
+  const cutIds = useMemo(() => (read.status === "done" ? read.targets.map((t) => t.cut.card.id) : []), [read]);
   const { tagsOf, error: tagsError } = useCardTagsRequest(cutIds);
   const chosen = useMemo(() => {
     if (read.status !== "done") return null;
     const { analysis, stats } = read.deck;
-    const kept = keptCards(analysis.combos, read.cut.suggestions, tagsOf, analysis.cardRoles);
-    if (!kept) return null;
-    const heldIn = new Set(held.map((u) => u.card.id));
+    // Until every card's tags are in, one could be mass removal without saying so.
+    if (cutIds.some((id) => tagsOf(id) === undefined)) return null;
     const spent = held.reduce((usd, u) => usd + (u.card.price?.usd ?? 0), 0);
-    return playedUpgrades({
-      incoming: read.add.groups.flatMap((group) => group.suggestions).filter((s) => s.owned === null && !heldIn.has(s.card.id)),
-      cuts: read.cut.suggestions,
+    return straightUpgrades({
+      targets: read.targets,
       deckRoles: analysis.cardRoles,
       surplus: roleSurplus(stats.stats),
-      keep: new Set([...kept, ...chosenThisRound, ...held.map((u) => u.target.id)]),
+      keep: new Set([...analysis.combos.flatMap((c) => c.pieceIds), ...chosenThisRound, ...held.map((u) => u.target.id)]),
+      leaveOut: new Set([...turnedDown(state), ...held.map((u) => u.card.id)]),
+      sweeper: (id) => isSweeper(tagsOf(id as CardId)),
+      holds,
       totalUsd: totalCapUsd === undefined ? undefined : Math.max(0, totalCapUsd - spent),
       limit: Math.max(0, DEFAULT_UPGRADES_LIMIT - held.length),
     });
-  }, [read, totalCapUsd, tagsOf, held, chosenThisRound]);
+    // `holds` grades the deck the key names, and what was turned down is that deck's too: picks change neither.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [read, cutIds, totalCapUsd, tagsOf, held, chosenThisRound]);
   // The set chosen is only shown once the deck holds up with all of it swapped in, beside what is already picked.
   const chosenKey = chosen ? chosen.upgrades.map(pairKey).join() : null;
   const [checked, setChecked] = useState<{ key: string; upgrades: PlayedUpgrade[] | null } | null>(null);
@@ -384,12 +448,12 @@ function UpgradeOffers({
   const holding = checked && checked.key === chosenKey ? checked.upgrades : undefined;
   const offers = useMemo((): Offer[] => {
     if (read.status !== "done" || !holding) return [];
-    const added = read.add.groups.flatMap((group) => group.suggestions);
+    const replacements = read.targets.flatMap((t) => t.replacements);
     return [
       ...held.map((u) => ({
         ...u,
-        evidence: added.find((s) => s.card.id === u.card.id)?.corpus ?? null,
-        targetEvidence: read.cut.suggestions.find((s) => s.card.id === u.target.id)?.corpus ?? null,
+        evidence: replacements.find((s) => s.card.id === u.card.id)?.corpus ?? null,
+        targetEvidence: read.targets.find((t) => t.cut.card.id === u.target.id)?.cut.corpus ?? null,
       })),
       ...holding,
     ];
@@ -432,7 +496,7 @@ function UpgradeOffers({
     return (
       <p role="status" className="text-sm text-muted-foreground">
         <span className="block font-semibold text-foreground">No purchases recommended.</span>
-        {noneReason(read.add.confidence === "none", chosen.qualified, totalCapUsd)}
+        {noneReason(read.tooFewDecks, chosen, totalCapUsd)}
       </p>
     );
   }

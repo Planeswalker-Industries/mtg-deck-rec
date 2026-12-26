@@ -96,6 +96,8 @@ export interface RingTipInput {
   high: number | null;
   zone: "severe" | "low" | "ok" | "over";
   ignored: boolean;
+  /** Outside its range and counted as on target all the same (Finish). */
+  met?: true | undefined;
   /** With the card on screen answered, when it moves the line. */
   preview?: { value: number; zone: "severe" | "low" | "ok" | "over"; better: boolean } | undefined;
 }
@@ -152,5 +154,6 @@ export function ringTip(tip: RingTipInput): string {
   if (tip.zone === "over" && tip.high !== null) {
     return `${tip.label}: above the target range. Taking out ${cardsOf(tip, Math.max(1, tip.value - tip.high))} brings it back in.`;
   }
+  if (tip.met) return `${tip.label}: ${tip.value > tip.low ? "more" : "fewer"} than most decks run. Nothing to change.`;
   return `${tip.label}: ${minimum ? "enough for your spells" : "in the target range"}. Nothing to change.`;
 }

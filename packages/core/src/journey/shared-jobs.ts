@@ -7,6 +7,8 @@ import { COVERAGE, SWEEPER_TAG_ID, WIPE_KINDS } from './coverage';
 
 /** Scryfall Tagger's `sweeper-one-sided` tag: mass removal too, under a heading that says so. */
 const ONE_SIDED_SWEEPER_TAG_ID = '33b97ce5-f156-4332-9ecc-1e0256702f26';
+/** The tags that say a card is mass removal. */
+export const SWEEPER_TAG_IDS: readonly string[] = [SWEEPER_TAG_ID, ONE_SIDED_SWEEPER_TAG_ID];
 
 /** The commonest job tags among played cards, by label with spaces; any other tag is said by that label. */
 const PLAIN_WORDS: Readonly<Record<string, string>> = {

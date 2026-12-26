@@ -444,6 +444,9 @@ around it uses the shared language.
   closed until asked; the cart with its total and the page's one Buy; then what a pick changes (Deck stats, Changes, the
   decklist). From `xl` the cart is the right column, in view while the rest scrolls. While Upgrades is open the cart
   stands there even when empty, so the first pick lands in it and moves nothing on the page.
+- **Finish grades enough, not typical** (`finishedReport`): more than a range is met (lands excepted: a deck can flood),
+  and so is any count of a card type. Such a ring closes green with its count in the centre and offers no Fix. The score
+  keeps the same total as every step. No upgrade is offered that would lower it.
 - **A swipe browses, a tap decides.** A sideways swipe (or an arrow key) shows the next or previous card and decides
   nothing; the ✓ and ✕, or the step's own buttons, decide.
 - **On a phone at 390×844, the swipe view's two buttons stay on screen without scrolling** (✓ and ✕; on Swap "Keep" and
