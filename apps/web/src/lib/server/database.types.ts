@@ -2881,6 +2881,7 @@ export type Database = {
       admin_crawl_overview: {
         Args: never
         Returns: {
+          claim: string
           claimed_at: string
           decks: number
           disabled: boolean

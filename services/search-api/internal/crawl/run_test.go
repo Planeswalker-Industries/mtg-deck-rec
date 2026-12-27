@@ -159,13 +159,13 @@ type fakeStore struct {
 	probeOK        bool
 	cursor         string
 	disabledReason string
-	progress       []RunSummary    // every progress report, in order
-	sweeps         []time.Duration // the stale window each sweep was asked for
-	calls          []string        // the run-level calls in order, so a test can check what came first
-	tickets        []LogEntry      // every error ticket written, in order
-	ticketsFail    bool            // log_error_event fails, as when the database is briefly unreachable
-	versionsErr    error           // crawl_deck_versions fails, as when the database drops the connection
-	usedToday      time.Duration   // what crawl_used_today answers: the day's allowance already spent
+	progress       []RunSummary  // every progress report, in order
+	progressAt     []time.Time   // when each came
+	calls          []string      // the run-level calls in order, so a test can check what came first
+	tickets        []LogEntry    // every error ticket written, in order
+	ticketsFail    bool          // log_error_event fails, as when the database is briefly unreachable
+	versionsErr    error         // crawl_deck_versions fails, as when the database drops the connection
+	usedToday      time.Duration // what crawl_used_today answers: the day's allowance already spent
 	usedTodayErr   error
 	claimErr       error // crawl_claim fails after the client's retries
 }
@@ -254,14 +254,14 @@ func (s *fakeStore) FinishRun(ctx context.Context, _ int64, summary RunSummary) 
 func (s *fakeStore) RunProgress(_ context.Context, _ int64, summary RunSummary) error {
 	s.calls = append(s.calls, "progress")
 	s.progress = append(s.progress, summary)
+	s.progressAt = append(s.progressAt, time.Now())
 	return nil
 }
-func (s *fakeStore) CloseStaleRuns(_ context.Context, staleAfter time.Duration) (int, error) {
+func (s *fakeStore) CloseStaleRuns(context.Context) (int, error) {
 	s.calls = append(s.calls, "sweep")
-	s.sweeps = append(s.sweeps, staleAfter)
 	return 0, nil
 }
-func (s *fakeStore) Claim(_ context.Context, runID int64, _ string, _ time.Duration) (Claim, error) {
+func (s *fakeStore) Claim(_ context.Context, runID int64, _ string) (Claim, error) {
 	s.calls = append(s.calls, "claim")
 	if s.claimErr != nil {
 		return Claim{}, s.claimErr
@@ -1412,15 +1412,10 @@ func TestRunClosesPanickedRunAsFailed(t *testing.T) {
 	assertRunTicket(t, store, causeCrashed)
 }
 
-// The sweep runs first, so a run left open by a process that died is closed before the next one starts, with the same
-// window the claim uses to call a claim stale.
+// The sweep runs first, so a run left open by a process that died is closed before the next one starts.
 func TestRunSweepsStaleRunsFirst(t *testing.T) {
 	store := newStore(liesa)
-	store.policy.StaleClaim = 7 * time.Hour
 	run(t, store, &fakeGetter{pages: map[string][]byte{src.ListURL(liesa.Name, 1): []byte("")}})
-	if len(store.sweeps) != 1 || store.sweeps[0] != 7*time.Hour {
-		t.Fatalf("sweeps: %v", store.sweeps)
-	}
 	if len(store.calls) == 0 || store.calls[0] != "sweep" {
 		t.Fatalf("the sweep should come before the run is created: %v", store.calls)
 	}

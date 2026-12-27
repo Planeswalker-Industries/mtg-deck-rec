@@ -199,9 +199,9 @@ func (r *Runner) Run(ctx context.Context) (res Result, err error) {
 		return Result{Summary: RunSummary{State: "failed", Error: "disabled"}}, nil
 	}
 
-	// Runs a dead process left open (a redeploy mid-crawl, a crash) are closed first, with the window the claim uses
-	// to call a claim stale. Bookkeeping only: a failed sweep must not stop the crawl.
-	if closed, err := r.store.CloseStaleRuns(ctx, policy.StaleClaim); err != nil {
+	// Runs a dead process left open (a redeploy mid-crawl, a crash) are closed first. Bookkeeping only: a failed sweep
+	// must not stop the crawl.
+	if closed, err := r.store.CloseStaleRuns(ctx); err != nil {
 		r.log.Error("closing stale crawl runs", "source", r.src.Name(), "err", err)
 	} else if closed > 0 {
 		r.log.Warn("closed crawl runs no process owned", "source", r.src.Name(), "runs", closed)
@@ -214,7 +214,7 @@ func (r *Runner) Run(ctx context.Context) (res Result, err error) {
 	// The claim is the only thing that decides whether this run crawls. There is no fast-path read of
 	// running_run_id first: it would be a check with a gap in front of the write, and the claim already answers the
 	// same question atomically.
-	claim, err := r.store.Claim(ctx, runID, r.clientID, policy.StaleClaim)
+	claim, err := r.store.Claim(ctx, runID, r.clientID)
 	if err != nil {
 		// The run row exists, so close it: an open row would read as a live run to the schedule and count against
 		// the day's allowance until it went stale.
@@ -245,7 +245,8 @@ func (r *Runner) Run(ctx context.Context) (res Result, err error) {
 		r.log.Warn("took over a stale crawl claim", "source", r.src.Name(), "run", runID)
 	}
 
-	summary := RunSummary{State: "running"}
+	live := startLiveRun(ctx, r.store, r.log, runID)
+	summary := &live.RunSummary
 	var end runEnd
 	defer func() {
 		// Every return sets succeeded or failed, so a summary still running here means the crawl never returned: a
@@ -254,32 +255,31 @@ func (r *Runner) Run(ctx context.Context) (res Result, err error) {
 			summary.State, summary.Error = "failed", fmt.Sprintf("crashed: %v", p)
 			end.cause = causeCrashed
 			r.log.Error("crawl crashed", "source", r.src.Name(), "run", runID, "panic", p, "stack", string(debug.Stack()))
-			res, err = Result{RunID: runID, Summary: summary}, fmt.Errorf("crawl run %d %s", runID, summary.Error)
+			res, err = Result{RunID: runID, Summary: *summary}, fmt.Errorf("crawl run %d %s", runID, summary.Error)
 		} else if summary.State == "running" {
 			summary.State, summary.Error = "failed", "interrupted"
 			end.cause = causeCrashed
 		}
+		live.stop()
 		// Detached from ctx on purpose: these two writes are how a run stops being "running", so they have to
 		// survive the cancellation that ended the crawl.
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 		defer cancel()
-		if err := r.store.FinishRun(done, runID, summary); err != nil {
+		if err := r.store.FinishRun(done, runID, *summary); err != nil {
 			r.log.Error("writing crawl finish", "run", runID, "err", err)
 		}
 		if err := r.store.ReleaseClaim(done, runID); err != nil {
 			r.log.Error("releasing crawl claim", "err", err)
 		}
 		if summary.State == "failed" {
-			r.logRunFailure(done, runID, end, summary)
+			r.logRunFailure(done, runID, end, *summary)
 		}
 	}()
 
-	// The row says running from the claim on, not queued with zero counters until the run ends hours later.
-	if err := r.store.RunProgress(ctx, runID, summary); err != nil {
-		r.log.Error("writing crawl progress", "run", runID, "err", err)
-	}
+	// The row says running from the claim on, not queued with zero counters until the first mark a minute later.
+	live.report(ctx)
 
-	r.crawl(ctx, policy, runID, &summary, &end)
+	r.crawl(ctx, policy, runID, live, &end)
 	// A single 403 or challenge is a definitive block - the source decided it, so the crawl switches it off until a
 	// human re-enables it. Retries are for 429/5xx (done in the fetcher), never for a wall.
 	if end.cause == causeBlocked {
@@ -289,12 +289,12 @@ func (r *Runner) Run(ctx context.Context) (res Result, err error) {
 			r.log.Error("flipping the kill switch", "err", err)
 		}
 		summary.State, summary.Error = "failed", reason
-		return Result{RunID: runID, DisabledBy: reason, Summary: summary}, nil
+		return Result{RunID: runID, DisabledBy: reason, Summary: *summary}, nil
 	}
 	if summary.State != "failed" {
 		summary.State = "succeeded"
 	}
-	return Result{RunID: runID, Summary: summary}, nil
+	return Result{RunID: runID, Summary: *summary}, nil
 }
 
 // Status reads the source's live crawl_state.
@@ -328,7 +328,7 @@ const frontFaceSeparator = " // "
 // the queue is empty, writing the decks each visit finds. A visit that fails on a page costs only that commander; the run ends early only on a block (end.cause
 // blocked, and Run flips the kill switch), a broken adapter, a failed database call or a cancellation, and end says
 // which and where.
-func (r *Runner) crawl(ctx context.Context, policy Policy, runID int64, summary *RunSummary, end *runEnd) {
+func (r *Runner) crawl(ctx context.Context, policy Policy, runID int64, summary *liveRun, end *runEnd) {
 	fail := func(cause, message string) {
 		summary.State, summary.Error, end.cause = "failed", message, cause
 	}
@@ -394,9 +394,7 @@ func (r *Runner) crawl(ctx context.Context, policy Policy, runID int64, summary 
 			if ferr := r.store.FinishCommander(done, runID, commander.CardID, result); ferr != nil {
 				r.log.Error("recording a commander visit", "commander", commander.Name, "err", ferr)
 			}
-			if perr := r.store.RunProgress(done, runID, *summary); perr != nil {
-				r.log.Error("writing crawl progress", "run", runID, "err", perr)
-			}
+			summary.report(done)
 			cancel()
 			switch {
 			case err != nil && isBlockErr(err):
@@ -451,7 +449,7 @@ func (r *Runner) crawl(ctx context.Context, policy Policy, runID int64, summary 
 // A returned error fails the visit: a list page that errored or stopped looking like itself, or a deck page that
 // errored after the fetcher's retries. A block or a *storeError (a failed database call) also ends the run. The result
 // still says what the visit did up to that point.
-func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, deadline time.Time, summary *RunSummary, probed *bool) (CommanderResult, error) {
+func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, deadline time.Time, summary *liveRun, probed *bool) (CommanderResult, error) {
 	result := CommanderResult{}
 	name := commander.QueryName
 	if name == "" {
@@ -761,8 +759,10 @@ func tooManySkipped(skipped, attempted int) bool {
 //
 // The count alone cannot say that: "17 throttles" is a number, while "throttled at Liesa, Forgotten Archangel page 3"
 // is where to look. The fetcher owns the counter and widens the pace itself; this only reads it, so a run that was
-// slowed down says so in its own row instead of only in the container log.
-func (r *Runner) notePushback(summary *RunSummary, commander Commander, page int) {
+// slowed down says so in its own row instead of only in the container log. It runs after every request, so it is also
+// where the run's next mark gets its counters.
+func (r *Runner) notePushback(summary *liveRun, commander Commander, page int) {
+	defer summary.share()
 	seen := r.getter.Throttles()
 	if seen <= summary.Throttles {
 		return
@@ -783,7 +783,7 @@ func (r *Runner) listPage(ctx context.Context, commanderName string, page int) (
 
 // fetchDeck pulls and parses one deck page and returns the row to compare and write. Always returns a fresh row;
 // the caller decides whether it differs from what the corpus already holds.
-func (r *Runner) fetchDeck(ctx context.Context, id string, summary *RunSummary) (DeckRow, error) {
+func (r *Runner) fetchDeck(ctx context.Context, id string, summary *liveRun) (DeckRow, error) {
 	body, err := r.getter.Get(ctx, r.src.DeckURL(id))
 	if err != nil {
 		return DeckRow{}, err

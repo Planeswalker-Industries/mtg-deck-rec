@@ -63,6 +63,17 @@ describe('shouldStartCrawl', () => {
     expect(shouldStartCrawl(abandoned, SCHEDULE, NOON)).toBe(true);
   });
 
+  it('resumes a run whose process was killed, once its claim is stale', () => {
+    const killed: CrawlDay = { ...FRESH_DAY, claim: 'stale', usedSeconds: 3600, newest: { outcome: 'open', finishedAt: null } };
+    expect(shouldStartCrawl(killed, SCHEDULE, NOON)).toBe(true);
+    expect(shouldStartCrawl({ ...killed, claim: 'held' }, SCHEDULE, NOON)).toBe(false);
+    expect(shouldStartCrawl({ ...killed, disabled: true }, SCHEDULE, NOON)).toBe(false);
+    expect(shouldStartCrawl({ ...killed, usedSeconds: SCHEDULE.budgetSeconds }, SCHEDULE, NOON)).toBe(false);
+    // The killed run is a failure of its own: with two before it a third resume is allowed, with three no more.
+    expect(shouldStartCrawl({ ...killed, failedToday: 2 }, SCHEDULE, NOON)).toBe(true);
+    expect(shouldStartCrawl({ ...killed, failedToday: 3 }, SCHEDULE, NOON)).toBe(false);
+  });
+
   it('starts the day’s first run over a stale claim', () => {
     expect(shouldStartCrawl({ ...FRESH_DAY, claim: 'stale' }, SCHEDULE, NOON)).toBe(true);
   });

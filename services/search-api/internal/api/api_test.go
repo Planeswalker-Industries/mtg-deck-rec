@@ -977,6 +977,49 @@ func TestScrapeStartsWhenTheDatabaseAnswers(t *testing.T) {
 	}
 }
 
+// busyStore keeps a crawl running until release closes: its run waits on the database.
+type busyStore struct {
+	stubStore
+	release chan struct{}
+}
+
+func (s busyStore) CrawlState(context.Context) (crawl.CrawlState, error) {
+	<-s.release
+	return crawl.CrawlState{}, errors.New("stub: the run stops here")
+}
+
+// One crawl a source in this process, whatever the database says of the claim. The worker asks for a crawl when a claim
+// goes stale, and a claim can go stale under a crawl that is alive: one of a version that marks its run less often than the
+// database expects. Two at once would break the one-request-a-second promise to the source.
+func TestScrapeRefusesASecondCrawlWithoutAskingTheDatabase(t *testing.T) {
+	var calls int32
+	store := busyStore{stubStore{calls: &calls}, make(chan struct{})}
+	defer close(store.release)
+	runner := crawl.NewRunner(stubSource{}, stubGetter{}, store, discardLogger(), "test")
+	cfg := config.Config{ReadToken: readToken, AdminToken: adminToken, CronToken: cronToken}
+	client := typesense.New(newFakeTypesense(t).server.URL, "key", 5*time.Second)
+	app := api.New(cfg, client, discardLogger(), map[string]*crawl.Runner{"archidekt": runner})
+
+	if _, body := do(t, app, http.MethodPost, "/cron/archidekt/scrape", cronToken, ""); body["started"] != true {
+		t.Fatalf("the first crawl should start: %v", body)
+	}
+	// The run reads the policy again before it waits, so the count settles at two.
+	for deadline := time.Now().Add(5 * time.Second); atomic.LoadInt32(&calls) < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first crawl never ran")
+		}
+	}
+	for range 3 {
+		res, body := do(t, app, http.MethodPost, "/cron/archidekt/scrape", cronToken, "")
+		if res.StatusCode != http.StatusAccepted || body["started"] != false || body["reason"] != "already running" {
+			t.Fatalf("a second crawl should be refused: %d %v", res.StatusCode, body)
+		}
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Fatalf("a refusal should not touch the database: %d reads", got)
+	}
+}
+
 func TestFailedPreflightLeavesTheSourceStartable(t *testing.T) {
 	// The in-memory "already running" flag is set before the preflight, so a failure that did not clear it would wedge
 	// the source until the container restarted - turning a transient outage into a permanent one.

@@ -33,7 +33,7 @@ import { ConsoleTable, type Column } from "./console/table";
 import { ago, capital, elapsed, when } from "./format";
 import { SOURCE_JOB, SOURCE_NAME, isFine, isLive, nextInWords, runState } from "./jobs";
 import { useOffsetPages } from "./paged";
-import { TOPDECK_QUERY, askedAt, crawlStuck, usePipeline, type Pipeline } from "./pipeline";
+import { TOPDECK_QUERY, askedAt, crawlQuietSince, crawlStuck, usePipeline, type Pipeline } from "./pipeline";
 import { RunNow } from "./run-now";
 import { SwitchOn } from "./switch-on";
 
@@ -99,9 +99,9 @@ const Refused = ({ children }: { children: ReactNode }) => (
 );
 
 function CrawlBoard({ source, pipeline }: { source: AdminCrawlSource; pipeline: Pipeline }) {
-  const { schedule, sources, next, now } = pipeline;
+  const { schedule, next, now } = pipeline;
   const off = pipeline.off.find((o) => o.source === source.source);
-  const stuck = crawlStuck(source, sources.dataUpdatedAt);
+  const stuck = crawlStuck(source);
   const running = source.runningRunId !== null && !stuck;
   const last = source.lastRun;
   const duty = crawlDuty(source.source);
@@ -113,7 +113,7 @@ function CrawlBoard({ source, pipeline }: { source: AdminCrawlSource; pipeline: 
         source.disabled ? (
           <Status tone="bad">Switched off</Status>
         ) : stuck ? (
-          <Status tone="warn">Stuck for {elapsed(source.claimedAt!)}</Status>
+          <Status tone="warn">Stuck for {elapsed(crawlQuietSince(source)!)}</Status>
         ) : running ? (
           <Status tone="live">Running</Status>
         ) : last?.state === "failed" ? (

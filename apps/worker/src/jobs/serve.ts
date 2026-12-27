@@ -9,6 +9,8 @@ import {
 } from '@mtg/core/crawl';
 import {
   crawlDutySource,
+  dutiesThatWait,
+  STUCK_DUTY_MINUTES,
   WORKER_DUTIES,
   workerSchedule,
   type StoredWorkerSchedule,
@@ -55,13 +57,8 @@ const SHUTDOWN_DEADLINE_MS = 45_000;
 const SHUTDOWN_REASON = 'stopped when the worker shut down';
 /** Exit code when the deadline ends a duty early, or a duty is stuck, so the stop shows as unclean. */
 const EXIT_INTERRUPTED = 1;
-/**
- * How long a duty the loop waits on may run before the worker counts it stuck and restarts. On hosted, the longest that
- * finished in the 30 days to 2026-11-20 was a card pairs pass at 11 min (commander stats 8 min 40 s, scores 7 min 15 s),
- * while a stuck card pairs pass held the loop for 7 h 38 min. Nearly three times the longest leaves room for a bigger
- * corpus. EDHREC and the corpus's card pairs run beside the loop and are not held to it.
- */
-const STUCK_AFTER_MS = 30 * MS_PER_MINUTE;
+/** How long the duty in hand may run before the worker restarts. */
+const STUCK_AFTER_MS = STUCK_DUTY_MINUTES * MS_PER_MINUTE;
 /**
  * How long closing the open runs may take before the process exits anyway, so a database that stopped answering can't
  * keep it alive. Added to SHUTDOWN_DEADLINE_MS it stays inside Docker's 60 s stop grace period.
@@ -95,14 +92,15 @@ interface RunRequests {
 const NO_REQUESTS: RunRequests = { duties: new Set(), crawls: [] };
 
 /**
- * Takes every waiting ask from `public.worker_requests`, marking each picked so it runs once. A database without the
- * table yet (the worker can deploy before its migration) or a failed read means no asks this pass.
+ * Takes the waiting asks from `public.worker_requests`, marking each picked so it runs once; an ask for one of `waits`
+ * is left for a later pass. A database without the table yet (the worker can deploy before its migration) or a failed
+ * read means no asks this pass.
  */
-async function takeRunRequests(sql: Sql, deferGlobalPairs: boolean): Promise<RunRequests> {
+async function takeRunRequests(sql: Sql, waits: WorkerDuty[]): Promise<RunRequests> {
   try {
     const rows = await sql<{ duty: string }[]>`
       update public.worker_requests set picked_at = now()
-      where picked_at is null and (not ${deferGlobalPairs} or duty <> 'global_pairs') returning duty
+      where picked_at is null and duty <> all (${waits}::text[]) returning duty
     `;
     const duties = new Set<WorkerDuty>();
     const crawls: string[] = [];
@@ -292,7 +290,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * The VPS worker's one long-running process (deploy/dokploy/worker.yml, T066). Every `pollSeconds` it serves the deck
  * lookups, then runs whatever app_config.worker says is due:
  *
- * - whatever an admin asked to run now (`public.worker_requests`, the admin home's Run now), on this pass;
+ * - whatever an admin asked to run now (`public.worker_requests`, the admin home's Run now), on this pass, or once the
+ *   same job has ended when it is already running;
  * - each source's daily crawl, started through the search API at `crawlHourUtc` (T042);
  * - a collation every `collateEveryMinutes` (a pass with nothing new records nothing), then the precompute worker's
  *   checks (T055): the stats and scores of commanders whose decks changed, substitute lists that are due (a few
@@ -357,7 +356,14 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
       const schedule = await loadSchedule(sql);
       await duty('check-in', () => checkIn(sql));
       await duty('deck lookups', () => serveLookups(sql));
-      const asked = await takeRunRequests(sql, ease !== null || globalPairs !== null);
+      const waits = dutiesThatWait({
+        // A single pass never starts the EDHREC fetch.
+        edhrec: once || edhrec !== null,
+        topdeck: topdeck !== null,
+        globalPairs: globalPairs !== null,
+        ease: ease !== null,
+      });
+      const asked = await takeRunRequests(sql, waits);
       await duty('daily crawl', () => dailyCrawls(sql, schedule));
       // An ask starts the crawl at once: no wait for the hour, and no gap after another trigger.
       for (const source of asked.crawls) await duty(`${source} crawl`, () => triggerCrawl(source, 0));

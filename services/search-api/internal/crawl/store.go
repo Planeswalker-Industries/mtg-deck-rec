@@ -44,17 +44,17 @@ type Store interface {
 	CreateRun(ctx context.Context) (int64, error)
 	// FinishRun closes a run with what it saw and did.
 	FinishRun(ctx context.Context, runID int64, summary RunSummary) error
-	// RunProgress writes a still-running run's counters and marks it running. It never touches a finished run.
+	// RunProgress is a run's mark: it says the run is alive, with its counters so far. It never touches a finished run.
 	RunProgress(ctx context.Context, runID int64, summary RunSummary) error
-	// CloseStaleRuns marks failed the source's runs no live process owns: open ones that reported nothing for longer
-	// than staleAfter (except the one a fresh claim points at), and running ones that already have a finish time. It
-	// returns how many it closed.
-	CloseStaleRuns(ctx context.Context, staleAfter time.Duration) (int, error)
+	// CloseStaleRuns marks failed the source's runs no live process owns: open ones that went unmarked for too long
+	// (except the one a held claim points at), and running ones that already have a finish time. It returns how many it
+	// closed.
+	CloseStaleRuns(ctx context.Context) (int, error)
 	// Claim atomically marks the source as owned by this run, taking over a claim left behind by a crawl that died
-	// without releasing it. It reports whether the claim landed: when another live run holds it, it is false and no
-	// second crawl may start. A retried call whose first try landed answers not claimed and HeldBy runID; the run reads
-	// that as its own claim.
-	Claim(ctx context.Context, runID int64, clientID string, staleAfter time.Duration) (Claim, error)
+	// without releasing it: one whose run went unmarked for too long (crawl.claim_state decides). It reports whether the
+	// claim landed: when another live run holds it, it is false and no second crawl may start. A retried call whose first
+	// try landed answers not claimed and HeldBy runID; the run reads that as its own claim.
+	Claim(ctx context.Context, runID int64, clientID string) (Claim, error)
 	// ReleaseClaim lets the next run go. It releases only a claim runID still holds.
 	ReleaseClaim(ctx context.Context, runID int64) error
 	// SetCursor records the first deck a run listed, so the state row says where the crawl was last seen working.
@@ -368,16 +368,20 @@ func (s *SupabaseStore) RunProgress(ctx context.Context, runID int64, summary Ru
 	return err
 }
 
-func (s *SupabaseStore) CloseStaleRuns(ctx context.Context, staleAfter time.Duration) (int, error) {
+// legacyStaleClaim is what the claim and the sweep send as p_stale_after_seconds. The database decides by a run's marks
+// and does not read it; one without crawl.claim_state goes by the claim's age, which has to outlast a whole run.
+const legacyStaleClaim = 8 * time.Hour
+
+func (s *SupabaseStore) CloseStaleRuns(ctx context.Context) (int, error) {
 	var n int
 	err := s.client.RPCInto(ctx, "crawl_close_stale_runs", map[string]any{
 		"p_source":              s.source,
-		"p_stale_after_seconds": int(staleAfter.Seconds()),
+		"p_stale_after_seconds": int(legacyStaleClaim.Seconds()),
 	}, &n)
 	return n, err
 }
 
-func (s *SupabaseStore) Claim(ctx context.Context, runID int64, clientID string, staleAfter time.Duration) (Claim, error) {
+func (s *SupabaseStore) Claim(ctx context.Context, runID int64, clientID string) (Claim, error) {
 	var out struct {
 		Claimed  bool  `json:"claimed"`
 		TookOver bool  `json:"tookOver"`
@@ -387,7 +391,7 @@ func (s *SupabaseStore) Claim(ctx context.Context, runID int64, clientID string,
 		"p_source":              s.source,
 		"p_run_id":              runID,
 		"p_client_id":           clientID,
-		"p_stale_after_seconds": int(staleAfter.Seconds()),
+		"p_stale_after_seconds": int(legacyStaleClaim.Seconds()),
 	}, &out)
 	if err != nil {
 		return Claim{}, err

@@ -120,12 +120,19 @@ export function undoRemoval<T extends Counted>(
   return { edits: withWaiting(edits, cardId, waits ? { state: 'waiting', item, before } : null), item, waits };
 }
 
-/** The card's waiting change goes to be written, behind any already on its way. Null when none waits. */
-export function startWrite<T extends Counted>(edits: CollectionEdits<T>, cardId: CardId): { edits: CollectionEdits<T>; item: T } | null {
+/**
+ * The card's waiting change goes to be written, behind any already on its way. Null when none waits. `item` is null when
+ * there is nothing to write: a card added to an empty page and taken out again, with no collection to take it out of.
+ */
+export function startWrite<T extends Counted>(
+  edits: CollectionEdits<T>,
+  cardId: CardId,
+): { edits: CollectionEdits<T>; item: T | null } | null {
   const edit = edits.cards.get(cardId);
   const waiting = waitingOf(edit);
   if (!waiting) return null;
   const { item, before } = waiting;
+  if (edits.start === 'none' && edit?.state === 'removed' && before === null) return { edits: withEdit(edits, cardId, null), item: null };
   const writing: WritingEdit<T> =
     edit?.state === 'writing'
       ? { ...edit, writes: [...edit.writes, item], next: null }

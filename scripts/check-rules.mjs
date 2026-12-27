@@ -452,14 +452,6 @@ export function goDurationSeconds(capture) {
   return String(Number((match[1] ?? "1").replaceAll("_", "")) * GO_UNIT_SECONDS[match[2]]);
 }
 
-/** A product of whole numbers (`8 * 60 * 60`) as its value in text; anything else as it is, so it differs. */
-export function productOf(capture) {
-  const factors = capture.split("*").map((factor) => factor.trim().replaceAll("_", ""));
-  return factors.every((factor) => /^\d+$/.test(factor))
-    ? String(factors.reduce((total, factor) => total * Number(factor), 1))
-    : capture.trim();
-}
-
 /**
  * A normalize for a constant written as a sum of others (`SWAP_POOL_SIZE + COMMANDER_DECK_SIZE`): its value in text,
  * each name read from `export const NAME = <number>;` in `files` (its `reads`, through the check's `read`). Anything
@@ -817,22 +809,6 @@ export const MIRRORS = [
       },
       // The crawl's own fallback, which it runs to when the row has none.
       { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackRunDuration = (.+)$/m, normalize: goDurationSeconds },
-    ],
-  },
-  {
-    id: "crawl-stale-claim",
-    what: "how long a crawl's claim stays live when app_config.<source> has no staleClaimSeconds, in seconds",
-    places: [
-      {
-        file: "packages/core/src/crawl/schedule.ts",
-        pattern: /^export const DEFAULT_CRAWL_STALE_CLAIM_SECONDS = ([\d_ *]+);/m,
-        normalize: productOf,
-      },
-      // The crawl's own fallback, by which it takes a claim over.
-      { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackStaleClaim = (.+)$/m, normalize: goDurationSeconds },
-      // Whether a crawl is running now, for the panel and for the late-crawl email.
-      { migration: /'staleClaimSeconds'\)::integer from [^)]*\), (\d+)\)/, definition: sqlFunction("admin_worker_schedule") },
-      { migration: /'staleClaimSeconds'\)::integer from [^)]*\), (\d+)\)/, definition: sqlFunction("admin_alerts_collect") },
     ],
   },
   {

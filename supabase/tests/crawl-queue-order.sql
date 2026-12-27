@@ -80,6 +80,29 @@ update crawl.queue q set last_visited_at = now() - exhausted_wait(fx.card_id)
 select chk('the two exhausted fixtures wait different lengths, so the spread is what decides',
   (select count(distinct exhausted_wait(card_id)) = 2 from fx where role in ('exhausted_stale', 'exhausted_fresh')));
 
+-- === where each commander stands ===
+select chk('each commander''s place has its name',
+  (select bool_and(s.state = case
+            when fx.role in ('partial', 'under_target') then fx.role
+            when fx.role like 'exhausted_%' then 'under_target'
+            when fx.role like 'never_%' or fx.role in ('not_a_commander', 'banned') then 'never_visited'
+            else 'resting' end)
+     from crawl.commander_state('moxfield') s join fx on fx.card_id = s.commander_card_id),
+  (select string_agg(fx.role || '=' || s.state, ', ' order by fx.role)
+     from crawl.commander_state('moxfield') s join fx on fx.card_id = s.commander_card_id));
+select chk('only the exhausted commander inside its wait waits',
+  (select array_agg(fx.role) = array['exhausted_fresh']
+     from crawl.commander_state('moxfield') s join fx on fx.card_id = s.commander_card_id where s.waits));
+select chk('every queued commander has one place',
+  (select count(*) = count(distinct commander_card_id) and count(*) = count(state)
+          and count(*) = (select count(*) from crawl.queue where source = 'moxfield')
+     from crawl.commander_state('moxfield')));
+select chk('the counts read the same queue',
+  (select (s ->> 'commandersQueued')::int = 5 and (s ->> 'commandersVisited')::int = 9
+          and (s ->> 'commandersNotFound')::int = 0
+     from public.crawl_state('moxfield') s),
+  public.crawl_state('moxfield')::text);
+
 insert into public.commander_requests (commander_card_id, decks_target)
 select card_id, 60 from fx where role in ('requested_new', 'requested_fresh');
 

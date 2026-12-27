@@ -44,14 +44,6 @@ func TestPolicyOverridesOnlySetFields(t *testing.T) {
 	}
 }
 
-// A claim must outlast a run, or a second cron could take a live crawl's claim for stale.
-func TestPolicyStaleClaimOutlastsARun(t *testing.T) {
-	p := Defaults{}.Policy()
-	if p.StaleClaim <= p.RunDuration {
-		t.Fatalf("stale claim %v must be longer than a run %v", p.StaleClaim, p.RunDuration)
-	}
-}
-
 // A revisit's share of new or changed decks: 25 unless the row says otherwise (owner rule 2026-10-05).
 func TestPolicyRevisitNewDecks(t *testing.T) {
 	p, err := ParsePolicy(json.RawMessage("null"), Defaults{})
