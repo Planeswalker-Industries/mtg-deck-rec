@@ -80,10 +80,10 @@ import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
 import { isBudgeted } from "./deck-stats/budget-row";
 import { collectionTotals } from "@/lib/collection-store";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import { SelectedCommander } from "./selected-commander";
 import type { BuildPopular } from "@/lib/server/commander-index";
-import { PopularCommanders } from "./popular-commanders";
+import { PopularCommanders, useOwnedPopular } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
+import { BuildStart } from "./build/build-start";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildDecklist, buildEntries, builtDeckOf, useDeckBuild, type BuildState } from "./build/use-deck-build";
 import { useBuiltUpgrades } from "./build/use-built-upgrades";
@@ -915,6 +915,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     if (source.kind === "account") return source.totals.uniqueCards;
     return source.kind === "browser" ? collectionTotals(source.collection).uniqueCards : null;
   }, [buildFrom, source]);
+  const ownedPopular = useOwnedPopular(popular, copies);
   /** Picked commanders the collection doesn't hold, said while the build draws on it. */
   const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
   /** The commanders a build would buy, against what may be spent: asked while the amounts are on screen. */
@@ -1626,22 +1627,20 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
           // The book it opens as, so the footer stays off the screen until the deck is back.
           <PageLoading shape="book" label="Building your deck" view="build" />
         ) : showPicker ? (
-          <PageHero id="deck-build-heading" heading="Build a deck" noBanner action={<TourHelp id="build-start" />}>
-            <div className="flex flex-1 flex-col gap-4">
+          <BuildStart
+            commanders={picked}
+            onChange={() => {
+              setPicked(null);
+              setFocusPicker(true);
+              dropLinkedCommander();
+            }}
+            popular={popular && !picked && <PopularCommanders popular={popular} ownedTiles={ownedPopular} onPick={pickLinked} />}
+          >
+            <div className="flex flex-col gap-4">
               {/* All there is to fill in, for the tour. */}
               <div data-tour="build-start.form" className="flex flex-col gap-4">
                 {picked ? (
-                  <div className="flex flex-col gap-2">
-                    <SelectedCommander
-                      commanders={picked}
-                      onChange={() => {
-                        setPicked(null);
-                        setFocusPicker(true);
-                        dropLinkedCommander();
-                      }}
-                    />
-                    {notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />}
-                  </div>
+                  notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />
                 ) : (
                   <CommanderPicker
                     autoFocus={focusPicker === true}
@@ -1709,7 +1708,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               <button
                 type="button"
                 ref={buildButton}
-                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 lg:mt-auto")}
+                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50")}
                 disabled={
                   picked === null ||
                   !collectionLoaded ||
@@ -1721,7 +1720,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                 Build deck
               </button>
             </div>
-          </PageHero>
+          </BuildStart>
         ) : showInput ? (
           <PageHero
             id="deck-input-heading"
@@ -1813,14 +1812,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             </div>
           </PageHero>
         ) : null}
-        {popular && (
-          <PopularCommanders
-            popular={popular}
-            owned={copies}
-            shown={showPicker && !picked && !builtDeck.shown && !builtDeck.preparing}
-            onPick={pickLinked}
-          />
-        )}
         {resuming && signedIn && (
           <p role="status" className="text-sm text-muted-foreground">
             Saving your deck to your new account…

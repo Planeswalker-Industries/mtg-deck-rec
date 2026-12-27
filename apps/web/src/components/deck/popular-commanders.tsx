@@ -45,28 +45,20 @@ const tileOf = (entry: PopularCommander): Tile => ({
  * decided once per page load: flipping the switch afterwards leaves the tiles as they are. With fewer than
  * `MIN_OWNED_TILES` owned, the most-built list stays.
  *
- * Stays mounted while the picker shows a pick or a build (`shown` false), so the decision survives a Change.
+ * The hook lives with the deck tool, so the decision survives a pick, a build and a Change.
  */
-export function PopularCommanders({
-  popular,
-  owned,
-  shown,
-  onPick,
-}: {
-  popular: BuildPopular;
+export function useOwnedPopular(
+  popular: BuildPopular | null,
   /** The collection's copies per card; null while they load and without a collection. */
-  owned: ReadonlyMap<CardId, number> | null;
-  shown: boolean;
-  onPick: (commanders: CardSummary[]) => void;
-}) {
-  const headingId = useId();
+  owned: ReadonlyMap<CardId, number> | null,
+): Tile[] | null {
   // The setting as this page load found it; only ever read in the effect below, after hydration.
   const [collectionAtLoad] = useState(() => readCollectionMode() !== "off");
   const [ownedTiles, setOwnedTiles] = useState<Tile[] | null>(null);
   const decided = useRef(false);
 
   useEffect(() => {
-    if (decided.current || owned === null) return;
+    if (decided.current || owned === null || popular === null) return;
     decided.current = true;
     if (!collectionAtLoad) return;
     const keys = popular.pool.filter((key) => key.ids.every((id) => (owned.get(id) ?? 0) > 0)).slice(0, BUILD_POPULAR_TILES);
@@ -104,8 +96,22 @@ export function PopularCommanders({
     })();
   }, [owned, collectionAtLoad, popular]);
 
+  return ownedTiles;
+}
+
+/** The section: the player's own popular commanders (`useOwnedPopular`), or the most-built ones. */
+export function PopularCommanders({
+  popular,
+  ownedTiles,
+  onPick,
+}: {
+  popular: BuildPopular;
+  ownedTiles: Tile[] | null;
+  onPick: (commanders: CardSummary[]) => void;
+}) {
+  const headingId = useId();
   const tiles = ownedTiles ?? popular.commanders.map(tileOf);
-  if (!shown || tiles.length === 0) return null;
+  if (tiles.length === 0) return null;
   const byHref = new Map(tiles.map((tile) => [buildCommanderHref(tile.slug) as string, tile]));
   const items = tiles.map((tile): PocketItem => ({
     card: tile.commanders[0]!,

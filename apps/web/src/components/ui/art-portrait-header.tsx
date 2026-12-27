@@ -16,8 +16,9 @@ export interface PortraitArt {
 }
 
 /** The art across the top of a book's page: as tall as `CommanderPlate`'s there. */
-const ART_ON_PAGE = "lg:order-none lg:aspect-auto lg:h-[min(15rem,26dvh)] lg:gap-0 lg:self-stretch";
-const PLATE_ON_PAGE = {
+export const ART_ON_PAGE = "lg:order-none lg:aspect-auto lg:h-[min(15rem,26dvh)] lg:gap-0 lg:self-stretch";
+/** One plate of it: no frame, its foot fading into the paper. */
+export const PLATE_ON_PAGE = {
   className: "lg:border-0 lg:bg-transparent lg:shadow-none",
   imageClassName: "lg:scale-105 lg:object-[center_20%] lg:[mask-image:linear-gradient(to_bottom,black_55%,transparent)]",
 };
