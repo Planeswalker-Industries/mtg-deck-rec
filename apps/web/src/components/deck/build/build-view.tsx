@@ -1129,7 +1129,7 @@ export function BuildView({
           <>
             {header}
             {/* On a tablet what the deck is and what to do with it stand side by side. */}
-            <Sheet as="div" className="flex flex-col gap-4 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8 lg:pb-4">
+            <Sheet as="div" className="flex flex-col gap-4 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8">
               <div className="flex min-w-0 flex-col gap-4">
                 {fromCollection ? (
                   copiesUnread ? (
@@ -1194,7 +1194,11 @@ export function BuildView({
                 )}
               </div>
               <div
-                className={cn("flex min-w-0 flex-col gap-3", showsProof && "max-sm:border-t max-sm:pt-4 lg:border-t lg:pt-4 border-seam")}
+                // Its foot is a little tighter in the book, so all of it fits a 900 px window.
+                className={cn(
+                  "flex min-w-0 flex-col gap-3 lg:-mb-2",
+                  showsProof && "max-sm:border-t max-sm:pt-4 lg:border-t lg:pt-4 border-seam",
+                )}
               >
                 {/* From a collection the lead has the count, its total and what it leaves out. */}
                 {buysHere && buying && !fromCollection && (
