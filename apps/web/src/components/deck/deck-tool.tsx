@@ -110,6 +110,7 @@ import { SwapSide } from "./swap/swap-side";
 import { useSwapImpact } from "./swap/use-swap-impact";
 import { useDeckGroups } from "./use-deck-groups";
 import { CommanderPick } from "./commander-pick";
+import { SelectedCommander } from "./selected-commander";
 import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
@@ -1043,7 +1044,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * What the copies a pasted deck lacks cost (T102), the shopping list's money at the round's start, with the newest
    * price date among them. Null until the collection's copies are in, and without a collection.
    */
-  function missingEntriesOf(analyzed: DeckAnalysis | null, read: readonly ResolvedLine[]): { card: CardSummary; quantity: number }[] | null {
+  function missingEntriesOf(
+    analyzed: DeckAnalysis | null,
+    read: readonly ResolvedLine[],
+  ): { card: CardSummary; quantity: number }[] | null {
     if (!analyzed || !copies) return null;
     const byId = new Map<CardId, CardSummary>();
     for (const { resolution } of read) if (resolution.status === "resolved") byId.set(resolution.card.id, resolution.card);
@@ -1651,12 +1655,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
           <PageLoading shape="book" label="Building your deck" view="build" />
         ) : showPicker ? (
           <BuildStart
-            commanders={picked}
-            onChange={() => {
-              setPicked(null);
-              setFocusPicker(true);
-              dropLinkedCommander();
-            }}
             popular={
               popular && (
                 <PopularCommanders
@@ -1672,7 +1670,17 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               {/* All there is to fill in, for the tour. */}
               <div data-tour="build-start.form" className="flex flex-col gap-4">
                 {picked ? (
-                  notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />
+                  <>
+                    <SelectedCommander
+                      commanders={picked}
+                      onChange={() => {
+                        setPicked(null);
+                        setFocusPicker(true);
+                        dropLinkedCommander();
+                      }}
+                    />
+                    {notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />}
+                  </>
                 ) : (
                   <CommanderPicker
                     autoFocus={focusPicker === true}

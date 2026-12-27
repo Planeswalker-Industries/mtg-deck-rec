@@ -185,7 +185,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
 | A page's parents above its title ("Commanders / A") | [`Breadcrumbs`](../apps/web/src/components/ui/breadcrumbs.tsx) (parents only; the title says where you are) | a hand-built row of links |
 | Site chrome | [`SiteHeader`](../apps/web/src/components/layout/site-header.tsx), [`SiteFooter`](../apps/web/src/components/layout/site-footer.tsx), [`SiteAlert`](../apps/web/src/components/layout/site-alert.tsx) | a second bar |
-| A thing on the left, its contents on the right, from `lg` (the built page and the saved deck's: the commander, its status and actions; the decklist) | [`BookSpread`](../apps/web/src/components/ui/book-spread.tsx), an open book: its sheets lose their own paper and lie on the page's, separated by `border-seam` rules. The left page stays in view. `CommanderPlate` or `ArtPortraitHeader` opens it with `onPage`. Below `lg` it is the plain stack: each part is one instance that lies in both, never a copy for each. On the right page lists run in `BOOK_PLATE_COLUMNS`, groups are `leaf` sheets (`CollapsibleGroup` with `inBook`), and a bar that sticks is `stuck-watch` over a `stuck-ground` layer, so it shows no band until something scrolls under it; Buy on the left page takes `BOOK_BUY` | two sheets side by side, a page inside another sheet |
+| A thing on the left, its contents on the right, from `lg` (the build form and the popular commanders; the built page and the saved deck's: the commander, its status and actions; the decklist) | [`BookSpread`](../apps/web/src/components/ui/book-spread.tsx), an open book: its sheets lose their own paper and lie on the page's, separated by `border-seam` rules. The left page stays in view, and one taller than the window scrolls by itself and stops at its ends (`BookLeft`; owner, 2026-12-27). `CommanderPlate` or `ArtPortraitHeader` opens it with `onPage`. Below `lg` it is the plain stack: each part is one instance that lies in both, never a copy for each. On the right page lists run in `BOOK_PLATE_COLUMNS`, groups are `leaf` sheets (`CollapsibleGroup` with `inBook`), and a bar that sticks is `stuck-watch` over a `stuck-ground` layer, so it shows no band until something scrolls under it; Buy on the left page takes `BOOK_BUY` | two sheets side by side, a page inside another sheet |
 | Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
 
 In the deck workspace (a round on screen, `DeckWorkspaceMark`) the site alert's News is hidden, and Heads up and
@@ -500,8 +500,11 @@ around it uses the shared language.
   first), and the import opens inside it, keeping the commander and Bracket. A way through another page comes back to
   them and is named for what it does ("Build Krenko from my cards").
 
-- **The build form keeps one right edge**: choices, fields, Bracket and the seal all take the form's width, and from `lg` the
-  seal stands on the art's foot (on a phone the Bracket select keeps its own width).
+- **The build form keeps one right edge**: choices, fields, Bracket and the seal all take the form's width (on a phone the
+  Bracket select keeps its own).
+- **A picked commander stands in the build form**, where the search box was, on its own art plate with its type and Change
+  ([`SelectedCommander`](../apps/web/src/components/deck/selected-commander.tsx)); the land art and "Build a deck" over
+  the form stay as they are (owner, 2026-12-27).
 - **Its popular commanders are large** (`CHOICE_COLUMNS`): four across from a tablet up, three on a phone, so the twelve end
   on a full row at every width and fill the book's right page. A deck's own cards stay six across (`GRID_COLUMNS`).
 - **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is

@@ -1129,7 +1129,7 @@ export function BuildView({
           <>
             {header}
             {/* On a tablet what the deck is and what to do with it stand side by side. */}
-            <Sheet as="div" className="flex flex-col gap-4 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8">
+            <Sheet as="div" className="flex flex-col gap-4 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8 lg:pb-4">
               <div className="flex min-w-0 flex-col gap-4">
                 {fromCollection ? (
                   copiesUnread ? (
