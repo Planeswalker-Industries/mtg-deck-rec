@@ -20,7 +20,16 @@ import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { loadCollectionPreview, type CollectionPreview } from "./collection-preview";
 import { availabilityFor } from "./collection-availability";
-import { DEFAULT_SWAP_LIMIT, getSwapSuggestions, loadSwapInputs, loadSwapPool, NotFoundError, rankServedSwap, swapGuard } from "./recs";
+import {
+  DEFAULT_SWAP_LIMIT,
+  getSwapSuggestions,
+  loadSwapInputs,
+  loadSwapPool,
+  NotFoundError,
+  openSwapPools,
+  rankServedSwap,
+  swapGuard,
+} from "./recs";
 import { createPublicClient, type PublicClient } from "./supabase";
 
 /**
@@ -39,6 +48,17 @@ async function sharedSwapPool(targetCardId: number, commanderIds: number[], incl
     ownedIds: null,
     poolSize: SHARED_SWAP_POOL,
   });
+}
+
+/**
+ * The same for a deck's weaker cards together (the swaps route), cached as one: the request asks again as its deck changes,
+ * mostly about the same cards. `targetCardIds` in ascending order, so one set of cards is one entry.
+ */
+async function sharedSwapPools(targetCardIds: number[], commanderIds: number[], includeGameChangers: boolean) {
+  "use cache";
+  cacheLife("hours");
+  cacheTag("recs");
+  return openSwapPools(createPublicClient(), targetCardIds, commanderIds, includeGameChangers);
 }
 
 /** Public card page data. It changes when the catalog, tags or deck corpus are rebuilt. */
@@ -139,12 +159,24 @@ export async function getCommanderPage(slug: string): Promise<CommanderPage | nu
   return loadCommanderPage(createPublicClient(), slug);
 }
 
+const ascending = (ids: readonly number[]) => [...new Set<number>(ids)].sort((a, b) => a - b);
+
+/** `openSwapPools` through the cache, in the order asked for. */
+export async function cachedOpenPools(
+  _db: PublicClient,
+  targetCardIds: readonly number[],
+  commanderIds: readonly number[],
+  includeGameChangers: boolean,
+): Promise<(SwapPool | null)[]> {
+  if (targetCardIds.length === 0) return [];
+  const ids = ascending(targetCardIds);
+  const pools = await sharedSwapPools(ids, ascending(commanderIds), includeGameChangers);
+  const byId = new Map(ids.map((id, at) => [id, pools[at] ?? null]));
+  return targetCardIds.map((id) => byId.get(id) ?? null);
+}
+
 export const cachedOpenPool = (_db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
-  sharedSwapPool(
-    targetCardId,
-    [...new Set<number>(commanderIds)].sort((a, b) => a - b),
-    includeGameChangers,
-  );
+  sharedSwapPool(targetCardId, ascending(commanderIds), includeGameChangers);
 
 /**
  * Swap suggestions for the swap route. Collection-less requests share the cached pool and only rank it for this deck.

@@ -16,6 +16,7 @@ import type {
 import { MAX_COLLECTION_CARD_IDS, MAX_COLLECTION_PRINTING_IDS } from "@mtg/core/schemas";
 import { ownedPrintings, shownPrinting, tokenEntries, type CardPrinting } from "@mtg/core/collection";
 import { getApis } from "@/lib/api/client";
+import { inBatches } from "@/lib/in-batches";
 import { browserCollectionArt, browserPrintingChoices } from "@/lib/collection-display-prefs";
 import type { StoredCollection } from "@/lib/collection-store";
 import { useCollectionSource, type CollectionSource } from "./use-collection-source";
@@ -92,20 +93,6 @@ function browserEntries(collection: StoredCollection): CollectionEntry[] {
     printings: [...e.printings.values()].toSorted((a, b) => b.quantity - a.quantity),
     preferred: choices.get(cardId) ?? null,
   }));
-}
-
-/** Runs `run` over `items` with at most `limit` in flight, keeping results in order. */
-async function inBatches<T, R>(items: readonly T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  async function worker() {
-    while (next < items.length) {
-      const index = next++;
-      results[index] = await run(items[index] as T);
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
 }
 
 type FilledView = { status: "ready"; items: CollectionViewItem[]; sets: CardSet[] };
