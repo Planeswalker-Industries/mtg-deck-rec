@@ -22,7 +22,7 @@ import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
-import { PLATE_COLUMNS } from "@/lib/constants";
+import { FOCAL_TITLE, PLATE_COLUMNS } from "@/lib/constants";
 import { Sheet } from "@/components/ui/sheet";
 
 type DeckGroup = DeckPageData["groups"][number];
@@ -105,7 +105,7 @@ export function DeckCards({
         a deck with no cards (no filters). With neither left to show from sm up, the strip goes there.
       */}
       {(lead || settings || groups.length === 0 || exportActions) && (
-        <Sheet as="div" padding="bar" className={cn("flex flex-col", !lead && !settings && groups.length > 0 && "sm:hidden")}>
+        <Sheet as="div" padding="bar" className={cn("flex flex-col lg:hidden", !lead && !settings && groups.length > 0 && "sm:hidden")}>
           {lead ? (
             // One sheet: the actions, then the switches, on one row where there is room. From `sm` the export icons are
             // in the filter bar below, as on every saved deck.
@@ -138,7 +138,13 @@ export function DeckCards({
           onSortChange={setSort}
           view={view}
           onViewChange={setView}
-          tools={exportActions}
+          tools={
+            <>
+              {/* The book's right page opens with its name, as the built deck's does. */}
+              <h2 className={cn(FOCAL_TITLE, "mr-2 max-lg:hidden")}>Decklist</h2>
+              {exportActions}
+            </>
+          }
         />
       )}
 

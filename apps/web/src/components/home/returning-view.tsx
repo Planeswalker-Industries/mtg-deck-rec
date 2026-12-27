@@ -8,6 +8,7 @@ import { cn } from "cn";
 import type { CardId } from "@mtg/core/contract";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
+import { CommanderPlate } from "@/components/cards/commander-plate";
 import { TitledPlate } from "@/components/cards/titled-plate";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { ColorIdentity } from "@/components/deck/color-identity";
@@ -18,21 +19,14 @@ import { DeckState } from "@/components/decks/deck-state";
 import { SavedDeckOwnershipProvider, useSavedDeckOwnership } from "@/components/decks/saved-deck-ownership";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ErrorText } from "@/components/ui/error-text";
+import { BookSpread } from "@/components/ui/book-spread";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  DECK_LIST,
-  DECK_ROW,
-  DECK_ROW_STACK,
-  DECK_ROW_WORDS,
-  DeckRowPlaces,
-  UNSAVED_LAYOUT,
-  UNSAVED_PLATE_HEIGHT,
-} from "./returning-skeleton";
+import { DECK_LIST, DECK_ROW, DECK_ROW_STACK, DECK_ROW_WORDS, DeckRowPlaces } from "./returning-skeleton";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
 import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
-import { displayName } from "@/lib/cards";
+import { commandersIdentity, displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
 import {
   ACTION_PAIR,
@@ -106,8 +100,12 @@ function Unsaved({ unsaved }: { unsaved: UnsavedDeck }) {
   const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
   const href = `${page}?${RESUME_PARAM}=${resume}`;
   return (
-    <div className={cn("flex lg:grid", UNSAVED_LAYOUT)}>
-      <TitledPlate commanders={unsaved.commanders} title={name} heading="h2" priority copyClassName={UNSAVED_PLATE_HEIGHT} />
+    <div className="flex flex-col gap-4">
+      <TitledPlate commanders={unsaved.commanders} title={name} heading="h2" priority className="lg:hidden" />
+      <div className="flex flex-col gap-2 max-lg:hidden">
+        <h2 className={SECTION_TITLE}>{name}</h2>
+        <ColorIdentity identity={commandersIdentity(unsaved.commanders)} />
+      </div>
       <div className="@container flex flex-col gap-4">
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DeckState state={{ is: "unsaved" }} lead />
@@ -117,7 +115,7 @@ function Unsaved({ unsaved }: { unsaved: UnsavedDeck }) {
             </span>
           )}
         </p>
-        <div className={cn(ACTION_PAIR, "max-w-md")}>
+        <div className={cn(ACTION_PAIR, "max-w-md lg:grid-cols-1")}>
           <Link href={href as Route} className={SEAL_BUTTON}>
             Continue
           </Link>
@@ -284,6 +282,37 @@ export default function ReturningView({
       Pick up where you left off
     </h1>
   );
+  if (unsaved && listed) {
+    // From `lg` an open book: the deck left open on one page, the player's decks and a new one on the other.
+    return (
+      <BookSpread
+        className="pt-2 md:pt-4 lg:pt-2 lg:[&>:first-child>div]:mt-0 lg:[&>:first-child>div]:min-h-0"
+        left={
+          <>
+            <div className="max-lg:hidden">
+              <CommanderPlate as="div" commanders={unsaved.commanders} onPage priority>
+                <span />
+              </CommanderPlate>
+            </div>
+            <Sheet padding="wide" aria-labelledby="returning-heading" className="flex flex-col gap-4 lg:-mt-6 lg:px-6 lg:pt-0">
+              <h1 id="returning-heading" className={cn(PAGE_TITLE, "lg:text-3xl lg:text-balance")}>
+                Pick up where you left off
+              </h1>
+              <Unsaved unsaved={unsaved} />
+            </Sheet>
+          </>
+        }
+        right={
+          <>
+            <Sheet padding="wide" aria-labelledby="your-decks">
+              <YourDecks decks={decks} rows={rows} id="your-decks" />
+            </Sheet>
+            {startAnother}
+          </>
+        }
+      />
+    );
+  }
   return (
     <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
       <Sheet padding="wide" aria-labelledby="returning-heading" className="flex flex-col gap-4">

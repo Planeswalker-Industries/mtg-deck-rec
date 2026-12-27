@@ -14,11 +14,11 @@ import { DeckBuilt } from "@/components/decks/deck-built";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
 import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
-import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
-import { AfterOwnershipCheck } from "@/components/decks/after-ownership";
+import { SavedDeckCartProvider, SavedDeckShopping, SavedDeckToBuy } from "@/components/decks/saved-deck-shopping";
+import { BookSpread } from "@/components/ui/book-spread";
 import { ArtBackLink } from "@/components/ui/art-back-link";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
-import { CompanionName, plateCards } from "@/components/cards/commander-plate";
+import { CommanderPlate, CompanionName, plateCards } from "@/components/cards/commander-plate";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { deckPageExportEntries } from "@/lib/server/deck-export";
@@ -101,8 +101,8 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
 
   /* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as the
      seal when the viewer owns every card, otherwise Build/Buy does. */
-  const actions = (
-    <DeckHeaderActions assembleHref={assembleHref} inRow={justSaved}>
+  const actionsFor = (inBook: boolean) => (
+    <DeckHeaderActions assembleHref={assembleHref} inRow={justSaved && !inBook} inBook={inBook}>
       {deck.isOwner ? (
         <>
           <Link href={`${deckPath}/edit` as Route} className={HEADER_SECONDARY}>
@@ -123,8 +123,42 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
       )}
     </DeckHeaderActions>
   );
+  const actions = actionsFor(false);
+  const bookActions = actionsFor(true);
 
-  const shopping = <SavedDeckShopping deckId={deck.id} assembleHref={assembleHref} />;
+  /** Under the art: the deck's name, its colors and its bracket. The commander is named only where the deck isn't called that. */
+  const commanderName = deck.commanders.map(displayName).join(" and ");
+  const title = (id: string, className: string) => (
+    <div>
+      <div className="flex items-start gap-3">
+        {justSaved && <CircleCheck aria-hidden className="mt-0.5 size-7 shrink-0 text-success" />}
+        <h1 id={id} className={`${className} min-w-0 text-balance`}>
+          {justSaved ? `Saved ${deck.name}` : deck.name}
+        </h1>
+      </div>
+      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
+        {commanderName !== deck.name && <span>{commanderName || "No commander"}</span>}
+        {deck.companion && <CompanionName companion={deck.companion} />}
+        <ColorIdentity identity={identity} className="self-center" />
+        <DeckCountStatus count={deck.cardCount} />
+        {deck.bracket !== null && (
+          <span>
+            Bracket {deck.bracket}
+            {deck.competitive && ", Tournament (cEDH)"}
+          </span>
+        )}
+      </p>
+    </div>
+  );
+  const settings = deck.isOwner ? (
+    <>
+      <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
+      <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
+    </>
+  ) : (
+    user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
+  );
+  const shopping = <SavedDeckShopping assembleHref={assembleHref} />;
   const cards = (
     <DeckCards
       deckId={deck.id}
@@ -153,24 +187,14 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
           saved={{ commanderSlug: deck.commanderSlug, code: deck.code }}
         />
       }
-      settings={
-        deck.isOwner ? (
-          <>
-            <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
-            <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
-          </>
-        ) : (
-          // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
-          user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
-        )
-      }
+      settings={settings}
     />
   );
 
   return (
     <article className={SHEET_STACK}>
       {deck.isOwner && <RememberDeckOpen code={deck.code} />}
-      {/* The viewer's collection, read once: the header's Assemble seal and the shopping list both follow it. */}
+      {/* The viewer's collection, read once: the Assemble seal and the shopping list both follow it. */}
       <SavedDeckOwnershipProvider
         deckId={deck.id}
         isOwner={deck.isOwner}
@@ -178,51 +202,45 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         companion={deck.companion}
         cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
       >
-        <ArtPortraitHeader
-          arts={arts}
-          labelledBy="deck-heading"
-          fitCopy
-          corner={deck.isOwner ? <ArtBackLink href="/decks">Decks</ArtBackLink> : undefined}
-        >
-          <header className="flex min-w-0 flex-col gap-4">
-            <div>
-              <div className="flex items-start gap-3">
-                {justSaved && <CircleCheck aria-hidden className="mt-0.5 size-8 shrink-0 text-success" />}
-                <h1 id="deck-heading" className={`${PAGE_TITLE} min-w-0 text-balance`}>
-                  {justSaved ? `Saved ${deck.name}` : deck.name}
-                </h1>
-              </div>
-              {/* Lining figures and a shared baseline: the body face's old-style figures otherwise dip below the line. */}
-              <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
-                <span>{deck.commanders.map(displayName).join(" and ") || "No commander"}</span>
-                {deck.companion && <CompanionName companion={deck.companion} />}
-                <ColorIdentity identity={identity} className="self-center" />
-                <DeckCountStatus count={deck.cardCount} />
-                {deck.bracket !== null && (
-                  <span>
-                    Bracket {deck.bracket}
-                    {deck.competitive && ", Tournament (cEDH)"}
-                  </span>
-                )}
-              </p>
-            </div>
-            {!justSaved && actions}
-          </header>
-        </ArtPortraitHeader>
-
-        {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. After a save the
-            actions follow it, on the deck's first sheet, once the check says whether there is anything to buy. */}
-        {justSaved ? (
-          <AfterOwnershipCheck>
-            {shopping}
-            {cards}
-          </AfterOwnershipCheck>
-        ) : (
-          <>
-            {shopping}
-            {cards}
-          </>
-        )}
+        <SavedDeckCartProvider deckId={deck.id}>
+          {/* From `lg` an open book, as the built deck is: the commander and what to do on the left, the cards on the right. */}
+          <BookSpread
+            left={
+              <>
+                <div className="lg:hidden">
+                  <ArtPortraitHeader
+                    arts={arts}
+                    labelledBy="deck-heading"
+                    fitCopy
+                    corner={deck.isOwner ? <ArtBackLink href="/decks">Decks</ArtBackLink> : undefined}
+                  >
+                    <header className="flex min-w-0 flex-col gap-4">
+                      {title("deck-heading", PAGE_TITLE)}
+                      {!justSaved && actions}
+                    </header>
+                  </ArtPortraitHeader>
+                </div>
+                <div className="relative max-lg:hidden">
+                  <CommanderPlate commanders={deck.commanders} companion={deck.companion} onPage priority>
+                    <div className="-mt-6 px-6 pb-5">{title("deck-heading-book", `${PAGE_TITLE} lg:text-2xl`)}</div>
+                  </CommanderPlate>
+                  {deck.isOwner && <ArtBackLink href="/decks">Decks</ArtBackLink>}
+                </div>
+                {shopping}
+                <Sheet as="div" className="flex flex-col gap-4 border-t border-seam max-lg:hidden">
+                  {bookActions}
+                  {settings && <div className="flex flex-wrap items-center gap-x-6">{settings}</div>}
+                </Sheet>
+              </>
+            }
+            right={
+              <>
+                <SavedDeckToBuy />
+                {cards}
+              </>
+            }
+          />
+        </SavedDeckCartProvider>
       </SavedDeckOwnershipProvider>
 
       {!deck.isOwner && (

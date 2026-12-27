@@ -17,13 +17,28 @@ import { useSavedDeckOwnership } from "./saved-deck-ownership";
 export function DeckHeaderActions({
   assembleHref,
   inRow = false,
+  inBook = false,
   children,
 }: {
   assembleHref: Route;
   inRow?: boolean;
+  /** On the book's left page: the seal its full width, the others half each under it. */
+  inBook?: boolean;
   children: ReactNode;
 }) {
   const { complete } = useSavedDeckOwnership();
+  if (inBook) {
+    return (
+      <div className="flex flex-col gap-3 *:w-full">
+        {complete && (
+          <Link href={assembleHref} className={SEAL_BUTTON}>
+            Assemble
+          </Link>
+        )}
+        <div className="grid grid-cols-2 gap-3">{children}</div>
+      </div>
+    );
+  }
   if (!complete) {
     return <div className="flex flex-wrap items-center gap-2">{children}</div>;
   }

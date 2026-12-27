@@ -12,8 +12,8 @@ export const DECK_LIST = "lg:grid lg:grid-cols-3 lg:gap-x-6";
  * for both (three across on a small desktop, very large text).
  */
 export const DECK_ROW =
-  "flex items-center gap-3 py-3 sm:gap-4 @max-[17rem]:flex-col @max-[17rem]:items-start lg:@max-[20rem]:flex-col lg:@max-[20rem]:items-start";
-export const DECK_ROW_STACK = "w-28 shrink-0 sm:w-32";
+  "flex items-center gap-3 py-3 sm:gap-4 @max-[17rem]:flex-col @max-[17rem]:items-start lg:flex-col lg:items-start lg:py-5";
+export const DECK_ROW_STACK = "w-28 shrink-0 sm:w-32 lg:w-full lg:max-w-56";
 /** One height for every row and its place: a two-line name over a state, a total and its date is the tallest. */
 export const DECK_ROW_WORDS =
   "flex min-h-38 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 @max-[17rem]:w-full @max-[17rem]:flex-none lg:@max-[20rem]:w-full lg:@max-[20rem]:flex-none lg:@max-[20rem]:justify-start";
