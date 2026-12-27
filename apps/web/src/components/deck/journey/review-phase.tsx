@@ -435,11 +435,11 @@ export function ReviewPhase({
           is the deck but its basics, and two near-equal totals read as a mistake. Cards moved to the heading and the
           average mana value went (owner, 2026-11-24: neither told the player anything here).
         */}
-            {cart.fromCollection && (
+            {cart.fromCollection && journey.pricesReady && (
               <dl>
                 <Figure
                   label="Deck value"
-                  note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
+                  note={asOf ? `Prices (${formatAsOf(asOf)})${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
                 >
                   <Move
                     before={Math.round(before.priceUsd)}

@@ -248,7 +248,7 @@ test("a pasted deck whose missing cards cost more than Max to spend warns, and R
   const warning = page.getByRole("dialog", { name: "Over budget" });
   await expect(warning).toBeVisible({ timeout: 60_000 });
   await expect(
-    warning.getByText(/^Cards you don't own cost \$[\d,]+\.\d{2}, TCGplayer estimate \(.+\), over your \$1\.00 budget\.$/),
+    warning.getByText(/^Cards you don't own cost \$[\d,]+\.\d{2}, prices \(.+\), over your \$1\.00 budget\.$/),
   ).toBeVisible();
   const raise = warning.getByRole("button", { name: /^Raise to \$[\d,]+\.00$/ });
   const raised = Number(/\$([\d,]+)\.00/.exec(await raise.innerText())?.[1]?.replace(/,/g, ""));

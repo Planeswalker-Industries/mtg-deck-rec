@@ -57,10 +57,11 @@ export default function PrivacyPage() {
             provider stores with the account. We also keep the display name you choose, and when you signed up and last signed in.
           </Item>
           <Item term="The store you buy from">
-            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and card prices come from it:
-            with your account if you are signed in, otherwise in your browser. Until you pick one, card prices are TCGplayer&apos;s, a
-            single card&apos;s Buy opens on TCGplayer, and a deck&apos;s Buy opens on the store with the lowest total that has every card in
-            stock. Which store you pick never changes which cards we suggest, and budgets are always counted in TCGplayer&apos;s prices.
+            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and every price and budget
+            comes from it: with your account if you are signed in, otherwise in your browser. Until you pick one, every price, budget and
+            Buy is TCGplayer&apos;s. Stores have different prices, so the store you pick can change what your budget builds. If two stores
+            give you different decks, it&apos;s because we&apos;re getting you the most for your money at each one. Our goal is ALWAYS to
+            build you the best deck possible, and what we earn NEVER has a say.
           </Item>
           <Item term="Tutorials you have seen">
             Which tutorials you finished or skipped, and whether you turned them off, so they don&apos;t come back: with your account if you
@@ -189,7 +190,7 @@ export default function PrivacyPage() {
           copy your decklist and shop anywhere you like.
         </p>
         <p>
-          Card prices alone NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate
+          Profits NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate
           high power demand cards from their overpriced collector&apos;s counterparts. We use prices to influence deck power, NEVER profits.
         </p>
       </Section>
@@ -285,8 +286,9 @@ export default function PrivacyPage() {
           </a>
           . Card roles come from the Scryfall Tagger project. TCGplayer prices are Scryfall&apos;s estimates for each card&apos;s
           lowest-priced printing. If you pick Mana Pool or Card Kingdom as your store, prices come from the price lists those stores
-          publish, read every hour; a card your store doesn&apos;t list shows TCGplayer&apos;s estimate, or the other store&apos;s. Every
-          price is as of the date shown with it and may be out of date. The store you buy from shows the final price.
+          publish, read every hour; a card your store doesn&apos;t list shows TCGplayer&apos;s estimate, or the other store&apos;s. A
+          collection&apos;s value is the exception: it counts each printing at TCGplayer&apos;s estimate, whatever your store. Every price
+          is as of the date shown with it and may be out of date. The store you buy from shows the final price.
         </p>
         <p>
           Deck statistics come from decks shared publicly on{" "}

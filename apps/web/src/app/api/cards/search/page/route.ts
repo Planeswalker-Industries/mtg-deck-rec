@@ -1,5 +1,6 @@
 import type { CardSearchPage, CardSearchPageInput, Result } from "@mtg/core/contract";
 import { parseInput, searchPageInputSchema } from "@mtg/core/schemas";
+import { STORE_PRICED_CACHE } from "@/lib/constants";
 import { searchPage, SearchTimeoutError, type CardPageQuery } from "@/lib/server/card-query";
 import { logError } from "@/lib/server/error-log";
 import { checkRateLimit } from "@/lib/server/rate-limit";
@@ -12,8 +13,8 @@ const PUBLIC_CACHE = "public, s-maxage=3600, stale-while-revalidate=86400";
 
 /**
  * GET /api/cards/search/page?q=t:dragon+id:gruul&sort=mv_asc&offset=24: a page of a search that may hold codes, with
- * its total. `commander=1`, `colors`, `type`, `mv` and `partner` narrow it as on /api/cards/search. `x-search-source`
- * names what answered, and `&fresh=1` answers past the CDN.
+ * its total. `commander=1`, `colors`, `type`, `mv` and `partner` narrow it as on /api/cards/search. `store` names whose
+ * prices `usd:` and the price sorts read. `x-search-source` names what answered, and `&fresh=1` answers past the CDN.
  */
 export async function GET(request: Request): Promise<Response> {
   const params = new URL(request.url).searchParams;
@@ -29,6 +30,7 @@ export async function GET(request: Request): Promise<Response> {
   const offset = number("offset");
   const limit = number("limit");
   const partner = number("partner");
+  const store = params.get("store");
   return respond(
     request,
     {
@@ -41,8 +43,10 @@ export async function GET(request: Request): Promise<Response> {
       ...(types.length > 0 ? { cardTypes: types } : {}),
       ...(manaValues.length > 0 ? { manaValues: manaValues.map(Number) } : {}),
       ...(partner !== undefined ? { partnerFor: partner } : {}),
+      ...(store ? { store } : {}),
     },
-    params.get("fresh") === "1" ? "no-store" : PUBLIC_CACHE,
+    // A search read at a store's prices is kept no longer than those prices are.
+    params.get("fresh") === "1" ? "no-store" : store ? STORE_PRICED_CACHE : PUBLIC_CACHE,
   );
 }
 

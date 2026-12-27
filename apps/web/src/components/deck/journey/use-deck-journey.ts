@@ -57,6 +57,7 @@ import { byStaple, isFrontLand, ownedOnly, type DeckEntry } from "@mtg/core/scor
 import { getApis } from "@/lib/api/client";
 import { loadJourney, saveJourney } from "@/lib/saved-deck";
 import { recordDecision, recordDecisions, recordShown, type RecBatch, type RecDecision } from "@/lib/rec-events";
+import { usePricedCards } from "@/lib/shown-prices";
 import type { Async } from "../use-deck-tool";
 import type { Candidates } from "../use-swipe-rater";
 import { basicsToFill } from "./fill-basics";
@@ -339,13 +340,19 @@ export function useDeckJourney({
 
   // Every card the round has seen, for names and images of cards that are not in the pasted list. Kept between renders
   // while its inputs stand, so what is built on it (the deck as entries, which Deck stats re-tallies) keeps too.
-  const cards = useMemo(() => {
+  const seenCards = useMemo(() => {
     const seen = new Map<CardId, CardSummary>();
     for (const { resolution } of lines) if (resolution.status === "resolved") seen.set(resolution.card.id, resolution.card);
     for (const c of analysis?.commanderKey.commanders ?? []) seen.set(c.id, c);
     if (state) for (const c of choiceCards(state)) seen.set(c.id, c);
     return seen;
   }, [lines, analysis, state]);
+  // At the player's store: a card read from the deck, or chosen before they switched, carries another price.
+  const seenList = useMemo(() => [...seenCards.values()], [seenCards]);
+  const { priceOf, ready: pricesReady, loading: pricesLoading } = usePricedCards(seenList);
+  const cards = useMemo(() => new Map([...seenCards].map(([id, card]) => [id, priceOf(card)])), [seenCards, priceOf]);
+  /** The round's money is read from those prices, so no list is asked for under a budget until they are in. */
+  const awaitingPrices = pricesLoading && context?.budget?.spendLeftUsd !== undefined;
 
   const deck = useMemo(() => (state ? workingDeck(state) : null), [state]);
   const ownsRef = useRef(owns);
@@ -384,8 +391,8 @@ export function useDeckJourney({
     copies: ReadonlyMap<CardId, number> | null,
     owned: (cardId: CardId) => boolean,
   ) => {
-    if (!copies) return roundSpendUsd(s, owned);
-    const upgrades = upgradeSpendUsd(s, (id) => (copies.get(id) ?? 0) === 0);
+    if (!copies) return roundSpendUsd(s, owned, priceOf);
+    const upgrades = upgradeSpendUsd(s, (id) => (copies.get(id) ?? 0) === 0, priceOf);
     return Math.max(0, Math.round((missingSpendUsd([...entries, ...companion], copies) - upgrades) * 100) / 100);
   };
   const spentUsd = state ? spendOf(state, after, ownedCopies, owns) : 0;
@@ -393,7 +400,7 @@ export function useDeckJourney({
   /** The spend once `next` is the deck: a choice ahead of the render, so its cards are read from the choices too. */
   const spendAfter = (next: JourneyState) => {
     const seen = new Map(cards);
-    for (const c of choiceCards(next)) seen.set(c.id, c);
+    for (const c of choiceCards(next)) seen.set(c.id, priceOf(c));
     return spendOf(next, [...commanders, ...entriesFor(workingDeck(next), seen)], copiesRef.current, ownsRef.current);
   };
   /** The round's starting deck the same way: Deck stats draws its round-start ticks from it. */
@@ -516,6 +523,7 @@ export function useDeckJourney({
   const pairsWanted =
     state !== null &&
     workingContext !== null &&
+    !awaitingPrices &&
     roundPhases(state).includes("replace") &&
     (state.phase === "fix" || state.phase === "replace" || (state.phase === "review" && replaceHere === null))
       ? askKeyOf(state, workingContext)
@@ -536,7 +544,7 @@ export function useDeckJourney({
    */
   const startedRound = useRef<number | null>(null);
   useEffect(() => {
-    if (!current || !context || startedRound.current === current.id) return;
+    if (!current || !context || awaitingPrices || startedRound.current === current.id) return;
     startedRound.current = current.id;
     const opening = current.state;
     // A round restored on Swap asks for its pairs as the stepper would; Cut deals from the tool's list.
@@ -1029,6 +1037,8 @@ export function useDeckJourney({
     /** What the round counts as spent (T091): with a collection, the copies the deck lacks (T102). */
     spentUsd,
     cards,
+    /** False while the store's prices for those cards aren't in: no value is said for the deck then. */
+    pricesReady,
     /** The round's starting deck and the deck as it stands, as entries, commanders first. */
     before,
     after,

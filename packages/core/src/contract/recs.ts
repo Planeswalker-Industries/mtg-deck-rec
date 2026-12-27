@@ -1,6 +1,7 @@
 import type { CardSummary, TagRef } from './cards';
 import type { DeckPower, BracketSignals, CommanderKeyRef, CorpusConfidence, DeckInput } from './decks';
 import type { Bracket, CardId, DeckId, IsoDateTime, TagId } from './ids';
+import type { PricedStore } from './shop';
 
 export type RecMode = 'collection_less' | 'collection_aware';
 
@@ -53,6 +54,12 @@ export interface RecContext {
    * `spendLeftUsd` as the whole deck's spend and lowers it as it places unowned cards.
    */
   budget?: RecBudget;
+  /**
+   * The store the player buys from, when it isn't TCGplayer (v64): cards are priced at it, so the budget, what is spent
+   * and what a suggestion costs are its prices. A card it doesn't list keeps TCGplayer's. Ranking is the same at any
+   * store.
+   */
+  store?: PricedStore;
 }
 
 /** A budget as a request carries it (v37). Either field may be absent; an empty budget is sent as none. */

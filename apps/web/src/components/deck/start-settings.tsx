@@ -13,7 +13,7 @@ import { HintLabel } from "@/components/ui/hint-label";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { TEXT_LINK, PHONE_HIT_AREA } from "@/lib/constants";
+import { TEXT_LINK, PHONE_HIT_AREA, LABEL_TITLE } from "@/lib/constants";
 import { BRACKETS, bracketLabel } from "@/lib/labels";
 
 /** The most a budget field takes: "$100,000.00" plus a stray space. */
@@ -88,18 +88,11 @@ const COLLECTION_LABEL = "Use my collection";
 const COLLECTION_HELP =
   "On: cards you own come first, and the budget counts only the cards you'd buy. Off: we pick from every card as if you owned none, handy for building a friend's deck.";
 
-/** Whose prices a budget counts, said on its heading and opened from it. */
-const BUDGET_TITLE = "Budget, TCGplayer estimates";
-const BUDGET_HELP = "Budgets count TCGplayer's estimated prices. What you pay at a store can differ.";
-
-/** A budget's heading: what the fields under it are, and whose prices they count. */
+/** A budget's heading, over the two labelled fields: they count the prices of the store the player buys from. */
 export function BudgetTitle({ id }: { id?: string }) {
   return (
-    <h3 id={id} className="flex">
-      {/* A heading over two labelled fields: no row height of its own, so it sits close to them. */}
-      <HintLabel title="Budget" explanation={BUDGET_HELP} className={cn(PHONE_HIT_AREA, "min-h-0")}>
-        {BUDGET_TITLE}
-      </HintLabel>
+    <h3 id={id} className={LABEL_TITLE}>
+      Budget
     </h3>
   );
 }

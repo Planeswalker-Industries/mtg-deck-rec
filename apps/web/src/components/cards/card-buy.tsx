@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import type { CardId, PriceEstimate } from "@mtg/core/contract";
+import { tcgplayerPriceOf } from "@mtg/core/shop";
 import type { BuyLine } from "@mtg/core/shop";
 import { AffiliateNote } from "@/components/decks/affiliate-note";
 import { BuyButtons, BuyTotal, type BuyLabel } from "@/components/decks/buy-buttons";
@@ -41,7 +42,7 @@ export function CardBuy({
   /** Outlined rather than the seal: on the page of a card that can lead a deck, Build is the page's one seal. */
   outline?: boolean;
 }) {
-  const lines = useMemo((): BuyLine[] => [{ cardId, name, quantity: 1, usd: price?.usd ?? null }], [cardId, name, price]);
+  const lines = useMemo((): BuyLine[] => [{ cardId, name, quantity: 1, usd: tcgplayerPriceOf(price)?.usd ?? null }], [cardId, name, price]);
   const shown = useShownPrice({ id: cardId, price });
   if (!shown) return <span className="font-mono">{fromPrice(price)}</span>;
   return (

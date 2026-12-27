@@ -421,7 +421,7 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   const missing = page.getByRole("region", { name: /^\d+ cards? to buy/ });
   await expect(missing).toBeVisible({ timeout: 30_000 });
   await expect(missing.getByText("Basic lands not included.")).toBeVisible();
-  // Buy names its store: whichever is on and has the lowest total.
+  // Buy names its store: the player's, TCGplayer until they pick one.
   await expect(missing.getByRole("link", { name: /^Buy (on )?(TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveAttribute("rel", /sponsored/);
   // Assemble partners Buy; the owner has a collection, so the page offers no import.
   await expect(missing.getByRole("link", { name: "Assemble", exact: true })).toHaveAttribute("href", /\/assemble$/);

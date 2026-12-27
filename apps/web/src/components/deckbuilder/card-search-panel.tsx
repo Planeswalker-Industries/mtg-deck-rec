@@ -2,10 +2,10 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDownAZ, ArrowDownZA, Crown, Plus, Search, X } from "lucide-react";
-import type { CardSearchSort, CardSummary, CardTypeFilter } from "@mtg/core/contract";
+import type { CardSearchSort, CardSummary, CardTypeFilter, PricedStore } from "@mtg/core/contract";
 import { canAdd, CURVE_TOP_MANA_VALUE, withinColorIdentity, withOffColorPartners } from "@mtg/core/journey";
 import { MAX_SEARCH_OFFSET } from "@mtg/core/schemas";
-import { MAX_CODE_SEARCH_CHARS, nameFirst, parseSearch } from "@mtg/core/search";
+import { MAX_CODE_SEARCH_CHARS, nameFirst, parseSearch, priceSearchStore } from "@mtg/core/search";
 import { cn } from "cn";
 import { EMPTY_CARD_FILTERS, FilterWheels } from "@/components/cards/card-filters";
 import { DealtCard } from "@/components/cards/dealt-card";
@@ -22,6 +22,7 @@ import { usePartnerSet } from "./use-partner-set";
 import { ErrorText } from "@/components/ui/error-text";
 import { SearchCodesButton, SearchNotes } from "@/components/search/search-codes";
 import { useCodeSearch } from "@/components/search/use-code-search";
+import { requestStore, useRequestStore } from "@/lib/shown-prices";
 
 /**
  * Typing waits this long before searching, so a word is one request rather than one per letter. It has to sit above a
@@ -183,6 +184,8 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
    */
   const identityRef = useRef(colorIdentity);
   const searchedIdentity = useRef(colorIdentity);
+  /** As of the last change the effect below saw; a query that newly reads prices sends its store itself. */
+  const searchedStore = useRef<PricedStore | undefined>(undefined);
   /** A deck with no commander yet searches commanders only, so the first card picked can lead it. */
   const commanderless = builder.deck.commanders.length === 0;
   const commanderlessRef = useRef(commanderless);
@@ -193,8 +196,10 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
   const partners = usePartnerSet(builder.deck.commanders.length === 1 ? builder.commanders[0] : undefined);
   const parsed = readBox(query.name);
   const isCode = parsed.kind === "query";
+  /** The store a `usd:` code is read at; none for a search that reads no prices. */
+  const pricedAt = priceSearchStore(query.name, undefined, useRequestStore());
   // The partners are matched by name text here, which a code can't be: its matches are asked for by id.
-  const partnerCodes = useCodeSearch(partners.cards.length > 0 ? query.name : "");
+  const partnerCodes = useCodeSearch(partners.cards.length > 0 ? query.name : "", pricedAt);
   /** A card the deck's colours keep out of the 99: a partner from outside them can only join the commander. */
   const outsideColors = (card: CardSummary) => colorIdentity !== undefined && !withinColorIdentity(card, colorIdentity);
   /** The results in name order, with the commander's partners from outside its colours put back in (they bring their own). */
@@ -237,6 +242,12 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
     [],
   );
 
+  /** The store a code search is sent with, when it reads prices. */
+  const storeFor = (name: string) => {
+    const store = priceSearchStore(name, undefined, requestStore());
+    return store ? { store } : {};
+  };
+
   async function search(q: Query, offset: number) {
     const colorIdentity = identityRef.current;
     const id = ++request.current;
@@ -259,7 +270,7 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
     const best = byName ? getApis().catalog.searchCards({ ...asked, q: q.name }, { signal: controller.signal }) : null;
     const answer = code
       ? await getApis()
-          .catalog.searchPage({ ...asked, sort: q.sort, q: q.name }, { signal: controller.signal })
+          .catalog.searchPage({ ...asked, sort: q.sort, q: q.name, ...storeFor(q.name) }, { signal: controller.signal })
           .then((r) => (r.ok ? { ok: true as const, data: r.data.cards.map((hit) => hit.card), total: r.data.total } : r))
       : await getApis()
           .catalog.searchCards({ ...asked, sort: q.sort, q: q.name.length >= MIN_NAME_CHARS ? q.name : "" }, { signal: controller.signal })
@@ -305,20 +316,21 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
     }, SEARCH_DEBOUNCE_MS);
   }
 
-  // A new commander means new colours: the results on screen were found for the old ones, so the search runs again,
-  // after the same pause as typing. An effect because the colours change with the deck, which the builder owns, not
-  // with anything this panel handles.
+  // A new commander means new colours, and another store other prices for a `usd:` code: the results on screen were
+  // found for the old ones, so the search runs again, after the same pause as typing. An effect because neither changes
+  // with anything this panel handles: the deck is the builder's, the store is picked in a Buy.
   useEffect(() => {
     identityRef.current = colorIdentity;
     commanderlessRef.current = commanderless;
-    if (searchedIdentity.current === colorIdentity) return;
+    if (searchedIdentity.current === colorIdentity && searchedStore.current === pricedAt) return;
     searchedIdentity.current = colorIdentity;
+    searchedStore.current = pricedAt;
     if (!searchable(query)) return;
     schedule(query);
-    // Keyed on the colours: a query change searches from its own handler. A commander appearing or leaving changes
-    // the colours too, so commander-only follows along.
+    // Keyed on the colours and the store: a query change searches from its own handler. A commander appearing or leaving
+    // changes the colours too, so commander-only follows along.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [colorIdentity, commanderless]);
+  }, [colorIdentity, commanderless, pricedAt]);
 
   function change(next: Partial<Query>) {
     const q: Query = { ...query, ...next };

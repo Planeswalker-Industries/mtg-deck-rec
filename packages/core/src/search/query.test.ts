@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { describeSearch, MAX_CODE_SEARCH_CHARS, MAX_SEARCH_DEPTH, MAX_SEARCH_TERMS, parseSearch, type SearchNode } from './query';
+import {
+  describeSearch,
+  MAX_CODE_SEARCH_CHARS,
+  MAX_SEARCH_DEPTH,
+  MAX_SEARCH_TERMS,
+  parseSearch,
+  priceSearchStore,
+  type SearchNode,
+} from './query';
 import { CODE_CASES, NAME_CASES } from './query-cases';
 
 function query(text: string, options?: Parameters<typeof parseSearch>[1]) {
@@ -325,5 +333,19 @@ describe('the sentence', () => {
     expect(query('banned:commander').sentence).toBe('Is banned in Commander.');
     expect(query('t:elf', { allCards: true }).sentence).toBe('Type has “elf”.');
     expect(describeSearch({ f: 'mana', cmp: '=', v: ['{W}'], generic: 2 }, { allCards: true })).toBe('Cost is exactly {2}{W}.');
+  });
+});
+
+describe('priceSearchStore', () => {
+  it('names the store for a usd code, however deep, and for a price sort', () => {
+    expect(priceSearchStore('usd<5', undefined, 'cardkingdom')).toBe('cardkingdom');
+    expect(priceSearchStore('t:elf -(usd>2 or r:rare)', undefined, 'manapool')).toBe('manapool');
+    expect(priceSearchStore('t:elf', 'price_asc', 'cardkingdom')).toBe('cardkingdom');
+  });
+
+  it('names none for a search that reads no prices, a name, or no pick', () => {
+    expect(priceSearchStore('t:elf', 'mv_asc', 'cardkingdom')).toBeUndefined();
+    expect(priceSearchStore('Sol Ring', 'price_asc', 'cardkingdom')).toBeUndefined();
+    expect(priceSearchStore('usd<5', 'price_asc', undefined)).toBeUndefined();
   });
 });
