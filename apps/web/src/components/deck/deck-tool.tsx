@@ -77,6 +77,7 @@ import { useCommanderCost } from "./build/use-commander-cost";
 import { BracketRow, BudgetGroup, SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
 import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
+import { loadPriceOf, requestStore } from "@/lib/shown-prices";
 import { isBudgeted } from "./deck-stats/budget-row";
 import { collectionTotals } from "@/lib/collection-store";
 import { asOfSuffix, formatUsd } from "@/lib/format";
@@ -689,13 +690,19 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** Buy from Deck stats: Finish's cart, once the round is under way and the collection is checked. */
   const roundBuy: RoundBuy | null =
     journey.state && cart.list !== null ? { lines: cart.buyLines, onBuy: () => void saveForBuy(), saved: buySaveState() } : null;
-  // Under a budget the round's money is in TCGplayer's estimates, the prices the build and suggestions keep to; without
-  // one it is what Buy shows. Finish has Buy's own total, so a budget's estimate isn't shown there beside it: the docked
-  // bar shows Buy's, where a pick from Upgrades is seen to count on a phone.
+  // Under a budget the round's money is every card at the price it shows, a card the store lacks at its fallback; without
+  // one it is what Buy shows. Finish has Buy's own total, so a budget's isn't shown there beside it: the docked bar shows
+  // Buy's, where a pick from Upgrades is seen to count on a phone.
   const budgeted = isBudgeted(tool.budget);
   // Upgrades the player picked are theirs to buy on top of the budget: left out of what is weighed against it.
   const upgradesUsd =
-    budgeted && journey.state ? upgradeSpendUsd(journey.state, (id) => cart.lines.some((line) => line.card.id === id)) : 0;
+    budgeted && journey.state
+      ? upgradeSpendUsd(
+          journey.state,
+          (id) => cart.lines.some((line) => line.card.id === id),
+          (card) => journey.cards.get(card.id) ?? card,
+        )
+      : 0;
   const showsMoney = !(budgeted && journey.state?.phase === "review");
   // Finish asks whether the deck has enough of what it needs, so its page and docked bar read the lines that way.
   const onFinish = journey.state?.phase === "review";
@@ -711,7 +718,12 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
         after: previewReport,
         money: showsMoney
           ? {
-              totalUsd: budgeted ? Math.max(0, Math.round((cart.budgetTotalUsd - upgradesUsd) * 100) / 100) : cart.totalUsd,
+              totalUsd: !budgeted
+                ? cart.totalUsd
+                : cart.budgetTotalUsd === null
+                  ? null
+                  : Math.max(0, Math.round((cart.budgetTotalUsd - upgradesUsd) * 100) / 100),
+              notStocked: cart.notStocked,
               upgradesUsd,
               asOf: budgeted ? cart.budgetAsOf : cart.asOf,
               store: cart.store,
@@ -1024,17 +1036,14 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       setRoundHeld(true);
       return;
     }
-    beginOrWarnBudget(outcome.analysis, outcome.lines ?? []);
+    void beginOrWarnBudget(outcome.analysis, outcome.lines ?? []);
   }
 
   /**
    * What the copies a pasted deck lacks cost (T102), the shopping list's money at the round's start, with the newest
    * price date among them. Null until the collection's copies are in, and without a collection.
    */
-  function missingCostOf(
-    analyzed: DeckAnalysis | null,
-    read: readonly ResolvedLine[],
-  ): { costUsd: number; asOf: IsoDateTime | null } | null {
+  function missingEntriesOf(analyzed: DeckAnalysis | null, read: readonly ResolvedLine[]): { card: CardSummary; quantity: number }[] | null {
     if (!analyzed || !copies) return null;
     const byId = new Map<CardId, CardSummary>();
     for (const { resolution } of read) if (resolution.status === "resolved") byId.set(resolution.card.id, resolution.card);
@@ -1043,21 +1052,35 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       const card = c.section === "main" || c.section === "companion" ? byId.get(c.cardId) : undefined;
       return card ? [{ card, quantity: c.section === "companion" ? 1 : c.quantity }] : [];
     });
-    const entries = [...analyzed.commanderKey.commanders.map((card) => ({ card, quantity: 1 })), ...main];
-    const asOf = entries
-      .filter((e) => e.card.price && e.quantity > (copies.get(e.card.id) ?? 0))
-      .reduce<IsoDateTime | null>((newest, e) => (newest === null || e.card.price!.asOf > newest ? e.card.price!.asOf : newest), null);
-    return { costUsd: missingSpendUsd(entries, copies), asOf };
+    return [...analyzed.commanderKey.commanders.map((card) => ({ card, quantity: 1 })), ...main];
   }
 
+  /** Which budget check is the newest: reading a store's prices can outlast a second start. */
+  const budgetCheck = useRef(0);
+
   /** The round starts, unless the deck's missing copies already cost more than Max to spend: that is said first. */
-  function beginOrWarnBudget(analyzed: DeckAnalysis | null, read: readonly ResolvedLine[]) {
+  async function beginOrWarnBudget(analyzed: DeckAnalysis | null, read: readonly ResolvedLine[]) {
+    const check = ++budgetCheck.current;
     const spendUsd = tool.budget?.spendUsd;
-    const missing = spendUsd === undefined ? null : missingCostOf(analyzed, read);
-    if (spendUsd !== undefined && missing !== null && missing.costUsd > spendUsd) {
-      setBudgetWarning({ ...missing, spendUsd, analysis: analyzed });
-      setRoundHeld(true);
-      return;
+    const entries = spendUsd === undefined ? null : missingEntriesOf(analyzed, read);
+    if (spendUsd !== undefined && entries !== null && copies) {
+      let priced = entries;
+      // At the store they buy from, which takes a read: the round waits for it.
+      if (requestStore()) {
+        setRoundHeld(true);
+        const priceOf = await loadPriceOf(entries.map((e) => e.card));
+        if (check !== budgetCheck.current) return;
+        priced = entries.map((e) => ({ ...e, card: priceOf(e.card) }));
+      }
+      const costUsd = missingSpendUsd(priced, copies);
+      if (costUsd > spendUsd) {
+        const asOf = priced
+          .filter((e) => e.card.price && e.quantity > (copies.get(e.card.id) ?? 0))
+          .reduce<IsoDateTime | null>((newest, e) => (newest === null || e.card.price!.asOf > newest ? e.card.price!.asOf : newest), null);
+        setBudgetWarning({ costUsd, asOf, spendUsd, analysis: analyzed });
+        setRoundHeld(true);
+        return;
+      }
     }
     beginRound(analyzed);
   }
@@ -2131,7 +2154,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                   const analyzed = bracketWarning?.analysis ?? null;
                   const read = bracketWarning?.lines ?? [];
                   setBracketWarning(null);
-                  beginOrWarnBudget(analyzed, read);
+                  void beginOrWarnBudget(analyzed, read);
                 }}
               >
                 Proceed
@@ -2147,7 +2170,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                 Over budget
               </DialogTitle>
               <DialogDescription>
-                Cards you don&apos;t own cost {formatUsd(budgetWarning?.costUsd ?? 0)}, TCGplayer estimate
+                Cards you don&apos;t own cost {formatUsd(budgetWarning?.costUsd ?? 0)}, prices
                 {asOfSuffix(budgetWarning?.asOf)}, over your {formatUsd(budgetWarning?.spendUsd ?? 0)} budget.
               </DialogDescription>
             </DialogHeader>

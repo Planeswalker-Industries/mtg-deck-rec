@@ -10,6 +10,7 @@ import type {
   DeckCardEntry,
   DeckInput,
   OwnershipInput,
+  PricedStore,
   RecContext,
   StatChoice,
   StatChoices,
@@ -21,6 +22,7 @@ import { decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 import { recordShown } from "@/lib/rec-events";
+import { requestStore } from "@/lib/shown-prices";
 import { pickedFromDiscover } from "@/lib/discover-pick";
 import { countStep } from "@/lib/steps";
 
@@ -62,7 +64,7 @@ const buyLinesOf = (choices: StatChoices | undefined): string[] =>
     .sort();
 
 /** What a request asks Build with: the build itself, and the check of what a commander leaves of the budget. */
-export function buildContextOf(request: BuildRequest, ownership: OwnershipInput | null): RecContext {
+export function buildContextOf(request: BuildRequest, ownership: OwnershipInput | null, store: PricedStore | undefined): RecContext {
   const budget = requestBudget(request.budget);
   // A budget stands in for the lines opened to buying.
   const buyFor = budget ? [] : buyLinesOf(request.choices);
@@ -76,6 +78,7 @@ export function buildContextOf(request: BuildRequest, ownership: OwnershipInput 
     ...(ownership ? { ownershipMode: "only" as const } : {}),
     ...(ownership && buyFor.length > 0 ? { buyFor } : {}),
     ...(budget ? { budget } : {}),
+    ...(store ? { store } : {}),
   };
 }
 
@@ -177,7 +180,7 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     setParked(false);
     setSeenBefore(false);
     setState({ status: "loading", request });
-    const context = buildContextOf(request, ownership);
+    const context = buildContextOf(request, ownership, requestStore());
     const r = await getApis().recs.build({ context, fill: "none" });
     if (id !== requestId.current) return;
     if (r.ok) {

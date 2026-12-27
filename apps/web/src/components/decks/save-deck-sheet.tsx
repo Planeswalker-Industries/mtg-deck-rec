@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { cn } from "cn";
 import type { CardId, CardSummary, DeckAnalysis, DeckId, DeckInput, Result } from "@mtg/core/contract";
+import { tcgplayerPriceOf } from "@mtg/core/shop";
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
 import { pendingSaveInput, type PendingSave } from "@mtg/core/parse";
 import { isBasicLand } from "@mtg/core/journey";
@@ -164,7 +165,7 @@ export function SaveDeckSheet({
     }
     const lines = lacking.flatMap(({ cardId, missing }): BuyLine[] => {
       const card = byId.get(cardId);
-      return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: card.price?.usd ?? null }];
+      return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: tcgplayerPriceOf(card.price)?.usd ?? null }];
     });
     setBusy(false);
     setConfirm({ name: deckName, shortfall: lacking, names, lines });

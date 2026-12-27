@@ -31,7 +31,7 @@ import { BuyButtons, CartTotal, type BuySaveState } from "@/components/decks/buy
 import { DeckExport } from "@/components/decks/deck-export";
 import { DeckViewToggle, SortMenu, useCardSort, useDeckView, type DeckView } from "@/components/decks/deck-view";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
-import { useShownPrices } from "@/lib/shown-prices";
+import { usePricedCards, useRequestStore, useShownPrices } from "@/lib/shown-prices";
 import { preparePowerOffer, type PowerOffer } from "./power-offer";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { TopDeckLink } from "@/components/cards/deck-sources";
@@ -61,7 +61,7 @@ import {
   FOCUS_RING,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import type { ShownPrice } from "@mtg/core/shop";
+import { withStore, type ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ColorIdentity } from "../color-identity";
 import { commandersIdentity } from "@/lib/cards";
@@ -376,16 +376,26 @@ function BracketWarning({
   }, []);
   // Bracket 5's notice offers no fix (owner, 2026-12-14): nothing to prepare.
   const tournament = upgrade === undefined && isTournament(context.bracket, context.competitive);
+  // Under a budget the fix is priced at the store picked now, which may not be the one the deck was built at.
+  const store = useRequestStore();
+  const offerContext = useMemo(() => (context.budget ? withStore(context, store) : context), [context, store]);
+  const builtCards = useMemo(() => [...buildCards(result).values()], [result]);
+  const { priceOf, loading: pricesLoading } = usePricedCards(builtCards);
+  const awaitingPrices = context.budget !== undefined && pricesLoading;
+  // The offer is asked for again when what it is priced by changes, not as other cards' prices arrive.
+  const pricedKey = context.budget ? builtCards.map((card) => priceOf(card).price?.usd ?? "").join() : "";
   useEffect(() => {
-    if (upgrade || tournament || !analysisIds) return;
+    if (upgrade || tournament || !analysisIds || awaitingPrices) return;
     let active = true;
-    void preparePowerOffer(result, context, analysisIds, limits?.everyDeckIds).then((offer) => {
+    void preparePowerOffer(result, offerContext, analysisIds, limits?.everyDeckIds, priceOf).then((offer) => {
       if (active) setPrepared({ before: result, offer });
     });
     return () => {
       active = false;
     };
-  }, [result, context, analysisIds, limits, upgrade, tournament]);
+    // `pricedKey` stands for `priceOf`, which is a new function whenever any price arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, offerContext, analysisIds, limits, upgrade, tournament, awaitingPrices, pricedKey]);
   if (gone || dismissed === result) return null;
   const approved = upgrade !== undefined;
   // Bracket 5: a green notice that the build is as close as it gets, not a warning, with Dismiss alone.
@@ -571,6 +581,11 @@ function FixDialog({
   onFix: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }) {
+  // The cards and their total at the store picked now: an offer made without a budget keeps the prices it was made with.
+  const { priceOf } = usePricedCards(offer.cards);
+  const quoted = offer.cards.map(priceOf);
+  // An offer of cards the player already owns costs nothing, whatever they are priced at.
+  const usd = offer.usd === 0 ? 0 : quoted.reduce((cents, card) => cents + Math.round((card.price?.usd ?? 0) * 100), 0) / 100;
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
@@ -600,8 +615,8 @@ function FixDialog({
         <div className="flex flex-col gap-3 text-sm">
           <details open className="group/cards border-t border-seam pt-1">
             <summary className={cn(DISCLOSURE, "min-h-11")}>
-              Add {count(offer.cards.length, "card")} · <span className="font-mono">{formatUsd(offer.usd)}</span>
-              <span className="text-xs font-normal text-muted-foreground">{asOfSuffix(quoteAsOf(offer.cards))}</span>
+              Add {count(offer.cards.length, "card")} · <span className="font-mono">{formatUsd(usd)}</span>
+              <span className="text-xs font-normal text-muted-foreground">{asOfSuffix(quoteAsOf(quoted))}</span>
               <ChevronDown aria-hidden className={cn(DISCLOSURE_CHEVRON, "group-open/cards:rotate-180")} />
             </summary>
             <ul aria-label="Cards to add" className="max-h-27.5 divide-y divide-seam overflow-y-auto border-y border-seam sm:max-h-22.5">
@@ -612,8 +627,7 @@ function FixDialog({
                   quantity={1}
                   slim
                   showCost={false}
-                  // The offer is priced against the budget, so its cards show TCGplayer's estimates, as its total does.
-                  trailing={<PriceTag price={card.price} lower />}
+                  trailing={<PriceTag price={card.price} cardId={card.id} lower />}
                 />
               ))}
             </ul>
@@ -681,7 +695,10 @@ function BuildCards({
   /** Opens a card's zoom with its score. */
   onSelect?: (cardId: CardId) => void;
 }) {
-  const entries = sortCards(unsorted, sort, (e) => e.card);
+  const listed = useMemo(() => unsorted.map((e) => e.card), [unsorted]);
+  const { priceOf } = usePricedCards(listed);
+  // A price sort goes by the price shown.
+  const entries = sortCards(unsorted, sort, (e) => priceOf(e.card));
   if (view === "plates") {
     return (
       <PlateScope>
@@ -1051,7 +1068,12 @@ export function BuildView({
     !fromCollection && built.confidence !== "none" && (pending || (stats !== null && targetSource !== null && targetSource !== "typical"));
   const spendUsd = (state.upgrade ? state.upgrade.budget : request.budget)?.spendUsd;
   const proofBudget =
-    spendUsd === undefined || cart.list === null ? null : { totalUsd: cart.budgetTotalUsd, spendUsd, asOf: cart.budgetAsOf };
+    spendUsd === undefined || cart.list === null || cart.budgetTotalUsd === null
+      ? null
+      : { totalUsd: cart.budgetTotalUsd, spendUsd, asOf: cart.budgetAsOf, notStocked: cart.notStocked };
+  // The store lacks a card the budget counts: Buy, whose cart can't hold it, names no total, and the line over it says
+  // the budget's, the card at its fallback price. (A collection build's lead says it already.)
+  const overBuy = !fromCollection && proofBudget?.notStocked ? { ...cart, totalUsd: proofBudget.totalUsd, asOf: proofBudget.asOf } : null;
   const commandersToBuy = ownedCopies ? request.commanders.filter((c) => (ownedCopies.get(c.id) ?? 0) === 0).length : 0;
   // TopDeck.gg's tournament decks are behind the power reading, tournament play's cards and its targets: its credit.
   const credit = under || tournament || stats?.tournamentTargets === true;
@@ -1177,8 +1199,8 @@ export function BuildView({
                 {/* From a collection the lead has the count, its total and what it leaves out. */}
                 {buysHere && buying && !fromCollection && (
                   <CartTotal
-                    cart={cart}
-                    besideBuy="builtPage"
+                    cart={overBuy ?? cart}
+                    {...(overBuy ? {} : { besideBuy: "builtPage" as const })}
                     note={hasBasics ? BASIC_LANDS_NOTE : undefined}
                     // The saved deck's heading over its Buy, so the count looks the same before and after a save.
                     className={cn(SECTION_TITLE, "[&_.font-mono]:font-normal")}
@@ -1198,8 +1220,8 @@ export function BuildView({
                       onBuy={() => onBuy(choices)}
                       saved={buySaved}
                       seal
-                      // Beside the lead's TCGplayer total the store is named alone: never one store's total over another's.
-                      showTotal={!fromCollection}
+                      // Beside the lead's total the store is named alone: it is said once.
+                      showTotal={!fromCollection && !overBuy}
                       className={cn("max-lg:items-stretch max-lg:[&>div>*]:flex-1 max-lg:[&_a]:flex-1", BOOK_BUY)}
                     />
                   )}

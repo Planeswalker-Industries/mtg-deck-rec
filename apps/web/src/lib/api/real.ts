@@ -263,9 +263,10 @@ export const realCatalog: CatalogApi = {
   async searchPage(input, options) {
     // A search limited to a collection is private and can carry thousands of card ids, so it goes as a POST body.
     if (input.ownedOnly !== undefined) return post<CardSearchPage>("/api/cards/search/page", input);
-    const { q, sort, offset, limit, commanderEligible, colorIdentity, cardTypes, manaValues, partnerFor } = input;
+    const { q, sort, offset, limit, commanderEligible, colorIdentity, cardTypes, manaValues, partnerFor, store } = input;
     const params = new URLSearchParams({ q });
     if (sort !== undefined) params.set("sort", sort);
+    if (store !== undefined) params.set("store", store);
     if (offset !== undefined) params.set("offset", String(offset));
     if (limit !== undefined) params.set("limit", String(limit));
     if (commanderEligible) params.set("commander", "1");
@@ -276,7 +277,10 @@ export const realCatalog: CatalogApi = {
     return get<CardSearchPage>(`/api/cards/search/page?${params.toString()}`, options?.signal);
   },
 
-  searchCardIds: (q, options) => get<CardId[]>(`/api/cards/search/ids?${new URLSearchParams({ q }).toString()}`, options?.signal),
+  searchCardIds: (q, options) => {
+    const params = new URLSearchParams({ q, ...(options?.store ? { store: options.store } : {}) });
+    return get<CardId[]>(`/api/cards/search/ids?${params.toString()}`, options?.signal);
+  },
 
   // POST, not GET: a hundred card ids do not belong in a URL. The answer is the same for everyone, so the
   // route still sets cache headers.

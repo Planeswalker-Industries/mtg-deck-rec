@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import type { CardSearchHit, CardSummary, OwnershipInput } from "@mtg/core/contract";
-import { enterTarget, MAX_CODE_SEARCH_CHARS, parseSearch } from "@mtg/core/search";
+import { enterTarget, MAX_CODE_SEARCH_CHARS, parseSearch, priceSearchStore } from "@mtg/core/search";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { SearchCodesButton, SearchNotes } from "@/components/search/search-codes";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
+import { requestStore } from "@/lib/shown-prices";
 
 /** Wait this long after the last keystroke before searching. */
 const SEARCH_DELAY_MS = 180;
@@ -101,7 +102,8 @@ export function CommanderPicker({
       ...(q === "" && browses ? { colorIdentity: ANY_COLOR } : {}),
     };
     if (isCodeSearch(q) || submit) {
-      const r = await catalog.searchPage({ q, ...narrowed, ...(offset > 0 ? { offset } : {}) });
+      const store = priceSearchStore(q, undefined, requestStore());
+      const r = await catalog.searchPage({ q, ...narrowed, ...(offset > 0 ? { offset } : {}), ...(store ? { store } : {}) });
       return r.ok ? { hits: r.data.cards, total: r.data.total } : r.error.message;
     }
     const r = await catalog.searchCards({ q, ...narrowed });

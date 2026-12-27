@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import type { AffiliateStore, CardId, IsoDateTime } from "@mtg/core/contract";
 import { cartTotal, shoppingList, type BuyLine, type ShoppingLine, type ShoppingList } from "@mtg/core/shop";
 import { useListOffer } from "@/lib/cart-offer";
+import { usePricedCards } from "@/lib/shown-prices";
 
 export type CartScope = "round" | "deck";
 
@@ -29,12 +30,14 @@ export interface ShoppingCart {
   /** The copies that total leaves out ("2 not in stock"), or null. */
   lacking: string | null;
   /**
-   * The same cart at TCGplayer's estimates, for the budget (Deck stats' money slot, its Budget line and their warnings):
-   * the build and every suggestion keep to the budget in those prices, so it is judged in them too, whatever store the
-   * visitor picked (CLAUDE.md: store choice never changes what is suggested).
+   * What the cart costs against the budget (Deck stats' money slot, its Budget line and their warnings): every line at
+   * the price it shows, a card the store lacks at its fallback, so it can be more than Buy's total. Null while the
+   * store's prices are on their way, when nothing is judged.
    */
-  budgetTotalUsd: number;
+  budgetTotalUsd: number | null;
   budgetAsOf: IsoDateTime | null;
+  /** The copies the player's store can't supply ("2 not in stock"): in the budget's total, not in Buy's. Null at TCGplayer. */
+  notStocked: string | null;
   /** Whether the lines are the copies a collection doesn't supply. */
   fromCollection: boolean;
   /** Whether the player may pick "This round's cards | Whole deck" (only without a collection). */
@@ -92,16 +95,27 @@ export function useShoppingCart({
   // Until the player picks, the scope follows the round: a round that put nothing in has nothing to buy in round scope.
   const scope: CartScope = picked ?? defaultScope ?? (stableRoundIds.length > 0 ? "round" : "deck");
 
+  const cards = useMemo(() => entries.map((e) => e.card), [entries]);
+  const { priceOf, ready } = usePricedCards(cards);
+  const priced = useMemo(
+    () =>
+      entries.map((e) => {
+        const card = priceOf(e.card);
+        return card === e.card ? e : { ...e, card };
+      }),
+    [entries, priceOf],
+  );
+
   const list = useMemo(() => {
     if (missing === undefined) return null;
     const gone = new Set(removed);
     return shoppingList({
-      entries: entries.filter((e) => !gone.has(e.card.id)),
+      entries: priced.filter((e) => !gone.has(e.card.id)),
       missing,
       roundIds: stableRoundIds,
       scope: scopeToggle ? scope : "deck",
     });
-  }, [entries, missing, stableRoundIds, scope, scopeToggle, removed]);
+  }, [priced, missing, stableRoundIds, scope, scopeToggle, removed]);
   const lines = useMemo(() => list?.groups.flatMap((g) => g.lines) ?? [], [list]);
   const offer = useListOffer(list);
   const lastId = removed[removed.length - 1];
@@ -110,14 +124,15 @@ export function useShoppingCart({
     list,
     lines,
     ...offer,
-    budgetTotalUsd: list ? cartTotal(list) : 0,
+    budgetTotalUsd: !ready ? null : list ? cartTotal(list) : 0,
     budgetAsOf: list?.asOf ?? null,
+    notStocked: offer.store === "tcgplayer" ? null : offer.lacking,
     fromCollection: missing !== null && missing !== undefined,
     scopeToggle,
     scope,
     setScope: setPicked,
     removed,
-    lastRemoved: lastId === undefined ? undefined : entries.find((e) => e.card.id === lastId),
+    lastRemoved: lastId === undefined ? undefined : priced.find((e) => e.card.id === lastId),
     remove: (id) => setRemoved((r) => [...r, id]),
     undo: () => setRemoved((r) => r.slice(0, -1)),
     restore: (id) => setRemoved((r) => (r.includes(id) ? r.filter((other) => other !== id) : r)),

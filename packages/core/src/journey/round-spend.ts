@@ -3,13 +3,20 @@ import { isBasicLand } from './builder';
 import { upgradeSwaps, type JourneyState } from './journey';
 
 /**
+ * A card as the player's store prices it now. A round keeps its choices as cards, with the prices of the day and the
+ * store they were taken at, so the spend reads each one through this.
+ */
+type PriceOf = (card: CardSummary) => CardSummary;
+const asHeld: PriceOf = (card) => card;
+
+/**
  * The money a round spends (T091): the prices of the cards it brought in that the player doesn't own, a built deck's
  * picks (T099), Add's cards, Swap's replacements and Fix's in cards. Basic lands and owned cards cost nothing, and so does a card without a price
  * (a budget never brings one in). Picked upgrades are outside it (`upgradeSpendUsd`). Cuts and cards taken out refund
  * nothing; undoing a choice takes it out of the state, and so out of the sum.
  */
-export function roundSpendUsd(state: JourneyState, owns: (cardId: CardId) => boolean): number {
-  const cents = roundBuys(state, owns).reduce((sum, card) => sum + Math.round((card.price?.usd ?? 0) * 100), 0);
+export function roundSpendUsd(state: JourneyState, owns: (cardId: CardId) => boolean, priceOf: PriceOf = asHeld): number {
+  const cents = roundBuys(state, owns).reduce((sum, card) => sum + Math.round((priceOf(card).price?.usd ?? 0) * 100), 0);
   return cents / 100;
 }
 
@@ -45,11 +52,11 @@ export function roundBuys(state: JourneyState, owns: (cardId: CardId) => boolean
  * What the picked upgrades still to be bought cost. An upgrade is the player's own choice with its own total (Upgrades'),
  * so none of it counts against Max to spend: a collection's deck spend is its missing copies less this.
  */
-export function upgradeSpendUsd(state: JourneyState, toBuy: (cardId: CardId) => boolean): number {
+export function upgradeSpendUsd(state: JourneyState, toBuy: (cardId: CardId) => boolean, priceOf: PriceOf = asHeld): number {
   const cents = upgradeSwaps(state)
     .map((swap) => swap.replacement)
     .filter((card) => !isBasicLand(card) && toBuy(card.id))
-    .reduce((sum, card) => sum + Math.round((card.price?.usd ?? 0) * 100), 0);
+    .reduce((sum, card) => sum + Math.round((priceOf(card).price?.usd ?? 0) * 100), 0);
   return cents / 100;
 }
 

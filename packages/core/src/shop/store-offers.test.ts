@@ -76,27 +76,12 @@ describe('pickStore', () => {
 
   it("keeps the visitor's pick while that store is on", () => {
     expect(pickStore([total('tcgplayer', 10), total('manapool', 5, 3)], 'manapool')).toBe('manapool');
-    expect(pickStore([total('tcgplayer', 10), total('manapool', 5)], 'cardkingdom')).toBe('manapool');
+    expect(pickStore([total('tcgplayer', 10), total('manapool', 5)], 'cardkingdom')).toBe('tcgplayer');
   });
 
-  it('opens on the lowest total among stores with every copy', () => {
-    expect(pickStore([total('tcgplayer', 10), total('manapool', 8), total('cardkingdom', 9)], null)).toBe('manapool');
-  });
-
-  it('passes over a lower total that lacks a card', () => {
-    expect(pickStore([total('tcgplayer', 10), total('manapool', 4, 1), total('cardkingdom', 9)], null)).toBe('cardkingdom');
-  });
-
-  it('never picks a store whose prices are unknown', () => {
-    expect(pickStore([total('tcgplayer', 10), total('manapool', 0, 0, false)], null)).toBe('tcgplayer');
-  });
-
-  it('falls back to TCGplayer when no store has every copy', () => {
-    expect(pickStore([total('tcgplayer', 10, 1), total('manapool', 8, 2)], null)).toBe('tcgplayer');
-  });
-
-  it('gives a tie to the earlier store', () => {
-    expect(pickStore([total('tcgplayer', 9), total('cardkingdom', 9)], null)).toBe('tcgplayer');
+  it('opens on TCGplayer until they pick one, whatever another store would charge', () => {
+    expect(pickStore([total('tcgplayer', 10), total('manapool', 8), total('cardkingdom', 9)], null)).toBe('tcgplayer');
+    expect(pickStore([total('tcgplayer', 10, 1), total('manapool', 8)], null)).toBe('tcgplayer');
   });
 });
 

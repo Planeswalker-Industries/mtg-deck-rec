@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import type { CardId, PriceEstimate } from "@mtg/core/contract";
+import { tcgplayerPriceOf } from "@mtg/core/shop";
 import type { BuyLine, BuyPlacement } from "@mtg/core/shop";
 import { BuyButtons, BuyTotal } from "@/components/decks/buy-buttons";
 import { tcgplayerCardPage } from "@/lib/affiliate";
@@ -30,7 +31,7 @@ export function PriceLink({
   /** The grid's page, for the TCGplayer link. */
   placement: BuyPlacement;
 }) {
-  const lines = useMemo((): BuyLine[] => [{ cardId, name, quantity: 1, usd: price?.usd ?? null }], [cardId, name, price]);
+  const lines = useMemo((): BuyLine[] => [{ cardId, name, quantity: 1, usd: tcgplayerPriceOf(price)?.usd ?? null }], [cardId, name, price]);
   // A card TCGplayer has no estimate for still shows (and buys at) a store that lists it.
   const shown = useShownPrice({ id: cardId, price });
   if (!shown) return <span className="font-mono text-muted-foreground">{fromPrice(price)}</span>;

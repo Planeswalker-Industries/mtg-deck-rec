@@ -27,7 +27,7 @@ import type {
 } from '../decks';
 import type { ApiError, Result } from '../errors';
 import type { CommanderMatch } from '../discover';
-import type { AffiliateStore, StorePrices } from '../shop';
+import type { AffiliateStore, PricedStore, StorePrices } from '../shop';
 import type { Bracket, CardId, CommanderKeyId, DeckId, TagId } from '../ids';
 import type {
   AddResult,
@@ -59,6 +59,7 @@ import { ownedFirst, ownedOnly, rankKey } from '../../scoring/owned';
 import { buyList } from '../../scoring/rank';
 import { DEFAULT_UPGRADES_LIMIT, pickUpgrades } from '../../shop/upgrades';
 import { effectiveCapUsd, withinBudget } from '../../scoring/budget';
+import { storePricing, TCGPLAYER_PRICING, tcgplayerPriceOf, type Pricing } from '../../shop/store-pricing';
 import { cardTypes } from '../../scoring/add';
 import { canBeCommander } from '../../formats/commander/eligibility';
 import { COMMANDER_DECK_SIZE, needsCommanderPick } from '../../formats/commander/validate';
@@ -172,6 +173,26 @@ const MOCK_MANA_POOL_GAP = 7;
 /** Store prices round to whole cents. */
 const CENTS = 100;
 const MOCK_ACCOUNT_OWNED = new Set<number>([2, 3, 5, 9, 12, 16, 17]);
+
+/** A card's mock price at a store, from its TCGplayer one; undefined when the store lacks it. */
+function mockStoreUsd(store: PricedStore, card: CardSummary): number | undefined {
+  const usd = tcgplayerPriceOf(card.price)?.usd;
+  if (usd === undefined || (store === 'manapool' && card.id % MOCK_MANA_POOL_GAP === 0)) return undefined;
+  const factor = store === 'cardkingdom' ? MOCK_CARD_KINGDOM_FACTOR : MOCK_MANA_POOL_FACTOR;
+  return Math.round(usd * factor * CENTS) / CENTS;
+}
+
+/** What a mock request prices its cards at, as the server does (`RecContext.store`). */
+function mockPricing(store: PricedStore | undefined): Pricing {
+  if (!store) return TCGPLAYER_PRICING;
+  const usd = new Map(
+    mockCards.flatMap((card): [number, number][] => {
+      const listed = mockStoreUsd(store, card);
+      return listed === undefined ? [] : [[card.id, listed]];
+    }),
+  );
+  return storePricing(store, { asOf: MOCK_AS_OF, usd });
+}
 /** Mock play-rate score below which a card is a severe misfit (mandatory cut), so the mock deck has some to deal. */
 const MOCK_SEVERE_SYNERGY_SCORE = 0.2;
 /** Mock stand-in for app_config.ownership.firstBoost: how far an owned card moves up in 'first' mode. */
@@ -656,8 +677,10 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
 
   const recs: RecsApi = {
     async swap({ context, targetCardId, limit = 10 }) {
-      const target = byId.get(targetCardId);
-      if (!target) return delay(fail('NOT_FOUND', `Unknown card ${targetCardId}`));
+      const pricing = mockPricing(context.store);
+      const found = byId.get(targetCardId);
+      if (!found) return delay(fail('NOT_FOUND', `Unknown card ${targetCardId}`));
+      const target = pricing.card(found);
       try {
         const owned = ownedIds(context.ownership);
         const only = ownedOnly(context) ? owned : null;
@@ -693,6 +716,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         };
         const cap = effectiveCapUsd(context.budget);
         const eligible = mockCards
+          .map(pricing.card)
           .filter((c) => c.id !== target.id && !inDeck.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger)
           .filter((c) => !companion.rejects(c))
@@ -766,7 +790,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const unowned: AddSuggestion[] = [];
         const cap = effectiveCapUsd(context.budget);
         let unpricedSkipped = 0;
-        for (const c of mockCards) {
+        for (const c of mockCards.map(mockPricing(context.store).card)) {
           if (inDeck.has(c.id) || isBasicLand(c) || !withinIdentity(c, identity)) continue;
           if (!context.includeGameChangers && c.gameChanger) continue;
           if (companion.rejects(c)) continue;
@@ -818,11 +842,14 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     async build({ context, fill = 'none' }) {
       try {
         const owned = ownedIds(context.ownership);
-        const commanders = context.deck.commanders.map(getCard);
+        const pricing = mockPricing(context.store);
+        const catalog = mockCards.map(pricing.card);
+        const commanders = context.deck.commanders.map(getCard).map(pricing.card);
         const identity = unionIdentity(commanders);
         const slots = COMMANDER_DECK_SIZE - commanders.length;
         const kept = [...new Set(context.deck.cards.filter((e) => e.section === 'main').map((e) => e.cardId))]
           .map(getCard)
+          .map(pricing.card)
           .filter((c) => !isBasicLand(c));
         const taken = new Set<number>([...context.deck.commanders, ...kept.map((c) => c.id)]);
         const scored = (c: CardSummary, origin: BuildCard['origin']): BuildCard => {
@@ -840,8 +867,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         // Brackets 4 and 5 read power from price (`MOCK_POWER_PRICE_USD`). The mock catalog is too small to leave anything out,
         // so the build holds back its dearest cards: they are the lift cards Fix Now offers.
         const power = MOCK_POWER_BRACKETS.has(context.bracket);
-        const rate = (c: CardSummary) => Math.min(1, (c.price?.usd ?? 0) / MOCK_POWER_PRICE_USD);
-        const eligible = mockCards
+        // TCGplayer's price whatever the store: power is how a card ranks, not what it costs.
+        const rate = (c: CardSummary) => Math.min(1, (tcgplayerPriceOf(c.price)?.usd ?? 0) / MOCK_POWER_PRICE_USD);
+        const eligible = catalog
           .filter((c) => !taken.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger);
         const dearestFirst = (list: readonly CardSummary[]) => [...list].sort((a, b) => rate(b) - rate(a) || a.id - b.id);
@@ -851,7 +879,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const reachesPower =
           power &&
           dearestFirst(
-            mockCards.filter((c) => !isBasicLand(c) && withinIdentity(c, identity) && (context.includeGameChangers || !c.gameChanger)),
+            catalog.filter((c) => !isBasicLand(c) && withinIdentity(c, identity) && (context.includeGameChangers || !c.gameChanger)),
           )
             .filter((c) => !context.deck.commanders.includes(c.id))
             .slice(0, MOCK_LIFT_CARDS)
@@ -906,7 +934,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         ];
         const cards = [...kept.map((c) => scored(c, 'kept')), ...picks, ...fills.map((s) => ({ ...s, origin: 'fill' as const }))];
         const collectionGaps = owned && unownedLeft.some((s) => isRamp(s) && !fills.includes(s)) ? [MOCK_RAMP_ROLE] : [];
-        const basicCards = mockCards.filter((c) => isBasicLand(c) && withinIdentity(c, identity));
+        const basicCards = catalog.filter((c) => isBasicLand(c) && withinIdentity(c, identity));
         // The mock catalog can't fill 99 slots. A collection that lists a basic land fills every one with basics, so the
         // app has a build the collection supplies in full to show.
         const basicsFillAll = basicCards.some((c) => owned?.has(c.id));
@@ -976,7 +1004,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const suggestions = context.deck.cards
           .filter((entry) => entry.section === 'main')
           .flatMap((entry): CutSuggestion[] => {
-            const c = getCard(entry.cardId);
+            const c = mockPricing(context.store).card(getCard(entry.cardId));
             if (isBasicLand(c)) return [];
             const corpus = corpusFor(c.id);
             const score = corpusScore(corpus);
@@ -1010,13 +1038,15 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const identity = deckIdentity(context.deck);
         const inDeck = deckCardIds(context.deck);
         const companion = mockCompanion(context.deck);
+        const pricing = mockPricing(context.store);
+        const catalog = mockCards.map(pricing.card);
         const fixCard = (c: CardSummary, score: number): FixCard => {
           const card = withMockRoles(c);
           return { card, roles: card.roles ?? [], score: round(score), owned: ownedInfo(owned, c.id) };
         };
-        const main = context.deck.cards.filter((entry) => entry.section === 'main').map((entry) => getCard(entry.cardId));
+        const main = context.deck.cards.filter((entry) => entry.section === 'main').map((entry) => pricing.card(getCard(entry.cardId)));
         // The mock catalog is small: every eligible card the collection supplies, and the basic lands of the deck's colours.
-        const ins = mockCards
+        const ins = catalog
           .filter((c) => !inDeck.has(c.id) && !isBasicLand(c) && withinIdentity(c, identity))
           .filter((c) => context.includeGameChangers || !c.gameChanger)
           .filter((c) => !only || owned.has(c.id))
@@ -1028,7 +1058,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
               rankKey(b.score, b.owned !== null, boost) - rankKey(a.score, a.owned !== null, boost) ||
               a.card.name.localeCompare(b.card.name),
           );
-        const basics = mockCards
+        const basics = catalog
           .filter((c) => isBasicLand(c) && withinIdentity(c, identity) && !companion.rejects(c))
           .map((c) => fixCard(c, 0));
         const result: FixResult = {
@@ -1555,13 +1585,20 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         const { colorIdentity, cardTypes: types = [], manaValues = [], ownedOnly, sort } = input;
         const owned = ownedOnly ? ownedIds(ownedOnly) : null;
         const inBar = (mv: number, bar: number) => (bar >= CURVE_TOP_MANA_VALUE ? mv >= bar : Math.floor(mv) === bar);
-        const hits = (tree ? mockCards.filter((card) => mockMatches(card, tree)) : [])
+        // Priced at the store named, so `usd:` and the price sorts read its prices; unpriced cards sort last.
+        const priced = mockCards.map(mockPricing(input.store).card);
+        const byPrice = (a: CardSummary, b: CardSummary, dir: number) =>
+          a.price && b.price ? dir * (a.price.usd - b.price.usd) : Number(!a.price) - Number(!b.price);
+        const hits = (tree ? priced.filter((card) => mockMatches(card, tree)) : [])
           .filter((c) => !input.commanderEligible || (isCommanderEligible(c) && c.partner !== 'background'))
           .filter((c) => colorIdentity === undefined || withinIdentity(c, colorIdentity))
           .filter((c) => types.every((t) => cardTypes(c.typeLine).includes(t)))
           .filter((c) => manaValues.length === 0 || manaValues.some((bar) => inBar(c.manaValue, bar)))
           .filter((c) => owned === null || owned.has(c.id))
-          .sort((a, b) => (sort === 'name_asc' ? a.name.localeCompare(b.name) : sort === 'name_desc' ? b.name.localeCompare(a.name) : 0));
+          .sort((a, b) => {
+            if (sort === 'price_asc' || sort === 'price_desc') return byPrice(a, b, sort === 'price_asc' ? 1 : -1);
+            return sort === 'name_asc' ? a.name.localeCompare(b.name) : sort === 'name_desc' ? b.name.localeCompare(a.name) : 0;
+          });
         const cards = hits
           .slice(offset, offset + limit)
           .map((card) => ({ card, ...(input.commanderEligible ? { hasCommanderPage: true as const } : {}) }));
@@ -1589,11 +1626,12 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return ok({ cards, total: null, notes: [] });
     },
 
-    async searchCardIds(q) {
+    async searchCardIds(q, options) {
       const parsed = parseSearch(q, { allCards: true });
       if (parsed.kind === 'name') return delay(fail('VALIDATION', 'That search has no codes.'), 50);
       const { tree } = parsed;
-      return delay(ok(tree ? mockCards.filter((card) => mockMatches(card, tree)).map((card) => card.id) : []), 50);
+      const priced = mockCards.map(mockPricing(options?.store).card);
+      return delay(ok(tree ? priced.filter((card) => mockMatches(card, tree)).map((card) => card.id) : []), 50);
     },
 
     async searchCards({
@@ -1681,17 +1719,15 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         cardkingdom: (id) => `https://www.cardkingdom.com/mtg/mock/${slug(id)}`,
         manapool: (id) => `https://manapool.com/card/mock/${id}/${slug(id)}`,
       };
-      const priced = (store: StorePrices['store'], factor: number, keep: (id: CardId) => boolean) =>
-        cardIds.flatMap((id) => {
-          const usd = byId.get(id)?.price?.usd;
-          return usd === undefined || !keep(id)
-            ? []
-            : [{ cardId: id, usd: Math.round(usd * factor * CENTS) / CENTS, url: pages[store](id) }];
-        });
-      const stores: StorePrices[] = [
-        { store: 'cardkingdom', asOf: MOCK_AS_OF, prices: priced('cardkingdom', MOCK_CARD_KINGDOM_FACTOR, () => true) },
-        { store: 'manapool', asOf: MOCK_AS_OF, prices: priced('manapool', MOCK_MANA_POOL_FACTOR, (id) => id % MOCK_MANA_POOL_GAP !== 0) },
-      ];
+      const stores = (['cardkingdom', 'manapool'] as const).map((store): StorePrices => ({
+        store,
+        asOf: MOCK_AS_OF,
+        prices: cardIds.flatMap((id) => {
+          const card = byId.get(id);
+          const usd = card && mockStoreUsd(store, card);
+          return usd === undefined ? [] : [{ cardId: id, usd, url: pages[store](id) }];
+        }),
+      }));
       return delay(ok(stores));
     },
 

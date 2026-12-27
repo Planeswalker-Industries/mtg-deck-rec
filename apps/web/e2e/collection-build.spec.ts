@@ -292,6 +292,39 @@ test("a build with the default budget stays within it", async ({ page }) => {
   expect(total).toBeLessThanOrEqual(ANY_COMMANDER_SPEND_USD);
 });
 
+test("a store picked after a build judges its budget at that store's prices", async ({ page }) => {
+  // A limit the mock deck fits at TCGplayer's prices and passes at Card Kingdom's, which the mocks ask a tenth more.
+  await page.addInitScript(() => localStorage.setItem("mtg-deck-rec:pref-any-deck-max", "62"));
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
+  await expect(page.getByRole("textbox", { name: "Max to spend" })).toHaveValue("62", { timeout: COLLECTION_WAIT_MS });
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+  await page.getByRole("button", { name: "Keep this build" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page.keyboard.press("Escape");
+
+  const chevron = built.getByRole("button", { name: /^Choose a store \(buying on / });
+  // CI builds with placeholder store codes; a local build without them has TCGplayer alone and no list.
+  if (!process.env.CI && (await chevron.count()) === 0) test.skip(true, "this build has no Mana Pool or Card Kingdom code");
+  await expect(built.getByRole("link", { name: /^Buy on TCGplayer/ })).toBeVisible();
+  await chevron.click();
+  await page.getByRole("menuitemradio", { name: /Card Kingdom/ }).click();
+  await expect(built.getByRole("link", { name: /^Buy on Card Kingdom/ })).toBeVisible();
+
+  await built.getByRole("button", { name: "Tune deck", exact: true }).click();
+  const recs = page.getByRole("region", { name: "Recommendations" });
+  await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
+  // The build leaves slots open, so the round opens on Add; Review carries the budget.
+  await recs.getByRole("navigation", { name: "Deck upgrade steps" }).getByRole("button", { name: "Review" }).click();
+  await page.getByRole("dialog", { name: "Deck Under 100" }).getByRole("button", { name: "Continue" }).click();
+  await expect(recs.getByText("Over budget")).toBeVisible({ timeout: RECS_WAIT_MS });
+});
+
 test("a built deck shows its bracket estimate, and a card's score on tap", async ({ page }) => {
   await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");

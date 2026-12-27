@@ -3616,7 +3616,7 @@ export type Database = {
         Args: { p_cards: Json; p_deck_id: string }
         Returns: boolean
       }
-      search_card_ids: { Args: { p_tree: Json }; Returns: number[] }
+      search_card_ids: { Args: { p_store?: string; p_tree: Json }; Returns: number[] }
       search_cards: {
         Args: { p_commander_only?: boolean; p_limit?: number; p_query: string }
         Returns: {
@@ -3652,6 +3652,7 @@ export type Database = {
           p_offset?: number
           p_owned_ids?: number[]
           p_sort?: string
+          p_store?: string
           p_tree: Json
         }
         Returns: {
@@ -3808,6 +3809,14 @@ export type Database = {
         Returns: {
           card_id: number
           position: number
+        }[]
+      }
+      serving_store_price_map: {
+        Args: { p_store: string }
+        Returns: {
+          as_of: string
+          cents: number[]
+          ids: number[]
         }[]
       }
       serving_store_prices: { Args: { p_card_ids: number[] }; Returns: Json }

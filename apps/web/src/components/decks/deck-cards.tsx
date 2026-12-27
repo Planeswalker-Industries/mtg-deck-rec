@@ -24,6 +24,7 @@ import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
 import { BOOK_PLATE_COLUMNS, FOCAL_TITLE } from "@/lib/constants";
 import { Sheet } from "@/components/ui/sheet";
+import { usePricedCards } from "@/lib/shown-prices";
 
 type DeckGroup = DeckPageData["groups"][number];
 type DeckEntry = DeckGroup["cards"][number];
@@ -77,13 +78,16 @@ export function DeckCards({
   const listPending = listFilters !== filters || listSort !== sort;
   const pips = useMemo(() => deckPips(groups.flatMap((group) => group.cards.map((entry) => entry.card))), [groups]);
   const total = groups.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
+  const listed = useMemo(() => groups.flatMap((group) => group.cards.map((entry) => entry.card)), [groups]);
+  const { priceOf } = usePricedCards(listed);
   const sorted = useMemo(
     () =>
       groups.flatMap((group) => {
         const cards = group.cards.filter((entry) => matchesCardFilters(entry.card, "", listFilters));
-        return cards.length > 0 ? [{ ...group, cards: sortCards(cards, listSort, (entry) => entry.card) }] : [];
+        // A price sort goes by the price shown.
+        return cards.length > 0 ? [{ ...group, cards: sortCards(cards, listSort, (entry) => priceOf(entry.card)) }] : [];
       }),
-    [groups, listSort, listFilters],
+    [groups, listSort, listFilters, priceOf],
   );
   const shown = sorted.reduce((n, group) => n + group.cards.reduce((m, c) => m + c.quantity, 0), 0);
   // As plates, the cards a filter hides erase before the groups take their new shape.

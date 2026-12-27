@@ -1,4 +1,4 @@
-import type { CardId, CardSearchHit, CardSearchPage, CardSearchPageInput } from "@mtg/core/contract";
+import type { CardId, CardSearchHit, CardSearchPage, CardSearchPageInput, PricedStore } from "@mtg/core/contract";
 import { CURVE_TOP_MANA_VALUE } from "@mtg/core/journey";
 import { normalizeName } from "@mtg/core/parse";
 import { SEARCH_PAGE_SIZE } from "@mtg/core/schemas";
@@ -6,13 +6,15 @@ import { cardRowFromDocument, colorsToMask, parseSearch, type SearchNode } from 
 import { fetchCardsById, toCardSummary } from "./cards";
 import { searchCards, searchPartners, type SearchSource } from "./card-search";
 import type { Json } from "./database.types";
+import { logError } from "./error-log";
 import { fromIndex, getSearchIndex } from "./search-index";
+import { MISSING_FUNCTION } from "./steps";
 import type { PublicClient } from "./supabase";
 
 /**
  * A search that may hold codes (`parseSearch`), a page at a time. Codes are answered by Postgres alone
  * (search_cards_query), since the index matches whole words and can't read them the same way; a name goes the way
- * `searchCards` sends it, index first.
+ * `searchCards` sends it, index first. Only codes read prices (`usd:` and the price sorts), at the store named.
  */
 
 /** A page search as the route hands it over: a collection already turned into its card ids. */
@@ -41,14 +43,29 @@ export async function searchPage(db: PublicClient, input: CardPageQuery): Promis
 }
 
 /** Every card a code search finds; null for a text with no code in it. */
-export async function searchCardIds(db: PublicClient, q: string): Promise<CardId[] | null> {
+export async function searchCardIds(db: PublicClient, q: string, store?: PricedStore): Promise<CardId[] | null> {
   const parsed = parseSearch(q, { allCards: true });
   if (parsed.kind === "name") return null;
-  return parsed.tree ? idsMatching(db, parsed.tree) : [];
+  return parsed.tree ? idsMatching(db, parsed.tree, store) : [];
 }
 
-async function idsMatching(db: PublicClient, tree: SearchNode): Promise<CardId[]> {
-  const { data, error } = await db.rpc("search_card_ids", { p_tree: tree as unknown as Json });
+/**
+ * Sends a search with its store, and once more without it where the database has no function that takes one (a preview
+ * ahead of the migration): the search answers at TCGplayer's prices, with a warning, rather than not at all.
+ */
+async function atStore<R extends { error: { code?: string; message: string } | null }>(
+  store: PricedStore | undefined,
+  send: (priced: { p_store?: PricedStore }) => PromiseLike<R>,
+): Promise<R> {
+  if (!store) return send({});
+  const answer = await send({ p_store: store });
+  if (answer.error?.code !== MISSING_FUNCTION) return answer;
+  logError({ area: "api.cards.searchPrices", error: answer.error, level: "warning", context: { store } });
+  return send({});
+}
+
+async function idsMatching(db: PublicClient, tree: SearchNode, store: PricedStore | undefined): Promise<CardId[]> {
+  const { data, error } = await atStore(store, (priced) => db.rpc("search_card_ids", { p_tree: tree as unknown as Json, ...priced }));
   if (error) throw failed("Card search by code", error);
   return (data ?? []) as CardId[];
 }
@@ -63,7 +80,7 @@ async function codePage(db: PublicClient, input: CardPageQuery, tree: SearchNode
     // The pair rules live in TypeScript and the partners are a few hundred cards, so the two are matched here.
     const [notes, ids, partners] = await Promise.all([
       unknownValues(db, tree),
-      idsMatching(db, tree),
+      idsMatching(db, tree, input.store),
       searchPartners(db, input.partnerFor, "", 0, Number.MAX_SAFE_INTEGER, input.ownedCardIds),
     ]);
     const wanted = new Set(ids);
@@ -78,7 +95,7 @@ async function codePage(db: PublicClient, input: CardPageQuery, tree: SearchNode
     input.colorIdentity !== undefined ||
     (input.cardTypes?.length ?? 0) > 0 ||
     (input.manaValues?.length ?? 0) > 0;
-  const query = db.rpc("search_cards_query", {
+  const args = {
     p_tree: tree as unknown as Json,
     p_limit: limit,
     p_offset: offset,
@@ -90,7 +107,8 @@ async function codePage(db: PublicClient, input: CardPageQuery, tree: SearchNode
     ...(input.commanderEligible ? { p_commander_only: true } : {}),
     ...(forADeck ? { p_legal_only: true } : {}),
     ...(input.ownedCardIds !== undefined ? { p_owned_ids: [...input.ownedCardIds] } : {}),
-  });
+  };
+  const query = atStore(input.store, (priced) => db.rpc("search_cards_query", { ...args, ...priced }));
   const [notes, { data, error }] = await Promise.all([unknownValues(db, tree), query]);
   if (error) throw failed("Card search by code", error);
 

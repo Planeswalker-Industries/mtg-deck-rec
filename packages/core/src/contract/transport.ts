@@ -3,7 +3,7 @@ import type { CardDetail, CardRules, CardSummary, TagRef, CardSearchInput, CardS
 import type { CommanderCoverage, CommanderRequest } from './commander-requests';
 import type { ClientErrorReport } from './client-errors';
 import type { DiscoverResult } from './discover';
-import type { AffiliatePreference, AffiliateStore, BuyPress, StorePrices } from './shop';
+import type { AffiliatePreference, AffiliateStore, BuyPress, PricedStore, StorePrices } from './shop';
 import type { StepCount } from './steps';
 
 /** How a deck tool journey started (v42): a pasted or linked decklist, or a commander's build. */
@@ -118,9 +118,9 @@ export interface CatalogApi {
   searchPage(input: CardSearchPageInput, options?: CallOptions): Promise<Result<CardSearchPage>>;
   /**
    * Every card a code search finds, as ids: the same for everyone, so a collection is narrowed where it already is
-   * and no owned card is sent. Fails for a text with no code in it.
+   * and no owned card is sent. Fails for a text with no code in it. `store`: whose prices `usd:` reads (v64).
    */
-  searchCardIds(q: string, options?: CallOptions): Promise<Result<CardId[]>>;
+  searchCardIds(q: string, options?: CallOptions & { store?: PricedStore }): Promise<Result<CardId[]>>;
   /** Functional tags per card, for grouping a deck by what its cards do. Cards with no tags are omitted. */
   cardTags(input: { cardIds: CardId[] }): Promise<Result<{ cardId: CardId; tags: TagRef[] }[]>>;
   /** Rules text and printed stats per card, for the cards on screen. Cards the catalog no longer has are left out. */

@@ -7,6 +7,7 @@ import type {
   CutResult,
   DeckAnalysis,
   DeckBudget,
+  PricedStore,
   DeckId,
   DeckInput,
   OwnershipInput,
@@ -39,6 +40,8 @@ import { mockDecklistText } from "@mtg/core/mocks";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
+import { requestStore, useRequestStore } from "@/lib/shown-prices";
+import { loadStorePrices } from "@/lib/store-prices";
 import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/collection-ownership";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
@@ -155,6 +158,7 @@ function buildContext(
   choices: StatChoices,
   deckBudget: DeckBudget | undefined,
   competitive: boolean,
+  store: PricedStore | undefined,
 ): RecContext {
   const bracket = bracketOverride ?? analysis.estimatedBracket;
   const buyFor = buyLinesOf(choices);
@@ -172,6 +176,7 @@ function buildContext(
     // Read only where suggestions keep to the collection; sent whenever the player opened a line.
     ...(buyFor.length > 0 ? { buyFor } : {}),
     ...(budget ? { budget } : {}),
+    ...(store ? { store } : {}),
   };
 }
 
@@ -196,6 +201,8 @@ export type ContextChange =
   | { kind: "collection" }
   | { kind: "playRates" }
   | { kind: "budget" }
+  /** The player picked another store while a budget is set: its prices decide what the budget lets in. */
+  | { kind: "store" }
   | { kind: "tournament" };
 
 /** Two budgets as one comparable value. */
@@ -350,6 +357,9 @@ export function useDeckTool(
   const recsRequest = useRef(0);
   /** The collection setting the analysis's suggestions were made with; null before there is an analysis. */
   const suggestedWith = useRef<string | null>(null);
+  /** The store they were priced at (`contextFor` notes it): prices decide what a budget let in. */
+  const suggestedStore = useRef<PricedStore | undefined>(undefined);
+  const store = useRequestStore();
   const contextChange = useRef(onContextChange);
   useEffect(() => {
     contextChange.current = onContextChange;
@@ -393,12 +403,15 @@ export function useDeckTool(
   const ownershipKey = collectionKey(ownership);
 
   /** The settings suggestions are made with, with the choices as of this handler (see `statChoicesRef`). */
-  const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext =>
-    buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current, competitiveRef.current);
+  const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext => {
+    const next = buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current, competitiveRef.current, requestStore());
+    suggestedStore.current = next.store;
+    return next;
+  };
   // A deck still waiting for its commander to be picked has nothing to suggest for yet (T138).
   const context =
     analysis && !needsCommanderPick(analysis.issues)
-      ? buildContext(analysis, bracketOverride, ownership, statChoices, budget, competitive)
+      ? buildContext(analysis, bracketOverride, ownership, statChoices, budget, competitive, store)
       : null;
 
   /** Loads the cut list for a deck with a Cut step; for any other, records the settings and leaves the cut state idle. */
@@ -438,6 +451,32 @@ export function useDeckTool(
     // Keyed on the collection and the analysis: the bracket has a handler of its own that reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownershipKey, analysis]);
+
+  /*
+   * A store picked while suggestions are on screen. Under a budget they are asked for again, as for a new Max to spend;
+   * without one the store changes only what prices read, which the screen does by itself.
+   */
+  useEffect(() => {
+    if (!analysis || needsCommanderPick(analysis.issues) || suggestedWith.current === null || suggestedStore.current === store) return;
+    if (!budgetRef.current) {
+      suggestedStore.current = store;
+      return;
+    }
+    let live = true;
+    const ids = [...analysis.deck.commanders, ...analysis.deck.cards.map((c) => c.cardId)];
+    // The round's spend is read from the new store's prices, so they are in first; the timeout lets the screen take
+    // them up before anything is asked.
+    void (store ? loadStorePrices(ids) : Promise.resolve()).then(() =>
+      window.setTimeout(() => {
+        if (live) reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "store" });
+      }, 0),
+    );
+    return () => {
+      live = false;
+    };
+    // Keyed on the store alone: every other setting has a handler of its own that reloads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store]);
 
   function trackOpenDeck(next: OpenDeck | null) {
     openDeckRef.current = next;

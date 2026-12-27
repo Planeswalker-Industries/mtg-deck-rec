@@ -18,6 +18,7 @@ import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
 import { plateCards } from "@/components/cards/commander-plate";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, FOCUS_RING } from "@/lib/constants";
 import { displayName } from "@/lib/cards";
+import { useRequestStore } from "@/lib/shown-prices";
 import { cn } from "cn";
 import { Pencil } from "lucide-react";
 import { CardCount } from "./card-count";
@@ -192,6 +193,7 @@ export function SavedDeckEditor({
   }
 
   const effectiveBracket = bracket ?? analysis?.estimatedBracket ?? null;
+  const store = useRequestStore();
   const swapContext: RecContext | null =
     analysis && effectiveBracket !== null
       ? {
@@ -201,6 +203,7 @@ export function SavedDeckEditor({
           ...(isTournament(effectiveBracket, competitive) ? { competitive: true } : {}),
           includeGameChangers: defaultIncludeGameChangers(effectiveBracket),
           ownership: null,
+          ...(store ? { store } : {}),
         }
       : null;
 

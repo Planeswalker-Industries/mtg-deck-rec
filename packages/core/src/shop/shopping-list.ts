@@ -4,6 +4,7 @@ import { isBasicLand } from '../journey/builder';
 import { cardCategory } from '../scoring/add';
 import { ADD_CATEGORIES } from '../scoring/rank';
 import type { BuyLine } from './store-offers';
+import { tcgplayerPriceOf } from './store-pricing';
 
 /** Totals add whole cents, so a long list doesn't drift by float error. */
 const CENTS_PER_USD = 100;
@@ -122,7 +123,12 @@ export function shoppingList({ entries, missing, roundIds, scope }: ShoppingList
 /** The list's lines in list order, as every store's Buy takes them: every Buy for the list sends these. */
 export function cartLines(list: ShoppingList): BuyLine[] {
   return list.groups.flatMap((g) =>
-    g.lines.map((l) => ({ cardId: l.card.id, name: l.card.name, quantity: l.quantity, usd: l.card.price?.usd ?? null })),
+    g.lines.map((l) => ({
+      cardId: l.card.id,
+      name: l.card.name,
+      quantity: l.quantity,
+      usd: tcgplayerPriceOf(l.card.price)?.usd ?? null,
+    })),
   );
 }
 

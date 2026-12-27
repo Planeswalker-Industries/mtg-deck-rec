@@ -338,3 +338,8 @@ export const ADDS_PER_TYPE = 30;
 
 /** Said beside a count of cards to buy: the cart leaves basic lands out (the built page, the saved deck page). */
 export const BASIC_LANDS_NOTE = "Basic lands not included.";
+
+/** How long the edge keeps an answer that reads a store's prices: they change at most hourly (the worker's sync). */
+export const STORE_PRICES_CACHE_SECONDS = 600;
+/** The Cache-Control of such an answer. */
+export const STORE_PRICED_CACHE = `public, s-maxage=${STORE_PRICES_CACHE_SECONDS}, stale-while-revalidate=${STORE_PRICES_CACHE_SECONDS}`;

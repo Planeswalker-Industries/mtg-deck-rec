@@ -6,11 +6,11 @@ import { BuyCount } from "@/components/decks/buy-buttons";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BASIC_LANDS_NOTE, BOOK_LEAD_TITLE } from "@/lib/constants";
-import { asOfSuffix, formatUsd } from "@/lib/format";
+import { formatAsOf, formatTotal } from "@/lib/format";
 
 /**
- * The lead of a deck built from a collection: what the player already has of it, then what is left to buy at TCGplayer's
- * estimates, which the build's budget is kept in. No price on what they own.
+ * The lead of a deck built from a collection: what the player already has of it, then what is left to buy at the prices
+ * the build's budget is kept in. No price on what they own.
  */
 export function OwnedLead({
   cart,
@@ -30,7 +30,7 @@ export function OwnedLead({
   /** The deck runs basic lands, which the list to buy leaves out. */
   basics: boolean;
 }) {
-  const { list, budgetTotalUsd, budgetAsOf, lines } = cart;
+  const { list, budgetTotalUsd, budgetAsOf, notStocked, lines } = cart;
   const toBuy = list?.count ?? 0;
   const owned = Math.max(0, cards - open - toBuy);
   const unpriced = lines.filter((line) => !line.card.price).length;
@@ -57,11 +57,12 @@ export function OwnedLead({
                   <span className="font-mono">$0</span> to buy
                 </span>
               ) : (
-                <BuyCount notes={[`TCGplayer estimate${asOfSuffix(budgetAsOf)}.`, basics && BASIC_LANDS_NOTE]}>
-                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatUsd(budgetTotalUsd)}</span>
+                <BuyCount notes={[budgetAsOf && `Prices from ${formatAsOf(budgetAsOf)}.`, basics && BASIC_LANDS_NOTE]}>
+                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatTotal(budgetTotalUsd)}</span>
                 </BuyCount>
               )}
               {unpriced > 0 && <span className="text-sm text-muted-foreground">{unpriced} without a price</span>}
+              {notStocked && <span className="text-sm text-muted-foreground">{notStocked}</span>}
               {credit && <TopDeckLink />}
             </p>
           </>

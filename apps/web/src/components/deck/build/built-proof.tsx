@@ -19,11 +19,13 @@ import { HEADLINE_LINES, LineIcon, lineName } from "../review/line-meta";
 import { lineStatus, offWords, RangeBar, StatusNote } from "../review/range-bar";
 import { checksLine } from "../review/review-verdict";
 
-/** The deck's money against the player's limit, in TCGplayer's estimates, as the build and Review keep it. */
+/** The deck's money against the player's limit, at the prices the build and Review keep it to. */
 export interface ProofBudget {
   totalUsd: number;
   spendUsd: number;
   asOf: string | null;
+  /** The copies the store can't supply ("2 not in stock"), counted at their fallback price; or null. */
+  notStocked: string | null;
 }
 
 /** The four counts; the third's name is the longest, and keeps to one line in the book. */
@@ -112,7 +114,8 @@ function BudgetRow({ budget }: { budget: ProofBudget }) {
         {over && <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />}
         <span>
           <span className="font-mono">{formatUsd(budget.totalUsd)}</span> of <span className="font-mono">{formatUsd(budget.spendUsd)}</span>
-          , TCGplayer estimate{asOfSuffix(budget.asOf)}
+          , prices{asOfSuffix(budget.asOf)}
+          {budget.notStocked && `, ${budget.notStocked}`}
           {over && ", over budget"}
         </span>
       </span>
@@ -121,9 +124,9 @@ function BudgetRow({ budget }: { budget: ProofBudget }) {
 }
 
 /**
- * Why the deck is good, above the price (the built page without a collection): the checks Review and Deck stats run on
- * this deck, from the same report, with the four counts every deck needs and each target range on asking. A failing deck
- * is said by the same line with its status icon; Tune deck, below, is the way on.
+ * Why the deck is good, above the price (the built page without a collection): the checks Review and Deck stats
+ * run on this deck, from the same report, with the four counts every deck needs and each target range on asking.
+ * A failing deck is said by the same line with its status icon; Tune deck, below, is the way on.
  */
 export function BuiltProof({
   report,
