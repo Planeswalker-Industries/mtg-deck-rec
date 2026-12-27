@@ -1,6 +1,6 @@
 import type { CollectionCopies } from "@mtg/core/collection";
 import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
-import { ownedOnly, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
+import { ownedOnly, SHARED_SWAP_POOL, type SwapPool, type SwapRankPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
 import { BUILD_POPULAR_TILES } from "../constants";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
@@ -51,7 +51,7 @@ async function sharedSwapPool(targetCardId: number, commanderIds: number[], incl
 }
 
 /**
- * The same for a deck's weaker cards together (the swaps route), cached as one: the request asks again as its deck changes,
+ * The same for a deck's weaker cards together (the swaps route), as ranking reads it and cached as one: the request asks again as its deck changes,
  * mostly about the same cards. `targetCardIds` in ascending order, so one set of cards is one entry.
  */
 async function sharedSwapPools(targetCardIds: number[], commanderIds: number[], includeGameChangers: boolean) {
@@ -167,7 +167,7 @@ export async function cachedOpenPools(
   targetCardIds: readonly number[],
   commanderIds: readonly number[],
   includeGameChangers: boolean,
-): Promise<(SwapPool | null)[]> {
+): Promise<(SwapRankPool | null)[]> {
   if (targetCardIds.length === 0) return [];
   const ids = ascending(targetCardIds);
   const pools = await sharedSwapPools(ids, ascending(commanderIds), includeGameChangers);

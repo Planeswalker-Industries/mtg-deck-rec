@@ -3840,7 +3840,22 @@ export type Database = {
           tag_similarity: number
         }[]
       }
+      serving_swap_matches: {
+        Args: { p_cards: number[]; p_rungs: number[]; p_targets: number[] }
+        Returns: Json
+      }
       serving_swap_pools: {
+        Args: {
+          p_allow_game_changers: boolean
+          p_commander_ids: number[]
+          p_exclude: number[]
+          p_limit?: number
+          p_owned?: number[]
+          p_targets: number[]
+        }
+        Returns: Json
+      }
+      serving_swap_ranks: {
         Args: {
           p_allow_game_changers: boolean
           p_commander_ids: number[]

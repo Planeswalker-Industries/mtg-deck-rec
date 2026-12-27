@@ -1,6 +1,6 @@
 import { loadPowerCatalog } from "./brackets";
 import type { ComboFacts } from "@mtg/core/commander";
-import type { SwapMatch, TagId, TagRef } from "@mtg/core/contract";
+import type { CardId, CardSummary, SwapMatch, TagId, TagMatch, TagRef } from "@mtg/core/contract";
 import {
   BASIC_LAND_NAMES,
   bracketBandArray,
@@ -23,9 +23,12 @@ import {
   type RowSums,
   type SwapPool,
   type SwapPoolCandidate,
+  type SwapRankCandidate,
+  type SwapRankCard,
+  type SwapRankPool,
 } from "@mtg/core/scoring";
 import { inBatches } from "../in-batches";
-import { fetchCardsById, pricesCheckedAt, rankCardOf, withPriceCheck, type CardRow } from "./cards";
+import { fetchCardsById, priceOf, pricesCheckedAt, rankCardOf, toCardSummary, withPriceCheck, type CardRow } from "./cards";
 import { loadCommanderCorpus, loadIdentityMonths, type CardCorpus, type CommanderCorpus } from "./corpus";
 import type { Database } from "./database.types";
 import { loadScoringConfig } from "./scoring-config";
@@ -48,6 +51,9 @@ const CARD_ROLE_PAGE_ROWS = 1000;
 
 /** serving_swap_candidates' rung numbers as the contract names them (T088). */
 const SWAP_MATCH_BY_RUNG: Readonly<Record<number, SwapMatch>> = { 1: "tags", 2: "role", 3: "slot" };
+
+/** The same, by match. */
+const RUNG_BY_SWAP_MATCH: Readonly<Record<SwapMatch, number>> = { tags: 1, role: 2, slot: 3 };
 
 /** One tag match as serving_swap_candidates returns it, by tag id. */
 interface RawMatch {
@@ -95,8 +101,30 @@ function cardRowOf(card: ServingCard, checkedAt: string | null): CardRow {
   );
 }
 
+/** What a card's play rates are worked out from. */
+type CardCounts = Pick<
+  ServingCard,
+  | "color_identity"
+  | "release_month"
+  | "baseline_rate"
+  | "baseline_decks_with"
+  | "baseline_eligible_decks"
+  | "decks_with"
+  | "commander_decks"
+  | "partner_decks_with"
+  | "partner_too_early"
+  | "prior_rate"
+  | "prior_decks"
+  | "edhrec_floor"
+  | "edhrec_decks"
+  | "own_decks_with"
+  | "own_too_early"
+  | "band_decks_with"
+  | "global_band_decks_with"
+>;
+
 /** The row sums behind a card with no stored counts: a derived pair's (T070), or a pair no key knows. */
-function unstoredRowSums(card: ServingCard, weight: number): RowSums {
+function unstoredRowSums(card: CardCounts, weight: number): RowSums {
   const partners = { decksWith: card.partner_decks_with ?? 0, tooEarly: card.partner_too_early ?? 0 };
   if (card.own_decks_with !== null && card.own_too_early !== null) {
     return derivedPairRowSums({ decksWith: card.own_decks_with, tooEarly: card.own_too_early }, [partners], weight);
@@ -111,7 +139,7 @@ function unstoredRowSums(card: ServingCard, weight: number): RowSums {
  * and the live baseline otherwise. With them, the card's band counts (T114: the set's, null for a derived pair, and
  * the corpus's) and its first-printing month, for learned ranker v2.
  */
-function cardCorpusOf(card: ServingCard, corpus: CommanderCorpus, identityMonths: ReadonlyMap<number, Record<string, number>>): CardCorpus {
+function cardCorpusOf(card: CardCounts, corpus: CommanderCorpus, identityMonths: ReadonlyMap<number, Record<string, number>>): CardCorpus {
   const facts = { identity: card.color_identity ?? 0, releaseMonth: card.release_month };
   const baseline = {
     rate: card.baseline_rate ?? 0,
@@ -682,9 +710,28 @@ interface RawTag {
 const tagsById = (tags: readonly RawTag[]) =>
   new Map(tags.map((t) => [t.id, { id: t.id as TagId, slug: t.slug, label: t.label } satisfies TagRef]));
 
+/** A tag match in a jsonb answer: [target tag, candidate tag, the tag they meet at (null: the same tag), distance]. */
+type MatchTuple = [string, string, string | null, number];
+
+const rawMatchOf = ([targetTagId, candidateTagId, viaTagId, distance]: MatchTuple): RawMatch => ({
+  targetTagId,
+  candidateTagId,
+  viaTagId,
+  distance,
+});
+
+/** Tag matches with their tags' names; one whose tag is gone is left out. */
+const tagMatchesOf = (matches: readonly RawMatch[], tags: ReadonlyMap<string, TagRef>): TagMatch[] =>
+  matches.flatMap((m) => {
+    const targetTag = tags.get(m.targetTagId);
+    const candidateTag = tags.get(m.candidateTagId);
+    if (!targetTag || !candidateTag) return [];
+    return [{ targetTag, candidateTag, via: m.viaTagId ? (tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
+  });
+
 /** serving_swap_pools' answer: rows as [card, tag similarity, staple score, twin, matches, rung]. */
 interface SwapPoolsValue {
-  pools: Record<string, [number, number, number, boolean, [string, string, string | null, number][], number][]>;
+  pools: Record<string, [number, number, number, boolean, MatchTuple[], number][]>;
   cards: ServingCard[];
   tags: RawTag[];
 }
@@ -717,7 +764,7 @@ async function swapRowsTogether(db: PublicClient, input: ServedSwapInput, target
     tagSimilarity,
     stapleScore,
     functionalTwin,
-    matches: matches.map(([targetTagId, candidateTagId, viaTagId, distance]) => ({ targetTagId, candidateTagId, viaTagId, distance })),
+    matches: matches.map(rawMatchOf),
     rung,
   });
   return {
@@ -812,12 +859,7 @@ export async function loadServedSwapPools(
             stapleScore: r.stapleScore,
             functionalTwin: r.functionalTwin,
             match: SWAP_MATCH_BY_RUNG[r.rung] ?? "tags",
-            matchedTags: r.matches.flatMap((m) => {
-              const targetTag = found.tags.get(m.targetTagId);
-              const candidateTag = found.tags.get(m.candidateTagId);
-              if (!targetTag || !candidateTag) return [];
-              return [{ targetTag, candidateTag, via: m.viaTagId ? (found.tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
-            }),
+            matchedTags: tagMatchesOf(r.matches, found.tags),
             rates: cards.rates.get(r.cardId) ?? null,
             roles: cards.roles.get(r.cardId) ?? [],
           },
@@ -826,6 +868,136 @@ export async function loadServedSwapPools(
     });
   }
   return pools;
+}
+
+/** A card as serving_swap_ranks gives it: what ranking reads of it, and its counts. */
+type SwapRankRow = CardCounts &
+  Pick<CardRow, "name" | "mana_value" | "mana_cost" | "type_line" | "color_identity" | "game_changer" | "keywords" | "is_basic_land"> &
+  Pick<CardRow, "reference_price_usd" | "reference_price_finish" | "prices_as_of"> & { card_id: number };
+
+/** serving_swap_ranks' answer: rows as [card, tag similarity, staple score, twin, rung], each card's values in `columns`' order. */
+interface SwapRanksValue {
+  pools: Record<string, [number, number, number, boolean, number][]>;
+  columns: string[];
+  cards: unknown[][];
+}
+
+const swapRankCardOf = (row: SwapRankRow): SwapRankCard => ({
+  summary: {
+    id: row.card_id as CardId,
+    name: row.name,
+    typeLine: row.type_line,
+    manaValue: row.mana_value,
+    manaCost: row.mana_cost ?? "",
+    keywords: row.keywords ?? [],
+    gameChanger: row.game_changer,
+    price: priceOf(row),
+  },
+  colorIdentity: row.color_identity,
+  isBasicLand: row.is_basic_land,
+});
+
+/**
+ * Several cards' pools as ranking reads them, in one query (`serving_swap_ranks`): what the winners show comes from
+ * `loadSwapShown` once they are known. On a database without the function yet (the app can deploy first) the candidates
+ * come with all of it, from `loadServedSwapPools`. A card that isn't in the catalog has no pool.
+ */
+export async function loadServedSwapRanks(
+  db: PublicClient,
+  input: Omit<ServedSwapInput, "identityMask"> & { targetCardIds: readonly number[] },
+): Promise<Map<number, SwapRankPool>> {
+  const targetCardIds = [...new Set(input.targetCardIds)];
+  if (targetCardIds.length === 0) return new Map();
+  const [{ data, error }, corpus, identityMonths, checkedAt] = await Promise.all([
+    db.rpc("serving_swap_ranks", {
+      p_targets: targetCardIds,
+      p_commander_ids: [...input.commanderIds],
+      p_exclude: [...input.excludeIds],
+      p_allow_game_changers: input.includeGameChangers,
+      p_limit: input.poolSize,
+      ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
+    }),
+    loadCommanderCorpus(db, [...input.commanderIds]),
+    loadIdentityMonths(db),
+    pricesCheckedAt(db),
+  ]);
+  if (error?.code === NO_SUCH_FUNCTION) return loadServedSwapPools(db, input);
+  if (error) throw new Error(`Swap candidates failed: ${error.message}`);
+  const value = data as unknown as SwapRanksValue;
+  const cards = new Map(
+    value.cards.map((values) => {
+      const row = Object.fromEntries(value.columns.map((column, at) => [column, values[at]])) as unknown as SwapRankRow;
+      const card = swapRankCardOf(withPriceCheck(row, checkedAt));
+      return [row.card_id, { card, rates: corpus.available ? cardCorpusOf(row, corpus, identityMonths) : null }] as const;
+    }),
+  );
+
+  const pools = new Map<number, SwapRankPool>();
+  for (const targetCardId of targetCardIds) {
+    const target = cards.get(targetCardId);
+    if (!target) continue;
+    const candidates = (value.pools[targetCardId] ?? []).flatMap(
+      ([cardId, tagSimilarity, stapleScore, functionalTwin, rung]): SwapRankCandidate[] => {
+        const found = cards.get(cardId);
+        return found ? [{ cardId, ...found, tagSimilarity, stapleScore, functionalTwin, match: SWAP_MATCH_BY_RUNG[rung] ?? "tags" }] : [];
+      },
+    );
+    pools.set(targetCardId, { target: target.card, corpus, candidates });
+  }
+  return pools;
+}
+
+/** A replacement that will be shown: the card it replaces, and the rung that found it. */
+export interface SwapPairAsked {
+  targetId: number;
+  cardId: number;
+  match: SwapMatch;
+}
+
+/** What suggestions show beyond their ranking: whole cards with their tracked roles, and each pair's tag matches. */
+export interface SwapShown {
+  cards: ReadonlyMap<number, { summary: CardSummary; roles: string[] }>;
+  matchesOf: (pair: SwapPairAsked) => TagMatch[];
+}
+
+const pairKey = (targetId: number, cardId: number, rung: number) => `${targetId}:${cardId}:${rung}`;
+
+/** The cards and tag matches of the replacements that won, in one round. A request shows at most 20 for each of 20 cards. */
+export async function loadSwapShown(db: PublicClient, cardIds: readonly number[], pairs: readonly SwapPairAsked[]): Promise<SwapShown> {
+  // Nothing in common to read for a card that only fills the same slot.
+  const matched = pairs.filter((p) => p.match !== "slot");
+  const [cards, matches, checkedAt] = await Promise.all([
+    // No commanders: the play rates are the ranking's, read already.
+    cardIds.length > 0 ? db.rpc("serving_cards", { p_commander_ids: [], p_card_ids: [...new Set(cardIds)] }) : null,
+    matched.length > 0
+      ? db.rpc("serving_swap_matches", {
+          p_targets: matched.map((p) => p.targetId),
+          p_cards: matched.map((p) => p.cardId),
+          p_rungs: matched.map((p) => RUNG_BY_SWAP_MATCH[p.match]),
+        })
+      : null,
+    pricesCheckedAt(db),
+  ]);
+  if (cards?.error) throw new Error(`Loading the replacements failed: ${cards.error.message}`);
+  if (matches?.error) throw new Error(`Loading what the replacements share failed: ${matches.error.message}`);
+  const value = (matches?.data ?? { matches: [], tags: [] }) as unknown as {
+    matches: [number, number, number, MatchTuple[]][];
+    tags: RawTag[];
+  };
+  const tags = tagsById(value.tags);
+  const byPair = new Map(
+    value.matches.map(([targetId, cardId, rung, rows]) => [pairKey(targetId, cardId, rung), tagMatchesOf(rows.map(rawMatchOf), tags)]),
+  );
+  return {
+    cards: new Map(
+      asCards(cards?.data).flatMap((card) =>
+        card.card_id === null
+          ? []
+          : [[card.card_id, { summary: toCardSummary(cardRowOf(card, checkedAt)), roles: (card.role_ids ?? []) as string[] }] as const],
+      ),
+    ),
+    matchesOf: (pair) => byPair.get(pairKey(pair.targetId, pair.cardId, RUNG_BY_SWAP_MATCH[pair.match])) ?? [],
+  };
 }
 
 /**

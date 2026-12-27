@@ -1,7 +1,6 @@
 import type {
   AddSuggestion,
   BuyAddSuggestion,
-  BuySwapSuggestion,
   BuyValue,
   CardCategory,
   CardId,
@@ -87,6 +86,14 @@ export interface RankCard {
   /** Legal in Commander. */
   legal: boolean;
   isBasicLand: boolean;
+}
+
+/** What ranking replacements reads of a card. */
+export type SwapCardFacts = Pick<CardSummary, 'id' | 'name' | 'typeLine' | 'manaValue' | 'manaCost' | 'keywords' | 'gameChanger' | 'price'>;
+
+/** A card as the swap ranking reads it: any `RankCard`, or one read without what only a screen shows. */
+export interface SwapRankCard extends Pick<RankCard, 'colorIdentity' | 'isBasicLand'> {
+  summary: SwapCardFacts;
 }
 
 /** A card's play rates under the deck's commanders. */
@@ -201,7 +208,7 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 /** No owned twins loaded: a card only an owned twin could supply counts as unowned. */
-const NO_STAND_INS: ReadonlyMap<number, RankCard> = new Map();
+const NO_STAND_INS: ReadonlyMap<number, never> = new Map<number, never>();
 const NO_EXCLUSIONS: ReadonlySet<number> = new Set();
 
 export const modeOf = (ctx: RecContext): RecMode => (ctx.ownership ? 'collection_aware' : 'collection_less');
@@ -242,7 +249,7 @@ export const curveTargetsFor = (corpus: RankCorpus, scoring: ScoringConfig): Pro
 type BandCorpus = Pick<RankCorpus, 'bandDeckCounts' | 'globalBandDeckCounts' | 'identityBandDeckCounts'>;
 
 /** A card's band counts and the decks behind them, as `bandMatchedRates` reads them. */
-function bandMatchInput(card: RankCard, rates: CardPlayRates | null | undefined, corpus: BandCorpus) {
+function bandMatchInput(card: Pick<RankCard, 'colorIdentity'>, rates: CardPlayRates | null | undefined, corpus: BandCorpus) {
   return {
     bandDecksWith: rates?.bandDecksWith ?? null,
     bandDeckCounts: corpus.bandDeckCounts ?? null,
@@ -257,7 +264,7 @@ function bandMatchInput(card: RankCard, rates: CardPlayRates | null | undefined,
  * evidence shown with the card stays the served one. Unknown group counts keep the rates as served.
  */
 export function blendPlayRates(
-  card: RankCard | undefined,
+  card: Pick<RankCard, 'colorIdentity'> | undefined,
   rates: CardPlayRates | undefined,
   corpus: BandCorpus & Pick<RankCorpus, 'settings'>,
   asked: BracketBand,
@@ -279,7 +286,7 @@ export function blendPlayRates(
  * totals, the bracket asked for and the month its age is taken against. The evaluation builds them through here too.
  */
 export function learnedV2Input(
-  card: RankCard,
+  card: SwapRankCard,
   rates: CardPlayRates | null,
   corpus: BandCorpus,
   asked: { bracket: number; competitive?: boolean; month: string },
@@ -310,7 +317,7 @@ export type GradeInputsOf = (cardId: number) => LearnedGradeInput;
 export function learnedScorer(
   ranker: LearnedRanker | null,
   candidates: readonly { cardId: number; rates: CardPlayRates | null }[],
-  cards: ReadonlyMap<number, RankCard>,
+  cards: ReadonlyMap<number, SwapRankCard>,
   corpus: Pick<RankCorpus, 'effectiveDeckCount'> & BandCorpus,
   staples: ReadonlyMap<number, number> | null | undefined,
   asked: {
@@ -372,23 +379,27 @@ const deckCurveOf = (ids: readonly number[], cards: ReadonlyMap<number, RankCard
   );
 
 /** What a collection makes of a card in a suggestion. */
-export interface Owning {
+export interface Owning<S extends SwapCardFacts = CardSummary> {
   /** The card to show: the card itself, or an owned twin standing in for it. */
-  summary: CardSummary;
+  summary: S;
   owned: OwnedInfo | null;
   conflicts?: DeckConflict[];
   /** The collection supplies it: a copy is free, every copy is in a built deck, or it is a basic land. */
   supplied: boolean;
 }
 
-const unowned = (summary: CardSummary): Owning => ({ summary, owned: null, supplied: false });
+const unowned = <S extends SwapCardFacts>(summary: S): Owning<S> => ({ summary, owned: null, supplied: false });
 
-export function owningOf(card: RankCard, availability: Availability | null, standIns: ReadonlyMap<number, RankCard>): Owning {
+export function owningOf<C extends SwapRankCard>(
+  card: C,
+  availability: Availability | null,
+  standIns: ReadonlyMap<number, C>,
+): Owning<C['summary']> {
   if (!availability) return unowned(card.summary);
   const a = availability.of(card.summary.id, card.isBasicLand);
   if (a.status === 'unowned') return unowned(card.summary);
   if (a.status === 'basic') return { summary: card.summary, owned: a.owned > 0 ? { quantity: a.owned } : null, supplied: true };
-  let summary = card.summary;
+  let summary: C['summary'] = card.summary;
   let owned: OwnedInfo = { quantity: a.owned };
   if (a.cardId !== card.summary.id) {
     // An owned twin stands in. Without its row there is nothing to show, so the card counts as unowned.
@@ -401,7 +412,7 @@ export function owningOf(card: RankCard, availability: Availability | null, stan
 }
 
 /** Keeps each shown card once, at its first (best) place: a card and the twin standing in for it show as one. */
-function onceEach<T extends { card: CardSummary }>(sorted: readonly T[]): T[] {
+function onceEach<T extends { card: SwapCardFacts }>(sorted: readonly T[]): T[] {
   const seen = new Set<number>();
   return sorted.filter((s) => !seen.has(s.card.id) && seen.add(s.card.id));
 }
@@ -411,7 +422,7 @@ function onceEach<T extends { card: CardSummary }>(sorted: readonly T[]): T[] {
  * collection supplies for the same slot (0 when it supplies none), ranked by gain per dollar with prices under the floor
  * counted as the floor. Cards without a price come after priced ones, by gain.
  */
-export function buyList<T extends { card: CardSummary; score: ScoreBreakdown }>(
+export function buyList<T extends { card: SwapCardFacts; score: ScoreBreakdown }>(
   candidates: readonly T[],
   bestSupplied: (candidate: T) => number,
   settings: ScoringConfig['collection'],
@@ -430,10 +441,13 @@ export function buyList<T extends { card: CardSummary; score: ScoreBreakdown }>(
     .slice(0, settings.buyListSize);
 }
 
+/** What a cost difference reads of a card. */
+type SwapCardPrice = Pick<CardSummary, 'id' | 'price'>;
+
 /** Whether the collection holds the card (available, a conflict or a basic land); false without a collection. */
 const ownsWith = (availability: Availability | null) => (cardId: number) => availability !== null && isOwnedStatus(availability.of(cardId));
 
-export function costDelta(target: CardSummary, replacement: CardSummary, owns: (cardId: number) => boolean): CostDelta {
+export function costDelta(target: SwapCardPrice, replacement: SwapCardPrice, owns: (cardId: number) => boolean): CostDelta {
   const targetUsd = target.price?.usd;
   const replacementUsd = replacement.price?.usd;
   const asOf = replacement.price?.asOf ?? target.price?.asOf ?? null;
@@ -917,46 +931,69 @@ export function completeACombo(
     .map((e) => e.entry);
 }
 
-export interface SwapPoolCandidate {
+/** A replacement candidate with what ranking reads, and nothing only a screen shows. */
+export interface SwapRankCandidate {
   cardId: number;
-  card: RankCard;
+  card: SwapRankCard;
   tagSimilarity: number;
   stapleScore: number;
   functionalTwin: boolean;
   /** The rung that found it (T088). Absent on a pool cached before v36: read as 'tags'. */
   match?: SwapMatch;
-  matchedTags: TagMatch[];
   rates: CardPlayRates | null;
+}
+
+/** A candidate with all its suggestion shows. */
+export interface SwapPoolCandidate extends SwapRankCandidate {
+  card: RankCard;
+  matchedTags: TagMatch[];
   /** The candidate's tracked role ids, for the roles its suggestion card carries (T045). */
   roles?: readonly string[];
 }
 
-/** Everything a swap needs that doesn't depend on the rest of the deck, so it can be shared across decks and cached. */
-export interface SwapPool {
-  target: RankCard;
+/** What ranks a card's replacements and doesn't depend on the rest of the deck, so it can be shared across decks and cached. */
+export interface SwapRankPool<C extends SwapRankCandidate = SwapRankCandidate> {
+  target: C['card'];
   corpus: RankCorpus;
-  candidates: SwapPoolCandidate[];
+  candidates: C[];
 }
 
+/** The same with all the suggestions show. */
+export type SwapPool = SwapRankPool<SwapPoolCandidate>;
+
+/** A ranked replacement: its card as the pool holds it, and the candidate it came from instead of its tag matches. */
+export type RankedSwap<C extends SwapRankCandidate = SwapRankCandidate> = Omit<SwapSuggestion, 'card' | 'matchedTags'> & {
+  /** The candidate's own card, or the owned twin standing in for it. */
+  card: C['card']['summary'];
+  candidate: C;
+};
+
+/** `SwapResult` before its suggestions are filled in. */
+export type RankedSwaps<C extends SwapRankCandidate = SwapRankCandidate> = Omit<SwapResult, 'target' | 'suggestions' | 'buyList'> & {
+  target: C['card']['summary'];
+  suggestions: RankedSwap<C>[];
+  buyList?: (RankedSwap<C> & BuyValue)[];
+};
+
 /** Each card once, the first pool's row first. */
-function mergeCandidates(first: readonly SwapPoolCandidate[], second: readonly SwapPoolCandidate[]): SwapPoolCandidate[] {
+function mergeCandidates<C extends SwapRankCandidate>(first: readonly C[], second: readonly C[]): C[] {
   const ids = new Set(first.map((c) => c.cardId));
   return [...first, ...second.filter((c) => !ids.has(c.cardId))];
 }
 
 /** The swap ladder's rungs, strictest first. */
 const SWAP_RUNGS: readonly SwapMatch[] = ['tags', 'role', 'slot'];
-const rungOf = (c: Pick<SwapPoolCandidate, 'match'>): SwapMatch => (c.match === 'role' || c.match === 'slot' ? c.match : 'tags');
+const rungOf = (c: Pick<SwapRankCandidate, 'match'>): SwapMatch => (c.match === 'role' || c.match === 'slot' ? c.match : 'tags');
 
 /**
  * A swap list under a deck ranker (T125): each rung in the blend's order, then the slots its learned-scored cards
  * (nonlands) held refilled in the learned order. Lands keep the blend's places, since the two scores are on
  * different scales.
  */
-function learnedInBlendSlots<T extends { suggestion: SwapSuggestion; blend: ScoreBreakdown; learned: boolean }>(
+function learnedInBlendSlots<T extends { suggestion: RankedSwap; blend: ScoreBreakdown; learned: boolean }>(
   items: readonly T[],
   byKey: (score: (s: T) => number) => (a: T, b: T) => number,
-): SwapSuggestion[] {
+): T['suggestion'][] {
   // A twin can show as another candidate's card: each order keeps one copy of a shown card before the slots are
   // filled, so a later duplicate can't shift a land's place.
   const onceShown = (ordered: readonly T[]) => {
@@ -973,13 +1010,56 @@ function learnedInBlendSlots<T extends { suggestion: SwapSuggestion; blend: Scor
 }
 
 /** Each rung best first; a lower rung joins only while the rungs above give fewer than `min`. */
-function ladder(sorted: readonly SwapSuggestion[], min: number): SwapSuggestion[] {
-  const out: SwapSuggestion[] = [];
+function ladder<T extends Pick<SwapSuggestion, 'match'>>(sorted: readonly T[], min: number): T[] {
+  const out: T[] = [];
   for (const rung of SWAP_RUNGS) {
     if (out.length >= min) break;
     out.push(...sorted.filter((s) => s.match === rung));
   }
   return out;
+}
+
+/** A card with its cEDH rate, 0 for one the catalog has none for. */
+const withCompetitiveRate = <S extends SwapCardFacts>(summary: S, catalog: NonNullable<DeckBracketFacts['catalog']>): S => ({
+  ...summary,
+  competitiveRate: catalog.get(summary.id)?.rate ?? 0,
+});
+
+/** What a swap pool is ranked with. */
+export interface SwapRankOptions<C extends SwapRankCandidate = SwapRankCandidate> {
+  context: RecContext;
+  limit: number;
+  ownedBoost: number;
+  scoring: ScoringConfig;
+  /** The player's collection; null without one. */
+  availability?: Availability | null;
+  /** Rows for owned cards that may stand in for a twin (`Availability.standInIds`). */
+  standIns?: ReadonlyMap<number, C['card']>;
+  /** Each card's cEDH rate, carried on a replacement for Deck stats' power reading; absent without power data. */
+  catalog?: DeckBracketFacts['catalog'];
+  /** Whether swapping a card in for the target keeps the deck within its bracket (`swapGuard`); absent: no check. */
+  canSwap?: (id: number) => boolean;
+  /** 'only' mode: the unfiltered pool the buy list is drawn from. */
+  buyPool?: SwapRankPool<C> | null;
+  /** Cards the bracket keeps out (`bracketExclusions`). */
+  excluded?: ReadonlySet<number>;
+  /** Card pairs for the deck (T064): a replacement's `deck` component, against the deck without the target. */
+  affinity?: AffinityInput | null;
+  /** A deck ranker for this Swap request. Static alternatives use the blend. */
+  learned?: LearnedRanker | null;
+  /** The current month for card ages in the learned scorer. */
+  month?: string | null;
+  /** EASE inputs from the deck without the target, with neutral over its nonland candidates. */
+  easeFor?: (candidates: readonly number[]) => EaseContext;
+  /** The deck's companion (T126): replacements that break its condition are left out. */
+  companion?: RankCompanion | null;
+}
+
+/** `rankSwapPool` over a pool that holds all its suggestions show. */
+export function rankSwaps(pool: SwapPool, options: SwapRankOptions<SwapPoolCandidate>): SwapResult {
+  const { suggestions, buyList: worthBuying, ...ranked } = rankSwapPool(pool, options);
+  const shown = <T extends RankedSwap<SwapPoolCandidate>>({ candidate, ...rest }: T) => ({ ...rest, matchedTags: candidate.matchedTags });
+  return { ...ranked, suggestions: suggestions.map(shown), ...(worthBuying ? { buyList: worthBuying.map(shown) } : {}) };
 }
 
 /**
@@ -988,8 +1068,8 @@ function ladder(sorted: readonly SwapSuggestion[], min: number): SwapSuggestion[
  * are what the collection supplies (the pool read for it) and the unowned cards of `buyPool` (the pool everyone gets)
  * that would do clearly better go to the buy list; in 'first' mode owned cards move up by `ownedBoost`.
  */
-export function rankSwaps(
-  pool: SwapPool,
+export function rankSwapPool<C extends SwapRankCandidate>(
+  pool: SwapRankPool<C>,
   {
     context,
     limit,
@@ -1006,35 +1086,8 @@ export function rankSwaps(
     learned = null,
     month = null,
     easeFor,
-  }: {
-    context: RecContext;
-    limit: number;
-    ownedBoost: number;
-    scoring: ScoringConfig;
-    /** The player's collection; null without one. */
-    availability?: Availability | null;
-    /** Rows for owned cards that may stand in for a twin (`Availability.standInIds`). */
-    standIns?: ReadonlyMap<number, RankCard>;
-    /** Each card's cEDH rate, carried on a replacement for Deck stats' power reading; absent without power data. */
-    catalog?: DeckBracketFacts['catalog'];
-    /** Whether swapping a card in for the target keeps the deck within its bracket (`swapGuard`); absent: no check. */
-    canSwap?: (id: number) => boolean;
-    /** 'only' mode: the unfiltered pool the buy list is drawn from. */
-    buyPool?: SwapPool | null;
-    /** Cards the bracket keeps out (`bracketExclusions`). */
-    excluded?: ReadonlySet<number>;
-    /** Card pairs for the deck (T064): a replacement's `deck` component, against the deck without the target. */
-    affinity?: AffinityInput | null;
-    /** A deck ranker for this Swap request. Static alternatives use the blend. */
-    learned?: LearnedRanker | null;
-    /** The current month for card ages in the learned scorer. */
-    month?: string | null;
-    /** EASE inputs from the deck without the target, with neutral over its nonland candidates. */
-    easeFor?: (candidates: readonly number[]) => EaseContext;
-    /** The deck's companion (T126): replacements that break its condition are left out. */
-    companion?: RankCompanion | null;
-  },
-): SwapResult {
+  }: SwapRankOptions<C>,
+): RankedSwaps<C> {
   const only = availability !== null && ownedOnly(context);
   const mode = modeOf(context);
   const target = pool.target.summary;
@@ -1106,11 +1159,11 @@ export function rankSwaps(
     const deck = affinity ? deckAffinity(c.cardId, deckWithoutTarget, affinity.lifts, affinity.weights, scoring.affinity) : null;
     const known = corpusScores.get(c.cardId);
     const corpusScore = known === null ? { value: neutralCorpus, weightScale: scoring.corpus.baselineWeight } : (known ?? null);
-    const suggestion: SwapSuggestion = {
-      card: catalog ? { ...owning.summary, competitiveRate: catalog.get(owning.summary.id)?.rate ?? 0 } : owning.summary,
+    const suggestion: RankedSwap<C> = {
+      candidate: c,
+      card: catalog ? withCompetitiveRate(owning.summary, catalog) : owning.summary,
       functionalTwin: c.functionalTwin,
       match: rungOf(c),
-      matchedTags: c.matchedTags,
       corpus: c.rates?.evidence ?? null,
       votes: { score: 0.5, voteCount: 0, myVote: null },
       costDelta: costDelta(target, owning.summary, owns),
@@ -1151,7 +1204,7 @@ export function rankSwaps(
   const listed = onceEach(ladder(sorted, scoring.swap.ladderMinSuggestions));
   const suggestions = listed.slice(0, limit);
 
-  const result: SwapResult = { mode, target, confidence: pool.corpus.confidence, suggestions };
+  const result: RankedSwaps<C> = { mode, target, confidence: pool.corpus.confidence, suggestions };
   if (only) {
     // Each unowned card is measured against the best listed card scored on its own scale (learned or blend).
     const learnedIds = new Set(kept.filter((s) => s.learned).map((s) => s.suggestion));
@@ -1159,12 +1212,11 @@ export function rankSwaps(
     // The buy list stays on the tags rung: a looser match is not worth buying for.
     const unowned = scored.filter((s) => !s.supplied && s.suggestion.match === 'tags');
     const scaleOf = new Map(unowned.map((s) => [s.suggestion, s.learned]));
-    const list: BuySwapSuggestion[] = buyList(
+    result.buyList = buyList(
       unowned.map((s) => s.suggestion),
       (s) => best(scaleOf.get(s) ?? false),
       scoring.collection,
     );
-    result.buyList = list;
   }
   if (suggestions.length === 0) result.emptyReason = only ? 'NOTHING_OWNED_FITS' : 'NO_CANDIDATES';
   return result;
