@@ -205,7 +205,8 @@ export function Upgrades({
             <p className="text-sm font-semibold">
               <Tip
                 content={budgetNote(capUsd !== undefined, round?.context.budget?.cardCapUsd)}
-                className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
+                // 24 px tall for a mouse too: the first amount stands right beside it.
+                className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm py-0.5")}
               >
                 Total budget
               </Tip>
