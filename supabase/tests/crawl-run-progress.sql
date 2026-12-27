@@ -1,4 +1,5 @@
--- A crawl run's progress and the sweep that closes runs no process owns (20261126000100_crawl_run_progress.sql):
+-- A crawl run's progress, its one ending (20261227000400_crawl_run_ends_once.sql) and the sweep that closes runs no
+-- process owns (20261126000100_crawl_run_progress.sql):
 -- progress opens a queued run and writes its counters but never touches a finished one, the sweep closes stale open
 -- runs and `running` rows that already finished while leaving the live claim's run alone, only the service role may
 -- call either, and the admin overview carries the last run's progress. Runs in a transaction and rolls back, so it
@@ -73,6 +74,22 @@ select chk('another source''s run is left alone',
   (select state = 'running' from crawl.runs where id = :other_source_run));
 select chk('the queued run that reported progress is left alone',
   (select state = 'running' from crawl.runs where id = :queued_run));
+
+-- === a run ends once ===
+select public.crawl_finish_run(:dead_run, '{"state": "succeeded", "decks_written": 40, "commanders_visited": 9}'::jsonb);
+select chk('a run closed as abandoned stays so when its crawl finishes after all',
+  (select state = 'failed' and error = 'abandoned: no progress for 480 min' and decks_written = 0 and commanders_visited = 0
+     from crawl.runs where id = :dead_run));
+select public.crawl_finish_run(:done_run, '{"state": "failed", "error": "late"}'::jsonb);
+select chk('a finished run keeps its end',
+  (select state = 'succeeded' and error is null and decks_written = 5 from crawl.runs where id = :done_run));
+insert into crawl.runs (source, state) values ('moxfield', 'queued') returning id as refused_run \gset
+select public.crawl_finish_run(:refused_run, '{"state": "failed", "error": "already running"}'::jsonb);
+select chk('a queued run can end without ever running',
+  (select state = 'failed' and error = 'already running' and finished_at is not null from crawl.runs where id = :refused_run));
+select public.crawl_finish_run(:busy_run, '{"state": "succeeded", "decks_written": 7}'::jsonb);
+select chk('a running run ends with its summary',
+  (select state = 'succeeded' and decks_written = 7 and finished_at is not null from crawl.runs where id = :busy_run));
 
 -- Once the claim goes stale, its run is fair game too.
 update crawl.state set claimed_at = now() - interval '9 hours' where source = 'moxfield';

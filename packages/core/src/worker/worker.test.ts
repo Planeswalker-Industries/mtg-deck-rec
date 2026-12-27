@@ -5,7 +5,9 @@ import {
   crawlLateSince,
   dailySyncLate,
   DEFAULT_WORKER_SCHEDULE,
+  dutiesThatWait,
   lateSince,
+  lookupTimedOut,
   nextDailyRun,
   nextIntervalRun,
   nextRunOnceOn,
@@ -390,5 +392,40 @@ describe('workerScheduleSchema', () => {
       expect(parsed.error?.issues[0]?.path[0], key).toBe(key);
     }
     expect(workerScheduleSchema.safeParse({ ...SEEDED, crawlResumesPerDay: 0 }).success).toBe(true);
+  });
+});
+
+describe('dutiesThatWait', () => {
+  const idle = { edhrec: false, topdeck: false, globalPairs: false, ease: false };
+
+  it('takes every ask while nothing runs beside the loop', () => {
+    expect(dutiesThatWait(idle)).toEqual([]);
+  });
+
+  it('leaves an ask waiting while the same job runs', () => {
+    expect(dutiesThatWait({ ...idle, edhrec: true })).toEqual(['edhrec']);
+    expect(dutiesThatWait({ ...idle, topdeck: true })).toEqual(['topdeck']);
+    expect(dutiesThatWait({ ...idle, globalPairs: true })).toEqual(['global_pairs']);
+  });
+
+  it('holds the card pairs back for the EASE models too, which share their slot', () => {
+    expect(dutiesThatWait({ ...idle, ease: true })).toEqual(['global_pairs']);
+    expect(dutiesThatWait({ edhrec: true, topdeck: true, globalPairs: false, ease: true })).toEqual(['edhrec', 'topdeck', 'global_pairs']);
+  });
+});
+
+describe('lookupTimedOut', () => {
+  const limits = { visitTimeoutMinutes: 90, rebuildTimeoutMinutes: 30 };
+  const startedAgo = (minutes: number) => new Date(NOW - minutes * 60_000);
+
+  it('gives the crawl its visit limit', () => {
+    expect(lookupTimedOut('collecting', startedAgo(90), limits, NOW)).toBe(false);
+    expect(lookupTimedOut('collecting', startedAgo(91), limits, NOW)).toBe(true);
+  });
+
+  it('gives the rebuild its own time after that', () => {
+    expect(lookupTimedOut('aggregating', startedAgo(91), limits, NOW)).toBe(false);
+    expect(lookupTimedOut('aggregating', startedAgo(120), limits, NOW)).toBe(false);
+    expect(lookupTimedOut('aggregating', startedAgo(121), limits, NOW)).toBe(true);
   });
 });

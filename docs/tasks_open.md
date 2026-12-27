@@ -16,7 +16,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
 
 - [ ] The old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them), a release after hosted has the new ones
-- [ ] **Jobs end once:** an abandoned one can't turn into a success, Run now waits for a running job, a lookup whose rebuild keeps failing ends, and undoing a first collection card at once says nothing
 - [ ] **A dead crawl is noticed in 10 minutes**, by one rule that everything reads
 - [ ] **A commander's place in the crawl queue has a name**
 - [ ] Jobs: review, tests, pull request

@@ -98,6 +98,11 @@ export function useCollectionEditor(initial: CollectionViewItem[], where: "brows
     const started = startWrite(latest.current, cardId);
     if (!started) return;
     commit(started.edits);
+    if (!started.item) {
+      // Nothing to write, so nothing to say: only the toast that offered Undo goes.
+      setNotice((current) => (current?.kind === "removed" && current.id === cardId ? null : current));
+      return;
+    }
     const { catalogCard: card, quantity } = started.item;
     // Once a removal is on its way Undo can't stop it: the toast says it is saving instead.
     if (quantity === 0) setNotice((current) => (current?.kind === "removed" && current.id === card.id ? { kind: "saving" } : current));

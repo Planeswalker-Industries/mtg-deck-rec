@@ -1,3 +1,4 @@
+import { lookupTimedOut, type LookupLimits } from '@mtg/core/worker';
 import { loadCorpusConfig, uncountedSources } from '../lib/corpus';
 import { crawlSourceState } from '../lib/crawl-state';
 import type { Sql } from '../lib/db';
@@ -27,13 +28,15 @@ const NOTHING_FOUND = new Set(['not_found', 'no_led_decks']);
 const NEVER_REVISITED = 'not_found';
 const MS_PER_MINUTE = 60_000;
 
-interface LookupConfig {
-  visitTimeoutMinutes: number;
+interface LookupConfig extends LookupLimits {
   crawlTriggerMinutes: number;
 }
 
-/** Defaults for a database without the T066 settings. */
-const DEFAULT_CONFIG: LookupConfig = { visitTimeoutMinutes: 90, crawlTriggerMinutes: 10 };
+/**
+ * Defaults for settings the database doesn't name. The rebuild gets as long as one duty may hold the
+ * loop (STUCK_AFTER_MS in serve.ts).
+ */
+const DEFAULT_CONFIG: LookupConfig = { visitTimeoutMinutes: 90, rebuildTimeoutMinutes: 30, crawlTriggerMinutes: 10 };
 
 type Final = 'done' | 'not_enough_decks' | 'failed';
 
@@ -115,6 +118,7 @@ export async function serveLookups(sql: Sql): Promise<void> {
 
   const ready: ActiveRequest[] = [];
   let waiting = 0;
+  const now = Date.now();
   for (const r of active) {
     // A visit after the request, or one earlier in the run that is going now: that run won't hand the commander out again,
     // and the decks it collected are already in raw.
@@ -122,10 +126,13 @@ export async function serveLookups(sql: Sql): Promise<void> {
       r.last_visited_at !== null &&
       (r.last_visited_at >= r.started_at || (state.runningRunId !== null && r.last_run_id === state.runningRunId));
     const nothingFound = r.outcome === NEVER_REVISITED || (visited && NOTHING_FOUND.has(r.outcome ?? ''));
-    if (r.status === 'aggregating') ready.push(r);
-    else if (nothingFound) await finish(sql, r.id, 'not_enough_decks', { listed: r.listed ?? 0, collected: 0 });
+    const timedOut = lookupTimedOut(r.status, r.started_at, config, now);
+    if (r.status === 'aggregating') {
+      if (timedOut) await finish(sql, r.id, 'failed', { error: 'The decks came in, but working out their play rates failed.' });
+      else ready.push(r);
+    } else if (nothingFound) await finish(sql, r.id, 'not_enough_decks', { listed: r.listed ?? 0, collected: 0 });
     else if (visited) ready.push(r);
-    else if (Date.now() - r.started_at.getTime() > config.visitTimeoutMinutes * MS_PER_MINUTE) {
+    else if (timedOut) {
       await finish(sql, r.id, 'failed', { error: 'The crawl did not reach this commander in time.' });
     } else waiting++;
   }
@@ -134,7 +141,8 @@ export async function serveLookups(sql: Sql): Promise<void> {
   if (ready.length === 0) return;
 
   // The crawl has their decks: collate them, rebuild the stats and scores of every commander whose decks changed (theirs
-  // among them), then report. A failure here leaves them 'aggregating', so the next pass tries again.
+  // among them), then report. A failure here leaves them 'aggregating', so the next pass tries again until
+  // `rebuildTimeoutMinutes` runs out.
   const ids = ready.map((r) => r.id);
   await sql`
     update public.commander_requests set status = 'aggregating', heartbeat_at = now(), updated_at = now()
