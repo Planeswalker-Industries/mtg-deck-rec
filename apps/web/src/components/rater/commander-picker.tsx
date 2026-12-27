@@ -29,6 +29,14 @@ interface Found {
 
 const NOTHING: Found = { q: "", hits: [], total: null };
 
+/**
+ * A result: its art, its name over its type, and its colors. In a list narrower than 20rem (a book's left page) the art is
+ * smaller, the name takes a second line rather than being cut off, and the type runs on under the colors.
+ */
+const HIT_ROW =
+  "grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-3 py-2 @max-[20rem]:gap-x-2 @max-[20rem]:px-2";
+const HIT_ART = "col-start-1 row-start-1 row-end-3 h-11 w-12 shrink-0 rounded-md @min-[20rem]:w-16";
+
 const isCodeSearch = (q: string) => parseSearch(q, { typing: true }).kind === "query";
 
 /**
@@ -297,7 +305,7 @@ export function CommanderPicker({
           id={listId}
           role="listbox"
           aria-label={partnerFor ? label : "Commanders"}
-          className="flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam"
+          className="@container flex flex-col divide-y divide-seam overflow-hidden rounded-lg border border-seam"
         >
           {hits.map((hit, i) => {
             const { card } = hit;
@@ -311,7 +319,7 @@ export function CommanderPicker({
                 onClick={() => onPick(card, hit)}
                 // Movement, not entry: a pointer resting where the list opens has picked nothing.
                 onMouseMove={() => setActive(i)}
-                className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === highlighted && "bg-primary/10")}
+                className={cn(HIT_ROW, i === highlighted && "bg-primary/10")}
               >
                 {art ? (
                   <Image
@@ -320,16 +328,18 @@ export function CommanderPicker({
                     width={64}
                     height={46}
                     unoptimized
-                    className="h-11 w-16 shrink-0 rounded-md object-cover ring-1 ring-seam"
+                    className={cn(HIT_ART, "object-cover ring-1 ring-seam")}
                   />
                 ) : (
-                  <span aria-hidden className="h-11 w-16 shrink-0 rounded-md bg-seam" />
+                  <span aria-hidden className={cn(HIT_ART, "bg-seam")} />
                 )}
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate font-semibold">{displayName(card)}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{card.typeLine}</span>
+                <span className="col-start-2 row-start-1 line-clamp-2 self-end leading-tight font-semibold @min-[20rem]:line-clamp-1">
+                  {displayName(card)}
                 </span>
-                <ColorIdentity identity={card.colorIdentity} />
+                <span className="col-start-2 col-end-4 row-start-2 truncate self-start text-xs text-muted-foreground @min-[20rem]:col-end-3">
+                  {card.typeLine}
+                </span>
+                <ColorIdentity identity={card.colorIdentity} className="col-start-3 row-start-1 @min-[20rem]:row-end-3" />
               </li>
             );
           })}
