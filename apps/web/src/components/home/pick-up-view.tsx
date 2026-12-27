@@ -73,9 +73,9 @@ function useBuildToBuy(build: ReadyBuild | null): number | null {
     if (!wantsCopies) return;
     let live = true;
     // A failed read leaves the count unsaid, rather than calling every card one to buy.
-    void collectionCounts(source)
-      .then((read) => live && setCopies(read))
-      .catch(() => {});
+    void collectionCounts(source).then((read) => {
+      if (live && read.ok) setCopies(read.data);
+    });
     return () => {
       live = false;
     };

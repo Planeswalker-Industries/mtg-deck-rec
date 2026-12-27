@@ -214,11 +214,12 @@ asks `searchCardIds` and narrows the cards it already holds (`use-code-search.ts
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
 | `parse/` | Decklist and collection parsers and exporters for each site and file format. `deck-links.ts` says what a pasted link is (`shareLink`) and holds the sites decks are fetched from (`DECK_SITES`), each with its reader; the web app's `lib/server/share-import.ts` makes the request. `pending-save.ts` is a new deck's save, sent at once or kept in the browser through sign-in |
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), the commanders a collection suits (`discover.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
-| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder) and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
-| `collection/` | Ownership, availability, coverage and shortfall against a collection |
+| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder), the states of reading a decklist (`reading.ts`: a read Clear, Cancel or a newer read replaced changes nothing) and of saving from the deck tool (`saves.ts`: a second save waits for the first and goes into its deck), of the built deck (`built-deck.ts`), of what comes between a read and its round (`round-gate.ts`: the warnings and the waits) and of a save or copy finished after sign-in (`sign-in-return.ts`), which screen the deck tool shows from them (`deck-screen.ts`), and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
+| `account/` | Where a page stands with the account behind a preference the browser also keeps (`handshake.ts`), shared by the store and the tours |
+| `collection/` | Ownership, availability, coverage and shortfall against a collection; where each card being edited stands (`card-edits.ts`) |
 | `search/` | The search API client, documents and aliases, and the code-search parser (`query.ts`) |
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
-| `crawl/`, `worker/` | The crawl and worker schedules |
+| `crawl/`, `worker/` | The crawl and worker schedules; what a crawl run's row and a source's claim say, as one state each (`crawl/run-state.ts`) |
 | `errors/`, `tickets/` | Error codes; the parser behind `/admin/tickets` for the two task files |
 
 ## The admin console
@@ -275,7 +276,7 @@ Its `admin.source_enable` audit row is also when the source came back: what fell
 | `components/<feature>/` | Feature components: `cards`, `deck` (the journey: `journey/`, Review's overview `review/`, the compared pair and Deck impact of Swap and corrections `swap/`), `deckbuilder`, `decks`, `collection`, `search`, `tour`, `admin` … |
 | `lib/server/` | Everything that touches the database; server only |
 | `lib/api/` | `getApis()`: real actions and routes, or mocks with `NEXT_PUBLIC_USE_MOCKS=1` |
-| `lib/read-decklist.ts`, `components/deck/decklist-input.tsx` | The one way a decklist comes in, shared by Upgrade (`/upgrade`) and My decks' import (`/decks/import`), which saves without the journey |
+| `lib/read-decklist.ts`, `components/deck/decklist-input.tsx` | The one way a decklist comes in, shared by Upgrade (`/upgrade`) and My decks' import (`/decks/import`), which saves without the journey. Both read it through `components/deck/use-deck-reading.ts` |
 | `lib/card-rules.ts`, `lib/card-tags.ts` | Cards' rules text and Tagger tags, read once per card and shared by what asks |
 | `lib/constants.ts` | Shared constants and class recipes |
 | `proxy.ts` | Real 404s and redirects, ahead of rendering |

@@ -6,7 +6,7 @@ import { deckKey, journeyReducer, startJourney, upgradeSwaps, withUpgrades, type
 import { loadJourney } from "@/lib/saved-deck";
 import type { UpgradeRound } from "../journey/upgrades";
 import type { DeckJourney } from "../journey/use-deck-journey";
-import { buildCards, builtDeckOf, type BuildState } from "./use-deck-build";
+import { buildCards, builtDeckOf, type ReadyBuild } from "./use-deck-build";
 
 const NO_PICKS: readonly JourneySwap[] = [];
 /** A built deck has no combo over its bracket for Deck stats to count against it. */
@@ -31,7 +31,7 @@ export interface BuiltUpgrades {
  * (`useUpgradeRound`), or when this browser kept picks for the deck brought back.
  */
 export function useBuiltUpgrades({
-  state,
+  build,
   shown,
   journey,
   analysis,
@@ -39,7 +39,8 @@ export function useBuiltUpgrades({
   choices,
   onTake,
 }: {
-  state: BuildState;
+  /** The built deck, once it is ready. */
+  build: ReadyBuild | null;
   /** The built deck is what is on screen. */
   shown: boolean;
   journey: DeckJourney;
@@ -49,16 +50,15 @@ export function useBuiltUpgrades({
   /** Reads the built deck into the tool without leaving the page; null when it couldn't. */
   onTake: () => Promise<DeckAnalysis | null>;
 }): BuiltUpgrades {
-  const ready = state.status === "ready" ? state : null;
-  const built = ready?.result ?? null;
+  const built = build?.result ?? null;
   const deck = useMemo(() => (built ? builtDeckOf(built) : null), [built]);
   // The tool's round is this build's when it started from these very cards, at this bracket.
   const roundState =
-    ready &&
+    build &&
     deck &&
     analysis &&
     journey.state &&
-    context?.bracket === ready.request.bracket &&
+    context?.bracket === build.request.bracket &&
     deckKey(journey.state.base) === deckKey(deck)
       ? journey.state
       : null;
@@ -80,10 +80,10 @@ export function useBuiltUpgrades({
   }
 
   // A deck brought back (a reload, Home) whose round holds picks takes it up again, so they are on the page and in Save.
-  const lost = shown && ready?.fromCollection === true && round === null;
+  const lost = shown && build?.fromCollection === true && round === null;
   useEffect(() => {
-    if (!lost || !ready || !deck) return;
-    const kept = loadJourney({ base: deck, bracket: ready.request.bracket });
+    if (!lost || !build || !deck) return;
+    const kept = loadJourney({ base: deck, bracket: build.request.bracket });
     // Queued rather than called here: the take sets state, which an effect body must not do synchronously.
     if (kept && upgradeSwaps(kept).length > 0) queueMicrotask(take);
     // Once for each build brought to the screen; `take` is new with every render.
@@ -106,15 +106,15 @@ function keptPicks(deck: ReturnType<typeof builtDeckOf>, bracket: RecContext["br
  */
 export function useUpgradeRound({
   upgrades,
-  state,
+  build,
   analysis,
 }: {
   upgrades: BuiltUpgrades;
-  state: BuildState;
+  build: ReadyBuild | null;
   /** The build's own analysis, which the page reads for its Deck stats; null until it is in. */
   analysis: DeckAnalysis | null;
 }): UpgradeRound | null {
-  const ready = state.status === "ready" && state.fromCollection ? state : null;
+  const ready = build?.fromCollection ? build : null;
   const built = ready?.result ?? null;
   /** Picks made before the round was there, for the build they were made on. */
   const [waiting, setWaiting] = useState<{ on: BuildResult; actions: JourneyAction[] } | null>(null);

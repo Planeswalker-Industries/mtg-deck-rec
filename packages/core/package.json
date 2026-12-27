@@ -16,6 +16,7 @@
     "./collection": "./src/collection/index.ts",
     "./journey": "./src/journey/index.ts",
     "./shop": "./src/shop/index.ts",
+    "./account": "./src/account/index.ts",
     "./tours": "./src/tours/index.ts",
     "./errors": "./src/errors/index.ts",
     "./crawl": "./src/crawl/index.ts",

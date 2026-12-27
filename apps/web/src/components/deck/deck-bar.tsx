@@ -8,6 +8,7 @@ import { Pencil } from "lucide-react";
 import type { Bracket, CardSummary, DeckAnalysis, RecContext } from "@mtg/core/contract";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import { CEDH_BRACKET } from "@mtg/core/commander";
+import type { ShownOpenDeck } from "@mtg/core/journey";
 import { CommanderArt, CompanionName } from "@/components/cards/commander-plate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +21,6 @@ import { TournamentSwitch } from "./start-settings";
 import type { CollectionMode } from "./use-deck-tool";
 import { ErrorText } from "@/components/ui/error-text";
 import { OpenDeckError, OpenDeckMenu } from "@/components/decks/open-deck-bar";
-import type { OpenDeck } from "./use-deck-tool";
 
 const COLLECTION_MODES: CollectionMode[] = ["first", "only", "off"];
 /** The height the bar's slice of art is centred on: the best for faces across commanders of different framings. */
@@ -150,7 +150,7 @@ export function DeckBar({
   /** Opens the decklist box. Left out while the box is already open. */
   onEditDecklist?: (() => void) | undefined;
   /** The saved deck the tool is editing: its save status beside the name, with Deck page and Close deck. */
-  openDeck?: { deck: OpenDeck; onClose: () => void } | undefined;
+  openDeck?: { deck: ShownOpenDeck; onClose: () => void } | undefined;
   /** Return to the initiating deck after a successful collection import. */
   collectionImportHref?: Route;
 }) {

@@ -7,7 +7,18 @@ import type { Route } from "next";
 import { ChevronDown, CircleCheck, CircleHelp, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import type { AffiliateStore, Bracket, BracketLimits, BuildResult, CardId, CardSummary, StatChoice, StatChoices } from "@mtg/core/contract";
 import { CEDH_BRACKET, gameChangerLimit, isTournament, limitOver, limitUseText, underBracket } from "@mtg/core/commander";
-import { CURVE_LINE, cardsShort, deckDiff, deckKey, shortOfTarget, sortCards, type CardSort, type StatLine } from "@mtg/core/journey";
+import {
+  CURVE_LINE,
+  builtRequest,
+  cardsShort,
+  deckDiff,
+  deckKey,
+  readyBuild,
+  shortOfTarget,
+  sortCards,
+  type CardSort,
+  type StatLine,
+} from "@mtg/core/journey";
 import { PriceTag } from "@/components/cards/buy-price";
 import { Upgrades } from "../journey/upgrades";
 import { BuiltProof, BuiltProofLoading } from "./built-proof";
@@ -75,6 +86,7 @@ import {
   builtDeckOf,
   type BuildRequest,
   type BuildState,
+  type ReadyBuild,
 } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
 import { BookSpread } from "@/components/ui/book-spread";
@@ -336,14 +348,14 @@ const quoteAsOf = (cards: readonly CardSummary[]) =>
  * offer it turns to a green check, then leaves the same way backwards: it narrows to the check and fades out.
  */
 function BracketWarning({
-  state,
+  build,
   analysisIds,
   limits,
   onInclude,
   onGone,
   disabled,
 }: {
-  state: Extract<BuildState, { status: "ready" }>;
+  build: ReadyBuild;
   analysisIds: CardId[] | undefined;
   /** The bracket limits the built deck's analysis read: null until it is in. */
   limits: BracketLimits | null;
@@ -352,7 +364,7 @@ function BracketWarning({
   onGone: () => void;
   disabled: boolean;
 }) {
-  const { result, context, upgrade } = state;
+  const { result, context, upgrade } = build;
   const titleId = useId();
   const [prepared, setPrepared] = useState<{ before: BuildResult; offer: PowerOffer | null } | null>(null);
   const [dismissed, setDismissed] = useState<BuildResult | null>(null);
@@ -407,7 +419,7 @@ function BracketWarning({
   const blames = shortfallBlames(
     result,
     context.bracket,
-    { collection: state.fromCollection, includeGameChangers: context.includeGameChangers },
+    { collection: build.fromCollection, includeGameChangers: context.includeGameChangers },
     limits,
   );
   // The alert has room for one line: the first cause.
@@ -850,13 +862,12 @@ export function BuildView({
   onSave,
   onPickAnother,
   onChangeBudget,
-  seenBefore = false,
   ownedCopies,
   onRetryOwnedCopies = null,
   onBuy,
   buySaved,
 }: {
-  state: Exclude<BuildState, { status: "idle" }>;
+  state: Exclude<BuildState, { status: "none" | "left" }>;
   /** The deck with its picked upgrades, and the round they are picked in. */
   upgrades: BuiltUpgrades;
   /** TopDeck.gg's decks count in the play rates, so Upgrades credits it. */
@@ -885,8 +896,6 @@ export function BuildView({
   onPickAnother: () => void;
   /** Back to the build start, the commander kept, to set another budget. */
   onChangeBudget: () => void;
-  /** The build was brought back (Back from its round, a reload, a link): the popups it opened with stay closed. */
-  seenBefore?: boolean;
 }) {
   const [view, setView] = useDeckView("build");
   const [sort, setSort] = useCardSort("build");
@@ -897,7 +906,8 @@ export function BuildView({
   const tuneButton = useRef<HTMLButtonElement>(null);
   /** Set at once, so a second tap before the re-render can't open the deck twice. */
   const openingNow = useRef(false);
-  const ready = state.status === "ready" ? state : null;
+  const ready = readyBuild(state);
+  const request = builtRequest(state);
   /** The deck as the page shows it: the build with its picked upgrades in. */
   const shown = ready ? (upgrades.result ?? ready.result) : null;
   // The built deck graded by Deck stats, the report Review reads after Tune deck; shown once the analysis is in.
@@ -905,9 +915,9 @@ export function BuildView({
   const { stats, pending, targetSource, liftIds, bracketLimits, analysis } = useBuildStats(
     shown,
     builtList,
-    state.request.bracket,
-    state.request.competitive,
-    state.request.choices,
+    request.bracket,
+    request.competitive,
+    request.choices,
   );
   const fromCollectionNow = ready?.fromCollection === true;
   const cartInput = useMemo(
@@ -932,19 +942,19 @@ export function BuildView({
   // The collection ran out of cards for the deck: slots left open.
   const collectionShort = ready !== null && ready.fromCollection && ready.result.feasibility.open > 0;
   /** The commanders and budget whose "Insufficient Budget" popup was closed. */
-  const shortKey = `${state.request.commanders.map((c) => c.id).join(",")}|${state.request.budget?.cardCapUsd ?? ""}|${state.request.budget?.spendUsd ?? ""}`;
+  const shortKey = `${request.commanders.map((c) => c.id).join(",")}|${request.budget?.cardCapUsd ?? ""}|${request.budget?.spendUsd ?? ""}`;
   const [shortSeen, setShortSeen] = useState<string | null>(null);
   // Upgrades trade a card the player doesn't own into a whole deck from their collection, as on Finish.
   const offersUpgrades = ready !== null && ready.fromCollection && ready.result.feasibility.open === 0;
-  const upgradeRound = useUpgradeRound({ upgrades, state, analysis });
+  const upgradeRound = useUpgradeRound({ upgrades, build: ready, analysis });
   /** Upgrades starts closed for every deck, read at once behind its heading (owner, 2026-12-25). */
   const builtKey = useMemo(() => (ready ? deckKey(builtDeckOf(ready.result)) : null), [ready]);
   const [upgradesOpenFor, setUpgradesOpenFor] = useState<string | null>(null);
   // A line the collection had nothing more for is a fact about the collection, not an adjustment to make. The lines
   // the player answered stay listed after a rebuild fills them, so the answer can still be changed.
-  const choices: StatChoices = state.request.choices ?? {};
+  const choices: StatChoices = request.choices ?? {};
   // With a budget the build filled the gaps within it (or, at $0, left them), so nothing is asked.
-  const gapKeys = state.request.budget ? [] : [...new Set([...(ready?.result.feasibility.collectionGaps ?? []), ...Object.keys(choices)])];
+  const gapKeys = request.budget ? [] : [...new Set([...(ready?.result.feasibility.collectionGaps ?? []), ...Object.keys(choices)])];
   const shortRoles = (stats?.stats.filter((s) => s.group === "roles" && shortOfTarget(s)) ?? []).filter((s) => !gapKeys.includes(s.key));
   const collectionGaps: CollectionGap[] = gapKeys.map((key) => {
     const line = stats?.stats.find((s) => s.key === key);
@@ -969,7 +979,6 @@ export function BuildView({
       setOpening(false);
     }
   }
-  const { request } = state;
   const fitting = request.list !== undefined;
   const commanderName = request.commanders.map((c) => c.name).join(" and ");
   const header = (
@@ -983,7 +992,7 @@ export function BuildView({
           <Select
             value={String(request.bracket)}
             onValueChange={(value) => onBracket(Number(value) as Bracket)}
-            disabled={state.status === "loading"}
+            disabled={state.status === "building"}
           >
             <SelectTrigger aria-label="Bracket" size="sm" className="lg:w-full lg:data-[size=sm]:h-9">
               <SelectValue>Bracket {request.bracket}</SelectValue>
@@ -1012,7 +1021,7 @@ export function BuildView({
     </CommanderPlate>
   );
 
-  if (state.status === "loading") {
+  if (state.status === "building") {
     return (
       <section aria-label="Building your deck">
         {/* The right page lies blank while the cards are looked for. */}
@@ -1021,7 +1030,7 @@ export function BuildView({
       </section>
     );
   }
-  if (state.status === "error") {
+  if (state.status === "failed") {
     return (
       <section aria-label="Building your deck">
         <BookSpread
@@ -1039,9 +1048,11 @@ export function BuildView({
     );
   }
 
-  const { fromCollection } = state;
+  /** Brought back (Back from its round, a reload, a link): the popups it opened with stay closed. */
+  const seenBefore = state.seen;
+  const { fromCollection, upgrade } = state.build;
   /** The build as it came, and as the page shows it. */
-  const built = state.result;
+  const built = state.build.result;
   const result = shown ?? built;
   const under = underBracket(built.estimatedBracket, request.bracket, built.bracketSignals, request.competitive);
   const tournament = isTournament(request.bracket, request.competitive);
@@ -1066,7 +1077,7 @@ export function BuildView({
   // The reason before the price, for a commander with decks enough to measure against; its room is held meanwhile.
   const showsProof =
     !fromCollection && built.confidence !== "none" && (pending || (stats !== null && targetSource !== null && targetSource !== "typical"));
-  const spendUsd = (state.upgrade ? state.upgrade.budget : request.budget)?.spendUsd;
+  const spendUsd = (upgrade ? upgrade.budget : request.budget)?.spendUsd;
   const proofBudget =
     spendUsd === undefined || cart.list === null || cart.budgetTotalUsd === null
       ? null
@@ -1164,9 +1175,9 @@ export function BuildView({
                 )}
                 {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
                 {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
-                {(under || state.upgrade) && !picked && (
+                {(under || upgrade) && !picked && (
                   <BracketWarning
-                    state={state}
+                    build={state.build}
                     analysisIds={liftIds}
                     limits={bracketLimits}
                     onInclude={onInclude}

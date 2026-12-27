@@ -1,6 +1,5 @@
 "use client";
 
-import { useRef, useState } from "react";
 import type {
   Bracket,
   BuildResult,
@@ -17,6 +16,7 @@ import type {
 } from "@mtg/core/contract";
 import type { PowerOffer } from "./power-offer";
 import { defaultIncludeGameChangers, isTournament } from "@mtg/core/commander";
+import { NO_BUILT_DECK, awaitsBuild, builtDeckReducer, readyBuild, type BuiltDeck, type BuiltDeckAction } from "@mtg/core/journey";
 import { requestBudget } from "@mtg/core/scoring";
 import { decklistText, type DeckExportEntry } from "@mtg/core/parse";
 import type { ShoppingLine } from "@mtg/core/shop";
@@ -25,6 +25,7 @@ import { recordShown } from "@/lib/rec-events";
 import { requestStore } from "@/lib/shown-prices";
 import { pickedFromDiscover } from "@/lib/discover-pick";
 import { countStep } from "@/lib/steps";
+import { useLiveReducer } from "@/lib/use-live-reducer";
 
 /**
  * What to build: the commanders and the bracket, and, when fitting a pasted list to the collection, the list
@@ -82,18 +83,17 @@ export function buildContextOf(request: BuildRequest, ownership: OwnershipInput 
   };
 }
 
-export type BuildState =
-  | { status: "idle" }
-  | { status: "loading"; request: BuildRequest }
-  | {
-      status: "ready";
-      request: BuildRequest;
-      context: RecContext;
-      upgrade?: { budget: DeckBudget | null };
-      result: BuildResult;
-      fromCollection: boolean;
-    }
-  | { status: "error"; request: BuildRequest; message: string };
+/** A deck Build made, and what it was asked with. */
+export interface ReadyBuild {
+  request: BuildRequest;
+  context: RecContext;
+  /** Set once Fix Now's cards are in, with the budget the player approved for them. */
+  upgrade?: { budget: DeckBudget | null };
+  result: BuildResult;
+  fromCollection: boolean;
+}
+
+export type BuildState = BuiltDeck<BuildRequest, ReadyBuild>;
 
 /** The cards a build ends with, commanders apart: every picked card once, and the basic lands by count. */
 export function buildEntries(result: BuildResult): DeckCardEntry[] {
@@ -165,67 +165,48 @@ export function buildDecklist(result: BuildResult): string {
 /**
  * Builds a deck for a commander (`RecsApi.build`): from the collection's cards when there is one, from every card
  * when there isn't. Open slots stay open (`fill: 'none'`): the buy side is shelved, apart from the lines the player
- * opened to buying on the build page (`RecContext.buyFor`). A newer build drops the answer of an older one.
+ * opened to buying on the build page (`RecContext.buyFor`). Where the deck stands is `BuiltDeck`: a newer build drops the
+ * answer of an older one.
  */
 export function useDeckBuild(ownership: OwnershipInput | null) {
-  const [state, setState] = useState<BuildState>({ status: "idle" });
-  /** The built deck was taken into the deck tool: it is kept for Back, and shown only at its own address. */
-  const [parked, setParked] = useState(false);
-  /** This build has been on screen before (kept in the browser, or left for its round): its popups are done with. */
-  const [seenBefore, setSeenBefore] = useState(false);
-  const requestId = useRef(0);
+  const { state, now, send } = useLiveReducer<BuildState, BuiltDeckAction<BuildRequest, ReadyBuild>>(builtDeckReducer, NO_BUILT_DECK);
 
   async function build(request: BuildRequest) {
-    const id = ++requestId.current;
-    setParked(false);
-    setSeenBefore(false);
-    setState({ status: "loading", request });
+    const { asked } = send({ type: "asked", request });
     const context = buildContextOf(request, ownership, requestStore());
     const r = await getApis().recs.build({ context, fill: "none" });
-    if (id !== requestId.current) return;
-    if (r.ok) {
-      countStep("build_finished", { fromDiscovery: pickedFromDiscover(context.deck.commanders) });
-      show(request, context, r.data);
-    } else setState({ status: "error", request, message: r.error.message });
+    if (!awaitsBuild(now(), asked)) return;
+    if (!r.ok) {
+      send({ type: "failed", asked, message: r.error.message });
+      return;
+    }
+    countStep("build_finished", { fromDiscovery: pickedFromDiscover(context.deck.commanders) });
+    recordBuild(r.data, context);
+    send({ type: "built", asked, build: { request, context, result: r.data, fromCollection: context.ownership !== null } });
   }
 
   // Only a list actually shown to the player counts as a recommendation. A build's cards are the app's picks, not the
   // player's choices, so taking the build on logs nothing more (T135).
-  function show(request: BuildRequest, context: RecContext, result: BuildResult, upgrade?: { budget: DeckBudget | null }) {
+  function recordBuild(result: BuildResult, context: RecContext) {
     const picked = result.groups
       .flatMap((g) => g.cards)
       .filter((c) => c.origin === "pick")
       .map((c) => c.card.id);
     recordShown("build", picked, context);
-    setState({ status: "ready", request, context, result, fromCollection: context.ownership !== null, ...(upgrade ? { upgrade } : {}) });
   }
 
   function include({ before, improved, approvedBudget }: PowerOffer) {
-    if (state.status !== "ready" || state.result !== before || state.upgrade) return;
-    setSeenBefore(false);
-    show(state.request, state.context, improved, { budget: approvedBudget });
+    const ready = readyBuild(now());
+    if (!ready || ready.result !== before || ready.upgrade) return;
+    recordBuild(improved, ready.context);
+    send({ type: "improved", build: { ...ready, result: improved, upgrade: { budget: approvedBudget } } });
   }
 
-  function reset() {
-    requestId.current++;
-    setParked(false);
-    setState({ status: "idle" });
-  }
-
-  /** A build kept in this browser, shown again. It was recorded as shown when it was built. */
-  function restore(ready: Extract<BuildState, { status: "ready" }>) {
-    requestId.current++;
-    setParked(false);
-    setSeenBefore(true);
-    setState(ready);
-  }
-
-  /** Keeps what the Save sheet was told with the build; returns the state that holds it, for storing at once. */
-  function keepSavedAs(savedAs: NonNullable<BuildRequest["savedAs"]>) {
-    if (state.status !== "ready") return null;
-    const next: typeof state = { ...state, request: { ...state.request, savedAs } };
-    setState(next);
-    return next;
+  /** Keeps what the Save sheet was told with the build; returns the build that holds it, for storing at once. */
+  function keepSavedAs(savedAs: NonNullable<BuildRequest["savedAs"]>): ReadyBuild | null {
+    const ready = readyBuild(now());
+    if (!ready) return null;
+    return readyBuild(send({ type: "answered", build: { ...ready, request: { ...ready.request, savedAs } } }));
   }
 
   /**
@@ -233,18 +214,27 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
    * what the build may pick, so the deck is built again; ignoring it only records the answer.
    */
   function choose(line: string, choice: StatChoice) {
-    if (state.status !== "ready") return;
-    const before = state.request.choices ?? {};
+    const ready = readyBuild(now());
+    if (!ready) return;
+    const before = ready.request.choices ?? {};
     if (before[line] === choice) return;
-    const request: BuildRequest = { ...state.request, choices: { ...before, [line]: choice } };
+    const request: BuildRequest = { ...ready.request, choices: { ...before, [line]: choice } };
     if (choice === "buy" || before[line] === "buy") void build(request);
-    else setState({ ...state, request });
+    else send({ type: "answered", build: { ...ready, request } });
   }
 
-  function park() {
-    setParked(true);
-    setSeenBefore(true);
-  }
-
-  return { state, build, reset, choose, include, parked, park, restore, seenBefore, keepSavedAs };
+  return {
+    state,
+    now,
+    build,
+    choose,
+    include,
+    keepSavedAs,
+    /** The player goes on into the built deck's round, which leaves it behind for Back. */
+    park: () => send({ type: "parked" }),
+    /** A build kept in this browser, shown again. It was recorded as shown when it was built. */
+    restore: (kept: ReadyBuild) => send({ type: "restored", build: kept }),
+    leave: () => send({ type: "left" }),
+    addressCleared: () => send({ type: "addressCleared" }),
+  };
 }

@@ -139,6 +139,7 @@ export function majorSetsNewestFirst(sets: readonly CardSet[]): CardSet[] {
     .toSorted((a, b) => (b.releasedAt ?? '').localeCompare(a.releasedAt ?? '') || a.name.localeCompare(b.name));
 }
 export * from './edit';
+export * from './card-edits';
 export * from './shortfall';
 export * from './availability';
 export * from './coverage';
