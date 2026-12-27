@@ -67,8 +67,9 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
 function StartButtons({ compact = false, quiet = false, className }: { compact?: boolean; quiet?: boolean; className?: string }) {
   const columns = quiet ? "md:grid-cols-3" : compact ? "xl:grid-cols-2" : "md:grid-cols-2";
   return (
-    // Three across, one label may take two lines: they stand one height.
-    <ul className={cn("grid gap-3", quiet ? "items-stretch" : "items-start", columns, className)}>
+    // Three across, one label may take two lines: they stand one height. A column is never wider than its sheet, so at
+    // very large text a long word breaks rather than running off it.
+    <ul className={cn("grid grid-cols-1 gap-3", quiet ? "items-stretch" : "items-start", columns, className)}>
       {STARTS.map((start) => (
         <li
           key={start.label}
@@ -82,7 +83,7 @@ function StartButtons({ compact = false, quiet = false, className }: { compact?:
             )}
           >
             <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
-            <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
+            <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight wrap-break-word")}>{start.label}</span>
             <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
           {/* Close under the way in it belongs to. */}

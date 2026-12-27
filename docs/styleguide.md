@@ -220,7 +220,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   in, `VisibilityChoice`, one Save, and signed out "You will be asked to sign in to save." under it. It never opens an
   editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
 - **A save lands on the deck's page**, whose heading says "Saved <name>" beside a check (`?saved=1`, the owner's view
-  only), with buying next and the actions after it: Edit, Upgrade, Copy, Export, Public and Built on one sheet (the
+  only), with buying next and the actions after it: Edit, Upgrade, Public and Built (and on a phone Copy and Export) on one sheet (the
   deck's first, `DeckCards`' `lead`), never a strip for each. What follows the header waits for the collection check
   (`AfterOwnershipCheck`), so nothing jumps when the buy sheet arrives.
 - **The saved deck page's Buy sheet leads with what is left to do:** the count is its heading ("72 cards to buy", the

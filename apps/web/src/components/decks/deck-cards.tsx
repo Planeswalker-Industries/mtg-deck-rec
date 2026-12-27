@@ -43,8 +43,8 @@ const atOnce = (group: DeckGroup): PresentGroup<DeckGroup, DeckEntry> => ({
  * changes from the original. Each type folds from its heading (`CollapsibleGroup`), and stays folded while filters
  * hide it and bring it back.
  *
- * `lead`: the page's own actions (Edit, Upgrade) on that first sheet, with the export icons beside them at every width,
- * so a page that has no room for them in its header gets one sheet of actions rather than a strip for each.
+ * `lead`: the page's own actions (Edit, Upgrade) on that first sheet, with the switches (and on a phone the export
+ * icons), so a page that has no room for them in its header gets one sheet of actions rather than a strip for each.
  */
 export function DeckCards({
   deckId,
@@ -106,14 +106,24 @@ export function DeckCards({
       */}
       {(lead || settings || groups.length === 0 || exportActions) && (
         <Sheet as="div" padding="bar" className={cn("flex flex-col", !lead && !settings && groups.length > 0 && "sm:hidden")}>
-          {lead && (
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-1">
+          {lead ? (
+            // One sheet: the actions, then the switches, on one row where there is room. From `sm` the export icons are
+            // in the filter bar below, as on every saved deck.
+            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1">
               {lead}
-              <div className="flex items-center gap-2">{exportActions}</div>
+              <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
+              {settings && (
+                <div className="flex w-full flex-wrap items-center gap-x-4 border-t border-seam pt-1 sm:w-auto sm:border-t-0 sm:pt-0">
+                  {settings}
+                </div>
+              )}
             </div>
+          ) : (
+            <>
+              {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
+              <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
+            </>
           )}
-          {settings && <div className={cn("flex flex-wrap items-center gap-x-4", lead && "border-t border-seam pt-1")}>{settings}</div>}
-          {!lead && <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>}
         </Sheet>
       )}
 
@@ -128,7 +138,7 @@ export function DeckCards({
           onSortChange={setSort}
           view={view}
           onViewChange={setView}
-          tools={lead ? undefined : exportActions}
+          tools={exportActions}
         />
       )}
 

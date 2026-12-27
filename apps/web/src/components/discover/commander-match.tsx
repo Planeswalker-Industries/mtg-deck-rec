@@ -15,7 +15,7 @@ import { ZoomableCard } from "@/components/cards/card-zoom";
 import { TitledPlate } from "@/components/cards/titled-plate";
 import { DealtCard } from "@/components/cards/dealt-card";
 import { commanderShortName, displayName } from "@/lib/cards";
-import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, PHONE_HIT_AREA, SEAL_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import { buildFromCollectionHref, FOCUS_RING, LABEL_TITLE, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { formatDeckCount } from "@/lib/labels";
 import { useShownPrices } from "@/lib/shown-prices";
