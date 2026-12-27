@@ -442,6 +442,37 @@ const FULL_COLLECTION = [
   "30 Forest",
 ].join("\n");
 
+test("a collection build under its bracket says why, and Fix Now adds the cards", async ({ page }) => {
+  // Mock builds read power at bracket 4 only (from price), so this one lands under it with lift cards to offer.
+  test.skip(process.env.NEXT_PUBLIC_USE_MOCKS !== "1", "the under-bracket offer is set up in the mock catalog");
+  await page.goto("/collection/import");
+  await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
+  await page.getByRole("button", { name: "Import collection", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: COLLECTION_WAIT_MS });
+  await page.getByRole("group", { name: "Spending" }).getByRole("button", { name: "Up to an amount" }).click();
+  await clearBuildBudget(page);
+  await page.getByRole("combobox", { name: "Bracket" }).click();
+  await page.getByRole("option", { name: /^4/ }).click();
+  await page.getByRole("button", { name: "Build deck" }).click();
+  const built = page.getByRole("region", { name: "Your built deck" });
+  await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
+
+  const alert = built.getByRole("group", { name: "Sub Bracket 4" });
+  await expect(alert.getByText("Insufficient Collection")).toBeVisible();
+  const fixNow = alert.getByRole("button", { name: /^Fix Now/ });
+  await expect(fixNow).not.toHaveAttribute("aria-disabled", "true", { timeout: RECS_WAIT_MS });
+  await fixNow.click();
+  await page.getByRole("dialog", { name: "Sub Bracket 4" }).getByRole("button", { name: "Approve" }).click();
+  await expect(built.getByRole("group", { name: "Cards added" })).toBeVisible();
+});
+
 test("an upgrade picked on the built page is in the deck there, on Finish and after a reload", async ({ page }) => {
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(FULL_COLLECTION);
