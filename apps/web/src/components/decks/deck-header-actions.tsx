@@ -5,49 +5,32 @@ import Link from "next/link";
 import type { Route } from "next";
 import { cn } from "cn";
 import { SEAL_BUTTON } from "@/lib/constants";
+import { useOwnershipPending } from "./after-ownership";
 import { useSavedDeckOwnership } from "./saved-deck-ownership";
 
 /**
- * The saved deck header's buttons: `children` is Edit and Upgrade (the owner's) or Edit that copies (anyone else's).
- * When the viewer's collection holds every card, Assemble leads them as the page's seal (owner, 2026-12-03): first in
- * the row on a phone, from `lg` a stack with the seal on top and the others side by side under it, each half its
- * width (a lone Edit keeps its half, so it never reads as a second seal). `inRow`: on a sheet of its own (the page a
- * save lands on) they stay in one row at every width.
+ * The saved deck header's buttons: `children` is Edit and Upgrade (the owner's) or Edit that copies (anyone else's), side
+ * by side. When the viewer's collection holds every card, Assemble is the page's seal (owner, 2026-12-03): first in the
+ * row on a phone; in the book it stands where Buy would (`SavedDeckShopping`), so these never move. After a save they are
+ * the page's second sheet instead, after buying.
  */
-export function DeckHeaderActions({
-  assembleHref,
-  inRow = false,
-  inBook = false,
-  children,
-}: {
-  assembleHref: Route;
-  inRow?: boolean;
-  /** On the book's left page: the seal its full width, the others half each under it. */
-  inBook?: boolean;
-  children: ReactNode;
-}) {
+export function DeckHeaderActions({ assembleHref, children }: { assembleHref: Route; children: ReactNode }) {
   const { complete } = useSavedDeckOwnership();
-  if (inBook) {
-    return (
-      <div className="flex flex-col gap-3 *:w-full">
-        {complete && (
-          <Link href={assembleHref} className={SEAL_BUTTON}>
-            Assemble
-          </Link>
-        )}
-        <div className="grid grid-cols-2 gap-3">{children}</div>
-      </div>
-    );
-  }
-  if (!complete) {
-    return <div className="flex flex-wrap items-center gap-2">{children}</div>;
-  }
+  // The seal comes first in a phone's row, so the row waits for the answer rather than making room for it.
+  const pending = useOwnershipPending();
   return (
-    <div className={cn("flex flex-wrap items-center gap-2", !inRow && "lg:w-72 lg:flex-col lg:items-stretch")}>
-      <Link href={assembleHref} className={SEAL_BUTTON}>
-        Assemble
-      </Link>
-      <div className={cn("flex flex-wrap items-center gap-2", !inRow && "lg:grid lg:grid-cols-2")}>{children}</div>
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2 lg:grid lg:grid-cols-2 lg:gap-3 lg:*:only:col-span-2",
+        pending && "max-lg:invisible",
+      )}
+    >
+      {complete && (
+        <Link href={assembleHref} className={cn(SEAL_BUTTON, "lg:hidden")}>
+          Assemble
+        </Link>
+      )}
+      {children}
     </div>
   );
 }

@@ -18,6 +18,8 @@ export function ArtPlate({
   priority = false,
   unoptimized = false,
   className,
+  imageClassName,
+  creditClassName,
 }: {
   src: string;
   credit: ArtCreditInfo;
@@ -27,6 +29,10 @@ export function ArtPlate({
   priority?: boolean;
   unoptimized?: boolean;
   className?: string;
+  /** The painting alone (its fade on a book's page), so the credit keeps its strength. */
+  imageClassName?: string;
+  /** Another corner for the credit, where the art's foot fades. */
+  creditClassName?: string;
 }) {
   return (
     <figure
@@ -44,9 +50,9 @@ export function ArtPlate({
         fetchPriority={priority ? "high" : undefined}
         unoptimized={unoptimized}
         sizes={sizes}
-        className={cn("object-cover", position)}
+        className={cn("object-cover", position, imageClassName)}
       />
-      <ArtCredit credit={credit} />
+      <ArtCredit credit={credit} {...(creditClassName !== undefined && { className: creditClassName })} />
     </figure>
   );
 }

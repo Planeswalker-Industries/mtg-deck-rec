@@ -22,7 +22,7 @@ import { useCardSort, useDeckView } from "@/components/decks/deck-view";
 import { Button } from "@/components/ui/button";
 import type { DeckPageData } from "@/lib/server/deck-page";
 import { cardCategoryLabel } from "@/lib/labels";
-import { FOCAL_TITLE, PLATE_COLUMNS } from "@/lib/constants";
+import { BOOK_PLATE_COLUMNS, FOCAL_TITLE } from "@/lib/constants";
 import { Sheet } from "@/components/ui/sheet";
 
 type DeckGroup = DeckPageData["groups"][number];
@@ -37,14 +37,11 @@ const atOnce = (group: DeckGroup): PresentGroup<DeckGroup, DeckEntry> => ({
 });
 
 /**
- * A saved deck's cards: the 99 by type, then the changes from the original when there are any. A toolbar strip with
- * the export icons (the owner's deck switches, `settings`, in a row above them), then the shared filters (Colors and
- * Cost, with Images/List and Sort, remembered in this browser) and the shown count. The filters narrow the 99, not the
- * changes from the original. Each type folds from its heading (`CollapsibleGroup`), and stays folded while filters
- * hide it and bring it back.
- *
- * `lead`: the page's own actions (Edit, Upgrade) on that first sheet, with the switches (and on a phone the export
- * icons), so a page that has no room for them in its header gets one sheet of actions rather than a strip for each.
+ * A saved deck's cards: the 99 by type, then the changes from the original when there are any. The filter bar leads them
+ * (Colors and Cost, Copy and Export, Images/List and Sort, remembered in this browser) with the shown count while
+ * anything is filtered. The filters narrow the 99, not the changes from the original. Each type folds from its heading
+ * (`CollapsibleGroup`), and stays folded while filters hide it and bring it back. On a phone Copy and Export are the
+ * page's own (`DeckSettingsStrip`).
  */
 export function DeckCards({
   deckId,
@@ -55,8 +52,6 @@ export function DeckCards({
   clonedFromDeleted,
   groups,
   exportActions,
-  settings,
-  lead,
 }: {
   deckId: DeckId;
   name: string;
@@ -70,9 +65,6 @@ export function DeckCards({
   groups: DeckPageData["groups"];
   /** Copy and the Export menu. */
   exportActions: ReactNode;
-  /** The deck switches: the owner's Public and Built; a signed-in non-owner's locked Public; nothing signed out. */
-  settings?: ReactNode;
-  lead?: ReactNode;
 }) {
   const [view, setView] = useDeckView();
   const [sort, setSort] = useCardSort("deck");
@@ -100,33 +92,6 @@ export function DeckCards({
 
   return (
     <>
-      {/*
-        The deck switches (the owner's), and the export icons where the filter bar doesn't hold them: on phones, and on
-        a deck with no cards (no filters). With neither left to show from sm up, the strip goes there.
-      */}
-      {(lead || settings || groups.length === 0 || exportActions) && (
-        <Sheet as="div" padding="bar" className={cn("flex flex-col lg:hidden", !lead && !settings && groups.length > 0 && "sm:hidden")}>
-          {lead ? (
-            // One sheet: the actions, then the switches, on one row where there is room. From `sm` the export icons are
-            // in the filter bar below, as on every saved deck.
-            <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 py-1">
-              {lead}
-              <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
-              {settings && (
-                <div className="flex w-full flex-wrap items-center gap-x-4 border-t border-seam pt-1 sm:w-auto sm:border-t-0 sm:pt-0">
-                  {settings}
-                </div>
-              )}
-            </div>
-          ) : (
-            <>
-              {settings && <div className="flex flex-wrap items-center gap-x-4">{settings}</div>}
-              <div className={cn("flex items-center gap-2", groups.length > 0 && "sm:hidden")}>{exportActions}</div>
-            </>
-          )}
-        </Sheet>
-      )}
-
       {groups.length > 0 && (
         <CardFilters
           label="Filter this deck"
@@ -141,7 +106,7 @@ export function DeckCards({
           tools={
             <>
               {/* The book's right page opens with its name, as the built deck's does. */}
-              <h2 className={cn(FOCAL_TITLE, "mr-2 max-lg:hidden")}>Decklist</h2>
+              <h2 className={cn(FOCAL_TITLE, "mr-auto max-lg:hidden")}>Decklist</h2>
               {exportActions}
             </>
           }
@@ -168,7 +133,8 @@ export function DeckCards({
               pending={listPending}
               key={group.category}
               id={`group-${group.category}`}
-              padding="wide"
+              padding="leaf"
+              inBook
               label={cardCategoryLabel[group.category]}
               count={entries.reduce((n, e) => n + (e.leaving ? 0 : e.entry.quantity), 0)}
               open={!collapsed.has(group.category)}
@@ -182,7 +148,7 @@ export function DeckCards({
               }
             >
               {view === "plates" ? (
-                <ul aria-label={cardCategoryLabel[group.category]} className={PLATE_COLUMNS}>
+                <ul aria-label={cardCategoryLabel[group.category]} className={BOOK_PLATE_COLUMNS}>
                   {entries.map(({ entry: { card, quantity }, leaving, gone }) => (
                     <CardPlate key={card.id} card={card} quantity={quantity} href={`/card/${card.slug}`} leaving={leaving} onGone={gone} />
                   ))}

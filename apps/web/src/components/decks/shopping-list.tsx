@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { displayName } from "@/lib/cards";
-import { ACTION_STACK, REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { ACTION_STACK, BOOK_BUY, BOOK_PLATE_COLUMNS, REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { cardCategoryLabel } from "@/lib/labels";
 import type { BuyPlacement } from "@mtg/core/shop";
 import { BuyButtons, CartTotal, type BuySaveState } from "./buy-buttons";
@@ -83,7 +83,7 @@ function RemoveButton({ name, coarse, onRemove }: { name: string; coarse: boolea
   );
 }
 
-/** Up to this many cards, the book's "To buy" opens by itself: two rows of plates. */
+/** Up to this many cards, the book's "To buy" opens by itself, without its types' headings: two rows of plates. */
 const OPEN_LINES_MAX = 4;
 
 /**
@@ -148,6 +148,8 @@ export function ShoppingList({
   const [undoShown, setUndoShown] = useState(false);
   // On the book's right page a short list needs no press to see.
   const [linesOpen, setLinesOpen] = useState(part === "lines" && (cart.list?.count ?? 0) <= OPEN_LINES_MAX);
+  /** Decided as the list first shows, so removing a card never regroups the rest. */
+  const [short] = useState(linesOpen);
   const [showAll, setShowAll] = useState(false);
   const headingId = useId();
   const linesId = useId();
@@ -196,6 +198,27 @@ export function ShoppingList({
   const cut = !folded && !showAll && foldAt !== undefined && list.count >= foldAt && list.groups.length > 1;
   const shownGroups = cut ? list.groups.slice(0, 1) : list.groups;
 
+  const line = ({ card, quantity }: (typeof list.groups)[number]["lines"][number]) => (
+    <CardPlate
+      key={card.id}
+      card={card}
+      quantity={quantity}
+      showCost={false}
+      onSwipeAway={() => remove(card.id)}
+      trailing={
+        <>
+          <PriceTag
+            price={card.price}
+            cardId={card.id}
+            store={cart.store}
+            className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
+          />
+          <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
+        </>
+      }
+    />
+  );
+
   /** One type's heading and its cards. */
   const groupLines = (group: (typeof list.groups)[number]) => (
     <>
@@ -204,28 +227,9 @@ export function ShoppingList({
       </GroupTitle>
       <ul
         aria-label={`${cardCategoryLabel[group.category]} to buy`}
-        className={cn("flex flex-col gap-1.5", folded && "lg:max-h-96 lg:overflow-y-auto lg:pr-1 lg:*:shrink-0")}
+        className={cn("flex flex-col gap-1.5", folded && part !== "lines" && "lg:max-h-96 lg:overflow-y-auto lg:pr-1 lg:*:shrink-0")}
       >
-        {group.lines.map(({ card, quantity }) => (
-          <CardPlate
-            key={card.id}
-            card={card}
-            quantity={quantity}
-            showCost={false}
-            onSwipeAway={() => remove(card.id)}
-            trailing={
-              <>
-                <PriceTag
-                  price={card.price}
-                  cardId={card.id}
-                  store={cart.store}
-                  className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
-                />
-                <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
-              </>
-            }
-          />
-        ))}
+        {group.lines.map(line)}
       </ul>
     </>
   );
@@ -290,12 +294,20 @@ export function ShoppingList({
           </Title>
           <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform", linesOpen && "rotate-180")} />
         </button>
-        <div id={linesId} className={cn("columns-2 gap-4 border-t border-seam pt-4", !linesOpen && "hidden")}>
-          {list.groups.map((group) => (
-            <div key={group.category} className="mb-4 break-inside-avoid">
-              {groupLines(group)}
+        <div id={linesId} className={cn("border-t border-seam pt-4", !linesOpen && "hidden")}>
+          {short ? (
+            <ul aria-label="Cards to buy" className={BOOK_PLATE_COLUMNS}>
+              {list.groups.flatMap((group) => group.lines.map(line))}
+            </ul>
+          ) : (
+            <div className="columns-2 gap-1.5">
+              {list.groups.map((group) => (
+                <div key={group.category} className="mb-4 break-inside-avoid-column">
+                  {groupLines(group)}
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
         {toast}
       </section>
@@ -304,7 +316,11 @@ export function ShoppingList({
 
   if (folded) {
     return (
-      <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
+      <section
+        aria-labelledby={headingId}
+        // On a tablet what is left to do stands beside the ways to do it, as on the built deck.
+        className={cn("flex flex-col gap-3", part === "lead" && list.count > 0 && "sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8")}
+      >
         <div className="flex flex-col gap-1">
           {list.count > 0 ? (
             // The count is the heading: what is left to do. A total Buy shows isn't said twice; its date stays.
@@ -326,21 +342,20 @@ export function ShoppingList({
         {list.count === 0 && partnerAction && <div className={ACTION_STACK}>{partnerAction(true)}</div>}
         {list.count > 0 && (
           <>
-            {/* The page's seal, the card's width on a phone. */}
-            <BuyButtons
-              placement={buy}
-              lines={buyLines}
-              seal
-              className={cn(
-                "max-sm:items-stretch max-sm:[&_a]:flex-1 max-sm:[&>div>*]:flex-1",
-                part === "lead" && "lg:items-stretch lg:[&_a]:flex-1 lg:[&>div>*]:flex-1",
+            <div className="flex flex-col gap-3 sm:max-lg:col-start-2 sm:max-lg:row-span-2 sm:max-lg:row-start-1">
+              {/* The page's seal, its column's width. */}
+              <BuyButtons
+                placement={buy}
+                lines={buyLines}
+                seal
+                className={cn("max-lg:items-stretch max-lg:[&_a]:flex-1 max-lg:[&>div>*]:flex-1", part === "lead" && BOOK_BUY)}
+              />
+              {partnerAction && (
+                <div className={cn(ACTION_STACK, part === "lead" && "sm:flex-col sm:items-stretch")}>{partnerAction(false)}</div>
               )}
-            />
-            {partnerAction && (
-              <div className={cn(ACTION_STACK, part === "lead" && "lg:flex-col lg:items-stretch")}>{partnerAction(false)}</div>
-            )}
+            </div>
             {footnote}
-            <div>
+            <div className="sm:max-lg:col-span-2">
               <button
                 type="button"
                 aria-expanded={linesOpen}
