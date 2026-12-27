@@ -74,6 +74,8 @@ export function ArtPortraitHeader({
         onPage && ART_ON_PAGE,
       )}
     >
+      {/* First, so a keyboard meets the way back before the credit. */}
+      {corner}
       {shown.map(({ art, credit }) => (
         <ArtPlate
           key={art}
@@ -91,7 +93,6 @@ export function ArtPortraitHeader({
           })}
         />
       ))}
-      {corner}
     </div>
   );
   const copy = (
