@@ -59,7 +59,8 @@ function DialogContent({
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
-            <Button variant="ghost" className="absolute top-2 right-2" size="icon-sm">
+            {/* 44 px on phones, about the same centre as the small one from sm. */}
+            <Button variant="ghost" className="absolute top-2 right-2 max-sm:top-0 max-sm:right-0 max-sm:size-11" size="icon-sm">
               <XIcon />
               <span className="sr-only">Close</span>
             </Button>
@@ -86,7 +87,8 @@ function DialogFooter({
     <div
       data-slot="dialog-footer"
       className={cn(
-        "-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t border-seam bg-muted/50 p-4 sm:-mx-6 sm:-mb-6 sm:flex-row sm:justify-end sm:px-6",
+        // Every answer is a 44 px target on phones, whatever size its button asked for.
+        "-mx-4 -mb-4 flex flex-col-reverse gap-2 border-t border-seam bg-muted/50 p-4 max-sm:[&>a]:min-h-11 max-sm:[&>button]:min-h-11 sm:-mx-6 sm:-mb-6 sm:flex-row sm:justify-end sm:px-6",
         className,
       )}
       {...props}

@@ -47,23 +47,24 @@ import {
   PHONE_HIT_AREA,
   PILL_OFF,
   PILL_ON,
+  ACTION_PAIR,
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
   BASIC_LANDS_NOTE,
+  BOOK_BUY,
   BOOK_COUNT_TITLE,
+  BOOK_PLATE_COLUMNS,
   PAGE_TITLE,
   FOCAL_TITLE,
   SECTION_TITLE,
   FOCUS_RING,
-  PLATE_COLUMNS,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import { keepUpgradesClosed, upgradesClosed } from "@/lib/upgrades-closed";
 import { withStore, type ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ColorIdentity } from "../color-identity";
-import { commandersIdentity, commanderShortName } from "@/lib/cards";
+import { commandersIdentity } from "@/lib/cards";
 import { ScoreExplainer } from "../score-explainer";
 import {
   buildCart,
@@ -77,6 +78,7 @@ import {
 } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
 import { BookSpread } from "@/components/ui/book-spread";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet } from "@/components/ui/sheet";
 
 /** What the open slots panel says, behind its (?). */
@@ -87,8 +89,7 @@ const BUDGET_SHORT_TITLE = "Insufficient budget";
 const BUDGET_SHORT_HELP =
   "A competitive deck cannot be assembled at this budget. Increase the budget or upload your collection to build from.";
 /** The same, for a player with a collection who built from any card. */
-const BUDGET_SHORT_SET_ASIDE_HELP =
-  "A competitive deck cannot be assembled at this budget. Increase the budget or build from Cards I own.";
+const BUDGET_SHORT_SET_ASIDE_HELP = "A competitive deck cannot be assembled at this budget. Increase the budget or build from Cards I own.";
 
 /**
  * What a collection build says when the collection couldn't fill the deck (T144: slots left open): a popup once per
@@ -133,7 +134,7 @@ const NO_CART = { entries: [], missing: null };
 /** The built page's cart is the whole deck, whatever its round holds. */
 const NO_ROUND: readonly CardId[] = [];
 
-/** The built page's Upgrades, which the bracket line's link opens. */
+/** The built page's Upgrades. */
 const UPGRADES_ID = "build-upgrades";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -267,30 +268,40 @@ interface ShortfallBlame {
   lines: string[];
 }
 
+/** The cause named when the player's own cards are why. */
+const COLLECTION_BLAME = "Insufficient Collection";
+
 /**
- * Why a Build without a collection fell under its bracket (owner, 2026-12-18): the causes, each with what it kept out, a
- * few words a line. The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's
- * one-card-short combos the bracket allows) and more Game Changers than the bracket below allows. The budget is blamed
- * when one applied; otherwise the commander's play data, the decks the build learns from. Game Changers switched off is a
- * line of the first cause. A collection build says its own line (`BelowBracketLine`).
+ * Why a Build fell under its bracket (owner, 2026-12-18): one of three causes, each with what it kept out, a few words
+ * a line. The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's
+ * one-card-short combos the bracket allows) and more Game Changers than the bracket below allows. The collection is
+ * blamed unless the same search without it fell short too (T139); the budget when one applied; otherwise the
+ * commander's play data, the decks the build learns from. Game Changers switched off is a line of the first cause.
  */
 function shortfallBlames(
   result: BuildResult,
   bracket: Bracket,
-  includeGameChangers: boolean,
+  request: { collection: boolean; includeGameChangers: boolean },
   limits: Pick<BracketLimits, "gameChangerLimits"> | null,
 ): ShortfallBlame[] {
   const { bracketSignals: signals, shortfall: s } = result;
   // Game Changers lift a deck only past a finite limit of the bracket below: bracket 5 has none to pass.
   const below = limits && bracket > 1 ? gameChangerLimit((bracket - 1) as Bracket, limits) : Number.POSITIVE_INFINITY;
   const gameChangersShort = Number.isFinite(below) ? Math.max(0, below + 1 - signals.gameChangerCount) : 0;
-  const wantsGameChangers = gameChangersShort > 0 && includeGameChangers;
+  const wantsGameChangers = gameChangersShort > 0 && request.includeGameChangers;
   const comboShort = (signals.comboBracket ?? 0) < bracket;
   // Combos one card short that would reach the bracket (template pieces can't be checked, so they don't count).
   const nearCombos = comboShort ? result.combos.filter((c) => c.minBracket >= bracket && c.alsoNeeded.length === 0) : [];
+  const unowned = nearCombos.filter((c) => !c.owned);
   const missingGameChangers = `Missing ${count(gameChangersShort, "Game Changer")}`;
   const blames: ShortfallBlame[] = [];
 
+  if (request.collection && !(s && s.unrestricted !== null && s.unrestricted < bracket)) {
+    const lines: string[] = [];
+    if (comboShort) lines.push(unowned.length ? `Missing ${count(unowned.length, "Combo")}` : "No owned Combos");
+    if (wantsGameChangers) lines.push(signals.gameChangerCount === 0 ? "No Game Changers Owned" : missingGameChangers);
+    blames.push({ blame: COLLECTION_BLAME, lines });
+  }
   if (s?.budgeted) {
     const lines: string[] = [];
     if (wantsGameChangers) lines.push("Cannot afford Game Changers");
@@ -304,7 +315,7 @@ function shortfallBlames(
     blames.push({ blame: "Low Play Data", lines });
   }
   const first = blames[0]!;
-  if (!includeGameChangers && gameChangersShort > 0) first.lines.push("Game Changers excluded");
+  if (!request.includeGameChangers && gameChangersShort > 0) first.lines.push("Game Changers excluded");
   if (s && s.openSlots > 0) first.lines.push("Not enough Cards");
   if (!first.lines.length) first.lines.push("Card power too low");
   return blames;
@@ -393,13 +404,20 @@ function BracketWarning({
   const offer = current?.offer ?? null;
   // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
   const finding = !approved && !tournament && !current;
-  const blames = shortfallBlames(result, context.bracket, context.includeGameChangers, limits);
+  const blames = shortfallBlames(
+    result,
+    context.bracket,
+    { collection: state.fromCollection, includeGameChangers: context.includeGameChangers },
+    limits,
+  );
   // The alert has room for one line: the first cause.
   const reason = blames[0]?.blame ?? "Couldn’t reach the target";
   // No fix reaches the bracket within the budget: the alert asks for a larger one (owner, 2026-12-15), unless the
   // Game Changers switch is what holds the build back.
   const shortfall = result.shortfall;
-  const askBudget = !offer && !finding && !tournament && shortfall?.budgeted === true && !shortfall.excludesGameChangers;
+  // Where the player's own cards are why, the alert says that, never "Insufficient budget".
+  const askBudget =
+    !offer && !finding && !tournament && reason !== COLLECTION_BLAME && shortfall?.budgeted === true && !shortfall.excludesGameChangers;
   const description = askBudget ? `${BUDGET_SHORT_TITLE}. Increase it to reach bracket ${context.bracket}.` : reason;
   const dismiss = () => {
     setDismissed(result);
@@ -684,7 +702,7 @@ function BuildCards({
   if (view === "plates") {
     return (
       <PlateScope>
-        <ul aria-label={label} className={cn(PLATE_COLUMNS, "lg:grid-cols-2 2xl:grid-cols-3")}>
+        <ul aria-label={label} className={BOOK_PLATE_COLUMNS}>
           {entries.map(({ card, quantity, note, owned }) => (
             <CardPlate
               key={card.id}
@@ -898,10 +916,12 @@ export function BuildView({
   );
   const cart = useShoppingCart({ ...cartInput, roundIds: NO_ROUND, scopeToggle: false });
   // Whether the build itself has cards to buy, picks aside: then its Buy is up with the lead, and stays there.
-  const buildMisses = useMemo(
-    () => (ready?.fromCollection ? (buildCart(ready.result, ownedCopies).missing?.size ?? 0) > 0 : true),
-    [ready, ownedCopies],
-  );
+  const buildMisses = useMemo(() => {
+    if (!ready?.fromCollection) return true;
+    // Until the copies are counted, the build's own marks say it, so Buy's room is held from the start.
+    if (ownedCopies === undefined) return ready.result.groups.some((group) => group.cards.some((c) => c.owned === null));
+    return (buildCart(ready.result, ownedCopies).missing?.size ?? 0) > 0;
+  }, [ready, ownedCopies]);
   // The built cards' prices where Buy opens, for the "Not owned · $1.10" notes.
   const builtForPrices = useMemo(() => (shown ? shown.groups.flatMap((g) => g.cards.map((c) => c.card)) : []), [shown]);
   const shownPriceOf = useShownPrices(builtForPrices, cart.store);
@@ -917,22 +937,9 @@ export function BuildView({
   // Upgrades trade a card the player doesn't own into a whole deck from their collection, as on Finish.
   const offersUpgrades = ready !== null && ready.fromCollection && ready.result.feasibility.open === 0;
   const upgradeRound = useUpgradeRound({ upgrades, state, analysis });
-  /*
-   * Upgrades is open from the moment a collection's deck is on screen, so nothing moves for it later: it looks them up
-   * once the page has its analysis. Closed by the player, it stays closed for that deck.
-   */
+  /** Upgrades starts closed for every deck, read at once behind its heading (owner, 2026-12-25). */
   const builtKey = useMemo(() => (ready ? deckKey(builtDeckOf(ready.result)) : null), [ready]);
-  const [upgradesToggled, setUpgradesToggled] = useState<{ deck: string; open: boolean } | null>(null);
-  const closedBefore = useMemo(() => (builtKey === null ? false : upgradesClosed(builtKey)), [builtKey]);
-  // Closed stays closed with picks in it too: what went in shows under the closed panel (`PickedDock`).
-  const upgradesOpen = upgradesToggled?.deck === builtKey ? upgradesToggled.open : !closedBefore;
-  function setUpgradesOpen(open: boolean) {
-    if (builtKey === null) return;
-    setUpgradesToggled({ deck: builtKey, open });
-    keepUpgradesClosed(builtKey, !open);
-  }
-  /** The build whose look left no upgrade to point at: none at any total, or every one picked. */
-  const [noneLeftFor, setNoneLeftFor] = useState<BuildResult | null>(null);
+  const [upgradesOpenFor, setUpgradesOpenFor] = useState<string | null>(null);
   // A line the collection had nothing more for is a fact about the collection, not an adjustment to make. The lines
   // the player answered stay listed after a rebuild fills them, so the answer can still be changed.
   const choices: StatChoices = state.request.choices ?? {};
@@ -999,6 +1006,7 @@ export function BuildView({
           >
             {fitting ? "Back to the list" : "Change commander"}
           </Button>
+          {state.status === "ready" && <TourHelp id="build-result" className="ml-auto max-lg:border-input max-lg:bg-background/70" />}
         </div>
       </div>
     </CommanderPlate>
@@ -1021,7 +1029,7 @@ export function BuildView({
           right={
             <Sheet as="div" role="alert" className="flex flex-col items-start gap-3 lg:min-h-[36rem]">
               <p>{state.message}</p>
-              <Button type="button" variant="outline" onClick={() => onBracket(request.bracket)}>
+              <Button type="button" variant="outline" size="lg" onClick={() => onBracket(request.bracket)}>
                 Try again
               </Button>
             </Sheet>
@@ -1065,19 +1073,15 @@ export function BuildView({
       : { totalUsd: cart.budgetTotalUsd, spendUsd, asOf: cart.budgetAsOf, notStocked: cart.notStocked };
   // The store lacks a card the budget counts: Buy, whose cart can't hold it, names no total, and the line over it says
   // the budget's, the card at its fallback price. (A collection build's lead says it already.)
-  const overBuy =
-    !fromCollection && proofBudget?.notStocked ? { ...cart, totalUsd: proofBudget.totalUsd, asOf: proofBudget.asOf } : null;
+  const overBuy = !fromCollection && proofBudget?.notStocked ? { ...cart, totalUsd: proofBudget.totalUsd, asOf: proofBudget.asOf } : null;
   const commandersToBuy = ownedCopies ? request.commanders.filter((c) => (ownedCopies.get(c.id) ?? 0) === 0).length : 0;
   // TopDeck.gg's tournament decks are behind the power reading, tournament play's cards and its targets: its credit.
   const credit = under || tournament || stats?.tournamentTargets === true;
-  // The collection is why it fell short unless the same search without it did too (T139); the upgrades are the way to act.
-  const collectionIsWhy = !(built.shortfall && built.shortfall.unrestricted !== null && built.shortfall.unrestricted < request.bracket);
   // With upgrades picked the bracket is read again for the deck they make, as Review reads it.
   const picked = upgrades.picks.length > 0;
-  const noneLeft = noneLeftFor === built;
-  const notable = under && !tournament && collectionIsWhy && offersUpgrades && built.confidence !== "none";
-  const showsBelowLine = notable && (picked ? stats !== null && stats.bracket.under : !noneLeft);
-  const reachedByPicks = notable && picked && stats !== null && stats.bracket.state === "ok";
+  // Fix Now builds the deck again, which would drop the picks: with some in, the page says only where the deck stands.
+  const showsBelowLine = under && !tournament && picked && stats !== null && stats.bracket.under;
+  const reachedByPicks = under && !tournament && picked && stats !== null && stats.bracket.state === "ok";
   const copiesUnread = onRetryOwnedCopies !== null && ownedCopies === undefined;
   const hasBasics = result.basics.length > 0;
   // A card bought for a line the player opened says so, with its price; the date is on the cart's line. What the
@@ -1088,10 +1092,6 @@ export function BuildView({
     owned: fromCollection && c.owned !== null,
     ...(c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {}),
   });
-  function showUpgrades() {
-    setUpgradesOpen(true);
-    document.getElementById(UPGRADES_ID)?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }
   const saveButton = (
     <button
       key="save"
@@ -1128,95 +1128,96 @@ export function BuildView({
         left={
           <>
             {header}
-            <Sheet as="div" className="flex flex-col gap-4">
-              {fromCollection ? (
-                copiesUnread ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <ErrorText>Couldn&apos;t check your collection.</ErrorText>
-                    <Button type="button" variant="outline" onClick={onRetryOwnedCopies ?? undefined}>
-                      Try again
-                    </Button>
-                  </div>
+            {/* On a tablet what the deck is and what to do with it stand side by side. */}
+            <Sheet as="div" className="flex flex-col gap-4 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8">
+              <div className="flex min-w-0 flex-col gap-4">
+                {fromCollection ? (
+                  copiesUnread ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <ErrorText>Couldn&apos;t check your collection.</ErrorText>
+                      <Button type="button" variant="outline" size="lg" onClick={onRetryOwnedCopies ?? undefined}>
+                        Try again
+                      </Button>
+                    </div>
+                  ) : (
+                    <OwnedLead cart={cart} cards={slots + commandersToBuy} open={open} credit={credit} basics={hasBasics} />
+                  )
                 ) : (
-                  <OwnedLead cart={cart} cards={slots + commandersToBuy} open={open} credit={credit} />
-                )
-              ) : (
-                showsProof &&
-                (stats && !pending ? (
-                  <BuiltProof
-                    report={stats}
-                    missingCards={open}
-                    budget={proofBudget}
-                    onAll={() => void openDeck()}
-                    disabled={opening || unanswered}
-                  />
-                ) : (
-                  <BuiltProofLoading commanderName={commanderShortName(request.commanders)} bracket={request.bracket} />
-                ))
-              )}
-              {budgetShort && (
-                <p className={cn("flex items-center gap-2", BOOK_COUNT_TITLE)}>
-                  <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
-                  {filled} of {slots} cards
-                </p>
-              )}
-              {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-              {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. A collection build
-                  says it in its own line below, but for bracket 5's notice. */}
-              {(under || state.upgrade) && (!fromCollection || tournament) && (
-                <BracketWarning
-                  state={state}
-                  analysisIds={liftIds}
-                  limits={bracketLimits}
-                  onInclude={onInclude}
-                  onGone={() => tuneButton.current?.focus()}
-                  disabled={opening}
-                />
-              )}
-              {showsBelowLine && (
-                <BelowBracketLine
-                  bracket={request.bracket}
-                  commanderName={commanderShortName(request.commanders)}
-                  picked={picked}
-                  onUpgrades={noneLeft ? null : showUpgrades}
-                />
-              )}
-              {/* Over the bracket is always said; that it fits where neither the checks nor the lead stand above, or where
-                  picked upgrades brought it there. */}
-              {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || (!fromCollection && !showsProof)))) && (
-                <BracketEstimate
-                  asked={request.bracket}
-                  estimated={reachedByPicks ? request.bracket : built.estimatedBracket}
-                  broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
-                />
-              )}
-              {!fromCollection && credit && <TopDeckLink />}
-              {!showsProof && shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
-              {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening} />}
-              {unanswered && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Choose Ignore or Allow buying for each to go on.
-                </p>
-              )}
-              <div className={cn("flex min-w-0 flex-col gap-3", showsProof && "border-t border-seam pt-4")}>
-                {buysHere && buying && (
-                  <div className="flex flex-col gap-1">
-                    {/* From a collection the lead has the count and its total. */}
-                    {!fromCollection && (
-                      <CartTotal
-                        cart={overBuy ?? cart}
-                        {...(overBuy ? {} : { besideBuy: "builtPage" as const })}
-                        className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
-                      />
-                    )}
-                    {hasBasics && <p className="text-sm">{BASIC_LANDS_NOTE}</p>}
-                  </div>
+                  showsProof &&
+                  (stats && !pending ? (
+                    <BuiltProof
+                      report={stats}
+                      missingCards={open}
+                      budget={proofBudget}
+                      onAll={() => void openDeck()}
+                      disabled={opening || unanswered}
+                    />
+                  ) : (
+                    <BuiltProofLoading />
+                  ))
                 )}
-                <div
-                  data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
-                  className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
-                >
-                  {buysHere && (
+                {budgetShort && (
+                  <p className={cn("flex items-center gap-2", BOOK_COUNT_TITLE)}>
+                    <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
+                    {filled} of {slots} cards
+                  </p>
+                )}
+                {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
+                {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+                {(under || state.upgrade) && !picked && (
+                  <BracketWarning
+                    state={state}
+                    analysisIds={liftIds}
+                    limits={bracketLimits}
+                    onInclude={onInclude}
+                    onGone={() => tuneButton.current?.focus()}
+                    disabled={opening}
+                  />
+                )}
+                {showsBelowLine && <BelowBracketLine bracket={request.bracket} />}
+                {/* Said unless the checks stand above, which count it: over the bracket always, and where picked upgrades brought the
+                  deck to it. */}
+                {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || !showsProof))) && (
+                  <BracketEstimate
+                    asked={request.bracket}
+                    estimated={reachedByPicks ? request.bracket : built.estimatedBracket}
+                    broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+                  />
+                )}
+                {!fromCollection && credit && <TopDeckLink />}
+                {!showsProof && shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
+                {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening} />}
+                {unanswered && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Choose Ignore or Allow buying for each to go on.
+                  </p>
+                )}
+              </div>
+              <div
+                // Its foot is a little tighter in the book, so all of it fits a 900 px window.
+                className={cn(
+                  "flex min-w-0 flex-col gap-3 lg:-mb-2",
+                  showsProof && "max-sm:border-t max-sm:pt-4 lg:border-t lg:pt-4 border-seam",
+                )}
+              >
+                {/* From a collection the lead has the count, its total and what it leaves out. */}
+                {buysHere && buying && !fromCollection && (
+                  <CartTotal
+                    cart={overBuy ?? cart}
+                    {...(overBuy ? {} : { besideBuy: "builtPage" as const })}
+                    note={hasBasics ? BASIC_LANDS_NOTE : undefined}
+                    // The saved deck's heading over its Buy, so the count looks the same before and after a save.
+                    className={cn(SECTION_TITLE, "[&_.font-mono]:font-normal")}
+                  />
+                )}
+                <div data-tour={buying ? "build-result.actions" : "build-result.actions-owned"} className="flex flex-col gap-3">
+                  {buysHere && cart.list === null && (
+                    <div aria-hidden className="flex flex-col gap-1">
+                      <Skeleton className="h-13 w-full" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  )}
+                  {buysHere && cart.list !== null && (
                     <BuyButtons
                       placement="builtPage"
                       lines={cart.buyLines}
@@ -1225,24 +1226,20 @@ export function BuildView({
                       seal
                       // Beside the lead's total the store is named alone: it is said once.
                       showTotal={!fromCollection && !overBuy}
-                      className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
+                      className={cn("max-lg:items-stretch max-lg:[&>div>*]:flex-1 max-lg:[&_a]:flex-1", BOOK_BUY)}
                     />
                   )}
-                  <div className="grid grid-cols-2 gap-2 sm:max-lg:w-md lg:grid-cols-1 lg:gap-3">
-                    {fromCollection ? [saveButton, tune] : [tune, saveButton]}
+                  <div className="@container">
+                    <div className={ACTION_PAIR}>{fromCollection ? [saveButton, tune] : [tune, saveButton]}</div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-3">
-                  {offersImport && (
-                    <p className="text-sm">
-                      Own some of these?{" "}
-                      <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
-                        Import your collection
-                      </Link>
-                    </p>
-                  )}
-                  <TourHelp id="build-result" className="ml-auto" />
-                </div>
+                {offersImport && (
+                  <p className="text-sm">
+                    <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
+                      Import your collection
+                    </Link>
+                  </p>
+                )}
               </div>
             </Sheet>
           </>
@@ -1275,15 +1272,17 @@ export function BuildView({
             )}
             {offersUpgrades && (
               <Upgrades
+                key={builtKey}
                 id={UPGRADES_ID}
+                inset={false}
+                readAhead
                 round={upgradeRound}
                 topdeck={topdeck}
                 cart={cart}
-                open={upgradesOpen}
-                onOpenChange={setUpgradesOpen}
+                open={builtKey !== null && upgradesOpenFor === builtKey}
+                onOpenChange={(open) => setUpgradesOpenFor(open ? builtKey : null)}
                 // The round couldn't be taken, or the page's analysis failed: taking the deck reads both again.
                 onRetryRound={upgrades.failed || (!pending && analysis === null) ? upgrades.take : null}
-                onLeft={(left) => setNoneLeftFor(left ? null : built)}
                 foot={(_, totalCapUsd) =>
                   upgrades.picks.length > 0 && (
                     <PickedDock

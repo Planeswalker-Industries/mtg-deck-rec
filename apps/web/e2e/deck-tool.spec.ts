@@ -95,7 +95,9 @@ test("Save opens a sheet over the round, and Back from sign-in leaves its Save r
   await page.goBack();
   await expect(sheet.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
 
-  // Closing it leaves the player in the round.
+  // Closing it leaves the player in the round. Its X is a 44 px target on a phone.
+  const close = await sheet.getByRole("button", { name: "Close", exact: true }).boundingBox();
+  expect(Math.min(close!.width, close!.height)).toBeGreaterThanOrEqual(44);
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(steps).toBeVisible();
@@ -346,6 +348,45 @@ test("Save deck opens the sheet over the built deck, which stays", async ({ page
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(sheet).toBeHidden();
   await expect(built).toBeVisible();
+});
+
+test("the book's left page scrolls by itself, and holds still while the right page is read", async ({ page }) => {
+  // Too short a window for the left page.
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const built = await buildChulaneAt(page, 3);
+  const save = built.getByRole("button", { name: "Save deck" });
+  const right = built.getByRole("heading", { name: "Decklist" });
+  const top = async (of: typeof save) => Math.round((await of.boundingBox())!.y);
+  await expect(save).not.toBeInViewport();
+
+  // Over the left page the wheel moves it to its end, and nothing past it.
+  const before = await top(right);
+  const box = (await built.getByRole("heading", { level: 1 }).boundingBox())!;
+  await page.mouse.move(box.x + 5, box.y + 5);
+  await page.mouse.wheel(0, 2_000);
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await page.mouse.wheel(0, 2_000);
+  expect(await top(right)).toBe(before);
+
+  // Over the right page the window moves, and the left page keeps its place in it.
+  await page.mouse.move((await right.boundingBox())!.x + 5, before + 5);
+  await page.mouse.wheel(0, 200);
+  await expect.poll(() => top(right)).toBeLessThan(before);
+  await expect(save).toBeInViewport({ ratio: 1 });
+});
+
+test("a picked commander stands in the build form with its type, and Change takes it out", async ({ page }) => {
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { level: 1, name: "Build a deck" })).toBeVisible();
+  await expect(page.getByText("Chulane, Teller of Tales", { exact: true })).toBeVisible();
+  await expect(page.getByText(/^Legendary Creature — /)).toBeVisible();
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeFocused();
 });
 
 /** Builds Chulane, the mock catalog's commander, at `bracket`, with no budget. Returns the built deck. */

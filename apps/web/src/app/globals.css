@@ -643,6 +643,29 @@ html[data-shuffling] [data-under-shroud] * {
 }
 
 /*
+ * A bar that sticks inside a page of the book: on the page's own paper while it lies in its place, on paper of its own
+ * only once something scrolls under it (always, where the browser can't tell). `stuck-watch` is the bar, `stuck-ground`
+ * an empty layer in it, faded at the page's edges so it never shows as a band.
+ */
+@utility stuck-watch {
+  container-type: scroll-state;
+}
+@utility stuck-ground {
+  @apply paper-ground;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(to right, transparent, black 1.5rem calc(100% - 1.5rem), transparent);
+  @supports (container-type: scroll-state) {
+    opacity: 0;
+    @container scroll-state((stuck: top) or (stuck: bottom)) {
+      opacity: 1;
+    }
+  }
+}
+
+/*
  * An open book on the table: a leather cover round two pages (`BookSpread`), the edges of the pages under them showing
  * outside, and the paper falling away into the fold between the two. Its pages are `sheet`s.
  */

@@ -66,6 +66,7 @@ import { SaveDeckSheet, deckNameFor, suggestedDeckName, type SavedFromSheet, typ
 import { LeaveGuard } from "@/components/ui/leave-guard";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ShuffleDeck } from "./shuffle-deck";
+import { PageLoading } from "@/components/ui/page-loading";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageTour } from "@/components/tour/page-tour";
 import { TourHelp } from "@/components/tour/tour-help";
@@ -78,11 +79,12 @@ import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budg
 import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
 import { loadPriceOf, requestStore } from "@/lib/shown-prices";
 import { isBudgeted } from "./deck-stats/budget-row";
+import { collectionTotals } from "@/lib/collection-store";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import { SelectedCommander } from "./selected-commander";
 import type { BuildPopular } from "@/lib/server/commander-index";
-import { PopularCommanders } from "./popular-commanders";
+import { PopularCommanders, useOwnedPopular } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
+import { BuildStart } from "./build/build-start";
 import { BuildView, OPENING_COPY } from "./build/build-view";
 import { buildDecklist, buildEntries, builtDeckOf, useDeckBuild, type BuildState } from "./build/use-deck-build";
 import { useBuiltUpgrades } from "./build/use-built-upgrades";
@@ -108,6 +110,7 @@ import { SwapSide } from "./swap/swap-side";
 import { useSwapImpact } from "./swap/use-swap-impact";
 import { useDeckGroups } from "./use-deck-groups";
 import { CommanderPick } from "./commander-pick";
+import { SelectedCommander } from "./selected-commander";
 import { useDeckTool, type SubmitOutcome } from "./use-deck-tool";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
@@ -131,7 +134,6 @@ import {
 } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
-import { collectionTotals } from "@/lib/collection-store";
 import { bracketOfParam, buildReturnHref } from "@/lib/build-return";
 import { getApis } from "@/lib/api/client";
 import { countCommanderPick } from "@/lib/steps";
@@ -926,6 +928,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     if (source.kind === "account") return source.totals.uniqueCards;
     return source.kind === "browser" ? collectionTotals(source.collection).uniqueCards : null;
   }, [buildFrom, source]);
+  const ownedPopular = useOwnedPopular(popular, copies);
   /** Picked commanders the collection doesn't hold, said while the build draws on it. */
   const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
   /** The commanders a build would buy, against what may be spent: asked while the amounts are on screen. */
@@ -1041,7 +1044,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * What the copies a pasted deck lacks cost (T102), the shopping list's money at the round's start, with the newest
    * price date among them. Null until the collection's copies are in, and without a collection.
    */
-  function missingEntriesOf(analyzed: DeckAnalysis | null, read: readonly ResolvedLine[]): { card: CardSummary; quantity: number }[] | null {
+  function missingEntriesOf(
+    analyzed: DeckAnalysis | null,
+    read: readonly ResolvedLine[],
+  ): { card: CardSummary; quantity: number }[] | null {
     if (!analyzed || !copies) return null;
     const byId = new Map<CardId, CardSummary>();
     for (const { resolution } of read) if (resolution.status === "resolved") byId.set(resolution.card.id, resolution.card);
@@ -1645,14 +1651,26 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             }}
           />
         ) : builtDeck.preparing ? (
-          <ShuffleDeck label="Building your deck" />
+          // The book it opens as, so the footer stays off the screen until the deck is back.
+          <PageLoading shape="book" label="Building your deck" view="build" />
         ) : showPicker ? (
-          <PageHero id="deck-build-heading" heading="Build a deck" noBanner action={<TourHelp id="build-start" />}>
+          <BuildStart
+            popular={
+              popular && (
+                <PopularCommanders
+                  popular={popular}
+                  ownedTiles={ownedPopular}
+                  onPick={pickLinked}
+                  className={picked ? "max-lg:hidden" : ""}
+                />
+              )
+            }
+          >
             <div className="flex flex-col gap-4">
               {/* All there is to fill in, for the tour. */}
               <div data-tour="build-start.form" className="flex flex-col gap-4">
                 {picked ? (
-                  <div className="flex flex-col gap-2">
+                  <>
                     <SelectedCommander
                       commanders={picked}
                       onChange={() => {
@@ -1662,7 +1680,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                       }}
                     />
                     {notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />}
-                  </div>
+                  </>
                 ) : (
                   <CommanderPicker
                     autoFocus={focusPicker === true}
@@ -1703,6 +1721,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                     budget={tool.budget}
                     onBudget={chooseBuildBudget}
                     importHref={tool.ownedOnly ? null : buildImportHref}
+                    fill
                     tour="build-start"
                     note={costWarning}
                   />
@@ -1719,6 +1738,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                   )
                 )}
                 <BracketRow
+                  fill
                   bracket={tool.startBracket}
                   onBracket={tool.setStartBracket}
                   competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
@@ -1728,7 +1748,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               <button
                 type="button"
                 ref={buildButton}
-                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
+                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50")}
                 disabled={
                   picked === null ||
                   !collectionLoaded ||
@@ -1740,7 +1760,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                 Build deck
               </button>
             </div>
-          </PageHero>
+          </BuildStart>
         ) : showInput ? (
           <PageHero
             id="deck-input-heading"
@@ -1832,14 +1852,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             </div>
           </PageHero>
         ) : null}
-        {popular && (
-          <PopularCommanders
-            popular={popular}
-            owned={copies}
-            shown={showPicker && !picked && !builtDeck.shown && !builtDeck.preparing}
-            onPick={pickLinked}
-          />
-        )}
         {resuming && signedIn && (
           <p role="status" className="text-sm text-muted-foreground">
             Saving your deck to your new account…

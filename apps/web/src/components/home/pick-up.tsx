@@ -5,9 +5,9 @@ import { listMyDecksAction } from "@/app/decks/actions";
 import { callAction } from "@/lib/api/call-action";
 import { reportClientError } from "@/lib/client-error-report";
 import { HOME_GIVE_UP_MS, hasSessionCookie, markReturning, RETURNING_KEYS, writeHomeDeckCount } from "@/lib/home-returning";
-import { ReturningSkeleton } from "./returning-skeleton";
+import { PickUpPlaces } from "./pick-up-places";
 
-/** A view that never arrived says there is nothing to show: the public page, not an error screen. */
+/** A view that never arrived says there is nothing to show: How it works, not an error screen. */
 function NoView({ onNothing }: { onNothing: () => void }) {
   useLayoutEffect(() => {
     onNothing();
@@ -17,15 +17,15 @@ function NoView({ onNothing }: { onNothing: () => void }) {
   return null;
 }
 
-/** Only a returning visitor downloads it: the public page carries none of its code. */
-const ReturningView = lazy(() =>
-  import("./returning-view").catch((error: unknown) => {
-    reportClientError("home.returningView", error);
+/** Only a player with a deck downloads it: the public page carries none of its code. */
+const PickUpView = lazy(() =>
+  import("./pick-up-view").catch((error: unknown) => {
+    reportClientError("home.pickUpView", error);
     return { default: NoView };
   }),
 );
 
-/** The places held while the view loads, given up for the public page if it takes too long. */
+/** The places held while the view loads, given up for How it works if it takes too long. */
 function Waiting({ onGiveUp }: { onGiveUp: () => void }) {
   useEffect(() => {
     const timer = window.setTimeout(onGiveUp, HOME_GIVE_UP_MS);
@@ -33,18 +33,18 @@ function Waiting({ onGiveUp }: { onGiveUp: () => void }) {
     // Counted from when the wait began.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return <ReturningSkeleton />;
+  return <PickUpPlaces />;
 }
 
-const RETURNING_SCRIPT = `(${markReturning.toString()})(document.currentScript.parentElement,${JSON.stringify(RETURNING_KEYS)})`;
+const MARK_SCRIPT = `(${markReturning.toString()})(document.currentScript.parentElement,${JSON.stringify(RETURNING_KEYS)})`;
 
 /**
- * Home for two kinds of visitor. `children` is the public page, the same prerendered HTML for everyone; a returning
- * visitor (an unsaved deck in this browser, or saved decks in their account) gets "Pick up where you left off" in its
- * place. Which it is is decided as the browser parses the page, by the inline script, so nothing is painted and then
- * replaced; a visit that arrives by a link decides the same way before its first paint.
+ * The homepage's second sheet. `children` (How it works) is the same prerendered HTML for everyone; a signed-in player
+ * with a deck gets "Pick up where you left off" in its place, and the rest of the page is the same for both. Which it is
+ * is decided as the browser parses the page, by the inline script, so nothing is painted and then replaced; a visit that
+ * arrives by a link decides the same way before its first paint.
  */
-export function ReturningHome({ children, startAnother }: { children: ReactNode; startAnother: ReactNode }) {
+export function PickUp({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   /** Null until this browser has been asked, as on the server: both are rendered, and CSS shows one. */
   const [back, setBack] = useState<boolean | null>(null);
@@ -67,30 +67,30 @@ export function ReturningHome({ children, startAnother }: { children: ReactNode;
     });
   }, []);
 
-  /** The browser turned out to hold nothing to show after all: the public page. */
-  function showPublic() {
+  /** There turned out to be nothing to show after all: How it works. */
+  function showHow() {
     delete root.current?.dataset.view;
     setBack(false);
   }
 
   return (
     // The script marks this element before React hydrates it.
-    <div ref={root} suppressHydrationWarning className="group/home">
+    <div ref={root} suppressHydrationWarning className="group/pick-up">
       {/* Runs on a page load only: React never runs a script it renders in the browser, where the effect above decides. */}
       <script
         type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
         suppressHydrationWarning
-        dangerouslySetInnerHTML={{ __html: RETURNING_SCRIPT }}
+        dangerouslySetInnerHTML={{ __html: MARK_SCRIPT }}
       />
-      {back !== true && <div className="group-data-[view=back]/home:hidden">{children}</div>}
+      {back !== true && <div className="group-data-[view=back]/pick-up:hidden">{children}</div>}
       {back !== false && (
-        <div className="hidden group-data-[view=back]/home:block">
+        <div className="hidden group-data-[view=back]/pick-up:block">
           {back ? (
-            <Suspense fallback={<Waiting onGiveUp={showPublic} />}>
-              <ReturningView rows={rows} startAnother={startAnother} onNothing={showPublic} />
+            <Suspense fallback={<Waiting onGiveUp={showHow} />}>
+              <PickUpView rows={rows} onNothing={showHow} />
             </Suspense>
           ) : (
-            <ReturningSkeleton />
+            <PickUpPlaces />
           )}
         </div>
       )}

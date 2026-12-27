@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { isTournament } from "@mtg/core/commander";
 import type { CardSummary, DeckAnalysis } from "@mtg/core/contract";
 import { correctionReason, ILLEGAL_ISSUE, toTallyCard, type DeckStatsReport, type FixMove } from "@mtg/core/journey";
@@ -361,7 +361,7 @@ export function FixPhase({
             {controls}
             {correcting && (
               <Button ref={backRef} type="button" size="lg" variant="ghost" onClick={fix.close} className="-my-1.5 ml-auto">
-                <ArrowLeft aria-hidden />
+                <ChevronLeft aria-hidden />
                 Back to review
               </Button>
             )}

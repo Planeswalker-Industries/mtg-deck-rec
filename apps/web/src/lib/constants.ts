@@ -147,6 +147,10 @@ export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
  */
 export const VERDICT_TITLE = "font-heading text-2xl leading-tight font-bold tracking-tight xl:text-3xl";
 export const FOCAL_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight lg:text-2xl";
+/** The line a book's left page leads with ("You own all 99 cards", "15 of 15 checks passed", "72 cards to buy"): one size, so it keeps to one line there. */
+export const BOOK_LEAD_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight";
+/** Buy on a book's left page: the page's width, its label's sides close, so a three-figure total keeps to one line. */
+export const BOOK_BUY = "lg:items-stretch lg:[&>div>*]:flex-1 lg:[&_a]:flex-1 lg:[&_a]:px-2";
 export const REGION_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl";
 /** The deck bar's name: 18 px on a phone, then 24 and 32 as the bar widens, within the bar's two rows. */
 export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl xl:text-2xl";
@@ -192,6 +196,15 @@ export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted de
  */
 export const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
 
+/**
+ * A seal with its quiet partner, or two quiet ones, in a row of actions. `gap-3`: the seal's lip takes 3 px of it.
+ * `ACTION_STACK` when a label is long or a Buy is among them: full width one under another on a phone, side by side from
+ * sm. `ACTION_PAIR` for two short labels (Continue, Save deck): equal halves at every width, stacking only at very large
+ * text, so it needs an `@container` around it.
+ */
+export const ACTION_STACK = "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start";
+export const ACTION_PAIR = "grid grid-cols-2 gap-3 @max-[16rem]:grid-cols-1";
+
 /** The shape both seals share: the heading face, a 44 px target. */
 const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 ${SEAL_LABEL} transition-colors ${FOCUS_RING}`;
 
@@ -227,8 +240,12 @@ export const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
 /** A pocket grid's columns (`PocketGrid`, `PocketGridLoading`, `PageLoading`): they answer to the container, 3 to 6 across. */
 export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+/** A short row of cards to choose from (the build start's popular commanders): twelve end on a full row at every width. */
+export const CHOICE_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4";
 /** A card list's columns, one plate a card (the List view of a deck, a collection, a build and Assemble; `PageLoading`). */
 export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
+/** The same on a book's right page, narrower than the window (a built deck's list and a saved one's). */
+export const BOOK_PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 2xl:grid-cols-3";
 
 /** A native <select> (the admin's filters): espresso like a toggle, 44 px on phones, compact from sm. */
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;

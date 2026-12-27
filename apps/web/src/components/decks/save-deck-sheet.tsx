@@ -12,7 +12,6 @@ import { isBasicLand } from "@mtg/core/journey";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { BuyLine } from "@mtg/core/shop";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
@@ -20,7 +19,7 @@ import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
 import { signInToSave } from "@/lib/pending-save";
-import { SEAL_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
@@ -252,7 +251,7 @@ export function SaveDeckSheet({
                 ))}
               </ul>
             </div>
-            <DrawerFooter className="mt-0 shrink-0 gap-2 border-t border-seam px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <DrawerFooter className="mt-0 shrink-0 gap-3 border-t border-seam px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
               {!signedIn && <p className="text-sm text-muted-foreground">You will be asked to sign in to save.</p>}
               {error && <ErrorText>{error}</ErrorText>}
               {/* Buy is the sheet's seal (owner, 2026-11-25): the missing copies go to a TCGplayer cart in a new tab, and
@@ -262,28 +261,26 @@ export function SaveDeckSheet({
                 lines={confirm.lines}
                 onBuy={() => void finish(confirm.name, [], confirm.names)}
                 seal
-                align="end"
-                className="w-full"
+                className="max-sm:items-stretch max-sm:[&_a]:flex-1 max-sm:[&>div>*]:flex-1"
               />
-              <div className="flex flex-wrap items-start justify-end gap-2">
-                <Button
+              {/* Beside a seal: its quiet partners, in the same shape. */}
+              <div className={ACTION_STACK}>
+                <button
                   type="button"
-                  size="lg"
-                  variant="outline"
+                  className={cn(SEAL_OUTLINE_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
                   disabled={busy}
                   onClick={() => void finish(confirm.name, [], confirm.names)}
                 >
                   {busy ? "Saving…" : "Save"}
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  size="lg"
-                  variant="outline"
+                  className={cn(SEAL_OUTLINE_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
                   disabled={busy}
                   onClick={() => void finish(confirm.name, confirm.shortfall, confirm.names)}
                 >
                   I own these — add them and save
-                </Button>
+                </button>
               </div>
             </DrawerFooter>
           </>

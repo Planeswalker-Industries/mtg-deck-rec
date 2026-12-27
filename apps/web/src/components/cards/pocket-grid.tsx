@@ -155,6 +155,7 @@ export function PocketGrid({
   zoomable = false,
   deferFaces = false,
   immediateCount,
+  columns = GRID_COLUMNS,
 }: {
   items: PocketItem[];
   label: string;
@@ -182,10 +183,12 @@ export function PocketGrid({
    * their turn, instead of all in one task. Unset, every pocket mounts at once.
    */
   immediateCount?: number;
+  /** The columns' recipe: `CHOICE_COLUMNS` for a few cards to choose from, larger than a deck's. */
+  columns?: string;
 }) {
   return (
     <div className="@container">
-      <ul aria-label={label} className={GRID_COLUMNS}>
+      <ul aria-label={label} className={columns}>
         {items.map((item, index) => {
           const image = (
             <FoilCard finish={item.finish}>

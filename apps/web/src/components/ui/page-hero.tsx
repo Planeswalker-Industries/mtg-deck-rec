@@ -22,7 +22,6 @@ export function PageHero({
   vista = TOOL_VISTA,
   slimArt = false,
   landscapeArt = false,
-  noBanner = false,
   action,
 }: {
   /** The heading's id, for the section's accessible name. */
@@ -46,11 +45,6 @@ export function PageHero({
    * never under a landscape's height, the copy then centered beside it.
    */
   landscapeArt?: boolean;
-  /**
-   * No banner below `lg`, for a form that needs the phone's first screen (the build start), and no rule between its
-   * heading and that form. The plate from `lg` stays.
-   */
-  noBanner?: boolean;
   /** A small control on the heading's line, at its right (the build start's tutorial). */
   action?: ReactNode;
 }) {
@@ -70,17 +64,15 @@ export function PageHero({
         src={vista.src}
         credit={vista}
         position={vista.position}
-        // Hidden below lg without a banner, so a phone fetches the smallest file there is and doesn't hurry it.
-        sizes={noBanner ? "(min-width: 1024px) 40vw, 1px" : "(min-width: 1024px) 40vw, 100vw"}
-        priority={!noBanner}
+        sizes="(min-width: 1024px) 40vw, 100vw"
+        priority
         className={cn(
           "aspect-[16/7] lg:order-last lg:aspect-square lg:self-start",
-          noBanner && "max-lg:hidden",
           slimArt && "max-sm:aspect-[16/4]",
           landscapeArt && "lg:aspect-auto lg:max-h-[34rem] lg:min-h-72 lg:self-stretch",
         )}
       />
-      <div className={cn("flex min-w-0 flex-col gap-6", noBanner && "max-lg:gap-4", landscapeArt && "lg:self-center")}>
+      <div className={cn("flex min-w-0 flex-col gap-6", landscapeArt && "lg:self-center")}>
         <div className="flex flex-col gap-4">
           {action ? (
             <div className="flex items-center justify-between gap-2">
@@ -95,7 +87,7 @@ export function PageHero({
             <div className="flex flex-col gap-3 text-muted-foreground max-sm:has-[>[data-wide-only]:only-child]:hidden">{intro}</div>
           )}
         </div>
-        <div className={cn("border-t border-seam pt-6", noBanner && "max-lg:border-t-0 max-lg:pt-0")}>{children}</div>
+        <div className="border-t border-seam pt-6">{children}</div>
       </div>
     </Sheet>
   );

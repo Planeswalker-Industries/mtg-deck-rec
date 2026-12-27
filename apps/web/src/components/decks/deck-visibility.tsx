@@ -34,6 +34,7 @@ export function VisibilityChoice({ isPublic, onChange }: { isPublic: boolean; on
       </HintLabel>
       <SegmentedControl
         label={WHO_CAN_SEE}
+        fill
         options={[
           { value: true, label: "Public", icon: Globe },
           { value: false, label: "Private", icon: Lock },

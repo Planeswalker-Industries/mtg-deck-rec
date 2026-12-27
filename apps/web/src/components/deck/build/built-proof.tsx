@@ -13,7 +13,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronUp, Circle
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
-import { FOCAL_TITLE, FOCUS_RING, PHONE_HIT_AREA, TIP_TEXT } from "@/lib/constants";
+import { BOOK_LEAD_TITLE, FOCUS_RING, PHONE_HIT_AREA, TIP_TEXT } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { HEADLINE_LINES, LineIcon, lineName } from "../review/line-meta";
 import { lineStatus, offWords, RangeBar, StatusNote } from "../review/range-bar";
@@ -28,35 +28,24 @@ export interface ProofBudget {
   notStocked: string | null;
 }
 
-const DISCLOSE = `flex min-h-11 cursor-pointer items-center gap-1 rounded-md text-sm font-semibold text-primary ${FOCUS_RING}`;
+/** The four counts; the third's name is the longest, and keeps to one line in the book. */
+const COUNTS = "grid grid-cols-4 divide-x divide-seam lg:grid-cols-[1fr_1fr_1.6fr_1.1fr]";
+
+const DISCLOSE = `flex min-h-11 lg:min-h-8 cursor-pointer items-center gap-1 rounded-md text-sm font-semibold text-primary ${FOCUS_RING}`;
 
 /** The verdict's mark: the site's status icon, outlined in the status's colour, by the verdict Review would give. */
 function Mark({ verdict }: { verdict: ReviewVerdict }) {
-  const size = "size-9 shrink-0";
+  const size = "size-9 shrink-0 lg:size-8";
   if (verdict.kind === "over-bracket") return <CircleAlert aria-hidden className={cn(size, "text-destructive")} />;
   if (verdict.kind === "balanced" || (verdict.kind === "unassessed" && verdict.areas === 0))
     return <CircleCheck aria-hidden className={cn(size, "text-success")} />;
   return <TriangleAlert aria-hidden className={cn(size, "text-warning")} />;
 }
 
-/** "Targets from 204 Krenko decks at bracket 3": the decks behind the targets, the whole sample in its tip. */
-function TargetsLine({ label }: { label: string }) {
+/** Whose decks the targets come from, for the verdict's tip: "Targets calculated from 204 Krenko decks at bracket 3." */
+function targetsNote(label: string): string {
   const { short, note, counted } = describePopulation(label);
-  const full = counted && `Targets calculated from ${counted.full}`;
-  return (
-    <p className="text-sm text-muted-foreground">
-      Targets from{" "}
-      {counted && full ? (
-        <Tip content={full} aria-label={full} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}>
-          {counted.decks} {counted.before}
-          {counted.after}
-        </Tip>
-      ) : (
-        short
-      )}
-      {note && ` · ${note}`}
-    </p>
-  );
+  return `Targets ${counted ? `calculated from ${counted.full}` : `from ${short}`}${note ? `. ${note}` : ""}.`;
 }
 
 /** One of the four counts. Off its range it takes the status's colour, with the arrow and the words for how far. */
@@ -163,12 +152,13 @@ export function BuiltProof({
   const others = report.stats.filter((line) => line.state === "off" && !HEADLINE_LINES.includes(line.key));
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-start gap-3">
+      <div className="flex items-center gap-3">
         <Mark verdict={verdict} />
-        <div className="flex min-w-0 flex-col gap-1">
-          <h2 className={FOCAL_TITLE}>{checksLine(verdict)}</h2>
-          <TargetsLine label={report.label} />
-        </div>
+        <h2 className={BOOK_LEAD_TITLE}>
+          <Tip content={targetsNote(report.label)} className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}>
+            {checksLine(verdict)}
+          </Tip>
+        </h2>
       </div>
       {open ? (
         <ul id={panelId} aria-label="Checks" className="flex flex-col divide-y divide-seam border-t border-seam">
@@ -185,7 +175,7 @@ export function BuiltProof({
           {budget && <BudgetRow budget={budget} />}
         </ul>
       ) : (
-        <ul aria-label="Counts" className="grid grid-cols-4 divide-x divide-seam">
+        <ul aria-label="Counts" className={COUNTS}>
           {headline.map((line) => (
             <Count key={line.key} line={line} />
           ))}
@@ -215,27 +205,19 @@ export function BuiltProof({
 }
 
 /**
- * The block's room while the deck is analyzed: the same lines at the same sizes, the target line's words in
- * place but unseen so it wraps as it will, so nothing below moves when the checks arrive.
+ * The block's room while the deck is analyzed: the same lines at the same sizes, so nothing below moves when the checks
+ * arrive.
  */
-export function BuiltProofLoading({ commanderName, bracket }: { commanderName: string; bracket: number }) {
+export function BuiltProofLoading() {
   return (
     <div role="status" aria-label="Checking the deck" className="flex flex-col gap-3">
-      <div aria-hidden className="flex items-start gap-3">
-        <Skeleton className="size-9 shrink-0 rounded-full" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className={FOCAL_TITLE}>
-            <Skeleton className="inline-block h-4 w-48 max-w-full align-middle" />
-          </div>
-          <div className="relative text-sm">
-            <span className="invisible">
-              Targets from 000 {commanderName} decks at bracket {bracket}
-            </span>
-            <Skeleton className="absolute inset-y-0.5 left-0 w-4/5" />
-          </div>
+      <div aria-hidden className="flex items-center gap-3">
+        <Skeleton className="size-9 shrink-0 lg:size-8 rounded-full" />
+        <div className={cn("min-w-0 flex-1", BOOK_LEAD_TITLE)}>
+          <Skeleton className="inline-block h-4 w-48 max-w-full align-middle" />
         </div>
       </div>
-      <ul aria-hidden className="grid grid-cols-4 divide-x divide-seam">
+      <ul aria-hidden className={COUNTS}>
         {HEADLINE_LINES.map((key) => (
           <li key={key} className="flex flex-col items-center gap-0.5 px-1">
             <div className="text-2xl">
@@ -247,7 +229,7 @@ export function BuiltProofLoading({ commanderName, bracket }: { commanderName: s
           </li>
         ))}
       </ul>
-      <div aria-hidden className="flex min-h-11 items-center">
+      <div aria-hidden className="flex min-h-11 items-center lg:min-h-8">
         <Skeleton className="h-4 w-28" />
       </div>
     </div>

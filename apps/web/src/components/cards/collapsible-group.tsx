@@ -23,6 +23,7 @@ export function CollapsibleGroup({
   padding = "page",
   pending = false,
   tourTarget,
+  inBook = false,
   children,
 }: {
   /** Unique on the page; the heading and the body take ids from it. */
@@ -37,6 +38,8 @@ export function CollapsibleGroup({
   pending?: boolean;
   /** The group's `data-tour` id (Assemble's first). */
   tourTarget?: string | undefined;
+  /** On a `BookSpread`'s right page from `lg`: a seam closes each group, and its chevron follows the count, as on a built deck. */
+  inBook?: boolean;
   children: ReactNode;
 }) {
   const busy = usePlateMotionBusy() || pending;
@@ -52,13 +55,17 @@ export function CollapsibleGroup({
           onClick={() => !busy && onToggle()}
           className={`flex min-h-11 items-center gap-2 rounded-lg aria-disabled:cursor-progress ${SECTION_TITLE} ${FOCUS_RING}`}
         >
-          <ChevronDown aria-hidden className={cn("size-5 self-center transition-transform", !open && "-rotate-90")} />
+          <ChevronDown
+            aria-hidden
+            className={cn("size-5 self-center transition-transform", inBook && "lg:order-last lg:text-primary", !open && "-rotate-90")}
+          />
           {label}
           {count !== undefined && <span className="font-mono text-base font-normal text-muted-foreground">{count}</span>}
         </button>
       </h2>
       {/* A closed group's plates go with it, not erased over the groups that move up. */}
       <PlateScope active={open}>{open && <div id={id}>{children}</div>}</PlateScope>
+      {inBook && <span aria-hidden className="mt-1 border-b border-seam max-lg:hidden" />}
     </Sheet>
   );
 }

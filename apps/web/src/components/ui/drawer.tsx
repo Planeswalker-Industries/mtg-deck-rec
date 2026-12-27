@@ -109,7 +109,8 @@ function DrawerContent({
       {children}
       {showCloseButton && (
         <DrawerPrimitive.Close data-slot="drawer-close" asChild>
-          <Button variant="ghost" className="absolute top-3 right-3" size="icon-sm">
+          {/* 44 px on phones, about the same centre as the small one from sm. */}
+          <Button variant="ghost" className="absolute top-3 right-3 max-sm:top-1 max-sm:right-1 max-sm:size-11" size="icon-sm">
             <XIcon />
             <span className="sr-only">Close</span>
           </Button>
@@ -138,7 +139,14 @@ function DrawerHeader({ className, ...props }: React.ComponentProps<"div">) {
 }
 
 function DrawerFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="drawer-footer" className={cn("mt-auto flex flex-col gap-2 p-4", className)} {...props} />;
+  // Every answer is a 44 px target on phones, whatever size its button asked for.
+  return (
+    <div
+      data-slot="drawer-footer"
+      className={cn("mt-auto flex flex-col gap-2 p-4 max-sm:[&>a]:min-h-11 max-sm:[&>button]:min-h-11", className)}
+      {...props}
+    />
+  );
 }
 
 function DrawerTitle({ className, ...props }: React.ComponentProps<typeof DrawerPrimitive.Title>) {

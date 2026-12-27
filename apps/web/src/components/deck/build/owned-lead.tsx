@@ -2,10 +2,11 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { TopDeckLink } from "@/components/cards/deck-sources";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { BuyCount } from "@/components/decks/buy-buttons";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FOCAL_TITLE, PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
-import { asOfSuffix, formatTotal } from "@/lib/format";
+import { BASIC_LANDS_NOTE, BOOK_LEAD_TITLE } from "@/lib/constants";
+import { formatAsOf, formatTotal } from "@/lib/format";
 
 /**
  * The lead of a deck built from a collection: what the player already has of it, then what is left to buy at the prices
@@ -16,6 +17,7 @@ export function OwnedLead({
   cards,
   open,
   credit,
+  basics,
 }: {
   /** Counting until its list is in. */
   cart: ShoppingCart;
@@ -25,6 +27,8 @@ export function OwnedLead({
   open: number;
   /** TopDeck.gg's data is behind what the page says. */
   credit: boolean;
+  /** The deck runs basic lands, which the list to buy leaves out. */
+  basics: boolean;
 }) {
   const { list, budgetTotalUsd, budgetAsOf, notStocked, lines } = cart;
   const toBuy = list?.count ?? 0;
@@ -33,80 +37,46 @@ export function OwnedLead({
   const Icon = open > 0 ? TriangleAlert : CircleCheck;
   return (
     <div className="flex items-start gap-3">
-      <Icon aria-hidden className={cn("size-9 shrink-0", open > 0 ? "text-warning" : "text-success")} />
+      <Icon aria-hidden className={cn("size-9 shrink-0 lg:size-8", open > 0 ? "text-warning" : "text-success")} />
       <div className="flex min-w-0 flex-col gap-1">
         {list === null ? (
           <div role="status" aria-label="Checking your collection" className="flex flex-col gap-1">
-            <div aria-hidden className={FOCAL_TITLE}>
+            <div aria-hidden className={BOOK_LEAD_TITLE}>
               <Skeleton className="inline-block h-4 w-44 max-w-full align-middle" />
             </div>
             <div aria-hidden>
-              <Skeleton className="inline-block h-4 w-24 align-middle" />
+              <Skeleton className="inline-block h-4 w-36 align-middle" />
             </div>
           </div>
         ) : (
           <>
-            <h2 className={FOCAL_TITLE}>You own {toBuy === 0 && open === 0 ? `all ${owned}` : `${owned} of ${cards}`} cards</h2>
-            <p>
+            <h2 className={BOOK_LEAD_TITLE}>You own {toBuy === 0 && open === 0 ? `all ${owned}` : `${owned} of ${cards}`} cards</h2>
+            <p className="flex flex-wrap items-baseline gap-x-3">
               {toBuy === 0 ? (
-                <>
+                <span>
                   <span className="font-mono">$0</span> to buy
-                </>
+                </span>
               ) : (
-                <>
-                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatTotal(budgetTotalUsd)}</span>{" "}
-                  <span className="text-sm text-muted-foreground">
-                    Prices{asOfSuffix(budgetAsOf)}
-                    {unpriced > 0 && `, ${unpriced} without a price`}
-                    {notStocked && `, ${notStocked}`}
-                  </span>
-                </>
+                <BuyCount notes={[budgetAsOf && `Prices from ${formatAsOf(budgetAsOf)}.`, basics && BASIC_LANDS_NOTE]}>
+                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatTotal(budgetTotalUsd)}</span>
+                </BuyCount>
               )}
+              {unpriced > 0 && <span className="text-sm text-muted-foreground">{unpriced} without a price</span>}
+              {notStocked && <span className="text-sm text-muted-foreground">{notStocked}</span>}
+              {credit && <TopDeckLink />}
             </p>
           </>
-        )}
-        {credit && (
-          <p>
-            <TopDeckLink />
-          </p>
         )}
       </div>
     </div>
   );
 }
 
-/**
- * A deck under its bracket because of what the collection holds: said once, with the way the player can act on it, and
- * shown only where the upgrades are on offer. Once something is picked the cards are no longer only theirs, and the
- * pointer stays only while an upgrade is left.
- */
-export function BelowBracketLine({
-  bracket,
-  commanderName,
-  picked,
-  onUpgrades,
-}: {
-  bracket: number;
-  commanderName: string;
-  picked: boolean;
-  /** Null once no upgrade is left to point at. */
-  onUpgrades: (() => void) | null;
-}) {
+/** A deck still under its bracket with upgrades picked; before any pick the Sub Bracket alert says it, with Fix Now. */
+export function BelowBracketLine({ bracket }: { bracket: number }) {
   return (
     <Alert variant="warning">
-      <AlertTitle className="font-bold">
-        Below bracket {bracket}
-        {!picked && " with only your cards"}
-      </AlertTitle>
-      {onUpgrades && (
-        <AlertDescription>
-          More {commanderName} decks play the{" "}
-          <button type="button" className={cn(TEXT_LINK, PHONE_HIT_AREA, "cursor-pointer font-semibold")} onClick={onUpgrades}>
-            upgrades
-          </button>{" "}
-          below.
-        </AlertDescription>
-      )}
+      <AlertTitle className="font-bold">Below bracket {bracket}</AlertTitle>
     </Alert>
   );
 }

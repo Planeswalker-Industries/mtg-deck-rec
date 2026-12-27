@@ -3,14 +3,12 @@ import Link from "next/link";
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
 import { SourceLinks } from "@/components/cards/deck-sources";
-import { CommanderPlate } from "@/components/cards/commander-plate";
-import { ColorIdentity } from "@/components/deck/color-identity";
+import { TitledPlate } from "@/components/cards/titled-plate";
 import { CommanderMatchItem } from "@/components/discover/commander-match";
 import { ExampleDeck } from "@/components/discover/example-deck";
 import { ExampleFact, FilledValue } from "@/components/discover/example-fact";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
-import { commandersIdentity, displayName } from "@/lib/cards";
 import {
   DISCOVER_EXAMPLE_HREF,
   DISCOVER_IMPORT_HREF,
@@ -111,12 +109,7 @@ function BestFit({ commanders, build, short, topdeck, deckCount }: Omit<Discover
       {/* The facts beside the plate from `lg`, where the sheet has the width; under it before. */}
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-2">
-          <CommanderPlate as="div" commanders={commanders} bright>
-            <div className="flex min-h-28 flex-col justify-between gap-3 p-4 lg:min-h-36">
-              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-bright-art`}>{commanders.map(displayName).join(" and ")}</h3>
-              <ColorIdentity identity={commandersIdentity(commanders)} />
-            </div>
-          </CommanderPlate>
+          <TitledPlate commanders={commanders} copyClassName="lg:min-h-36" />
           <p className="text-sm text-muted-foreground">
             From {formatDeckCount(deckCount)}
             {" · "}

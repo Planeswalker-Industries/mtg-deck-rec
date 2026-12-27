@@ -1,13 +1,13 @@
 import Link from "next/link";
 import type { Metadata, Route } from "next";
 import { Suspense } from "react";
-import { ArrowRight, Compass, Library, ScrollText } from "lucide-react";
+import { ChevronRight, Compass, Library, ScrollText } from "lucide-react";
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HeroPile } from "@/components/home/hero-pile";
 import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
-import { ReturningHome } from "@/components/home/returning-home";
+import { PickUp } from "@/components/home/pick-up";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
 import {
@@ -61,25 +61,23 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
  * The ways in: in the hero and again under the closing line. The commander seal takes a row of its own, the other two
  * share the next where there is room for both labels on one line: from `md` under the closing line, and from `xl` in the
  * hero (`compact`), whose text column is half the sheet. The hero also offers the example right under Discover Decks, for a
- * visitor not ready to import. `quiet`: all three alike, one row from `md`, for a returning visitor whose page has its
- * own seal.
+ * visitor not ready to import.
  */
-function StartButtons({ compact = false, quiet = false, className }: { compact?: boolean; quiet?: boolean; className?: string }) {
-  const columns = quiet ? "md:grid-cols-3" : compact ? "xl:grid-cols-2" : "md:grid-cols-2";
+function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
-    <ul className={cn("grid items-start gap-3", columns, className)}>
+    <ul className={cn("grid items-start gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
       {STARTS.map((start) => (
-        <li key={start.label} className={cn("flex flex-col", !quiet && start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
+        <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
           <Link
             href={start.href}
             className={cn(
               `${FOCUS_RING} group flex min-h-14 flex-1 items-center gap-3 rounded-lg px-4 py-2.5 transition-colors`,
-              !quiet && start.seal ? "seal" : "seal-outline",
+              start.seal ? "seal" : "seal-outline",
             )}
           >
             <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
             <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
-            <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
           {/* Close under the way in it belongs to. */}
           {compact && start.href === DISCOVER_HREF && (
@@ -176,32 +174,20 @@ function Closing() {
   );
 }
 
-/** A returning visitor's three starts, under their own decks. */
-function StartAnother() {
-  return (
-    <Sheet padding="wide" aria-labelledby="start-another" className="flex flex-col gap-3">
-      <h2 id="start-another" className={SECTION_TITLE}>
-        Start another deck
-      </h2>
-      <StartButtons quiet />
-    </Sheet>
-  );
-}
-
 export default function Home() {
   return (
-    // Prerendered and the same for everyone; a returning visitor's own page is drawn over it in the browser alone.
-    <ReturningHome startAnother={<StartAnother />}>
-      <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
-        <Hero />
+    <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
+      <Hero />
+      {/* A signed-in player with a deck gets "Pick up where you left off" here; the page stays prerendered. */}
+      <PickUp>
         <HowItWorks />
-        <Sheet padding="feature" aria-label="Commanders & Decks">
-          <Suspense fallback={<CommandersAndDecksSkeleton />}>
-            <CommandersAndDecksSection />
-          </Suspense>
-        </Sheet>
-        <Closing />
-      </div>
-    </ReturningHome>
+      </PickUp>
+      <Sheet padding="feature" aria-label="Commanders & Decks">
+        <Suspense fallback={<CommandersAndDecksSkeleton />}>
+          <CommandersAndDecksSection />
+        </Suspense>
+      </Sheet>
+      <Closing />
+    </div>
   );
 }

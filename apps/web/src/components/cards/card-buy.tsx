@@ -58,7 +58,7 @@ export function CardBuy({
           label={cardLabel}
           disclose={false}
         />
-        <span className="font-mono text-muted-foreground">{asOfSuffix(shown.asOf)}</span>
+        <span className="text-xs text-muted-foreground">{asOfSuffix(shown.asOf)}</span>
       </div>
       <AffiliateNote />
     </div>

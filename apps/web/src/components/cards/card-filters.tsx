@@ -249,14 +249,23 @@ export function CardFilters({
           aria-label={label}
           // The tools and the view controls keep their width; Colors and Cost take the middle, up to 22rem, and give way
           // first on a tablet, so Copy and Export never stack.
-          className="sticky top-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 max-sm:hidden"
+          // In the book it is the built deck's own bar: its name on the left, everything else on the right, Colors and Cost
+          // on a row of their own where the page is narrow.
+          className="sticky top-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 max-sm:hidden lg:stuck-watch lg:first:mt-4 lg:flex lg:flex-wrap lg:gap-2"
         >
-          <div className="flex items-center gap-x-4">
+          <span aria-hidden className="stuck-ground max-lg:hidden" />
+          <div className="flex items-center gap-x-4 lg:flex-1 lg:gap-x-2">
             {tools}
             {leading}
           </div>
-          <FilterWheels value={value} onChange={onChange} pips={pips} className="mx-auto w-full max-w-88" />
+          <FilterWheels
+            value={value}
+            onChange={onChange}
+            pips={pips}
+            className="mx-auto w-full max-w-88 lg:order-last lg:max-w-none xl:order-none xl:w-60"
+          />
           <div className="justify-self-end">{viewControls}</div>
+          <span aria-hidden className="w-full border-b border-seam max-lg:hidden lg:order-last" />
         </Sheet>
       ) : (
         <Sheet as="div" role="search" aria-label={label} className="sticky top-0 z-20 flex flex-col gap-3 max-sm:hidden">
@@ -516,7 +525,8 @@ function PhoneFilters({
 
   // In place in the page, not portalled: keyboard and screen reader users meet the filters where the list starts.
   return (
-    <div className="sm:hidden">
+    // No box of its own: what it holds floats, and an empty one would add a gap to the page's stack.
+    <div className="contents sm:hidden">
       {open ? (
         <Sheet
           as={motion.div}

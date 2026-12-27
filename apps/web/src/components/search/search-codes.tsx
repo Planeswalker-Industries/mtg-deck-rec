@@ -36,7 +36,7 @@ const SEARCH_CODES: readonly SearchExample[] = [
   { label: "Either", code: "t:elf (o:draw or o:token)" },
 ];
 
-/** One example as a row: its name, then what to type. */
+/** One example as a row of the header's list: its name, then what to type. */
 export function SearchExampleText({ label, code }: SearchExample) {
   return (
     <span className="flex min-w-0 flex-1 flex-col">
@@ -46,24 +46,22 @@ export function SearchExampleText({ label, code }: SearchExample) {
   );
 }
 
-/** Examples as a ruled list of buttons. */
-export function SearchExamples({
-  examples = SEARCH_CODES,
-  onPick,
-}: {
-  examples?: readonly SearchExample[];
-  onPick: (code: string) => void;
-}) {
+/** Every code as a ruled list of buttons, what it is for on the left and what to type on the right. `page`: in columns, on a page of its own. */
+export function SearchExamples({ page = false, onPick }: { page?: boolean; onPick: (code: string) => void }) {
   return (
-    <ul className="flex flex-col divide-y divide-seam">
-      {examples.map((example) => (
-        <li key={example.code}>
+    <ul className={page ? "gap-x-10 border-t border-seam md:columns-2 xl:columns-3" : "border-t border-seam"}>
+      {SEARCH_CODES.map(({ label, code }) => (
+        <li key={code} className={cn("break-inside-avoid border-b border-seam", page ? "max-md:last:border-b-0" : "last:border-b-0")}>
           <button
             type="button"
-            onClick={() => onPick(example.code)}
-            className={cn("flex min-h-11 w-full items-center text-left hover:bg-primary/10", FOCUS_RING)}
+            onClick={() => onPick(code)}
+            className={cn(
+              "flex min-h-11 w-full flex-wrap items-center justify-between gap-x-4 text-left text-sm hover:bg-primary/10",
+              FOCUS_RING,
+            )}
           >
-            <SearchExampleText {...example} />
+            <span className="font-semibold">{label}</span>
+            <span className="font-mono text-primary">{code}</span>
           </button>
         </li>
       ))}
