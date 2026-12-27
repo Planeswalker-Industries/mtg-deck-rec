@@ -6,7 +6,7 @@ import type { CardSummary } from "@mtg/core/contract";
 import { CardImage } from "@/components/cards/card-image";
 import { CardBack } from "@/components/deck/card-back";
 import { sampleCard } from "@/lib/sample-cards";
-import { CARD_CORNERS } from "@/lib/constants";
+import { CARD_CORNERS, CARD_SHAPE } from "@/lib/constants";
 
 /**
  * The cards that fall onto the hero's table, in the order they fall and load. Twenty: enough that the loop doesn't
@@ -271,7 +271,7 @@ function usePageVisible(): boolean {
 function TableCard({ card, faceUp, still }: { card: CardSummary; faceUp: boolean; still: boolean }) {
   return (
     <motion.div
-      className="relative aspect-[488/680] w-full"
+      className={`relative w-full ${CARD_SHAPE}`}
       style={{ transformStyle: "preserve-3d", transformPerspective: FLIP_PERSPECTIVE_PX }}
       initial={false}
       animate={{ rotateY: faceUp ? 0 : 180 }}
@@ -365,6 +365,7 @@ export function HeroPile() {
               >
                 {/* The shadow is its own layer, so only its transform and opacity animate, never a box-shadow. */}
                 <motion.div
+                  // eslint-disable-next-line no-restricted-syntax -- a shadow, not a surface: black is its colour
                   className={`absolute inset-0 bg-black blur-md ${CARD_CORNERS}`}
                   initial={reduceMotion ? false : SHADOW_HIGH}
                   animate={SHADOW_LANDED}
