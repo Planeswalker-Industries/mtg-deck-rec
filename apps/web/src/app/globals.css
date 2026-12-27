@@ -659,7 +659,7 @@ html[data-shuffling] [data-under-shroud] * {
   mask-image: linear-gradient(to right, transparent, black 1.5rem calc(100% - 1.5rem), transparent);
   @supports (container-type: scroll-state) {
     opacity: 0;
-    @container scroll-state(stuck: top) {
+    @container scroll-state((stuck: top) or (stuck: bottom)) {
       opacity: 1;
     }
   }

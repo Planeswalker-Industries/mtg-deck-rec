@@ -1180,7 +1180,8 @@ export function BuildView({
                     cart={cart}
                     besideBuy="builtPage"
                     note={hasBasics ? BASIC_LANDS_NOTE : undefined}
-                    className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal"
+                    // The saved deck's heading over its Buy, so the count looks the same before and after a save.
+                    className={cn(SECTION_TITLE, "[&_.font-mono]:font-normal")}
                   />
                 )}
                 <div data-tour={buying ? "build-result.actions" : "build-result.actions-owned"} className="flex flex-col gap-3">

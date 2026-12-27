@@ -86,7 +86,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 | The homepage hero | `DISPLAY_TITLE` (Cormorant 3xl, 4xl from xl) | the home page's `h1`, nowhere else |
 | A page's title | `PAGE_TITLE` (Cormorant 2xl, 3xl from sm) | `h1`, one per page |
 | An admin console screen's title | `CONSOLE_TITLE` (Cormorant xl, 2xl from sm) | `h1` |
-| A sheet's, a dialog's or a drawer's title | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
+| A sheet's, a dialog's or a drawer's title; the count of cards to buy over its Buy, on a built deck as on a saved one | `SECTION_TITLE` (Cormorant xl) | `h2`, `DialogTitle`, `DrawerTitle` (already set) |
 | A group inside a sheet | `SUBSECTION_TITLE` (Cormorant lg) | `h3` |
 | The line a book's left page leads with ("You own all 99 cards", "15 of 15 checks passed") | `BOOK_LEAD_TITLE` (Cormorant xl, 700, at every width: it keeps to one line there) | `h2` |
 | The built deck's count on the book's left page | `BOOK_COUNT_TITLE` (Cormorant xl from lg) | `p` |
@@ -524,7 +524,7 @@ around it uses the shared language.
   the score ring closing into its check, then the chevron, and only then can they open. Once something is picked,
   [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
   what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above. In the
-  book it is one row.
+  book it is one row between two seams, on paper of its own only while it is stuck (`stuck-watch`).
 - **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the
   money weighed against Max to spend leaves picks out and names them apart ("Plus $1.88 in upgrades", "+$1.88" in the
   docked bar).

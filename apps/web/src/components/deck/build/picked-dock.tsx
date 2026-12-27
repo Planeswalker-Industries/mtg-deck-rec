@@ -39,7 +39,8 @@ export function PickedDock({
   const unpriced = cards.filter((card) => !card.price).length;
   const buying = buy !== null && cart.buyLines.length > 0;
   return (
-    <div className="paper-ground sticky bottom-0 z-20 -mx-4 mt-4 -mb-4 flex flex-col gap-2 border-t border-seam px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6">
+    <div className="paper-ground sticky bottom-0 z-20 -mx-4 mt-4 -mb-4 flex flex-col gap-2 border-t border-seam px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 lg:stuck-watch lg:mx-0 lg:mb-0 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6 lg:border-b lg:bg-none lg:bg-transparent lg:px-0">
+      <span aria-hidden className="stuck-ground max-lg:hidden lg:-inset-x-6" />
       <p role="status" className="flex items-center gap-1.5 text-sm font-semibold">
         <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
         {cards.length === 1 ? `${displayName(cards[0]!)} is in your deck` : `${cards.length} upgrades are in your deck`}
