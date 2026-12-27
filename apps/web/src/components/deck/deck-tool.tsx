@@ -78,6 +78,7 @@ import { BracketRow, BudgetGroup, SPEND_FIELD_LABEL, StartSettings } from "./sta
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
 import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
 import { isBudgeted } from "./deck-stats/budget-row";
+import { collectionTotals } from "@/lib/collection-store";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { SelectedCommander } from "./selected-commander";
 import type { BuildPopular } from "@/lib/server/commander-index";
@@ -909,6 +910,11 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   if (focusPicker === null && collectionLoaded) setFocusPicker(buildFrom !== "owned");
   /** The collection as the commander fields search it, while the build draws on it. */
   const ownedSearch = buildFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined;
+  const ownedCount = useMemo(() => {
+    if (buildFrom !== "owned") return null;
+    if (source.kind === "account") return source.totals.uniqueCards;
+    return source.kind === "browser" ? collectionTotals(source.collection).uniqueCards : null;
+  }, [buildFrom, source]);
   /** Picked commanders the collection doesn't hold, said while the build draws on it. */
   const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
   /** The commanders a build would buy, against what may be spent: asked while the amounts are on screen. */
@@ -1668,7 +1674,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                     onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
                   />
                 )}
-                <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom}>
+                <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom} ownedCount={ownedCount}>
                   {importOpen && <CollectionImportInPlace source={source} setSource={setSource} onImported={importedInPlace} />}
                 </BuildFrom>
                 {buildFrom === "any" ? (

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
+import { CircleCheck } from "lucide-react";
 import type { CardSummary, DeckBudget } from "@mtg/core/contract";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -22,15 +23,18 @@ const NOT_OWNED_LIMIT = 3;
 
 /**
  * "Build from: Any card / Cards I own". `value` is null until the collection has been looked for, so neither shows as
- * chosen and then changes. Under it goes the import that fills a missing collection (`children`).
+ * chosen and then changes. Under it go how many cards the collection holds, or the import that fills it (`children`).
  */
 export function BuildFrom({
   value,
   onChange,
+  ownedCount,
   children,
 }: {
   value: BuildSource | null;
   onChange: (value: BuildSource) => void;
+  /** The collection's different cards, while the build draws on them; null without a collection or with any card. */
+  ownedCount: number | null;
   children?: ReactNode;
 }) {
   return (
@@ -48,6 +52,15 @@ export function BuildFrom({
           if (next !== "unknown") onChange(next);
         }}
       />
+      {ownedCount !== null && (
+        <p role="status" className="flex items-center gap-1.5 text-sm">
+          <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
+          <span>
+            <span className="font-mono">{ownedCount.toLocaleString("en-US")}</span> different {ownedCount === 1 ? "card" : "cards"} in your
+            collection
+          </span>
+        </p>
+      )}
       {children}
     </div>
   );

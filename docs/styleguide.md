@@ -505,8 +505,8 @@ around it uses the shared language.
   status icon (whose decks the targets come from behind it), the four counts, and "See the checks", which opens each target range
   in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
   decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
-  "You own all 99 cards", or how many and what is left to buy at TCGplayer's estimates; no price on owned cards, and one
-  line when only their cards keep it under the bracket, with "See upgrades" where they aren't beside it. On a tablet the reason and the ways on
+  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
+  line when only their cards keep it under the bracket. On a tablet the reason and the ways on
   stand side by side. Tune deck and Save deck are a pair at every width, so all of the left page's actions are on screen
   at 1440×900. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck**. Buy
   is the seal when there is something to buy, else Save deck. What a count of cards to buy leaves out opens

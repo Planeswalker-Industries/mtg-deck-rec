@@ -1070,10 +1070,6 @@ export function BuildView({
     owned: fromCollection && c.owned !== null,
     ...(c.origin === "fill" ? { note: `Not owned · ${notOwnedPrice(shownPriceOf(c.card))}` } : {}),
   });
-  function showUpgrades() {
-    setUpgradesOpen(true);
-    document.getElementById(UPGRADES_ID)?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }
   const saveButton = (
     <button
       key="save"
@@ -1122,14 +1118,7 @@ export function BuildView({
                       </Button>
                     </div>
                   ) : (
-                    <OwnedLead
-                      cart={cart}
-                      cards={slots + commandersToBuy}
-                      open={open}
-                      credit={credit}
-                      basics={hasBasics}
-                      buying={buildMisses}
-                    />
+                    <OwnedLead cart={cart} cards={slots + commandersToBuy} open={open} credit={credit} basics={hasBasics} />
                   )
                 ) : (
                   showsProof &&
@@ -1164,9 +1153,7 @@ export function BuildView({
                     disabled={opening}
                   />
                 )}
-                {showsBelowLine && (
-                  <BelowBracketLine bracket={request.bracket} picked={picked} onUpgrades={noneLeft ? null : showUpgrades} />
-                )}
+                {showsBelowLine && <BelowBracketLine bracket={request.bracket} picked={picked} />}
                 {/* Over the bracket is always said; that it fits where neither the checks nor the lead stand above, or where
                   picked upgrades brought it there. */}
                 {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || (!fromCollection && !showsProof)))) && (
