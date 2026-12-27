@@ -346,7 +346,7 @@ export function SwipeRater({
             <CardBack
               sizes={inRater ? "(min-width: 640px) 208px, 112px" : LARGE_CARD_SIZES}
               eager
-              className={inRater ? "max-w-28 sm:max-w-52" : MOVE_CARD_LARGE}
+              className={inRater ? "max-w-28 sm:max-w-52" : cn(MOVE_CARD_LARGE, "animate-card-float")}
             />
           </div>
         </div>
