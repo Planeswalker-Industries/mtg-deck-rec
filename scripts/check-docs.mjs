@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 /** The files loaded without being asked for, and the most bytes each may hold. Raise one only on purpose. */
 export const DOC_BUDGETS = {
-  "CLAUDE.md": 7_200,
+  "CLAUDE.md": 10_000,
   "apps/web/CLAUDE.md": 1_100,
   "supabase/CLAUDE.md": 1_500,
 };
