@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { availability } from '@mtg/core/collection';
@@ -115,10 +116,13 @@ import { DATA_DIR } from '../lib/config';
 import { EasePool } from '../lib/ease-pool';
 import {
   newEaseCoverage,
+  type EaseCoverage,
   easeCoverageCheck,
   withEaseCoverage,
   evalEaseContext,
   evalEaseModels,
+  thinnedEaseModels,
+  type EvalEaseModel,
   nearCopies,
   NO_EVAL_EASE,
 } from './eval-ease';
@@ -136,6 +140,7 @@ import {
 } from '../lib/corpus';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { connect, type Sql } from '../lib/db';
+import { codeHash, inputHashes, NO_PROGRESS, openProgress, resumedNote, type Progress } from '../lib/eval-progress';
 import { loadScoringRows, readSnapshot, withLearned } from '../lib/eval-snapshot';
 import {
   cardBands,
@@ -181,6 +186,10 @@ import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } fro
  * on the same split and applies the gate. `--time-split` holds out every deck updated after the EDHREC snapshot instead
  * of a random share, which is how anything EDHREC touches must be tested (its numbers already include many of our
  * older decks). Writes a report to `$MTG_DATA_DIR/reports`; reads only.
+ *
+ * A run on a snapshot (`--from`) saves each graded commander of each arm, and the same command continues a stopped one
+ * (`lib/eval-progress.ts`). A run on the database saves nothing: other jobs write to it, and a continued run would grade
+ * some commanders on one state of it and the rest on another.
  */
 
 /** Exit code of a run with nothing to grade: neither a pass (0) nor a failed gate (1), so no script reads it as cleared. */
@@ -1663,6 +1672,12 @@ interface DeckGrade {
   bracket: Bracket;
 }
 
+/** What a v4 row read in the simulation: under `minDecks` kept decks, the commander's colour identity's model. */
+interface SimulatedEase {
+  minDecks: number;
+  reads: EaseCoverage;
+}
+
 interface RunResult {
   easeReport?: ReturnType<typeof easeCoverageCheck>;
   /** Per commander key, from its graded player decks: what the summary and the gate read. */
@@ -1675,6 +1690,8 @@ interface RunResult {
   stapleHits: number;
   /** Simulated small commanders: mean add recall by training decks kept. */
   simulated: Map<number, number[]>;
+  /** The simulation's EASE inputs under a v4 row, apart from `easeReport`: that check is about the graded rankings. */
+  simulatedEase?: SimulatedEase;
   edhrecOverlap: number[];
   /** Builds per commander key with a graded deck: mean grades over its held-out decks. */
   builds: Map<string, BuildGrade>;
@@ -1688,7 +1705,68 @@ interface RunResult {
   ms: Record<string, number>;
 }
 
+/** The part of a run that grades one commander in one arm, and the one that simulates it with fewer decks. */
+const commanderPart = (arm: ArmName, key: string) => `${arm} ${key}`;
+const simulatePart = (arm: ArmName, key: string) => `${arm} simulate ${key}`;
+
+/** The two rankings a run grades, as its saved parts name them: a part of one is never read as the other's. */
+type ArmName = 'today' | 'candidate';
+
+/** One commander's grades in one arm: everything the run keeps of it, saved as one part. */
+interface CommanderGrades {
+  /** Its graded decks for the slice tables, TopDeck's first. */
+  perDeck: [id: string, grade: DeckGrade][];
+  /** Its graded player decks. */
+  results: DeckResult[];
+  /** The rest is empty for a commander with no graded player deck. Our pool's top cards, for the EDHREC agreement. */
+  oursTop: number[];
+  repairs: RepairGrade[];
+  builds: BuildGrade[];
+  /** The nonbasic cards of its first build, for the EDHREC agreement; null without the builds section. */
+  firstBuild: Set<number> | null;
+  /** The EASE reads its rankings made, which the coverage check sums over commanders. */
+  coverage: EaseCoverage;
+}
+
+const addReads = (total: EaseCoverage, reads: EaseCoverage) => {
+  for (const kind of Object.keys(total) as (keyof EaseCoverage)[]) total[kind] += reads[kind];
+};
+
+/** One commander simulated with fewer decks, saved as one part: mean add recall per deck count, and its EASE reads. */
+interface SimulatedGrades {
+  recalls: [decksKept: number, recall: number][];
+  reads: EaseCoverage;
+}
+
+/**
+ * Models fitted for the commanders just ahead of the one in hand, `window` of them, so the pool's workers stay busy while
+ * one is graded and few models are held at once. `saved` commanders need none. Asked for by place, in order.
+ */
+function fitsAhead<T>(
+  keys: readonly string[],
+  window: number,
+  saved: (key: string) => boolean,
+  start: (key: string) => Promise<T>,
+): (place: number) => Promise<T | null> {
+  const fitting = new Map<string, Promise<T>>();
+  return async (place) => {
+    const key = keys[place]!;
+    if (saved(key)) return null;
+    for (const next of keys.slice(place, place + window)) {
+      if (fitting.has(next) || saved(next)) continue;
+      const model = start(next);
+      // A failed fit is thrown at its commander's turn; one cut short by another commander's error is no error of its own.
+      model.catch(() => {});
+      fitting.set(next, model);
+    }
+    const model = fitting.get(key)!;
+    fitting.delete(key);
+    return model;
+  };
+}
+
 async function gradeArm(
+  arm: ArmName,
   settings: Settings,
   data: Data,
   training: Training,
@@ -1696,6 +1774,7 @@ async function gradeArm(
   heldOut: EvalDeck[],
   brackets: BracketData,
   pool: EasePool | null,
+  progress: Progress,
 ): Promise<RunResult> {
   const e = settings.eval;
   const clock = startClock();
@@ -1711,84 +1790,110 @@ async function gradeArm(
   const oursTop = new Map<string, number[]>();
   // Builds (T063): one per commander and estimated bracket, graded against each held-out deck asking for it.
   const buildGrades = new Map<string, BuildGrade[]>();
-  const firstBuild = new Map<string, Built>();
+  const firstBuild = new Map<string, ReadonlySet<number>>();
   const repairs: RepairGrade[] = [];
   let decksGraded = 0;
   let addHits = 0;
   let stapleHits = 0;
   const ease = settings.deckScoring?.learned?.version === 4 ? settings.deckScoring.learned.ease : null;
   const coverage = newEaseCoverage();
-  const fit = pool && ease ? evalEaseModels(pool, trainingDecks, { ...ease, lambdaShare: ease.ridgeShare }) : null;
-  const groups = [...heldByKey];
-  const fitting = new Map<string, ReturnType<NonNullable<typeof fit>>>();
-  for (const [index, [key, held]] of groups.entries()) {
-    if (pool && fit) {
-      for (const [nextKey, nextHeld] of groups.slice(index, index + pool.size)) {
-        if (!fitting.has(nextKey)) fitting.set(nextKey, fit(nextKey, nextHeld[0]!.identity));
-      }
-    }
-    const fitted = await fitting.get(key);
-    fitting.delete(key);
-    const easeFor = (deck: EvalDeck): Asked['easeFor'] => {
+  const easeOptions = ease ? { ...ease, lambdaShare: ease.ridgeShare } : null;
+  /** A deck's EASE inputs from its commander's model, near copies of the deck taken out of it. */
+  const easeInputs =
+    (fitted: EvalEaseModel | null, reads: EaseCoverage) =>
+    (deck: EvalDeck): Asked['easeFor'] => {
       if (!ease) return null;
-      const copies = fitted ? nearCopies(fitted.copies, deck.cardIds, NEAR_DUPLICATE_JACCARD) : [];
+      const copies = fitted ? nearCopies(fitted.copies, deck.cardIds, NEAR_DUPLICATE_JACCARD, fitted.left) : [];
       return (visible, candidates) =>
-        evalEaseContext(fitted ?? null, visible, candidates, ease.links ?? null, ease.neutralQuantile ?? null, copies, coverage);
+        evalEaseContext(fitted, visible, candidates, ease.links ?? null, ease.neutralQuantile ?? null, copies, reads);
     };
-    const model = clock.time('models', () => setModel(held[0]?.commanderIds ?? [], training, settings, data));
-    // The commander's own pairs are counted on first use: here, so their time shows apart from the rankings'.
-    if (training.pairs && training.aggregates.has(key)) clock.time('own pairs', () => training.pairs?.ownFor(key));
-    const neighbours = settings.sections.has('neighbours')
-      ? clock.time('neighbours', () => neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds)))
-      : null;
-    // TopDeck decks are graded on adds for their own slice only; every other test, and the gate, read player decks.
-    for (const deck of held) {
-      if (isPlayerDeck(deck)) continue;
-      const result = gradeDeck(deck, model, training, settings, data, brackets, true, clock, null, easeFor(deck));
-      if (result) perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
-    }
-    const decks = held.filter(isPlayerDeck);
-    for (const deck of decks) {
-      const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours, easeFor(deck));
-      if (!result) continue;
-      perDeck.set(deck.id, { addRecall: result.addRecall, deepRecall: result.deepRecall, bracket: result.bracket });
-      decksGraded++;
+  const groups = [...heldByKey];
+  const keys = groups.map(([key]) => key);
+  let fits: ReturnType<typeof fitsAhead<EvalEaseModel | null>> | null = null;
+  if (pool && easeOptions) {
+    const fit = evalEaseModels(pool, trainingDecks, easeOptions);
+    fits = fitsAhead(
+      keys,
+      pool.size,
+      (key) => progress.has(commanderPart(arm, key)),
+      (key) => fit(key, heldByKey.get(key)![0]!.identity),
+    );
+  }
+  for (const [index, [key, held]] of groups.entries()) {
+    const fitted = fits ? await fits(index) : null;
+    const graded = progress.unit(commanderPart(arm, key), (): CommanderGrades => {
+      const reads = newEaseCoverage();
+      const easeFor = easeInputs(fitted, reads);
+      const model = clock.time('models', () => setModel(held[0]?.commanderIds ?? [], training, settings, data));
+      // The commander's own pairs are counted on first use: here, so their time shows apart from the rankings'.
+      if (training.pairs && training.aggregates.has(key)) clock.time('own pairs', () => training.pairs?.ownFor(key));
+      const neighbours = settings.sections.has('neighbours')
+        ? clock.time('neighbours', () => neighbourIndex((trainingDecks.get(key) ?? []).map((d) => d.cardIds)))
+        : null;
+      const grades: CommanderGrades = { perDeck: [], results: [], oursTop: [], repairs: [], builds: [], firstBuild: null, coverage: reads };
+      const keepDeck = (deck: EvalDeck, { addRecall, deepRecall, bracket }: DeckResult) =>
+        grades.perDeck.push([deck.id, { addRecall, deepRecall, bracket }]);
+      // TopDeck decks are graded on adds for their own slice only; every other test, and the gate, read player decks.
+      for (const deck of held) {
+        if (isPlayerDeck(deck)) continue;
+        const result = gradeDeck(deck, model, training, settings, data, brackets, true, clock, null, easeFor(deck));
+        if (result) keepDeck(deck, result);
+      }
+      const decks = held.filter(isPlayerDeck);
+      for (const deck of decks) {
+        const result = gradeDeck(deck, model, training, settings, data, brackets, false, clock, neighbours, easeFor(deck));
+        if (!result) continue;
+        keepDeck(deck, result);
+        grades.results.push(result);
+      }
+      if (grades.results.length === 0) return grades;
+      grades.oursTop = model.ordered.slice(0, e.edhrecTop);
+      if (settings.sections.has('repair')) {
+        clock.time('repair', () => {
+          for (const deck of decks) {
+            if (grades.repairs.length >= REPAIR_DECKS_PER_COMMANDER) break;
+            const repair = repairDeck(deck, model, settings, data, brackets, easeFor(deck));
+            if (repair) grades.repairs.push(repair);
+          }
+        });
+      }
+      if (settings.sections.has('builds')) {
+        clock.time('builds', () => {
+          const built = new Map<string, Built>();
+          for (const deck of decks) {
+            const bracket = estimateDeck(deck, data, brackets);
+            let b = built.get(String(bracket));
+            if (!b) {
+              b = buildFor(deck.commanderIds, bracket, model, settings, data, brackets, latestMonth);
+              built.set(String(bracket), b);
+            }
+            grades.firstBuild ??= b.nonbasic;
+            grades.builds.push(gradeBuild(b, deck, data));
+          }
+        });
+      }
+      return grades;
+    });
+
+    for (const [id, grade] of graded.perDeck) perDeck.set(id, grade);
+    addReads(coverage, graded.coverage);
+    if (graded.results.length === 0) continue;
+    decksGraded += graded.results.length;
+    for (const result of graded.results) {
       addHits += result.addHits;
       stapleHits += result.stapleHits;
-      byCommander.set(key, [...(byCommander.get(key) ?? []), result]);
     }
-    if (!byCommander.has(key)) continue;
-    oursTop.set(key, model.ordered.slice(0, e.edhrecTop));
-    if (settings.sections.has('repair')) {
-      clock.time('repair', () => {
-        let repairedDecks = 0;
-        for (const deck of decks) {
-          if (repairedDecks >= REPAIR_DECKS_PER_COMMANDER) break;
-          const repair = repairDeck(deck, model, settings, data, brackets, easeFor(deck));
-          if (!repair) continue;
-          repairs.push(repair);
-          repairedDecks++;
-        }
-      });
-    }
-    if (settings.sections.has('builds')) {
-      clock.time('builds', () => {
-        const built = new Map<string, Built>();
-        const grades: BuildGrade[] = [];
-        for (const deck of decks) {
-          const bracket = estimateDeck(deck, data, brackets);
-          let b = built.get(String(bracket));
-          if (!b) {
-            b = buildFor(deck.commanderIds, bracket, model, settings, data, brackets, latestMonth);
-            built.set(String(bracket), b);
-          }
-          if (!firstBuild.has(key)) firstBuild.set(key, b);
-          grades.push(gradeBuild(b, deck, data));
-        }
-        buildGrades.set(key, grades);
-      });
+    byCommander.set(key, graded.results);
+    oursTop.set(key, graded.oursTop);
+    repairs.push(...graded.repairs);
+    if (graded.firstBuild) {
+      firstBuild.set(key, graded.firstBuild);
+      buildGrades.set(key, graded.builds);
     }
   }
+
+  // The colour identities' models, tens of megabytes each, go before the simulation fits its own.
+  fits = null;
 
   const commanders = new Map<string, CommanderResult>();
   const armHits = new Map<string, { hits: number; stapleHits: number }>();
@@ -1816,17 +1921,39 @@ async function gradeArm(
   }
 
   // Simulated small commanders: some of the same held-out decks (the same ones at every deck count), graded with only a
-  // few of the commander's training decks.
+  // few of the commander's training decks, a v4 row's EASE models included.
   const simulated = new Map<number, number[]>(e.simulatedDecks.map((n) => [n, []]));
+  const simulatedReads = newEaseCoverage();
   if (settings.sections.has('simulate')) {
-    clock.time('simulate', () => {
-      for (const [key, held] of heldByKey) {
-        const own = trainingDecks.get(key) ?? [];
-        const players = held.filter(isPlayerDeck);
-        if (own.length < e.simulateFromDecks || players.length === 0) continue;
-        const graded = sample(players, SIMULATED_DECKS_PER_COMMANDER, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:held`)));
-        for (const n of e.simulatedDecks) {
-          const kept = sample(own, n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
+    const from = performance.now();
+    const keptDecks = (key: string, n: number) =>
+      sample(trainingDecks.get(key) ?? [], n, seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:${n}`)));
+    const simulatedKeys = keys.filter(
+      (key) => (trainingDecks.get(key) ?? []).length >= e.simulateFromDecks && heldByKey.get(key)!.some(isPlayerDeck),
+    );
+    /** Each commander's models, one per deck count. */
+    let thinnedFits: ReturnType<typeof fitsAhead<(EvalEaseModel | null)[]>> | null = null;
+    if (pool && easeOptions) {
+      const fit = thinnedEaseModels(pool, trainingDecks, easeOptions);
+      thinnedFits = fitsAhead(
+        simulatedKeys,
+        Math.ceil(pool.size / e.simulatedDecks.length),
+        (key) => progress.has(simulatePart(arm, key)),
+        (key) => Promise.all(e.simulatedDecks.map((n) => fit(key, heldByKey.get(key)![0]!.identity, keptDecks(key, n)))),
+      );
+    }
+    for (const [index, key] of simulatedKeys.entries()) {
+      const fitted = thinnedFits ? await thinnedFits(index) : null;
+      const { recalls, reads } = progress.unit(simulatePart(arm, key), (): SimulatedGrades => {
+        const grades: SimulatedGrades = { recalls: [], reads: newEaseCoverage() };
+        const held = heldByKey.get(key)!;
+        const graded = sample(
+          held.filter(isPlayerDeck),
+          SIMULATED_DECKS_PER_COMMANDER,
+          seededRandom(seedFor(e.seed, SIMULATE_SALT, `${key}:held`)),
+        );
+        for (const [i, n] of e.simulatedDecks.entries()) {
+          const kept = keptDecks(key, n);
           const aggregates = new Map(training.aggregates);
           if (kept.length === 0) aggregates.delete(key);
           else {
@@ -1845,16 +1972,20 @@ async function gradeArm(
             const all = training.pairs;
             reduced.pairs = { global: all.global, ownFor: (k) => (k === key ? keptPairs : all.ownFor(k)) };
           }
-          const commanderIds = held[0]?.commanderIds ?? [];
-          const model = setModel(commanderIds, reduced, settings, data);
+          const model = setModel(held[0]?.commanderIds ?? [], reduced, settings, data);
+          const easeFor = easeInputs(fitted?.[i] ?? null, grades.reads);
           const recalls = graded.flatMap((deck) => {
-            const r = gradeDeck(deck, model, reduced, settings, data, brackets, true);
+            const r = gradeDeck(deck, model, reduced, settings, data, brackets, true, NO_CLOCK, null, easeFor(deck));
             return r ? [r.addRecall] : [];
           });
-          if (recalls.length > 0) simulated.get(n)?.push(mean(recalls));
+          if (recalls.length > 0) grades.recalls.push([n, mean(recalls)]);
         }
-      }
-    });
+        return grades;
+      });
+      for (const [n, recall] of recalls) simulated.get(n)?.push(recall);
+      addReads(simulatedReads, reads);
+    }
+    clock.ms.simulate = performance.now() - from;
   }
 
   // EDHREC agreement: our pool's top against EDHREC's top by inclusion, for commanders with a page.
@@ -1883,14 +2014,14 @@ async function gradeArm(
     ]),
   );
   const buildEdhrecOverlap: number[] = [];
-  for (const [key, b] of firstBuild) {
+  for (const [key, nonbasic] of firstBuild) {
     const pageRows = data.pages.get(setKeyOf(key.split(':').map(Number)));
     if (!pageRows) continue;
     const top = [...pageRows.listings]
       .sort((x, y) => y[1].rate - x[1].rate || x[0] - y[0])
       .slice(0, e.edhrecTop)
       .map(([id]) => id);
-    if (top.length > 0) buildEdhrecOverlap.push(top.filter((id) => b.nonbasic.has(id)).length / top.length);
+    if (top.length > 0) buildEdhrecOverlap.push(top.filter((id) => nonbasic.has(id)).length / top.length);
   }
 
   return {
@@ -1901,6 +2032,7 @@ async function gradeArm(
     addHits,
     stapleHits,
     simulated,
+    ...(ease && settings.sections.has('simulate') ? { simulatedEase: { minDecks: ease.minDecks, reads: simulatedReads } } : {}),
     edhrecOverlap,
     builds,
     buildEdhrecOverlap,
@@ -1912,16 +2044,18 @@ async function gradeArm(
 
 /** Non-staple recall per commander, for the commanders both runs graded on a card that isn't a staple, in one order. */
 async function run(
+  arm: ArmName,
   settings: Settings,
   data: Data,
   training: Training,
   trainingDecks: Map<string, EvalDeck[]>,
   heldOut: EvalDeck[],
   brackets: BracketData,
+  progress: Progress,
 ): Promise<RunResult> {
   const pool = settings.deckScoring?.learned?.version === 4 ? new EasePool() : null;
   try {
-    return await gradeArm(settings, data, training, trainingDecks, heldOut, brackets, pool);
+    return await gradeArm(arm, settings, data, training, trainingDecks, heldOut, brackets, pool, progress);
   } finally {
     await pool?.close();
   }
@@ -1977,6 +2111,8 @@ interface Summary {
   stapleRate: number;
   buckets: { bucket: string; commanders: number; addRecall: Interval }[];
   simulated: { decksKept: number; commanders: number; addRecall: number }[];
+  /** Under a v4 row only. */
+  simulatedEase?: SimulatedEase;
   edhrecOverlap: { commanders: number; mean: number };
   build: { commanders: number; overlap: Interval; landError: number; basicError: number; roleError: number; edhrecOverlap: number };
   /** The repair check (T085): shares of its decks, and means over them. */
@@ -2039,6 +2175,7 @@ function summarize(label: string, result: RunResult, order: readonly string[], e
     stapleRate: result.addHits === 0 ? 0 : result.stapleHits / result.addHits,
     buckets: buckets.sort((a, b) => a.bucket.localeCompare(b.bucket)),
     simulated: [...result.simulated].map(([decksKept, recalls]) => ({ decksKept, commanders: recalls.length, addRecall: mean(recalls) })),
+    ...(result.simulatedEase ? { simulatedEase: result.simulatedEase } : {}),
     edhrecOverlap: { commanders: result.edhrecOverlap.length, mean: mean(result.edhrecOverlap) },
     build: summarizeBuilds(result, order, e),
     repair: {
@@ -2128,6 +2265,19 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
         '|---|---|---|',
       );
       for (const sim of s.simulated) lines.push(`| ${sim.decksKept} | ${sim.commanders} | ${pct(sim.addRecall)} |`);
+      lines.push(
+        '',
+        'The decks a simulated commander drops still count in the colour baseline, the band counts over every commander and the global pairs, for every scorer, which slightly flatters small commanders.',
+      );
+      if (s.simulatedEase) {
+        const { minDecks, reads } = s.simulatedEase;
+        lines.push(
+          '',
+          `Simulated EASE: a commander's model is fitted on the decks it keeps, and under ${minDecks} of them it reads its colour ` +
+            `identity's, fitted without the decks it dropped. Candidate reads: own ${reads.own}, colour ${reads.colour}, none ` +
+            `${reads.none}, neutral ${reads.neutral}, apart from the EASE coverage check, which is about the graded rankings.`,
+        );
+      }
     }
     if (ran('neighbours') && s.neighbours.length > 0) {
       const bucketNames = Object.keys(s.neighbours[0]?.buckets ?? {});
@@ -2173,7 +2323,7 @@ function markdown(summaries: readonly Summary[], extras: string[]): string {
     }
     const skipped = OPTIONAL_SECTIONS.filter((section) => !ran(section));
     if (skipped.length > 0) lines.push(`Not run: ${skipped.join(', ')} (\`--full\` runs every section, \`--only\` picks them).`, '');
-    lines.push(`Time: ${timings(s.ms)}.`, '');
+    lines.push(`Time: ${timings(s.ms) || 'none, every part was saved'}.`, '');
   }
   return lines.join('\n');
 }
@@ -2300,12 +2450,17 @@ const sourcesKey = (config: CorpusConfig) => [...uncountedSources(config)].sort(
 const rankerOf = (scoring: ScoringConfig) =>
   scoring.learned ? `learned v${scoring.learned.version} (${scoring.learned.fittedOn})` : 'weights.add (no learned ranker)';
 
+/** A candidate file's content: the settings it sets, by part. */
+interface Overrides {
+  scoring?: unknown;
+  corpus?: unknown;
+}
+
 /**
  * A candidate file (`{ "scoring": {...}, "corpus": {...} }`) merged over today's settings. Its corpus part reaches the
  * corpus config too, so `"countTopdeckDecks": true` makes the candidate train on TopDeck's decks.
  */
-function readCandidate(file: string, base: Settings): Settings {
-  const overrides = JSON.parse(readFileSync(file, 'utf8')) as { scoring?: unknown; corpus?: unknown };
+function candidateSettingsOf(file: string, overrides: Overrides, base: Settings): Settings {
   const corpus = merge(base.config, overrides.corpus);
   const switchValue = (corpus as Partial<CorpusConfig>).countTopdeckDecks;
   if (typeof switchValue !== 'boolean') throw new Error(`${file}: corpus.countTopdeckDecks must be true or false.`);
@@ -2329,6 +2484,8 @@ export async function evalHoldout({
   full = false,
   only,
   snapshotIn,
+  command,
+  startOver = false,
 }: {
   candidatePath?: string;
   /** Grade the candidate on the no-harm bar (recall holds) instead of the default one (recall rises). */
@@ -2339,8 +2496,37 @@ export async function evalHoldout({
   only?: readonly string[];
   /** Read decks, cards and settings from an `eval:ranker` snapshot instead of the database. */
   snapshotIn?: string;
+  /**
+   * With `snapshotIn`: the command as typed, without `--start-over`. The run then saves each finished part, and the same
+   * command continues a stopped one (`lib/eval-progress.ts`). Unset, nothing is saved.
+   */
+  command?: readonly string[];
+  /** With `command`: works every part out again, whatever a stopped run saved. */
+  startOver?: boolean;
 } = {}): Promise<void> {
   const sections = sectionsFor(full, only);
+  if (startOver && !snapshotIn) throw new Error('eval:holdout --start-over goes with --from: only a run on a snapshot saves its progress.');
+  if (!snapshotIn)
+    console.log(
+      'progress: nothing is saved, so a stop loses this run: it reads the live database, which can change before it is continued. ' +
+        'To continue after a stop, take a snapshot (`eval:ranker --snapshot file`) and run on it with --from.',
+    );
+  // What decides a run's result beside its command: hashed before any of it is read, so a later edit never passes for it.
+  const inputs: Record<string, string> =
+    command && snapshotIn
+      ? {
+          'the evaluation code': codeHash(),
+          Node: process.version,
+          // As read, whatever `command` says of them.
+          'the options': JSON.stringify({ full, only, timeSplit, snapshotMonth, noHarm }),
+          ...inputHashes([
+            ['--from', snapshotIn],
+            ['--candidate', candidatePath],
+          ]),
+        }
+      : {};
+  // Read straight after its hash, not after the load: an edit in between would be graded under the hash of the file before it.
+  const overrides = candidatePath ? (JSON.parse(readFileSync(candidatePath, 'utf8')) as Overrides) : null;
   const setup = startClock();
   const sql = snapshotIn ? null : connect();
   const started = Date.now();
@@ -2382,9 +2568,9 @@ export async function evalHoldout({
     const heldOut = acrossSources(data.decks, () => true).filter(held);
     const trainable = data.decks.filter((d) => !held(d));
 
-    // The candidate is read first, so a malformed file stops the run before the long part.
-    const candidateSettings = candidatePath ? readCandidate(candidatePath, baseSettings) : null;
-    const unread = candidatePath ? unreadCandidateKeys(JSON.parse(readFileSync(candidatePath, 'utf8')), sections) : null;
+    // The candidate is checked first, so a malformed file stops the run before the long part.
+    const candidateSettings = candidatePath ? candidateSettingsOf(candidatePath, overrides as Overrides, baseSettings) : null;
+    const unread = unreadCandidateKeys(overrides, sections);
     if (unread) {
       // Stops before the training, the long part: both passes would rank every graded deck the same.
       console.log(
@@ -2395,6 +2581,8 @@ export async function evalHoldout({
       process.exitCode = EXIT_NOT_GRADED;
       return;
     }
+    if (source.localMana) inputs["the local database's mana fields"] = source.localMana;
+    const progress = command && snapshotIn ? openProgress({ command, inputs, startOver }) : NO_PROGRESS;
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
     const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
@@ -2408,12 +2596,13 @@ export async function evalHoldout({
     let arm: Arm | null = trainFor(baseSettings);
     console.log(`eval:holdout: ${data.decks.length} decks, ${arm.decks} training (${arm.bySource}), ${heldOut.length} held out.`);
 
-    const baseline = await run(baseSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+    const baseline = await run('today', baseSettings, data, arm.training, arm.trainingDecks, heldOut, brackets, progress);
     const order = [...baseline.commanders.keys()].sort();
     const summaries = [summarize("Today's settings", baseline, order, e, sections)];
     const extras: string[] = [
       `Run ${new Date().toISOString()}: seed ${e.seed}, ${timeSplit ? `every deck updated after the EDHREC snapshot (${snapshot}) held out` : `${pct(e.holdoutShare)} held out`}, ${e.hiddenCards} cards hidden, recall@${e.recallAt}, ` +
-        `${e.injectedCuts} planted, precision@${e.cutPrecisionAt}, ${e.bootstrapResamples} resamples.`,
+        `${e.injectedCuts} planted, precision@${e.cutPrecisionAt}, ${e.bootstrapResamples} resamples.` +
+        resumedNote(progress),
     ];
     if (baseline.easeReport) extras.push(baseline.easeReport.detail);
     const rankers = [`today's settings ${rankerOf(baseSettings.scoring)}`];
@@ -2456,7 +2645,7 @@ export async function evalHoldout({
       }
       trainingLines.push(`candidate ${arm.decks.toLocaleString('en-US')} (${arm.bySource})`);
       rankers.push(`candidate ${rankerOf(candidateSettings.deckScoring ?? candidateSettings.scoring)}`);
-      const graded = await run(candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets);
+      const graded = await run('candidate', candidateSettings, data, arm.training, arm.trainingDecks, heldOut, brackets, progress);
       // A commander keeps the baseline's size bucket: an arm that counts more sources can move it up one, and the bucket
       // check must compare the same commanders.
       for (const [key, c] of graded.commanders) c.bucket = baseline.commanders.get(key)?.bucket ?? c.bucket;
@@ -2507,6 +2696,7 @@ export async function evalHoldout({
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     writeFileSync(path.join(dir, `eval-${stamp}.md`), report);
     writeFileSync(path.join(dir, `eval-${stamp}.json`), JSON.stringify({ summaries, slices, extras, gate: gateLines }, null, 2));
+    progress.finish();
     if (baseline.easeReport?.pass === false) process.exitCode = 1;
     console.log(report);
     console.log(`eval:holdout: report in ${dir} (${Math.round((Date.now() - started) / MS_PER_SECOND)} s).`);
@@ -2525,6 +2715,8 @@ interface Source {
   /** Read up front from a snapshot; from the database, read where the run first needs it. */
   brackets: BracketData | null;
   takenAt: string;
+  /** The mana fields a snapshot lacked and the local database gave, as a hash: an input beside the snapshot's own. */
+  localMana?: string;
 }
 
 async function fromDatabase(sql: Sql): Promise<Source> {
@@ -2551,13 +2743,16 @@ async function fromSnapshot(file: string, builds: boolean): Promise<Source> {
   const s = readSnapshot(file);
   // A snapshot from before the field has none at all.
   s.data.mana ??= new Map();
+  let localMana: string | undefined;
   // Builds and the repair check read the mana each card makes (`buildCards`, T144): a snapshot taken without it reads
   // it from the local database, whose card ids a local snapshot shares. Other sections never need it.
   if (builds && s.data.mana.size === 0) {
     if (s.remote) throw new Error('eval:holdout: this hosted snapshot has no mana fields, which builds need. Take a new one.');
     const sql = connect();
     try {
-      for (const [id, fields] of await loadManaFields(sql)) s.data.mana.set(id, fields);
+      const fields = [...(await loadManaFields(sql))].sort(([a], [b]) => a - b);
+      s.data.mana = new Map(fields);
+      localMana = createHash('sha256').update(JSON.stringify(fields)).digest('hex');
     } finally {
       await sql.end();
     }
@@ -2573,6 +2768,7 @@ async function fromSnapshot(file: string, builds: boolean): Promise<Source> {
     data: s.data,
     brackets: s.brackets,
     takenAt: s.takenAt,
+    ...(localMana ? { localMana } : {}),
   };
 }
 

@@ -45,6 +45,8 @@ export interface Progress {
   run: string | null;
   /** Finished parts found from a stopped run, and when it saved the last one; null for a run from the start. */
   resumed: { units: number; savedAt: string } | null;
+  /** Whether a stopped run saved the part, so what only its `work` needs can be left out before `unit`. */
+  has(name: string): boolean;
   /** The part's saved result, or `work`'s, saved once done. Names are unique within a run. */
   unit<T>(name: string, work: () => T): T;
   /** Drops the saved parts: the run's report is written. */
@@ -52,7 +54,13 @@ export interface Progress {
 }
 
 /** No saving: every part is worked out. */
-export const NO_PROGRESS: Progress = { run: null, resumed: null, unit: (_name, work) => work(), finish: () => {} };
+export const NO_PROGRESS: Progress = {
+  run: null,
+  resumed: null,
+  has: () => false,
+  unit: (_name, work) => work(),
+  finish: () => {},
+};
 
 export interface ProgressInput {
   /** The command as typed, without the flag that starts over. */
@@ -111,6 +119,7 @@ export function openProgress({ command, inputs, startOver = false, dir = PROGRES
   return {
     run,
     resumed,
+    has: (name) => saved.has(name),
     unit<T>(name: string, work: () => T): T {
       if (saved.has(name)) return saved.get(name) as T;
       const value = work();

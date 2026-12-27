@@ -5,7 +5,7 @@
  */
 import os from 'node:os';
 import { Worker } from 'node:worker_threads';
-import { easeGram, easeModelOf, invertSpdInPlace, type EaseModel, type EaseOptions } from '@mtg/core/scoring';
+import { easeGram, easeModelOf, invertSpdInPlace, type EaseGram, type EaseModel, type EaseOptions } from '@mtg/core/scoring';
 
 /** Cores left to the main thread (which keeps scoring decks) and the rest of the machine. */
 const RESERVED_CORES = 4;
@@ -87,7 +87,11 @@ export class EasePool {
 
   /** Fits an EASE model on these decks, or null without two cards of vocabulary. */
   async fit(decks: readonly (readonly number[])[], options: EaseOptions): Promise<EaseModel | null> {
-    const gram = easeGram(decks, options);
+    return this.fitGram(easeGram(decks, options));
+  }
+
+  /** The model of a Gram matrix the caller built, whose buffer moves to a worker; null without one. */
+  async fitGram(gram: EaseGram | null): Promise<EaseModel | null> {
     if (!gram) return null;
     const inverse = await this.invert(gram.g, gram.n);
     return easeModelOf(gram, inverse);

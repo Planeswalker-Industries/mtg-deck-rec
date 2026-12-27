@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseBracketRules } from '@mtg/core/commander';
-import { easeModelOf, easeGram, invertSpdInPlace, neighbourIndex } from '@mtg/core/scoring';
+import { easeModelOf, easeGram, invertSpdInPlace, neighbourIndex, sample, seededRandom, type EaseGram } from '@mtg/core/scoring';
 import type { BracketData } from '../lib/bracket-data';
 import {
   evalEaseModels,
+  thinnableGram,
+  thinnedEaseModels,
   nearCopies,
   evalEaseContext,
   newEaseCoverage,
@@ -170,6 +172,122 @@ describe('nearCopies', () => {
     const model = await fit(deck.key, deck.identity);
     expect(fitted[0]).toEqual([[1, 3], DECKS[0]]);
     expect(nearCopies(model!.copies, DECKS[0]!, JACCARD)).toEqual([DECKS[0], DECKS[0]]);
+  });
+});
+
+describe("a simulated small commander's EASE models", () => {
+  const IDENTITY = 2;
+  const OPTIONS = { lambdaShare: 0.25, minSupport: 2, maxItems: 60, minDecks: 10 };
+  const fitGram = async (gram: EaseGram | null) => {
+    if (!gram) return null;
+    invertSpdInPlace(gram.g, gram.n);
+    return easeModelOf(gram, gram.g);
+  };
+  const pool = {
+    fitGram,
+    fit: (cards: Parameters<typeof easeGram>[0], options: Parameters<typeof easeGram>[1]) => fitGram(easeGram(cards, options)),
+  };
+  const SMALL = '1';
+  const OTHER = '2';
+  /** In the decks the small commander drops, and nowhere else. */
+  const DROPPED_ONLY = 500;
+  const NEVER_SEEN = 999;
+  const STAPLES = Array.from({ length: 80 }, (_, i) => i + 1);
+  const DECK_CARDS = 30;
+  const DROPPED_DECKS = 40;
+  const deckOf = (key: string, n: number, extra: number[] = []): EvalDeck => ({
+    id: `${key}-${n}`,
+    source: 'archidekt',
+    sourceDeckId: `${key}-${n}`,
+    key,
+    commanderIds: [Number(key)],
+    identity: IDENTITY,
+    month: '2026-06',
+    cardIds: [...sample(STAPLES, DECK_CARDS, seededRandom(Number(key) * 1000 + n)), ...extra],
+    basicLands: 0,
+    contentHash: `${key}-${n}`,
+  });
+  const decksOf = (key: string, count: number, from = 0, extra?: number[]) =>
+    Array.from({ length: count }, (_, n) => deckOf(key, from + n, extra));
+  const others = decksOf(OTHER, 50);
+  const kept = decksOf(SMALL, 12);
+  const dropped = decksOf(SMALL, DROPPED_DECKS, 100, [DROPPED_ONLY]);
+  const training = new Map([
+    [SMALL, [...dropped, ...kept]],
+    [OTHER, others],
+  ]);
+  const visible = dropped[0]!.cardIds.slice(0, 20);
+  type Fitted = Awaited<ReturnType<ReturnType<typeof evalEaseModels>>>;
+  const inputs = (fitted: Fitted, cards: readonly number[], reads = newEaseCoverage()) => {
+    const context = evalEaseContext(fitted, visible, cards, null, null, [], reads);
+    return cards.map((card) => context.input(card));
+  };
+
+  it('gives a card found only in the dropped decks nothing, from the fallback or its own model', async () => {
+    // With every deck, the card is known and scored: what the simulation must not read.
+    const whole = inputs(await evalEaseModels(pool, training, OPTIONS)(SMALL, IDENTITY), [DROPPED_ONLY, NEVER_SEEN]);
+    expect(whole[0]!.own).toBeGreaterThan(whole[1]!.own);
+
+    const fit = thinnedEaseModels(pool, training, OPTIONS);
+    for (const [count, colour] of [
+      [0, true],
+      [5, true],
+      [OPTIONS.minDecks, false],
+    ] as const) {
+      const fitted = await fit(SMALL, IDENTITY, kept.slice(0, count));
+      expect(fitted!.colour).toBe(colour);
+      const reads = newEaseCoverage();
+      const [droppedOnly, neverSeen] = inputs(fitted, [DROPPED_ONLY, NEVER_SEEN], reads);
+      expect(droppedOnly).toEqual(neverSeen);
+      expect(reads.neutral).toBe(2);
+    }
+  });
+
+  it('scores every card as models fitted on a corpus that never held the dropped decks', async () => {
+    const fit = thinnedEaseModels(pool, training, OPTIONS);
+    for (const count of [0, 5, OPTIONS.minDecks]) {
+      const stays = kept.slice(0, count);
+      const without = new Map([
+        [SMALL, stays],
+        [OTHER, others],
+      ]);
+      const thinned = await fit(SMALL, IDENTITY, stays);
+      expect(inputs(thinned, STAPLES)).toEqual(inputs(await evalEaseModels(pool, without, OPTIONS)(SMALL, IDENTITY), STAPLES));
+    }
+  });
+
+  it('takes no near copy out of a model that never held it', async () => {
+    const fit = thinnedEaseModels(pool, training, OPTIONS);
+    const copiesOf = async (deck: EvalDeck, stays: readonly EvalDeck[]) => {
+      const fitted = await fit(SMALL, IDENTITY, stays);
+      return nearCopies(fitted!.copies, deck.cardIds, JACCARD, fitted!.left);
+    };
+    expect(await copiesOf(dropped[0]!, kept.slice(0, 5))).toEqual([]);
+    expect(await copiesOf(kept[0]!, kept.slice(0, 5))).toEqual([kept[0]!.cardIds]);
+  });
+
+  it('counts the same matrix as from the decks left, where cards from past the spare ones move up too', () => {
+    const RARE = Array.from({ length: 400 }, (_, i) => 1000 + i);
+    const decks = [
+      ...[...training.values()].flat().map((deck) => deck.cardIds),
+      // One commander's 400 cards fill the vocabulary and its spare places until its decks go.
+      ...Array.from({ length: 90 }, () => RARE),
+    ];
+    const gram = thinnableGram(decks, OPTIONS);
+    const from = decks.length - 90;
+    const all = decks.map((_, i) => i);
+    // All but two of its decks: its cards still fill the vocabulary, and rank under ones past the spare places.
+    const allButTwo = all.slice(from, -2);
+    for (const left of [[], [0], [3, 1, 20], all.slice(0, DROPPED_DECKS), all.slice(from), allButTwo]) {
+      const out = new Set(left);
+      expect(gram(left)).toEqual(
+        easeGram(
+          decks.filter((_, i) => !out.has(i)),
+          OPTIONS,
+        ),
+      );
+    }
+    expect(gram(all)).toBeNull();
   });
 });
 
