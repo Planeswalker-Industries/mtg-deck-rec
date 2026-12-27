@@ -163,12 +163,13 @@ Max to spend (`use-commander-cost.ts`): a result with open slots, filled once th
 limit, is what the warning under the amounts says, and the sum it offers is one a build has filled. Nothing is recorded
 from these.
 
-Home is prerendered and the same for everyone. A returning visitor (an unsaved deck here, or a session cookie and saved
-decks) is told apart in the browser by an inline script before the first paint (`lib/home-returning.ts`), which shows a
-skeleton in place of the public page; `components/home/returning-view.tsx` then reads the recent decks
-(`getHomeDecksAction`) and states each as its deck page would (`SavedDeckOwnershipProvider`, `useShoppingCart`). No part
-of the page is rendered per request. It never waits for good (`HOME_GIVE_UP_MS`): scripts that don't arrive leave the
-public page, and reads that don't answer give way to a line and a link to My decks.
+Home is prerendered and the same for everyone. For a signed-in player with a deck (a session cookie, and saved decks or
+an unsaved one in this browser) its second sheet, How it works, is replaced by "Pick up where you left off". An inline
+script decides that before the first paint (`lib/home-returning.ts`) and shows places in that sheet's stead;
+`components/home/pick-up-view.tsx`, loaded only then, reads the recent decks (`getHomeDecksAction`) and states each as
+its deck page would (`SavedDeckOwnershipProvider`, `useShoppingCart`). No part of the page is rendered per request. It
+never waits for good (`HOME_GIVE_UP_MS`): scripts that don't arrive leave How it works, and reads that don't answer give
+way to a line and a link to My decks.
 
 Self-hosted `next start` (local and CI, not Vercel) has a Next 16.3 fault on `/`: a Server Action posted while the
 prerendered page is stale also starts its background revalidation with the same request, the two read one body, and the

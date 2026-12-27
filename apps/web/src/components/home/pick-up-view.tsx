@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChevronRight } from "lucide-react";
@@ -8,7 +8,6 @@ import { cn } from "cn";
 import type { CardId } from "@mtg/core/contract";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
-import { CommanderPlate } from "@/components/cards/commander-plate";
 import { TitledPlate } from "@/components/cards/titled-plate";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
 import { ColorIdentity } from "@/components/deck/color-identity";
@@ -19,20 +18,32 @@ import { DeckState } from "@/components/decks/deck-state";
 import { SavedDeckOwnershipProvider, useSavedDeckOwnership } from "@/components/decks/saved-deck-ownership";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ErrorText } from "@/components/ui/error-text";
-import { BookSpread } from "@/components/ui/book-spread";
-import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DECK_LIST, DECK_ROW, DECK_ROW_STACK, DECK_ROW_WORDS, DeckRowPlaces } from "./returning-skeleton";
+import {
+  DECK_ITEM,
+  DECK_LIST,
+  DECK_ROW,
+  DECK_ROW_STACK,
+  DECK_ROW_WORDS,
+  DeckPlaces,
+  phoneHides,
+  PICK_UP_BOTH,
+  PICK_UP_DECKS_BESIDE,
+  PICK_UP_SHEET,
+  UNSAVED_ALONE,
+  UNSAVED_LAYOUT,
+  UNSAVED_PLATE,
+} from "./pick-up-places";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
 import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
-import { commandersIdentity, displayName } from "@/lib/cards";
+import { displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
 import {
   ACTION_PAIR,
   BUILD_DECK_HREF,
   FOCUS_RING,
-  PAGE_TITLE,
   PHONE_HIT_AREA,
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
@@ -94,18 +105,14 @@ function useToBuy(unsaved: UnsavedDeck): number | null {
 }
 
 /** The deck only this browser holds: its commander's art, that it isn't saved, and the two ways on. */
-function Unsaved({ unsaved }: { unsaved: UnsavedDeck }) {
+function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boolean }) {
   const toBuy = useToBuy(unsaved);
   const name = unsaved.name ?? unsaved.commanders.map(displayName).join(" and ");
   const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
   const href = `${page}?${RESUME_PARAM}=${resume}`;
   return (
-    <div className="flex flex-col gap-4">
-      <TitledPlate commanders={unsaved.commanders} title={name} heading="h2" priority className="lg:hidden" />
-      <div className="flex flex-col gap-2 max-lg:hidden">
-        <h2 className={SECTION_TITLE}>{name}</h2>
-        <ColorIdentity identity={commandersIdentity(unsaved.commanders)} />
-      </div>
+    <div className={alone ? UNSAVED_ALONE : UNSAVED_LAYOUT}>
+      <TitledPlate commanders={unsaved.commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />
       <div className="@container flex flex-col gap-4">
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DeckState state={{ is: "unsaved" }} lead />
@@ -115,7 +122,7 @@ function Unsaved({ unsaved }: { unsaved: UnsavedDeck }) {
             </span>
           )}
         </p>
-        <div className={cn(ACTION_PAIR, "max-w-md lg:grid-cols-1")}>
+        <div className={ACTION_PAIR}>
           <Link href={href as Route} className={SEAL_BUTTON}>
             Continue
           </Link>
@@ -158,17 +165,17 @@ function CollectionState({ deckId }: { deckId: string }) {
   );
 }
 
-function HomeDeckRow({ deck, cards }: HomeDeck) {
+function HomeDeckRow({ deck, cards, className }: HomeDeck & { className?: string | false }) {
   const { commanders } = deck.commanderKey;
   return (
-    <li className="@container border-t border-seam">
+    <li className={cn(DECK_ITEM, className)}>
       <Link href={deckHref(deck)} className={cn(FOCUS_RING, DECK_ROW, "group rounded-md")}>
         <DeckStack
           cardSrc={commanders[0]?.images?.front.normal ?? CARD_BACK_SRC}
           companionSrc={deck.companion?.images?.front.normal}
           className={DECK_ROW_STACK}
         />
-        {/* One height for every row and its loading place (`DeckRowPlaces`), so nothing moves as states arrive. */}
+        {/* One height for every deck and its loading place (`DeckPlaces`), so nothing moves as states arrive. */}
         <span className={DECK_ROW_WORDS}>
           <span className={cn(SECTION_TITLE, "line-clamp-2 break-words text-primary group-hover:underline")}>{deck.name}</span>
           <ColorIdentity identity={identityOf(deck)} />
@@ -180,7 +187,7 @@ function HomeDeckRow({ deck, cards }: HomeDeck) {
             </SavedDeckOwnershipProvider>
           )}
         </span>
-        <ChevronRight aria-hidden className="size-5 shrink-0 text-primary @max-[17rem]:hidden lg:@max-[20rem]:hidden" />
+        <ChevronRight aria-hidden className="size-5 shrink-0 text-primary md:hidden @max-[18rem]:hidden" />
       </Link>
     </li>
   );
@@ -189,51 +196,37 @@ function HomeDeckRow({ deck, cards }: HomeDeck) {
 type Decks = HomeDecks | "loading" | { error: string };
 const DECKS_FAILED = "Couldn't load your decks.";
 
-function YourDecks({ decks, rows, id }: { decks: Decks; rows: number; id: string }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex min-h-11 items-center justify-between gap-3">
-        <h2 id={id} className={SECTION_TITLE}>
-          Your decks
-        </h2>
-        {typeof decks === "object" && "total" in decks && (
-          <Link href="/decks" className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm font-semibold")}>
-            All {decks.total}
-          </Link>
-        )}
+function YourDecks({ decks, rows, beside }: { decks: Decks; rows: number; beside: boolean }) {
+  if (decks === "loading") return <DeckPlaces rows={rows} beside={beside} />;
+  if ("error" in decks) {
+    return (
+      <div className="flex flex-col items-start gap-1">
+        <ErrorText>{decks.error}</ErrorText>
+        <Link href="/decks" className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm font-semibold")}>
+          Open My decks
+        </Link>
       </div>
-      {decks === "loading" ? (
-        <DeckRowPlaces rows={rows} />
-      ) : "error" in decks ? (
-        <div className="flex flex-col items-start gap-1">
-          <ErrorText>{decks.error}</ErrorText>
-          <Link href="/decks" className={cn(TEXT_LINK, PHONE_HIT_AREA, "text-sm font-semibold")}>
-            Open My decks
-          </Link>
-        </div>
-      ) : (
-        <ul aria-labelledby={id} className={DECK_LIST}>
-          {decks.decks.map((entry) => (
-            <HomeDeckRow key={entry.deck.id} {...entry} />
-          ))}
-        </ul>
-      )}
-    </div>
+    );
+  }
+  return (
+    <ul aria-label="Your decks" className={DECK_LIST}>
+      {decks.decks.map((entry, i) => (
+        <HomeDeckRow key={entry.deck.id} {...entry} className={phoneHides(i, beside)} />
+      ))}
+    </ul>
   );
 }
 
 /**
- * "Pick up where you left off": the deck only this browser holds, then the account's recent decks with their states,
- * then the ways to start another. `onNothing`: there turns out to be neither.
+ * "Pick up where you left off", in How it works's place for a signed-in player: the deck only this browser holds, then
+ * the account's recent decks with what each still needs. `onNothing`: there turns out to be neither.
  */
-export default function ReturningView({
+export default function PickUpView({
   rows,
-  startAnother,
   onNothing,
 }: {
   /** The places held for saved decks while they load. */
   rows: number;
-  startAnother: ReactNode;
   onNothing: () => void;
 }) {
   /** Read on every show, not only the first: a deck saved since is no longer unsaved. */
@@ -251,10 +244,10 @@ export default function ReturningView({
     const timer = window.setTimeout(() => setDecks({ error: DECKS_FAILED }), HOME_GIVE_UP_MS);
     void callAction(() => getHomeDecksAction({ codes: readRecentDeckCodes() })).then((r) => {
       window.clearTimeout(timer);
-      // A session that has ended reads as signed out.
       if (!live) return;
+      // The session has ended: signed out, so How it works.
       if (!r.ok && r.error.code === "UNAUTHENTICATED") {
-        setSignedIn(false);
+        onNothing();
         return;
       }
       if (r.ok) writeHomeDeckCount(r.data.total);
@@ -264,6 +257,8 @@ export default function ReturningView({
       live = false;
       window.clearTimeout(timer);
     };
+    // Once: `onNothing` is new every render of the parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const noDecks = !signedIn || (typeof decks === "object" && "total" in decks && decks.total === 0);
@@ -277,55 +272,33 @@ export default function ReturningView({
   // With no place held (an account last seen without decks) the list appears only once there is one to show.
   const listed = !noDecks && (rows > 0 || decks !== "loading");
 
-  const heading = (
-    <h1 id="returning-heading" className={PAGE_TITLE}>
-      Pick up where you left off
-    </h1>
-  );
-  if (unsaved && listed) {
-    // From `lg` an open book: the deck left open on one page, the player's decks and a new one on the other.
-    return (
-      <BookSpread
-        className="pt-2 md:pt-4 lg:pt-2 lg:[&>:first-child>div]:mt-0 lg:[&>:first-child>div]:min-h-0"
-        left={
-          <>
-            <div className="max-lg:hidden">
-              <CommanderPlate as="div" commanders={unsaved.commanders} onPage priority>
-                <span />
-              </CommanderPlate>
-            </div>
-            <Sheet padding="wide" aria-labelledby="returning-heading" className="flex flex-col gap-4 lg:-mt-6 lg:px-6 lg:pt-0">
-              <h1 id="returning-heading" className={cn(PAGE_TITLE, "lg:text-3xl lg:text-balance")}>
-                Pick up where you left off
-              </h1>
-              <Unsaved unsaved={unsaved} />
-            </Sheet>
-          </>
-        }
-        right={
-          <>
-            <Sheet padding="wide" aria-labelledby="your-decks">
-              <YourDecks decks={decks} rows={rows} id="your-decks" />
-            </Sheet>
-            {startAnother}
-          </>
-        }
-      />
-    );
-  }
+  const failed = typeof decks === "object" && "error" in decks;
+  const saved = listed && <YourDecks decks={decks} rows={rows} beside={unsaved !== null} />;
   return (
-    <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
-      <Sheet padding="wide" aria-labelledby="returning-heading" className="flex flex-col gap-4">
-        {heading}
-        {unsaved && <Unsaved unsaved={unsaved} />}
-        {!unsaved && listed && <YourDecks decks={decks} rows={rows} id="your-decks" />}
-      </Sheet>
-      {unsaved && listed && (
-        <Sheet padding="wide" aria-labelledby="your-decks">
-          <YourDecks decks={decks} rows={rows} id="your-decks" />
-        </Sheet>
+    <Sheet padding="feature" aria-labelledby="pick-up" className={PICK_UP_SHEET}>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 id="pick-up" className={SECTION_TITLE}>
+          Pick up where you left off
+        </h2>
+        {typeof decks === "object" && "total" in decks && decks.total > 0 && (
+          <Link href="/decks" className={cn(TEXT_LINK, PHONE_HIT_AREA, "shrink-0 text-sm font-semibold")}>
+            All {decks.total}
+            <span className="sr-only"> decks</span>
+          </Link>
+        )}
+      </div>
+      {/* Without a list beside it (none saved, or it couldn't be read) the unsaved deck takes the sheet's width. */}
+      {unsaved && saved && !failed ? (
+        <div className={PICK_UP_BOTH}>
+          <Unsaved unsaved={unsaved} />
+          <div className={PICK_UP_DECKS_BESIDE}>{saved}</div>
+        </div>
+      ) : (
+        <>
+          {unsaved && <Unsaved unsaved={unsaved} alone />}
+          {saved}
+        </>
       )}
-      {startAnother}
-    </div>
+    </Sheet>
   );
 }

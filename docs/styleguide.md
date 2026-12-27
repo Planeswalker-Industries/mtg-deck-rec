@@ -179,7 +179,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
 | A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy; `noBanner` when the form needs the phone's first screen (the build start) | art behind body copy, a square that leaves half the sheet blank |
 | Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
-| The way back to a list from a page that opens on art (the saved deck's "Decks") | [`ArtBackLink`](../apps/web/src/components/ui/art-back-link.tsx), in `ArtPortraitHeader`'s `corner`: a chevron and a word on an onyx label in the plate's top right, 44 px | a text link in the meta line, a bare icon over art |
+| The way back to a list from a page that opens on art (the saved deck's "Decks") | [`ArtBackLink`](../apps/web/src/components/ui/art-back-link.tsx), in `ArtPortraitHeader`'s `corner`: a chevron and a word on an onyx label in the plate's top left, 44 px | a text link in the meta line, a bare icon over art |
 | Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
 | A page's parents above its title ("Commanders / A") | [`Breadcrumbs`](../apps/web/src/components/ui/breadcrumbs.tsx) (parents only; the title says where you are) | a hand-built row of links |
@@ -283,18 +283,22 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A tour on request | [`TourHelp`](../apps/web/src/components/tour/tour-help.tsx), a (?) that runs it, seen or not | |
 
 **A deck's state is words with an icon**, drawn by [`DeckState`](../apps/web/src/components/decks/deck-state.tsx):
-"Built" or "Ready to assemble" in green with a check, "Missing 11 cards" in amber with a dashed circle (Home's rows put
+"Built" or "Ready to assemble" in green with a check, "Missing 11 cards" in amber with a dashed circle (the homepage's put
 the total at the store Buy opens on under it, with its date), "Not saved" with a ⚠. In a list it is small and wholly in
 its colour; `lead`, the line under a deck's own plate, is body size in ink with the icon coloured. The mark for unsaved
 changes is that ⚠ everywhere (`UNSAVED_ICON`: the deck bar's status, the leave dialog); a failed save is a red circled !.
 Without a collection nothing is claimed. Counts and totals come from the deck page's own shopping list
 (`SavedDeckOwnershipProvider`, `useShoppingCart`), never a second count.
 
-**Home has two faces.** The public page is the same for everyone; a returning visitor's "Pick up where you left off"
-takes its place before the first paint, with room held for what is still loading (`ReturningSkeleton`), so nothing
-moves under a thumb; the layouts both draw are in `returning-skeleton.tsx`. From `lg` the unsaved deck's plate sits
-beside its state and buttons and "Your decks" runs three across; a deck's words go under its stack where a column is too
-narrow for both, very large text included. Feature "Discover Decks" goes by that name everywhere the site says it.
+**The homepage is one page for everyone, with one section that knows the player** (owner, 2026-12-26). For a signed-in
+player with a deck, "Pick up where you left off" takes How it works' place as the second sheet
+([`PickUp`](../apps/web/src/components/home/pick-up.tsx)); the hero, Commanders & Decks and the closing are the same for
+all, and a signed-out visitor sees How it works, an unsaved deck or not. It is one sheet under one `SECTION_TITLE`, with
+no page heading and no ways to start a deck: the hero has both. The unsaved deck leads with its plate, state, Continue
+and Save deck; the recent decks stand beside it from `lg` past a vertical seam, as Commanders & Decks' columns do, three
+across from `md` and as rows on a phone. A deck's words go under its stack where a column is too narrow for both, very
+large text included. Room is held for what is still loading (`PickUpPlaces`, whose layouts both draw), so nothing moves
+under a thumb. The feature "Discover Decks" goes by that name everywhere the site says it.
 
 When a form's job is done, its page's heading says so ("Imported your collection", a check landing beside it), the way on
 is the seal and takes focus, and the news scrolls into view if it is off screen. The form folds behind one outlined

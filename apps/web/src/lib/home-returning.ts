@@ -1,16 +1,17 @@
 import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
 
 /*
- * Whether Home greets a returning visitor, decided before the first paint. The page is prerendered and the same for
- * everyone, and only the browser knows: an unsaved deck in its storage, or a session cookie for an account with decks.
+ * Whether the homepage's second sheet is "Pick up where you left off" rather than How it works, decided before the first
+ * paint. The page is prerendered and the same for everyone, and only the browser knows: a session cookie, for an account
+ * with decks or beside an unsaved deck in its storage.
  */
 
-/** How many saved decks the signed-in account had when Home last read them: 0 keeps today's Home. */
+/** How many saved decks the signed-in account had when the homepage last read them: 0 keeps How it works. */
 const DECK_COUNT_KEY = "mtg-deck-rec:home-decks";
-/** The recent decks Home shows. */
+/** The recent decks the homepage shows. */
 export const HOME_RECENT_DECKS = 3;
 /**
- * How long a returning Home waits for its scripts or its decks before it stops holding places for them: well past a
+ * How long the section waits for its scripts or its decks before it stops holding places for them: well past a
  * slow phone's load, short of a player giving up.
  */
 export const HOME_GIVE_UP_MS = 10_000;
@@ -41,18 +42,22 @@ export const RETURNING_KEYS: ReturningKeys = {
 };
 
 /**
- * Marks `el` with `data-view="back"` for a returning visitor, and says how much room to hold (`data-unsaved`,
- * `data-rows`); clears all three for anyone else. It only looks for the two remembered decks and Supabase's session
+ * Marks `el` with `data-view="back"` for a signed-in player with a deck, and says how much room to hold (`data-unsaved`,
+ * `data-rows`); clears the mark for anyone else. It only looks for the two remembered decks and Supabase's session
  * cookie (readable by scripts by design); what the decks hold is validated when they are drawn.
  *
  * As the page's script (nothing has set `data-hydrated` yet) it also takes the mark back after `giveUpMs` if the page's
- * scripts never arrive, so a returning visitor is left with the public page rather than empty places.
+ * scripts never arrive, so the player is left with How it works rather than empty places.
  *
- * Self-contained on purpose: its source is the script Home runs as the browser parses it, so it may use nothing from
- * outside its arguments.
+ * Self-contained on purpose: its source is the script the homepage runs as the browser parses it, so it may use nothing
+ * from outside its arguments.
  */
 export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
   try {
+    if (!/(?:^|;\s*)sb-[^=;]*-auth-token[^=;]*=/.test(document.cookie)) {
+      delete el.dataset.view;
+      return;
+    }
     const since = Date.now() - keys.maxAgeMs;
     const read = (key: string) => {
       try {
@@ -67,8 +72,7 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
       !!(built && built.savedAt > since && built.version === keys.builtVersion) ||
       !!(deck && deck.savedAt > since && !deck.accountCode && deck.commanders && deck.deck);
     const count = localStorage.getItem(keys.count);
-    const signedIn = /(?:^|;\s*)sb-[^=;]*-auth-token[^=;]*=/.test(document.cookie);
-    const rows = signedIn ? Math.min(keys.rows, count === null ? keys.unknownRows : Number(count) || 0) : 0;
+    const rows = Math.min(keys.rows, count === null ? keys.unknownRows : Number(count) || 0);
     if (unsaved || rows) {
       el.dataset.view = "back";
       el.dataset.unsaved = unsaved ? "1" : "0";
@@ -82,7 +86,7 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
       delete el.dataset.view;
     }
   } catch {
-    // Storage is blocked: everyone's Home.
+    // Storage is blocked: How it works.
   }
 }
 
