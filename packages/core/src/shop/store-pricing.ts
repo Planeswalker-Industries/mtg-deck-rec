@@ -1,5 +1,5 @@
 import type { AffiliateStore, CardSummary, IsoDateTime, PriceEstimate, PricedStore, RecContext } from '../contract';
-import type { RankCard, SwapPool } from '../scoring/rank';
+import type { RankCard, SwapCardFacts, SwapRankCandidate, SwapRankCard, SwapRankPool } from '../scoring/rank';
 import { shownPrice } from './store-offers';
 
 /**
@@ -103,7 +103,7 @@ export interface Pricing {
   card: (card: CardSummary) => CardSummary;
   rank: (card: RankCard) => RankCard;
   ranks: <K>(cards: ReadonlyMap<K, RankCard>) => Map<K, RankCard>;
-  pool: (pool: SwapPool) => SwapPool;
+  pool: <C extends SwapRankCandidate>(pool: SwapRankPool<C>) => SwapRankPool<C>;
 }
 
 /** No store picked: every card keeps the price it was read with. */
@@ -117,11 +117,11 @@ export const TCGPLAYER_PRICING: Pricing = {
 /** A request's cards at `store`: its price where it lists the card, TCGplayer's where it doesn't. */
 export function storePricing(store: PricedStore, map: StorePriceMap): Pricing {
   const order: readonly AffiliateStore[] = [store, 'tcgplayer'];
-  const card = (summary: CardSummary): CardSummary => {
+  const card = <S extends SwapCardFacts>(summary: S): S => {
     const usd = map.usd.get(summary.id);
     return priceAt(summary, order, new Map(usd === undefined ? [] : [[store, { usd, asOf: map.asOf }]]));
   };
-  const rank = (ranked: RankCard): RankCard => {
+  const rank = <C extends SwapRankCard>(ranked: C): C => {
     const summary = card(ranked.summary);
     return summary === ranked.summary ? ranked : { ...ranked, summary };
   };

@@ -49,15 +49,19 @@ import {
   rankAdds,
   rankCuts,
   rankCompanionOf,
+  rankSwapPool,
   rankSwaps,
   SHARED_SWAP_POOL,
   SWAP_POOL_SIZE,
   type BasicColour,
   type GradeInputsOf,
+  type RankedSwaps,
   type RankCard,
   type RankCompanion,
   type RoleTarget,
   type SwapPool,
+  type SwapRankOptions,
+  type SwapRankPool,
 } from "@mtg/core/scoring";
 import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, rankCardOf, toCardSummary, type CardRow } from "./cards";
@@ -71,7 +75,15 @@ import { loadPricing } from "./pricing";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { gradedBuild, loadBuildScoringConfig, loadDeckScoringConfig, loadScoringConfig, selectDeckScoring } from "./scoring-config";
 import { gradeInputsForBuild } from "./grade-inputs";
-import { loadDeckCombos, loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool, loadServedSwapPools } from "./serving";
+import {
+  loadDeckCombos,
+  loadDeckAffinity,
+  loadServedAdds,
+  loadServedBuild,
+  loadServedCuts,
+  loadServedSwapPool,
+  loadServedSwapRanks,
+} from "./serving";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -281,14 +293,14 @@ export function loadSwapPool(
 export const openSwapPool = (db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
   loadSwapPool(db, { targetCardId, commanderIds, includeGameChangers, excludeIds: [], ownedIds: null, poolSize: SHARED_SWAP_POOL });
 
-/** `openSwapPool` for several cards, read together; null where the catalog has no such card. */
+/** `openSwapPool` for several cards, read together as ranking reads them; null where the catalog has no such card. */
 export async function openSwapPools(
   db: PublicClient,
   targetCardIds: readonly number[],
   commanderIds: readonly number[],
   includeGameChangers: boolean,
-): Promise<(SwapPool | null)[]> {
-  const pools = await loadServedSwapPools(db, {
+): Promise<(SwapRankPool | null)[]> {
+  const pools = await loadServedSwapRanks(db, {
     targetCardIds,
     commanderIds,
     includeGameChangers,
@@ -311,31 +323,38 @@ export async function loadSwapInputs(db: PublicClient, context: RecContext, avai
     loadCompanion(db, context),
     loadPricing(db, context.store),
   ]);
-  return { context, available, mainIds, standIns: pricing.ranks(standIns), ownedBoost, settings, bracket, deckAffinity, companion, pricing };
+  return {
+    context,
+    available,
+    mainIds,
+    standIns: pricing.ranks(standIns),
+    ownedBoost,
+    settings,
+    bracket,
+    deckAffinity,
+    companion,
+    pricing,
+  };
 }
 
 export type SwapInputs = Awaited<ReturnType<typeof loadSwapInputs>>;
 
-/** One card's replacements ranked for this deck, from its pool and what the deck read once. */
-export async function rankServedSwap(
+/** One card's ranking for a deck: its pool, and what is asked of it. */
+interface SwapAsk<P> {
+  targetCardId: number;
+  pool: P;
+  /** 'only' mode: the pool everyone gets, for the buy list. */
+  open?: P | null;
+  limit: number;
+  canSwap: (id: number) => boolean;
+}
+
+/** What a card's replacements are ranked with, from what the deck read once: everything but the pools. */
+async function swapRankOptions(
   db: PublicClient,
-  { context, available, mainIds, standIns, ownedBoost, settings, bracket, deckAffinity, companion: deckCompanion, pricing }: SwapInputs,
-  {
-    targetCardId,
-    pool,
-    open = null,
-    limit,
-    canSwap,
-  }: {
-    targetCardId: number;
-    pool: SwapPool;
-    /** 'only' mode: the pool everyone gets, for the buy list. */
-    open?: SwapPool | null;
-    limit: number;
-    canSwap: (id: number) => boolean;
-  },
-): Promise<SwapResult> {
-  const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
+  { context, available, mainIds, standIns, ownedBoost, settings, bracket, deckAffinity, companion: deckCompanion }: SwapInputs,
+  { targetCardId, pool, open = null, limit, canSwap }: SwapAsk<SwapRankPool>,
+) {
   // A shared pool knows no deck, so a companion's condition is applied here, after it.
   const companion = await withCandidateRulesText(
     db,
@@ -343,28 +362,41 @@ export async function rankServedSwap(
     [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
   );
   const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
-  // The pool may be the cached one, shared by every store: it is priced here, on the way to being ranked.
-  return swapWithRoles(
-    rankSwaps(pricing.pool(pool), {
-      catalog: bracket.catalog,
-      canSwap,
-      context,
-      limit,
-      ownedBoost,
-      scoring,
-      availability: available,
-      standIns,
-      buyPool: open && pricing.pool(open),
-      excluded,
-      affinity: deckAffinity.affinity,
-      learned: scoring.learned,
-      month: monthOf(new Date()),
-      easeFor,
-      companion,
-    }),
-    pool,
-    open,
-  );
+  return {
+    catalog: bracket.catalog,
+    canSwap,
+    context,
+    limit,
+    ownedBoost,
+    scoring,
+    availability: available,
+    standIns,
+    excluded: bracketExclusions({ ...bracket, combos: [] }, context.bracket),
+    affinity: deckAffinity.affinity,
+    learned: scoring.learned,
+    month: monthOf(new Date()),
+    easeFor,
+    companion,
+  } satisfies SwapRankOptions;
+}
+
+/**
+ * One card's replacements ranked for this deck, from its pool and what the deck read once. The pool may be the cached
+ * one, shared by every store: it is priced here, on the way to being ranked.
+ */
+export async function rankServedSwap(db: PublicClient, inputs: SwapInputs, ask: SwapAsk<SwapPool>): Promise<SwapResult> {
+  const { pool, open = null } = ask;
+  const options = await swapRankOptions(db, inputs, ask);
+  const { pricing } = inputs;
+  return swapWithRoles(rankSwaps(pricing.pool(pool), { ...options, buyPool: open && pricing.pool(open) }), pool, open);
+}
+
+/** The same from pools read for ranking alone: what the suggestions show is still to be filled in. */
+export async function rankServedSwapPool(db: PublicClient, inputs: SwapInputs, ask: SwapAsk<SwapRankPool>): Promise<RankedSwaps> {
+  const { pool, open = null } = ask;
+  const options = await swapRankOptions(db, inputs, ask);
+  const { pricing } = inputs;
+  return rankSwapPool(pricing.pool(pool), { ...options, buyPool: open && pricing.pool(open) });
 }
 
 /**
@@ -570,7 +602,7 @@ function withoutBudget(context: RecContext): RecContext {
 /**
  * A deck built for the context's commanders and bracket (T063): from the collection's cards with one (owned only, and
  * with `fill: 'value'` unowned cards by value for what it can't fill), from every card without one. The context's main
- * cards are kept. Read in one round (`serving_build_pool`), built by `@mtg/core/scoring` `buildDeck`.
+ * cards are kept. Read by `loadServedBuild` (the pools, then all about their cards), built by `@mtg/core/scoring` `buildDeck`.
  */
 export async function getBuild(
   db: PublicClient,

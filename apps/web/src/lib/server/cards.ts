@@ -1,6 +1,6 @@
 import type { CommanderCardFacts, CompanionCardFacts } from "@mtg/core/commander";
 import { isCompanionCard, maskToIdentity } from "@mtg/core/commander";
-import type { CardId, CardImages, CardSummary, Finish, OracleId, PartnerKind } from "@mtg/core/contract";
+import type { CardId, CardImages, CardSummary, Finish, OracleId, PartnerKind, PriceEstimate } from "@mtg/core/contract";
 import type { RankCard } from "@mtg/core/scoring";
 import { manaLetters } from "@mtg/core/journey";
 import { CARD_ROW_DOCUMENT_FIELDS, cardRowFromDocument } from "@mtg/core/search";
@@ -91,12 +91,15 @@ export function toCardSummary(row: CardRow): CardSummary {
     ...(row.artist ? { artist: row.artist } : {}),
     ...(isPartnerKind(row.partner_kind) ? { partner: row.partner_kind } : {}),
     ...(isCompanionCard(row.keywords ?? []) ? { companion: true as const } : {}),
-    price:
-      row.reference_price_usd !== null && row.prices_as_of !== null
-        ? { usd: Number(row.reference_price_usd), finish: toFinish(row.reference_price_finish), asOf: row.prices_as_of, source: "scryfall" }
-        : null,
+    price: priceOf(row),
   };
 }
+
+/** A card's TCGplayer price as its row holds it; null for a card without one. */
+export const priceOf = (row: Pick<CardRow, "reference_price_usd" | "reference_price_finish" | "prices_as_of">): PriceEstimate | null =>
+  row.reference_price_usd !== null && row.prices_as_of !== null
+    ? { usd: Number(row.reference_price_usd), finish: toFinish(row.reference_price_finish), asOf: row.prices_as_of, source: "scryfall" }
+    : null;
 
 /** A card as the ranking in `@mtg/core/scoring` reads it. */
 export function rankCardOf(row: CardRow): RankCard {
@@ -150,7 +153,7 @@ export async function pricesCheckedAt(db: PublicClient): Promise<string | null> 
 }
 
 /** A price is as current as the newest price check, even when it hasn't moved since. */
-export function withPriceCheck(row: CardRow, checkedAt: string | null): CardRow {
+export function withPriceCheck<T extends Pick<CardRow, "prices_as_of">>(row: T, checkedAt: string | null): T {
   if (!checkedAt || !row.prices_as_of || Date.parse(checkedAt) <= Date.parse(row.prices_as_of)) return row;
   return { ...row, prices_as_of: checkedAt };
 }

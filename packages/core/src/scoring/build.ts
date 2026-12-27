@@ -329,7 +329,7 @@ export interface BuildInput {
   /** Each basic land's row by colour. */
   basics: ReadonlyMap<BasicColour, RankCard>;
   /**
-   * How the candidate lands enter (`serving_build_pool`, from Tagger, T144): those that always enter tapped and those
+   * How the candidate lands enter (`serving_build_part`, from Tagger): those that always enter tapped and those
    * that may. Build takes an always-tapped land ahead of the others only where it makes more of the short colours, up to
    * as many as the commander's decks run, and otherwise only while no land that can enter untapped makes any short colour.
    * With none short it takes only lands that can enter untapped. Absent: every land reads as untapped.

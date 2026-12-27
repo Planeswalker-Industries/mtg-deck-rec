@@ -37,6 +37,7 @@ docker exec -i supabase_db_mtg_deck_rec psql -X -U postgres -d postgres -v ON_ER
 
 - **Contract** (`packages/core/src/contract/`): a change to an API shape bumps `CONTRACT_VERSION`, with a changelog comment in `contract/version.ts`, and needs frontend and backend approval.
 - **Writes touch only the rows that change**: diff against the live rows (`is distinct from`, a content hash), never delete and reinsert. A catalog column the upsert fills goes into `content_hash`, or existing rows never get it.
+- **Requests score nothing in SQL.** Recommendations read the serving tables through the `serving_*` functions in one round, then rank in TypeScript (`@mtg/core/scoring`). A later round is only for reads whose input comes from an earlier one (Build's parts need its pool, Swap's details its winners). A new input goes into those functions or the cached settings, never into a read ahead of them.
 - **Scoring**: a new component ships at weight 0 until it passes `cli eval:holdout`. Weights and anti-abuse limits live in `app_config`, never in this public repo.
 - **A deck is created only when the player presses Save**, because new decks are public.
 - **A deck's address carries its random `decks.code` alone**, never anything from its name, not even beside the code.

@@ -1,6 +1,6 @@
 import { loadPowerCatalog } from "./brackets";
 import type { ComboFacts } from "@mtg/core/commander";
-import type { SwapMatch, TagId, TagRef } from "@mtg/core/contract";
+import type { CardId, CardSummary, SwapMatch, TagId, TagMatch, TagRef } from "@mtg/core/contract";
 import {
   BASIC_LAND_NAMES,
   bracketBandArray,
@@ -23,19 +23,23 @@ import {
   type RowSums,
   type SwapPool,
   type SwapPoolCandidate,
+  type SwapRankCandidate,
+  type SwapRankCard,
+  type SwapRankPool,
 } from "@mtg/core/scoring";
 import { inBatches } from "../in-batches";
-import { fetchCardsById, pricesCheckedAt, rankCardOf, withPriceCheck, type CardRow } from "./cards";
+import { fetchCardsById, priceOf, pricesCheckedAt, rankCardOf, toCardSummary, withPriceCheck, type CardRow } from "./cards";
 import { loadCommanderCorpus, loadIdentityMonths, type CardCorpus, type CommanderCorpus } from "./corpus";
 import type { Database } from "./database.types";
 import { loadScoringConfig } from "./scoring-config";
 import type { PublicClient } from "./supabase";
 
 /**
- * The recommendation reads (T055). Every read a request makes goes out at once: the database functions take the
- * deck's commander ids and work out the rest themselves, and each card comes back as one serving_card row (the card,
- * its stored counts for those commanders, its baseline and its roles), which becomes the CardRow and CardCorpus the
- * ranking in recs.ts reads. Keep `next/cache` out of this file, so scripts can run it outside Next.js.
+ * The recommendation reads. Every read a request makes goes out at once, but for what only a first read's answer can
+ * name: the cards of Build's pools, and Swap's winners. The database functions take the deck's commander ids and work
+ * out the rest themselves, and each card comes back as one serving_card row (the card, its stored counts for those
+ * commanders, its baseline and its roles), which becomes the CardRow and CardCorpus the ranking in recs.ts reads. Keep
+ * `next/cache` out of this file, so scripts can run it outside Next.js.
  */
 
 type ServingCard = Database["public"]["CompositeTypes"]["serving_card"];
@@ -46,8 +50,14 @@ type ServingCard = Database["public"]["CompositeTypes"]["serving_card"];
  */
 const CARD_ROLE_PAGE_ROWS = 1000;
 
+/** PostgREST's code for a function the database doesn't have. */
+const NO_SUCH_FUNCTION = "PGRST202";
+
 /** serving_swap_candidates' rung numbers as the contract names them (T088). */
 const SWAP_MATCH_BY_RUNG: Readonly<Record<number, SwapMatch>> = { 1: "tags", 2: "role", 3: "slot" };
+
+/** The same, by match. */
+const RUNG_BY_SWAP_MATCH: Readonly<Record<SwapMatch, number>> = { tags: 1, role: 2, slot: 3 };
 
 /** One tag match as serving_swap_candidates returns it, by tag id. */
 interface RawMatch {
@@ -95,8 +105,30 @@ function cardRowOf(card: ServingCard, checkedAt: string | null): CardRow {
   );
 }
 
+/** What a card's play rates are worked out from. */
+type CardCounts = Pick<
+  ServingCard,
+  | "color_identity"
+  | "release_month"
+  | "baseline_rate"
+  | "baseline_decks_with"
+  | "baseline_eligible_decks"
+  | "decks_with"
+  | "commander_decks"
+  | "partner_decks_with"
+  | "partner_too_early"
+  | "prior_rate"
+  | "prior_decks"
+  | "edhrec_floor"
+  | "edhrec_decks"
+  | "own_decks_with"
+  | "own_too_early"
+  | "band_decks_with"
+  | "global_band_decks_with"
+>;
+
 /** The row sums behind a card with no stored counts: a derived pair's (T070), or a pair no key knows. */
-function unstoredRowSums(card: ServingCard, weight: number): RowSums {
+function unstoredRowSums(card: CardCounts, weight: number): RowSums {
   const partners = { decksWith: card.partner_decks_with ?? 0, tooEarly: card.partner_too_early ?? 0 };
   if (card.own_decks_with !== null && card.own_too_early !== null) {
     return derivedPairRowSums({ decksWith: card.own_decks_with, tooEarly: card.own_too_early }, [partners], weight);
@@ -111,7 +143,7 @@ function unstoredRowSums(card: ServingCard, weight: number): RowSums {
  * and the live baseline otherwise. With them, the card's band counts (T114: the set's, null for a derived pair, and
  * the corpus's) and its first-printing month, for learned ranker v2.
  */
-function cardCorpusOf(card: ServingCard, corpus: CommanderCorpus, identityMonths: ReadonlyMap<number, Record<string, number>>): CardCorpus {
+function cardCorpusOf(card: CardCounts, corpus: CommanderCorpus, identityMonths: ReadonlyMap<number, Record<string, number>>): CardCorpus {
   const facts = { identity: card.color_identity ?? 0, releaseMonth: card.release_month };
   const baseline = {
     rate: card.baseline_rate ?? 0,
@@ -426,7 +458,7 @@ export async function loadServedAdds(
   };
 }
 
-/** What a build reads (T063), in one round: `serving_build_pool`'s value and the commanders' corpus. */
+/** What a build reads: the pools it picks from, everything that depends on their cards, and the commanders' corpus. */
 export interface ServedBuild {
   corpus: CommanderCorpus;
   commanderRows: Map<number, CardRow>;
@@ -439,31 +471,60 @@ export interface ServedBuild {
   combos: ComboFacts[];
   affinity: BuildAffinity;
   basics: Map<BasicColour, RankCard>;
-  /** Which of the pool's and the deck's lands enter tapped, always or maybe (Tagger, T144). */
+  /** Which of the pool's and the deck's lands enter tapped, always or maybe (Tagger). */
   landEntry: LandEntry;
   /**
-   * The card grade's inputs for every card the build may place (T131), when the load asked for them; the Error when
-   * reading them failed, so Build falls back to the mode's scorer with one ticket rather than failing.
+   * The card grade's inputs for every card the build may place, when the load asked for them; the Error when
+   * they came back unusable, so Build falls back to the mode's scorer with one ticket rather than failing.
    */
   grade: GradePayload | Error | null;
 }
 
-interface BuildPoolValue {
-  pool?: { part: "own" | "open"; pool: PoolKind; position: number; card: ServingCard }[];
+/** A pool row as `serving_build_part` gives it. */
+interface BuildPoolRow {
+  pool: PoolKind;
+  position: number;
+  card: ServingCard;
+}
+
+/** What a build reads about its pools' and its deck's cards. */
+interface BuildParts {
   own?: [number, number, number][];
   global?: [number, number, number][];
   cards?: [number, number, number][];
   combos?: Omit<ComboRow, "card">[];
   missing?: ServingCard[];
   basics?: ServingCard[];
-  /** Lands that always enter tapped, and lands that may (T144). */
+  /** Lands that always enter tapped, and lands that may. */
   tapped?: number[];
   mayTap?: number[];
-  /** `serving_grade_inputs` over the round's cards, with `p_grade` (T131). */
+}
+
+/** `serving_build_pool`'s value: the pools and the parts in one, with `serving_grade_inputs` over their cards (`p_grade`). */
+interface BuildPoolValue extends BuildParts {
+  pool?: (BuildPoolRow & { part: "own" | "open" })[];
   grade?: unknown;
 }
 
-/** A grade payload as read, or the Error that reading it threw (T131): a grade failure never fails the build. */
+/** The pools of a build; `whole` holds the rest of it on a database without `serving_build_part` yet. */
+interface BuildPools {
+  own: BuildPoolRow[];
+  open: BuildPoolRow[];
+  whole: BuildPoolValue | null;
+}
+
+interface BuildReadInput {
+  commanderIds: readonly number[];
+  keptIds: readonly number[];
+  tournament?: boolean;
+  allowGameChangers: boolean;
+  owned: readonly number[] | null;
+  limit: number;
+  /** Also read the card grade's inputs, for a build scored by a v5 row. */
+  grade?: boolean;
+}
+
+/** A grade payload as read, or the Error that parsing it threw: a malformed payload never fails the build. */
 function readGradePayload(raw: unknown): GradePayload | Error {
   try {
     return parseGradePayload(raw);
@@ -472,46 +533,164 @@ function readGradePayload(raw: unknown): GradePayload | Error {
   }
 }
 
-export async function loadServedBuild(
+/**
+ * The grade's inputs for these cards. A query that fails throws, as every other part of a build's read does: the browser
+ * tries again, where a build without the grade would be another deck.
+ */
+async function loadGradePayload(
   db: PublicClient,
-  input: {
-    commanderIds: readonly number[];
-    keptIds: readonly number[];
-    tournament?: boolean;
-    allowGameChangers: boolean;
-    owned: readonly number[] | null;
-    limit: number;
-    /** Also read the card grade's inputs (T131), for a build scored by a v5 row. Off, the round is as before. */
-    grade?: boolean;
-  },
-): Promise<ServedBuild> {
-  const commanderIds = [...input.commanderIds];
-  const [buildResult, keptResult, corpus, identityMonths, checkedAt] = await Promise.all([
-    db.rpc("serving_build_pool", {
-      p_commander_ids: commanderIds,
+  commanderIds: readonly number[],
+  cardIds: readonly number[],
+): Promise<GradePayload | Error> {
+  const { data, error } = await db.rpc("serving_grade_inputs", { p_commander_ids: [...commanderIds], p_card_ids: [...cardIds] });
+  if (error) throw new Error(`Loading the grade inputs failed: ${error.message}`);
+  return readGradePayload(data);
+}
+
+/** Two reads' payloads as one; null when a build has none, and the Error when either is unusable or another pass wrote it. */
+function joinGrades(a: GradePayload | Error | null, b: GradePayload | Error | null): GradePayload | Error | null {
+  if (!a || !b) return a;
+  if (a instanceof Error) return a;
+  if (b instanceof Error) return b;
+  if (a.state?.stamp !== b.state?.stamp) return new Error("a grade pass finished between the build's two grade reads");
+  return mergeGradePayloads(a, b);
+}
+
+const buildExclude = (input: BuildReadInput) => [...new Set([...input.commanderIds, ...input.keptIds])];
+
+/** The pools a build picks from: the collection's and everyone's side by side, or everyone's alone. */
+async function loadBuildPools(db: PublicClient, input: BuildReadInput): Promise<BuildPools> {
+  const asked = {
+    p_commander_ids: [...input.commanderIds],
+    p_exclude: buildExclude(input),
+    p_allow_game_changers: input.allowGameChangers,
+    p_limit: input.limit,
+  };
+  const pool = (owned: readonly number[] | null) =>
+    db.rpc("serving_build_part", { p_part: "pool", ...asked, ...(owned ? { p_owned: [...owned] } : {}) });
+  const [own, open] = await Promise.all([pool(input.owned), input.owned ? pool(null) : null]);
+  if (own.error?.code === NO_SUCH_FUNCTION) {
+    const { data, error } = await db.rpc("serving_build_pool", {
+      ...asked,
       p_card_ids: [...input.keptIds],
-      p_exclude: [...new Set([...commanderIds, ...input.keptIds])],
-      p_allow_game_changers: input.allowGameChangers,
       p_basic_names: Object.values(BASIC_LAND_NAMES),
-      p_limit: input.limit,
       ...(input.owned ? { p_owned: [...input.owned] } : {}),
-      // Left out when off, so this code reads `main`'s older function too.
       ...(input.grade ? { p_grade: true } : {}),
+    });
+    if (error) throw new Error(`Loading the build pool failed: ${error.message}`);
+    const whole = (data ?? {}) as unknown as BuildPoolValue;
+    const of = (part: "own" | "open") => (whole.pool ?? []).filter((r) => r.part === part);
+    return { own: of("own"), open: of("open"), whole };
+  }
+  const failed = own.error ?? open?.error;
+  if (failed) throw new Error(`Loading the build pool failed: ${failed.message}`);
+  const rowsOf = (data: unknown) => (data as { pool: BuildPoolRow[] } | null)?.pool ?? [];
+  return { own: rowsOf(own.data), open: rowsOf(open?.data), whole: null };
+}
+
+/**
+ * What a build reads about its cards once the pools name them: pairs, combos, weights and land facts, and the grade's
+ * inputs when asked for, each a query of its own, sent together so their waits overlap. The combos' missing pieces, which
+ * Build may add too, get their grade inputs as soon as the combos are known.
+ */
+async function loadBuildParts(
+  db: PublicClient,
+  input: BuildReadInput,
+  pools: BuildPools,
+): Promise<{ parts: BuildParts; grade: GradePayload | Error | null }> {
+  const { whole } = pools;
+  if (whole) return { parts: whole, grade: input.grade && whole.grade !== undefined ? readGradePayload(whole.grade) : null };
+  const commanderIds = [...input.commanderIds];
+  const cardIds = [...new Set([...[...pools.own, ...pools.open].flatMap((r) => r.card.card_id ?? []), ...input.keptIds])];
+  const part = async (
+    name: "pairs" | "combos" | "cards",
+    more: { p_exclude?: number[]; p_allow_game_changers?: boolean; p_basic_names?: string[] } = {},
+  ) => {
+    const { data, error } = await db.rpc("serving_build_part", {
+      p_part: name,
+      p_commander_ids: commanderIds,
+      p_card_ids: cardIds,
+      ...more,
+    });
+    if (error) throw new Error(`Loading the build's ${name} failed: ${error.message}`);
+    return (data ?? {}) as unknown as BuildParts;
+  };
+  const [pairs, [combos, missingGrade], cards, grade] = await Promise.all([
+    part("pairs"),
+    part("combos", { p_exclude: buildExclude(input), p_allow_game_changers: input.allowGameChangers }).then(async (found) => {
+      const missingIds = (found.missing ?? []).flatMap((c) => c.card_id ?? []);
+      return [found, input.grade && missingIds.length > 0 ? await loadGradePayload(db, commanderIds, missingIds) : null] as const;
     }),
+    part("cards", { p_basic_names: Object.values(BASIC_LAND_NAMES) }),
+    input.grade ? loadGradePayload(db, commanderIds, cardIds) : null,
+  ]);
+  return { parts: { ...pairs, ...combos, ...cards }, grade: joinGrades(grade, missingGrade) };
+}
+
+/** The cards tournament decks play that the commander's pool lacks, with their combos and those pieces' pairs. */
+interface TournamentExtras {
+  cards: ServingCard[];
+  combos: ComboFacts[];
+  /** The commander's pairs touching the extra combo pieces, as [cardA, cardB, lift]. */
+  own: [number, number, number][];
+  grade: GradePayload | Error | null;
+}
+
+async function loadTournamentExtras(db: PublicClient, input: BuildReadInput, poolIds: readonly number[]): Promise<TournamentExtras | null> {
+  const commanderIds = [...input.commanderIds];
+  const catalog = await loadPowerCatalog(db);
+  const mask = commanderIds.reduce((bits, id) => bits | (catalog.get(id)?.identity ?? 0), 0);
+  const skip = new Set(buildExclude(input));
+  const ids = [...catalog]
+    .filter(
+      ([id, c]) =>
+        !skip.has(id) && c.legal && !c.land && c.rate > 0 && !(c.identity & ~mask) && (input.allowGameChangers || !c.gameChanger),
+    )
+    .sort(([a, x], [b, y]) => y.rate - x.rate || a - b)
+    .slice(0, input.limit)
+    .map(([id]) => id);
+  const known = new Set(poolIds);
+  const extra = ids.filter((id) => !known.has(id));
+  if (extra.length === 0) return null;
+  const [cards, combos, grade] = await Promise.all([
+    db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: extra }),
+    loadDeckCombos(db, [...input.keptIds, ...poolIds, ...extra], commanderIds),
+    input.grade ? loadGradePayload(db, commanderIds, extra) : null,
+  ]);
+  if (cards.error) throw new Error(cards.error.message);
+  // The build's own pairs cover only its pool: a combo with an extra card as a piece needs that card's pairs too, or
+  // Build reads it as unplayed with the commander. Only those pieces, in one more read.
+  const extraSet = new Set(extra);
+  const pieces = [...new Set(combos.flatMap((c) => (c.pieces.some((id) => extraSet.has(id)) ? c.pieces : [])))];
+  let own: [number, number, number][] = [];
+  if (pieces.length) {
+    const pairs = await deckAffinityRead(db, { cardIds: pieces, commanderIds, neighbours: 0 });
+    if (pairs.error) throw new Error(`Loading the extra combo pieces' pairs failed: ${pairs.error.message}`);
+    own = (pairs.data as AffinityValue | null)?.own ?? [];
+  }
+  return { cards: asCards(cards.data), combos, own, grade };
+}
+
+/**
+ * A build's read, in two rounds: the pools first, for what the rest is read about are their cards; then everything
+ * else at the same moment. One query for all of it waited on the disk for each part in turn, past the 3 s a visitor's
+ * query may take when a commander hadn't been read lately.
+ */
+export async function loadServedBuild(db: PublicClient, input: BuildReadInput): Promise<ServedBuild> {
+  const commanderIds = [...input.commanderIds];
+  const [pools, keptResult, corpus, identityMonths, checkedAt] = await Promise.all([
+    loadBuildPools(db, input),
     db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: [...commanderIds, ...input.keptIds] }),
     loadCommanderCorpus(db, commanderIds),
     loadIdentityMonths(db),
     pricesCheckedAt(db),
   ]);
-  if (buildResult.error) throw new Error(`Loading the build pool failed: ${buildResult.error.message}`);
   if (keptResult.error) throw new Error(`Loading the deck's cards failed: ${keptResult.error.message}`);
-  const value = (buildResult.data ?? {}) as BuildPoolValue;
 
   // The same pool choice as adds: the commander's pool, a pair's partners while their decks count, the colours' otherwise.
   const useCommander = commanderShare(corpus.effectiveDeckCount, corpus.settings) > 0;
-  const rows = value.pool ?? [];
   const order = (part: "own" | "open") => {
-    const mine = rows.filter((r) => r.part === part && r.card.card_id !== null);
+    const mine = pools[part].filter((r) => r.card.card_id !== null);
     const kinds = new Set(mine.map((r) => r.pool));
     const chosen: PoolKind = kinds.has("commander") ? "commander" : kinds.has("partners") && useCommander ? "partners" : "baseline";
     const of = (kind: PoolKind) =>
@@ -522,51 +701,18 @@ export async function loadServedBuild(
     // A collection's pool keeps the colours' cards too, after the chosen pool's.
     return input.owned && part === "own" && chosen !== "baseline" ? [...of(chosen), ...of("baseline")] : of(chosen);
   };
-  const ownCards = order("own");
-  let extraCombos: ComboFacts[] = [];
-  /** The commander's pairs touching the tournament pool's extra combo pieces, as [cardA, cardB, lift]. */
-  let extraOwn: [number, number, number][] = [];
-  let grade = input.grade && value.grade !== undefined ? readGradePayload(value.grade) : null;
-  if (input.tournament && !input.owned) {
-    const catalog = await loadPowerCatalog(db);
-    const mask = commanderIds.reduce((bits, id) => bits | (catalog.get(id)?.identity ?? 0), 0);
-    const skip = new Set([...commanderIds, ...input.keptIds]);
-    const ids = [...catalog]
-      .filter(
-        ([id, c]) =>
-          !skip.has(id) && c.legal && !c.land && c.rate > 0 && !(c.identity & ~mask) && (input.allowGameChangers || !c.gameChanger),
-      )
-      .sort(([a, x], [b, y]) => y.rate - x.rate || a - b)
-      .slice(0, input.limit)
-      .map(([id]) => id);
-    const known = new Set(ownCards.map((c) => c.card_id));
-    const extra = ids.filter((id) => !known.has(id));
-    if (extra.length) {
-      const [result, combos, extraGrade] = await Promise.all([
-        db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: extra }),
-        loadDeckCombos(db, [...input.keptIds, ...ownCards.map((c) => c.card_id ?? 0), ...extra], commanderIds),
-        grade && !(grade instanceof Error) ? db.rpc("serving_grade_inputs", { p_commander_ids: commanderIds, p_card_ids: extra }) : null,
-      ]);
-      if (result.error) throw new Error(result.error.message);
-      ownCards.push(...asCards(result.data));
-      extraCombos = combos;
-      // The round's own pairs cover only its pool: a combo with an extra card as a piece needs that card's pairs too, or
-      // Build reads it as unplayed with the commander (T130). Only those pieces, in one more read.
-      const extraSet = new Set(extra);
-      const extraPieces = [...new Set(combos.flatMap((c) => (c.pieces.some((id) => extraSet.has(id)) ? c.pieces : [])))];
-      if (extraPieces.length) {
-        const pairs = await deckAffinityRead(db, { cardIds: extraPieces, commanderIds, neighbours: 0 });
-        if (pairs.error) throw new Error(`Loading the extra combo pieces' pairs failed: ${pairs.error.message}`);
-        extraOwn = (pairs.data as AffinityValue | null)?.own ?? [];
-      }
-      if (grade && !(grade instanceof Error) && extraGrade) {
-        const extraPayload = extraGrade.error
-          ? new Error(`Loading the extra cards' grade inputs failed: ${extraGrade.error.message}`)
-          : readGradePayload(extraGrade.data);
-        grade = extraPayload instanceof Error ? extraPayload : mergeGradePayloads(grade, extraPayload);
-      }
-    }
-  }
+  const poolCards = order("own");
+  const [{ parts: value, grade }, extras] = await Promise.all([
+    loadBuildParts(db, input, pools),
+    input.tournament && !input.owned
+      ? loadTournamentExtras(
+          db,
+          input,
+          poolCards.flatMap((c) => c.card_id ?? []),
+        )
+      : null,
+  ]);
+  const ownCards = [...poolCards, ...(extras?.cards ?? [])];
   const openCards = input.owned ? order("open") : [];
   const idsOf = (cards: readonly ServingCard[]) => [...new Set(cards.flatMap((c) => (c.card_id === null ? [] : [c.card_id])))];
   const basicCards = value.basics ?? [];
@@ -594,14 +740,14 @@ export async function loadServedBuild(
     poolIds: idsOf(ownCards),
     fillIds: idsOf(openCards),
     cards,
-    combos: [...new Map([...comboFactsOf(value.combos ?? []), ...extraCombos].map((c) => [c.variantId, c])).values()],
+    combos: [...new Map([...comboFactsOf(value.combos ?? []), ...(extras?.combos ?? [])].map((c) => [c.variantId, c])).values()],
     affinity: {
-      lifts: { own: pmiIndex([...(value.own ?? []), ...extraOwn]), global: pmiIndex(value.global ?? []) },
+      lifts: { own: pmiIndex([...(value.own ?? []), ...(extras?.own ?? [])]), global: pmiIndex(value.global ?? []) },
       weights: new Map((value.cards ?? []).map(([card, rate, keyDecks]) => [card, { rate, keyDecks }])),
     },
     basics,
     landEntry: { tapped: new Set(value.tapped ?? []), mayTap: new Set(value.mayTap ?? []) },
-    grade,
+    grade: joinGrades(grade, extras?.grade ?? null),
   };
 }
 
@@ -682,15 +828,31 @@ interface RawTag {
 const tagsById = (tags: readonly RawTag[]) =>
   new Map(tags.map((t) => [t.id, { id: t.id as TagId, slug: t.slug, label: t.label } satisfies TagRef]));
 
+/** A tag match in a jsonb answer: [target tag, candidate tag, the tag they meet at (null: the same tag), distance]. */
+type MatchTuple = [string, string, string | null, number];
+
+const rawMatchOf = ([targetTagId, candidateTagId, viaTagId, distance]: MatchTuple): RawMatch => ({
+  targetTagId,
+  candidateTagId,
+  viaTagId,
+  distance,
+});
+
+/** Tag matches with their tags' names; one whose tag is gone is left out. */
+const tagMatchesOf = (matches: readonly RawMatch[], tags: ReadonlyMap<string, TagRef>): TagMatch[] =>
+  matches.flatMap((m) => {
+    const targetTag = tags.get(m.targetTagId);
+    const candidateTag = tags.get(m.candidateTagId);
+    if (!targetTag || !candidateTag) return [];
+    return [{ targetTag, candidateTag, via: m.viaTagId ? (tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
+  });
+
 /** serving_swap_pools' answer: rows as [card, tag similarity, staple score, twin, matches, rung]. */
 interface SwapPoolsValue {
-  pools: Record<string, [number, number, number, boolean, [string, string, string | null, number][], number][]>;
+  pools: Record<string, [number, number, number, boolean, MatchTuple[], number][]>;
   cards: ServingCard[];
   tags: RawTag[];
 }
-
-/** PostgREST's code for a function the database doesn't have. */
-const NO_SUCH_FUNCTION = "PGRST202";
 
 /** Several cards' candidates in one read; null on a database without the function yet (the app can deploy first). */
 async function swapRowsTogether(db: PublicClient, input: ServedSwapInput, targetCardIds: readonly number[]): Promise<SwapRows | null> {
@@ -717,7 +879,7 @@ async function swapRowsTogether(db: PublicClient, input: ServedSwapInput, target
     tagSimilarity,
     stapleScore,
     functionalTwin,
-    matches: matches.map(([targetTagId, candidateTagId, viaTagId, distance]) => ({ targetTagId, candidateTagId, viaTagId, distance })),
+    matches: matches.map(rawMatchOf),
     rung,
   });
   return {
@@ -812,12 +974,7 @@ export async function loadServedSwapPools(
             stapleScore: r.stapleScore,
             functionalTwin: r.functionalTwin,
             match: SWAP_MATCH_BY_RUNG[r.rung] ?? "tags",
-            matchedTags: r.matches.flatMap((m) => {
-              const targetTag = found.tags.get(m.targetTagId);
-              const candidateTag = found.tags.get(m.candidateTagId);
-              if (!targetTag || !candidateTag) return [];
-              return [{ targetTag, candidateTag, via: m.viaTagId ? (found.tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
-            }),
+            matchedTags: tagMatchesOf(r.matches, found.tags),
             rates: cards.rates.get(r.cardId) ?? null,
             roles: cards.roles.get(r.cardId) ?? [],
           },
@@ -826,6 +983,136 @@ export async function loadServedSwapPools(
     });
   }
   return pools;
+}
+
+/** A card as serving_swap_ranks gives it: what ranking reads of it, and its counts. */
+type SwapRankRow = CardCounts &
+  Pick<CardRow, "name" | "mana_value" | "mana_cost" | "type_line" | "color_identity" | "game_changer" | "keywords" | "is_basic_land"> &
+  Pick<CardRow, "reference_price_usd" | "reference_price_finish" | "prices_as_of"> & { card_id: number };
+
+/** serving_swap_ranks' answer: rows as [card, tag similarity, staple score, twin, rung], each card's values in `columns`' order. */
+interface SwapRanksValue {
+  pools: Record<string, [number, number, number, boolean, number][]>;
+  columns: string[];
+  cards: unknown[][];
+}
+
+const swapRankCardOf = (row: SwapRankRow): SwapRankCard => ({
+  summary: {
+    id: row.card_id as CardId,
+    name: row.name,
+    typeLine: row.type_line,
+    manaValue: row.mana_value,
+    manaCost: row.mana_cost ?? "",
+    keywords: row.keywords ?? [],
+    gameChanger: row.game_changer,
+    price: priceOf(row),
+  },
+  colorIdentity: row.color_identity,
+  isBasicLand: row.is_basic_land,
+});
+
+/**
+ * Several cards' pools as ranking reads them, in one query (`serving_swap_ranks`): what the winners show comes from
+ * `loadSwapShown` once they are known. On a database without the function yet (the app can deploy first) the candidates
+ * come with all of it, from `loadServedSwapPools`. A card that isn't in the catalog has no pool.
+ */
+export async function loadServedSwapRanks(
+  db: PublicClient,
+  input: Omit<ServedSwapInput, "identityMask"> & { targetCardIds: readonly number[] },
+): Promise<Map<number, SwapRankPool>> {
+  const targetCardIds = [...new Set(input.targetCardIds)];
+  if (targetCardIds.length === 0) return new Map();
+  const [{ data, error }, corpus, identityMonths, checkedAt] = await Promise.all([
+    db.rpc("serving_swap_ranks", {
+      p_targets: targetCardIds,
+      p_commander_ids: [...input.commanderIds],
+      p_exclude: [...input.excludeIds],
+      p_allow_game_changers: input.includeGameChangers,
+      p_limit: input.poolSize,
+      ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
+    }),
+    loadCommanderCorpus(db, [...input.commanderIds]),
+    loadIdentityMonths(db),
+    pricesCheckedAt(db),
+  ]);
+  if (error?.code === NO_SUCH_FUNCTION) return loadServedSwapPools(db, input);
+  if (error) throw new Error(`Swap candidates failed: ${error.message}`);
+  const value = data as unknown as SwapRanksValue;
+  const cards = new Map(
+    value.cards.map((values) => {
+      const row = Object.fromEntries(value.columns.map((column, at) => [column, values[at]])) as unknown as SwapRankRow;
+      const card = swapRankCardOf(withPriceCheck(row, checkedAt));
+      return [row.card_id, { card, rates: corpus.available ? cardCorpusOf(row, corpus, identityMonths) : null }] as const;
+    }),
+  );
+
+  const pools = new Map<number, SwapRankPool>();
+  for (const targetCardId of targetCardIds) {
+    const target = cards.get(targetCardId);
+    if (!target) continue;
+    const candidates = (value.pools[targetCardId] ?? []).flatMap(
+      ([cardId, tagSimilarity, stapleScore, functionalTwin, rung]): SwapRankCandidate[] => {
+        const found = cards.get(cardId);
+        return found ? [{ cardId, ...found, tagSimilarity, stapleScore, functionalTwin, match: SWAP_MATCH_BY_RUNG[rung] ?? "tags" }] : [];
+      },
+    );
+    pools.set(targetCardId, { target: target.card, corpus, candidates });
+  }
+  return pools;
+}
+
+/** A replacement that will be shown: the card it replaces, and the rung that found it. */
+export interface SwapPairAsked {
+  targetId: number;
+  cardId: number;
+  match: SwapMatch;
+}
+
+/** What suggestions show beyond their ranking: whole cards with their tracked roles, and each pair's tag matches. */
+export interface SwapShown {
+  cards: ReadonlyMap<number, { summary: CardSummary; roles: string[] }>;
+  matchesOf: (pair: SwapPairAsked) => TagMatch[];
+}
+
+const pairKey = (targetId: number, cardId: number, rung: number) => `${targetId}:${cardId}:${rung}`;
+
+/** The cards and tag matches of the replacements that won, in one round. A request shows at most 20 for each of 20 cards. */
+export async function loadSwapShown(db: PublicClient, cardIds: readonly number[], pairs: readonly SwapPairAsked[]): Promise<SwapShown> {
+  // Nothing in common to read for a card that only fills the same slot.
+  const matched = pairs.filter((p) => p.match !== "slot");
+  const [cards, matches, checkedAt] = await Promise.all([
+    // No commanders: the play rates are the ranking's, read already.
+    cardIds.length > 0 ? db.rpc("serving_cards", { p_commander_ids: [], p_card_ids: [...new Set(cardIds)] }) : null,
+    matched.length > 0
+      ? db.rpc("serving_swap_matches", {
+          p_targets: matched.map((p) => p.targetId),
+          p_cards: matched.map((p) => p.cardId),
+          p_rungs: matched.map((p) => RUNG_BY_SWAP_MATCH[p.match]),
+        })
+      : null,
+    pricesCheckedAt(db),
+  ]);
+  if (cards?.error) throw new Error(`Loading the replacements failed: ${cards.error.message}`);
+  if (matches?.error) throw new Error(`Loading what the replacements share failed: ${matches.error.message}`);
+  const value = (matches?.data ?? { matches: [], tags: [] }) as unknown as {
+    matches: [number, number, number, MatchTuple[]][];
+    tags: RawTag[];
+  };
+  const tags = tagsById(value.tags);
+  const byPair = new Map(
+    value.matches.map(([targetId, cardId, rung, rows]) => [pairKey(targetId, cardId, rung), tagMatchesOf(rows.map(rawMatchOf), tags)]),
+  );
+  return {
+    cards: new Map(
+      asCards(cards?.data).flatMap((card) =>
+        card.card_id === null
+          ? []
+          : [[card.card_id, { summary: toCardSummary(cardRowOf(card, checkedAt)), roles: (card.role_ids ?? []) as string[] }] as const],
+      ),
+    ),
+    matchesOf: (pair) => byPair.get(pairKey(pair.targetId, pair.cardId, RUNG_BY_SWAP_MATCH[pair.match])) ?? [],
+  };
 }
 
 /**
