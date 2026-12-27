@@ -302,7 +302,8 @@ test("a passing overview says the deck's balance is OK, counts every check, and 
   await expect(fundamental(recs, "Lands")).toContainText("Target range");
   await expect(toReview(page)).toHaveCount(0);
   await expect(currentStep(recs)).toHaveText("Review");
-  await expect(exploreSwaps(recs)).toBeVisible();
+  // A deck of basic lands has nothing to swap: once the look-up ends, Finish deck is the one way on.
+  await expect(exploreSwaps(recs)).toHaveCount(0);
   await expect(finishDeck(recs)).toBeVisible();
 });
 
