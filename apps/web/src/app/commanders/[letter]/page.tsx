@@ -41,6 +41,7 @@ export default function CommandersLetterPage({ params }: PageProps<"/commanders/
   return (
     <Suspense
       fallback={
+        // eslint-disable-next-line no-restricted-syntax -- known: PageLoading belongs here, a change of look not made yet
         <p role="status" className="text-sm text-muted-foreground">
           Loading commanders…
         </p>

@@ -39,6 +39,7 @@ export default function CommandersPage() {
       <Suspense
         fallback={
           <Sheet padding="note">
+            {/* eslint-disable-next-line no-restricted-syntax -- known: PageLoading belongs here, a change of look not made yet */}
             <p role="status" className="text-sm text-muted-foreground">
               Loading commanders…
             </p>

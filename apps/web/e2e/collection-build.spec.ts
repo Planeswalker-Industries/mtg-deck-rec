@@ -25,7 +25,7 @@ const ANY_COMMANDER_SPEND_USD = 100;
 /** A collection far too small for a deck: the commander, two rocks and a land. */
 const SMALL_COLLECTION = ["1 Chulane, Teller of Tales", "1 Sol Ring", "1 Arcane Signet", "1 Command Tower"].join("\n");
 
-/** Both buttons sit inside the viewport and above the Deck stats footer: the 390×844 rule in apps/web/CLAUDE.md. */
+/** Both buttons sit inside the viewport and above the Deck stats footer: the 390×844 rule in docs/styleguide.md. */
 async function expectAboveFooter(page: Page, buttons: Locator[]) {
   const viewport = page.viewportSize()!;
   const footerBox = (await page.getByRole("button", { name: FOOTER_NAME }).boundingBox())!;
@@ -305,7 +305,10 @@ test("a store picked after a build judges its budget at that store's prices", as
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: RECS_WAIT_MS });
-  await page.getByRole("button", { name: "Keep this build" }).click({ timeout: 3_000 }).catch(() => undefined);
+  await page
+    .getByRole("button", { name: "Keep this build" })
+    .click({ timeout: 3_000 })
+    .catch(() => undefined);
   await page.keyboard.press("Escape");
 
   const chevron = built.getByRole("button", { name: /^Choose a store \(buying on / });

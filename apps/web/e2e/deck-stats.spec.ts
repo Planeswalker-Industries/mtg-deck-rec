@@ -49,7 +49,7 @@ async function showFooter(page: Page) {
   if ((await firstStep(page)) !== "Add") await openCorrection(page);
 }
 
-/** Every button sits inside the viewport and above the docked bar: the 390×844 rule in apps/web/CLAUDE.md. */
+/** Every button sits inside the viewport and above the docked bar: the 390×844 rule in docs/styleguide.md. */
 async function expectAboveFooter(page: Page, buttons: Locator[], bar = FOOTER_NAME) {
   const viewport = page.viewportSize()!;
   const footerBox = (await page.getByRole("button", { name: bar }).boundingBox())!;
