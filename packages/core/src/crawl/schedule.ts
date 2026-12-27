@@ -1,3 +1,5 @@
+import type { CrawlClaim, CrawlRunOutcome } from './run-state';
+
 /**
  * When the VPS worker starts a source's crawl (apps/worker/src/jobs/serve.ts `dailyCrawls`). The crawl's allowance is
  * the day's (UTC) total, shared by every run that day (supabase/migrations/20261127000400_crawl_daily_budget.sql): a
@@ -15,24 +17,31 @@ export const DEFAULT_CRAWL_RESUMES_PER_DAY = 3;
 
 const MS_PER_MINUTE = 60_000;
 
-/** crawl.runs.state. */
-export type CrawlRunState = 'queued' | 'running' | 'succeeded' | 'failed';
-
-/** One source's crawl today, as the worker reads it. Only runs that held the claim count ("already running" did not). */
+/** One source's crawl today, as the worker reads it. Only runs that held the claim count (a `busy` one did not). */
 export interface CrawlDay {
   /** The source's kill switch is on (a block); only a human turns it off. */
   disabled: boolean;
-  /** A run holds a claim younger than the stale window, so it may still be crawling. A stale claim the crawl takes over. */
-  claimHeld: boolean;
+  claim: CrawlClaim;
   /** Seconds the source crawled today (crawl_used_today). */
   usedSeconds: number;
-  /**
-   * Today's newest run, or null when none ran today. `throttled`: it ended on 429s its backoff couldn't wait out
-   * (crawl.runs.error starts "throttled: ", run.go throttledErrorPrefix).
-   */
-  newest: { state: CrawlRunState; finishedAt: Date | null; throttled: boolean } | null;
-  /** How many of today's runs failed. */
+  /** Today's newest run, or null when none ran today. */
+  newest: CrawlDayRun | null;
+  /** How many of today's runs failed, whatever ended them. */
   failedToday: number;
+}
+
+export interface CrawlDayRun {
+  outcome: CrawlRunOutcome;
+  finishedAt: Date | null;
+}
+
+/** Today's runs, newest first, as the schedule reads them: a run that never held the claim is no run of the day's. */
+export function crawlDayRuns(runs: readonly CrawlDayRun[]): Pick<CrawlDay, 'newest' | 'failedToday'> {
+  const crawled = runs.filter((run) => run.outcome !== 'busy');
+  return {
+    newest: crawled[0] ?? null,
+    failedToday: crawled.filter((run) => run.outcome !== 'open' && run.outcome !== 'succeeded').length,
+  };
 }
 
 export interface CrawlSchedule {
@@ -56,11 +65,11 @@ export interface CrawlSchedule {
  */
 export function shouldStartCrawl(day: CrawlDay, schedule: CrawlSchedule, now: Date): boolean {
   if (now.getUTCHours() < schedule.crawlHourUtc) return false;
-  if (day.disabled || day.claimHeld) return false;
+  if (day.disabled || day.claim === 'held') return false;
   if (day.newest === null) return true;
-  if (day.newest.state !== 'failed' || day.newest.finishedAt === null) return false;
-  // The source asked us to slow down; a new run would start at the base pace. Tomorrow's run starts fresh.
-  if (day.newest.throttled) return false;
+  // Throttled: the source asked us to slow down, and a new run would start at the base pace. Tomorrow's starts fresh.
+  if (day.newest.outcome !== 'failed' && day.newest.outcome !== 'abandoned') return false;
+  if (day.newest.finishedAt === null) return false;
   if (day.usedSeconds >= schedule.budgetSeconds) return false;
   if (now.getTime() - day.newest.finishedAt.getTime() < schedule.resumeAfterMinutes * MS_PER_MINUTE) return false;
   return day.failedToday <= schedule.resumesPerDay;

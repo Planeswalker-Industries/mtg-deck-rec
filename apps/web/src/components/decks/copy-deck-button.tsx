@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +10,7 @@ import { getApis } from "@/lib/api/client";
 import { DECK_EDIT_PARAM, DECK_EDIT_VALUE } from "@/lib/constants";
 import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
+import { useSignInReturn } from "@/lib/use-sign-in-return";
 import { HEADER_SECONDARY } from "./deck-header-buttons";
 
 /**
@@ -36,43 +37,37 @@ export function CopyDeckButton({
   // Back from the copy's editor: this page is shown again as it was left, and Edit must answer again.
   useResetWhenHidden(() => setCopying(false));
 
-  const startCopy = () =>
-    getApis()
-      .actions.copyDeck({ deckId })
-      .then((result) => {
-        // Success keeps "Copying…" until the editor opens.
-        if (result.ok) router.push(`/decks/${result.data.commanderSlug}/${result.data.code}/edit` as Route);
-        else {
-          setError(result.error.message);
-          setCopying(false);
-        }
-      });
-
-  function copy() {
+  /** Resolves to why the deck couldn't be copied, or null. */
+  async function copy(): Promise<string | null> {
     setError(null);
     setCopying(true);
-    void startCopy();
+    const result = await getApis().actions.copyDeck({ deckId });
+    if (result.ok) {
+      // Success keeps "Copying…" until the editor opens.
+      router.push(`/decks/${result.data.commanderSlug}/${result.data.code}/edit` as Route);
+      return null;
+    }
+    setError(result.error.message);
+    setCopying(false);
+    return result.error.message;
   }
 
   // Back from sign-in with ?edit=1: clear the param, and copy once when signed in and this browser pressed Edit.
-  const resumed = useRef(false);
   useEffect(() => {
-    if (!resumeEdit || resumed.current) return;
-    resumed.current = true;
-    router.replace(deckPath as Route, { scroll: false });
-    if (!signedIn || !takePendingCopy(deckId, "edit")) return;
-    // The request lives in localStorage, readable only after hydration, so the copy starts from here.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    copy();
-    // copy reads only props and state setters; the ref keeps this to one run per return from sign-in.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeEdit, signedIn, deckId, deckPath, router]);
+    if (resumeEdit) router.replace(deckPath as Route, { scroll: false });
+  }, [resumeEdit, deckPath, router]);
+  useSignInReturn({
+    asked: resumeEdit,
+    signedIn,
+    take: () => (takePendingCopy(deckId, "edit") ? "edit" : null),
+    run: copy,
+  });
 
   return (
     <>
       {/* The owner's Edit look, so Edit reads the same to everyone. */}
       {signedIn ? (
-        <button type="button" className={HEADER_SECONDARY} disabled={copying} onClick={copy}>
+        <button type="button" className={HEADER_SECONDARY} disabled={copying} onClick={() => void copy()}>
           {copying ? "Copying…" : "Edit"}
         </button>
       ) : (
@@ -96,11 +91,15 @@ export function CopyDeckButton({
  */
 export function OwnerEditResume({ deckId, deckPath }: { deckId: DeckId; deckPath: string }) {
   const router = useRouter();
-  const resumed = useRef(false);
-  useEffect(() => {
-    if (resumed.current) return;
-    resumed.current = true;
-    router.replace((takePendingCopy(deckId, "edit") ? `${deckPath}/edit` : deckPath) as Route, { scroll: false });
-  }, [deckId, deckPath, router]);
+  useSignInReturn({
+    asked: true,
+    // An owner is signed in.
+    signedIn: true,
+    take: () => (takePendingCopy(deckId, "edit") ? `${deckPath}/edit` : deckPath),
+    run: async (path) => {
+      router.replace(path as Route, { scroll: false });
+      return null;
+    },
+  });
   return null;
 }

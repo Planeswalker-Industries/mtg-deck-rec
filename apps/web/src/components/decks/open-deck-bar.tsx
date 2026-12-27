@@ -4,6 +4,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { cn } from "cn";
 import { Check, CircleAlert, LoaderCircle, type LucideIcon } from "lucide-react";
+import type { ShownOpenDeck } from "@mtg/core/journey";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -13,20 +14,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { OpenDeck } from "@/components/deck/use-deck-tool";
 import { TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet } from "@/components/ui/sheet";
 import { UNSAVED_ICON } from "./deck-state";
 
-const STATUS: Record<OpenDeck["status"], string> = {
+const STATUS: Record<ShownOpenDeck["status"], string> = {
   saved: "Saved",
   saving: "Saving…",
   dirty: "Unsaved changes",
   error: "Couldn't save",
 };
 
-const STATUS_ICON: Record<OpenDeck["status"], LucideIcon> = {
+const STATUS_ICON: Record<ShownOpenDeck["status"], LucideIcon> = {
   saved: Check,
   saving: LoaderCircle,
   dirty: UNSAVED_ICON,
@@ -41,13 +41,13 @@ const STATUS_ICON: Record<OpenDeck["status"], LucideIcon> = {
  * Editing an open deck writes back on its own, so the only thing left to say is whether it worked. A failure names
  * itself rather than passing quietly, because the player would otherwise keep editing a deck that stopped saving.
  */
-export function OpenDeckBar({ deck, onClose }: { deck: OpenDeck; onClose: () => void }) {
+export function OpenDeckBar({ deck, onClose }: { deck: ShownOpenDeck; onClose: () => void }) {
   return (
     <Sheet aria-label="Saved deck" className="flex flex-wrap items-center gap-x-3 gap-y-2">
       <div className="min-w-0">
         <p className={`${SECTION_TITLE} truncate`}>{deck.name}</p>
         {deck.status === "error" ? (
-          <ErrorText className="mt-1">{deck.message ?? STATUS.error}</ErrorText>
+          <ErrorText className="mt-1">{deck.message}</ErrorText>
         ) : (
           <p role="status" className="mt-1 text-sm text-muted-foreground">
             {STATUS[deck.status]}
@@ -70,7 +70,7 @@ export function OpenDeckBar({ deck, onClose }: { deck: OpenDeck; onClose: () => 
  * The open deck's save status inside the deck bar (wood), beside its name: an icon button that names the status and
  * opens Deck page and Close deck. The bar already shows the name, so this takes no line of its own on a phone.
  */
-export function OpenDeckMenu({ deck, onClose }: { deck: OpenDeck; onClose: () => void }) {
+export function OpenDeckMenu({ deck, onClose }: { deck: ShownOpenDeck; onClose: () => void }) {
   const Icon = STATUS_ICON[deck.status];
   const label = STATUS[deck.status];
   return (
@@ -110,11 +110,11 @@ export function OpenDeckMenu({ deck, onClose }: { deck: OpenDeck; onClose: () =>
 }
 
 /** A failed save, under the deck bar's two lines: on paper, since red on the wood bar fails contrast. */
-export function OpenDeckError({ deck }: { deck: OpenDeck }) {
+export function OpenDeckError({ deck }: { deck: ShownOpenDeck }) {
   if (deck.status !== "error") return null;
   return (
     <div className="paper col-span-2 my-1 rounded-sm bg-sleeve px-2 py-1 lg:col-span-3">
-      <ErrorText className="text-xs">{deck.message ?? STATUS.error}</ErrorText>
+      <ErrorText className="text-xs">{deck.message}</ErrorText>
     </div>
   );
 }

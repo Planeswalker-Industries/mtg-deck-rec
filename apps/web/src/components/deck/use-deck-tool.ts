@@ -8,7 +8,6 @@ import type {
   DeckAnalysis,
   DeckBudget,
   PricedStore,
-  DeckId,
   DeckInput,
   OwnershipInput,
   OwnershipMode,
@@ -29,11 +28,16 @@ import {
   deckKey,
   deckPrintings,
   deckSize,
+  heldDeck,
+  isStale,
   listedPrintings,
+  openDeckReducer,
   phasesFor,
   placementIn,
+  refreshTakes,
   type DeckPlacement,
-  type ListedPrinting,
+  type OpenDeck,
+  type OpenDeckAction,
 } from "@mtg/core/journey";
 import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
 import { mockDecklistText } from "@mtg/core/mocks";
@@ -45,10 +49,10 @@ import { loadStorePrices } from "@/lib/store-prices";
 import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/collection-ownership";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
-import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
 import { discardRememberedDeck } from "@/lib/built-deck";
 import { loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
+import { useDeckReading } from "./use-deck-reading";
 
 /** Mock mode's card pool only covers the mock sample, so real data gets a sample with play-rate data behind it. */
 const sampleDecklist = process.env.NEXT_PUBLIC_USE_MOCKS === "1" ? mockDecklistText : SAMPLE_DECKLIST;
@@ -68,15 +72,24 @@ const toAsync = <T>(r: Result<T>): Async<T> => (r.ok ? { status: "ready", data: 
  */
 const hasCutStep = (deck: DeckInput) => phasesFor(deckSize(deck)).includes("cut");
 
-/** What a submit produced: whether the decklist parsed, and the analysis when every line resolved. */
-export interface SubmitOutcome {
-  parsed: boolean;
+/** A decklist that was read. */
+export interface SubmitRead {
+  status: "read";
+  /** Null until every line matched a card. */
   analysis: DeckAnalysis | null;
-  /** The decklist's lines as read, on a parse that succeeded. */
-  lines?: ResolvedLine[];
+  lines: ResolvedLine[];
   /** The bracket the round aims for, when the player or the start form set one; null while it is estimated. */
-  bracket?: Bracket | null;
+  bracket: Bracket | null;
 }
+
+/**
+ * What a submit came to. "superseded": Clear, Cancel or a newer read came before it landed, so it changed nothing and
+ * nothing may follow from it.
+ */
+export type SubmitOutcome = SubmitRead | { status: "failed" } | { status: "superseded" };
+
+const FAILED: SubmitOutcome = { status: "failed" };
+const SUPERSEDED: SubmitOutcome = { status: "superseded" };
 
 /** The deck's commanders as the remembered deck names them, or null before they are known. */
 function commanderNameOf(analysis: DeckAnalysis | null): string | null {
@@ -104,26 +117,6 @@ export interface SubmitOptions {
   skipped?: readonly string[];
 }
 
-/**
- * The account deck the tool is editing, if any, and how its last write went.
- *
- * "dirty" is the window between a change and the write that follows it; the deck on the server is a version behind
- * until it clears, which is what the status line in the header is telling the player.
- */
-export interface OpenDeck {
-  deckId: DeckId;
-  code: string;
-  name: string;
-  status: "saved" | "saving" | "dirty" | "error";
-  /** Why the last write failed, so the player is told rather than losing work silently. */
-  message?: string;
-  /**
-   * The cards the account holds (`deckKey`), as last read or written: a round that has moved on from them is unsaved.
-   * Absent until the opened deck is read.
-   */
-  saved?: string;
-}
-
 /** `original` when `deck` differs from it (commanders or main deck), so a save only keeps an original that means something. */
 export function changedOriginal(original: DeckInput | null, deck: DeckInput): DeckInput | undefined {
   if (!original) return undefined;
@@ -140,6 +133,9 @@ interface CollectionUse {
   ownership: OwnershipInput;
   mode: OwnershipMode;
 }
+
+const NO_LINES: ResolvedLine[] = [];
+const NO_SKIPPED: readonly string[] = [];
 
 /** No choices: a deck starts with every Deck stats line counted and none opened to buying. */
 const NO_CHOICES: StatChoices = {};
@@ -260,29 +256,24 @@ export function useDeckTool(
   } = {},
 ) {
   const [text, setText] = useState("");
-  const [parse, setParse] = useState<Async<null>>({ status: "idle" });
-  const [lines, setLines] = useState<ResolvedLine[]>([]);
-  /** The printings the analysed lines name (v51), as of the last parse: saves send them, the tool shows their art. */
-  const listedRef = useRef<ReadonlyMap<CardId, ListedPrinting>>(new Map());
+  /**
+   * The deck the box was read as, or is being read as. The remembered deck put back in the box on this visit is one of
+   * its states: Analyze replays that deck's choices only while the box still holds its exact text, as an edited deck is
+   * a new deck.
+   */
+  const reading = useDeckReading<SavedDeck>();
+  const held = heldDeck(reading.state);
+  const analysis = held?.analysis ?? null;
+  const lines = held?.lines ?? NO_LINES;
+  const skipped = held?.skipped ?? NO_SKIPPED;
+  const restored = reading.state.status === "restored" ? reading.state.remembered : null;
+  /** The printings the analysed lines name (v51), whose art the tool shows. */
   const listed = useMemo(() => listedPrintings(lines), [lines]);
-  /** The pasted lines this deck is read without: left out as headings, or skipped by the player (Skip, Skip all). */
-  const [skipped, setSkipped] = useState<readonly string[]>([]);
-  const [analysis, setAnalysis] = useState<DeckAnalysis | null>(null);
-  /** The decklist text `analysis` was read from: when the box no longer holds it, the analysis is out of date. */
-  const [analyzedText, setAnalyzedText] = useState<string | null>(null);
-  /** Counts analyses, so whatever builds on one (the journey) can tell a new deck from new settings for the same one. */
-  const [round, setRound] = useState(0);
-  /** The round that replays the remembered deck untouched (the resume dialog's Yes): its journey may pick up its choices. */
-  const [resumedRound, setResumedRound] = useState<number | null>(null);
+  /** The same as of the latest read, which a save in this very handler sends. */
+  const printingsOf = (deck: DeckInput) => deckPrintings(deck, listedPrintings(heldDeck(reading.now())?.lines ?? NO_LINES));
   const [bracketOverride, setBracketOverride] = useState<Bracket | null>(null);
   const [cut, setCut] = useState<Async<CutResult>>({ status: "idle" });
-  const [importedFrom, setImportedFrom] = useState<ImportedFrom | null>(null);
   const [openDeck, setOpenDeck] = useState<OpenDeck | null>(null);
-  /**
-   * The remembered deck put back in the box on this visit, with its bracket and Game Changer choices. Analyze replays
-   * those choices only while the box still holds that exact text: an edited deck is a new deck.
-   */
-  const [restored, setRestored] = useState<SavedDeck | null>(null);
   /**
    * A name the player gave a deck that isn't saved to an account yet, kept with the remembered deck and offered when
    * it is saved; null keeps the commanders' names. An open account deck goes by its own name instead.
@@ -353,7 +344,9 @@ export function useDeckTool(
   const placementRef = useRef<DeckPlacement>(NO_PLACEMENT);
   /** The placement of `roundDeckRef`'s deck, as the round worked it out. Cleared with it. */
   const roundPlacementRef = useRef<DeckPlacement | null>(null);
+  /** Numbers the writes to the open deck, so an older one's answer is told from the newest's (`OpenDeck`). */
   const saveRequest = useRef(0);
+  /** Counts the times the lists were asked for: by a new deck, a changed setting or new play rates. */
   const recsRequest = useRef(0);
   /** The collection setting the analysis's suggestions were made with; null before there is an analysis. */
   const suggestedWith = useRef<string | null>(null);
@@ -432,8 +425,11 @@ export function useDeckTool(
    * Cut step) and tells whatever builds on the tool.
    */
   function reloadFor(ctx: RecContext, collection: CollectionUse | null, change: ContextChange) {
-    if (cut.status === "idle") suggestedWith.current = collectionKey(collection);
-    else void loadCuts(ctx, collection);
+    if (cut.status === "idle") {
+      // Counted here too: a deck lookup waiting on its analysis must not bring back lists made without this change.
+      recsRequest.current++;
+      suggestedWith.current = collectionKey(collection);
+    } else void loadCuts(ctx, collection);
     void contextChange.current?.(ctx, change);
   }
 
@@ -482,25 +478,22 @@ export function useDeckTool(
     openDeckRef.current = next;
     setOpenDeck(next);
   }
+  const updateOpenDeck = (action: OpenDeckAction) => trackOpenDeck(openDeckReducer(openDeckRef.current, action));
 
   /**
    * Writes the deck back to the account deck it was opened from.
    *
    * Only the cards and the bracket go: visibility is the deck page's to set, and save_deck deliberately leaves it
-   * alone, so auto-saving can never republish a deck its owner has hidden. A stale write is dropped by the counter,
-   * so the last edit wins rather than whichever request happens to land last. `round` writes a round's deck in place of
-   * the analysed one, without making it the tool's. Resolves to why the write failed, or null.
+   * alone, so auto-saving can never republish a deck its owner has hidden. A stale write's answer is dropped by its
+   * number, so the status is the last edit's rather than whichever request happens to land last. `bought`: Buy asked for
+   * it. Resolves to why the write failed, or null.
    */
-  async function persist(
-    analysis: DeckAnalysis,
-    bracket: Bracket | null,
-    round?: { deck: DeckInput; placement: DeckPlacement },
-  ): Promise<string | null> {
+  async function persist(analysis: DeckAnalysis, bracket: Bracket | null, bought = false): Promise<string | null> {
     const deck = openDeckRef.current;
     if (!deck) return null;
-    const id = ++saveRequest.current;
-    trackOpenDeck({ ...deck, status: "saving" });
-    const cards = round?.deck ?? roundDeckRef.current ?? analysis.deck;
+    const write = ++saveRequest.current;
+    updateOpenDeck({ type: "writing", write, bought });
+    const cards = roundDeckRef.current ?? analysis.deck;
     const original = changedOriginal(originDeckRef.current, cards);
     // The budget goes only when it changed: an empty one clears the stored one.
     const changedBudget = storedBudget.current !== budgetKey(budgetRef.current) ? (budgetRef.current ?? {}) : undefined;
@@ -520,20 +513,14 @@ export function useDeckTool(
       statChoices: statChoicesRef.current,
       ...(changedBudget ? { budget: changedBudget } : {}),
       ...(changedCompetitive === undefined ? {} : { competitive: changedCompetitive }),
-      printings: deckPrintings(cards, listedRef.current),
-      ...placementIn(round?.placement ?? roundPlacementRef.current ?? placementRef.current, cards),
+      printings: printingsOf(cards),
+      ...placementIn(roundPlacementRef.current ?? placementRef.current, cards),
     });
-    const failure = r.ok ? null : r.error.message;
     if (!r.ok && changedBudget && storedBudget.current === budgetKey(changedBudget)) storedBudget.current = storedBefore;
     if (!r.ok && changedCompetitive !== undefined && storedCompetitive.current === changedCompetitive)
       storedCompetitive.current = !changedCompetitive;
-    if (id !== saveRequest.current) return failure;
-    const current = openDeckRef.current;
-    if (!current || current.deckId !== deck.deckId) return failure;
-    trackOpenDeck(
-      r.ok ? { ...current, status: "saved", saved: deckKey(cards) } : { ...current, status: "error", message: r.error.message },
-    );
-    return failure;
+    updateOpenDeck(r.ok ? { type: "written", write, saved: deckKey(cards) } : { type: "refused", write, message: r.error.message });
+    return r.ok ? null : r.error.message;
   }
 
   /**
@@ -542,7 +529,10 @@ export function useDeckTool(
    * Every later change is written back to the same deck; the read that opens it is not, since nothing has changed.
    */
   async function openSavedDeck(code: string): Promise<Result<SubmitOutcome>> {
+    const stillAsked = reading.stillAsked();
     const r = await getApis().actions.openSavedDeck({ code });
+    // The player brought another list, or cleared the box, while the deck was on its way.
+    if (!stillAsked()) return { ok: true, data: SUPERSEDED };
     if (!r.ok) return r;
     const { deckId, name, bracket, competitive: savedCompetitive = false, text: deckText, statChoices: choices, budget: saved } = r.data;
     trackOpenDeck({ deckId, code: r.data.code, name, status: "saved" });
@@ -559,9 +549,7 @@ export function useDeckTool(
       { text: deckText, bracketOverride: bracket ?? null, importedFrom: null, statChoices: choices },
       { persist: false, resume: true },
     );
-    const opened = openDeckRef.current;
-    if (opened?.deckId === deckId && opened.saved === undefined && outcome.analysis)
-      trackOpenDeck({ ...opened, saved: deckKey(outcome.analysis.deck) });
+    if (outcome.status === "read" && outcome.analysis) updateOpenDeck({ type: "read", saved: deckKey(outcome.analysis.deck) });
     return { ok: true, data: outcome };
   }
 
@@ -569,7 +557,7 @@ export function useDeckTool(
    * Who placed the cards of a deck analyzed from the box (T135). An edit of the deck the tool holds, or of the
    * remembered one, keeps its marks while the commanders stay the same: an edited build is still the build. A deck with
    * other commanders is a new deck. A different paste for the same commanders keeps the marks of the cards the two
-   * share, which errs toward a card not counting.
+   * share, which errs toward a card not counting. `analysis` and `restored`: what the box held before the read.
    */
   function boxPlacement(commanderName: string | null): DeckPlacement {
     if (commanderName === null) return NO_PLACEMENT;
@@ -580,9 +568,8 @@ export function useDeckTool(
 
   /** Whether a deck analyzed from the box stays private, by the rule its placement follows (`boxPlacement`). */
   function boxPrivate(commanderName: string | null): boolean {
-    const held = privateRef.current || restored?.isPublic === false;
     // No commander read yet (unmatched lines): keep what was said until the deck is known.
-    if (commanderName === null) return held;
+    if (commanderName === null) return privateRef.current || restored?.isPublic === false;
     if (analysis) return commanderNameOf(analysis) === commanderName && privateRef.current;
     return restored?.commanderName === commanderName && restored.isPublic === false;
   }
@@ -590,7 +577,8 @@ export function useDeckTool(
   /**
    * Parses (or imports) the decklist and loads recommendations, then remembers the deck in this browser. `restore`
    * replays a given deck with its bracket and Game Changer choices; without it, the remembered deck put back in the
-   * box is replayed the same way while its text is unchanged. See SubmitOptions for the rest.
+   * box is replayed the same way while its text is unchanged. See SubmitOptions for the rest. A read that is no longer
+   * wanted when it answers (Clear, Cancel, a newer read) changes nothing and saves nothing.
    */
   async function submit(
     restore?: SavedDeck,
@@ -607,15 +595,17 @@ export function useDeckTool(
     // Analyzing the remembered deck untouched keeps the choices it was saved with.
     const replay = restore ?? (restored !== null && restored.text === text ? restored : undefined);
     const resuming = restore === undefined && replay !== undefined;
+    const switchBefore = competitiveRef.current;
+    const awaited = await reading.read(replay?.text ?? text);
+    if (!awaited) return SUPERSEDED;
+    const { request, result: r } = awaited;
     // Picking the remembered deck back up: the collection setting follows its budget, as opening a saved deck does.
     if (resuming) followBudget(budgetRef.current);
-    if (replay?.competitive !== undefined) trackCompetitive(replay.competitive);
-    setRestored(null);
-    setParse({ status: "loading" });
-    const r = await readDecklist(replay?.text ?? text);
+    // Unless the player turned the switch while the list was read: theirs is the newer choice.
+    if (replay?.competitive !== undefined && competitiveRef.current === switchBefore) trackCompetitive(replay.competitive);
     if (!r.ok) {
-      setParse({ status: "error", message: r.error.message });
-      return { parsed: false, analysis: null };
+      reading.send({ type: "failed", request, message: r.error.message });
+      return FAILED;
     }
     const source = r.data.importedFrom ?? replay?.importedFrom ?? null;
     const finalText = r.data.text;
@@ -623,18 +613,22 @@ export function useDeckTool(
     const bracket = replay !== undefined ? replay.bracketOverride : startBracket;
 
     recsRequest.current++;
-    setRound((n) => n + 1);
-    setResumedRound(resuming || resume ? round + 1 : null);
+    reading.send({
+      type: "landed",
+      request,
+      deck: {
+        text: finalText,
+        lines: r.data.lines,
+        analysis: r.data.analysis,
+        importedFrom: source,
+        skipped: [...skippedNow, ...r.data.leftOut],
+        resumed: resuming || resume,
+      },
+    });
     setText(finalText);
-    setAnalyzedText(finalText);
     if (!keepOrigin) {
       originDeckRef.current = r.data.analysis?.deck ?? null;
     }
-    setImportedFrom(source);
-    setParse({ status: "ready", data: null });
-    setLines(r.data.lines);
-    setSkipped([...skippedNow, ...r.data.leftOut]);
-    listedRef.current = listedPrintings(r.data.lines);
     roundDeckRef.current = null;
     roundPlacementRef.current = null;
     const commanderName = commanderNameOf(r.data.analysis);
@@ -645,7 +639,6 @@ export function useDeckTool(
         (keepOrigin ? placementRef.current : replay !== undefined ? (replay.placement ?? NO_PLACEMENT) : boxPlacement(commanderName)));
     // Cut to the deck as read, so a card that left takes its mark with it and comes back as a new card.
     placementRef.current = parsedDeck ? placementIn(carried, parsedDeck) : carried;
-    setAnalysis(r.data.analysis);
     setBracketOverride(bracket);
     // The same deck carries its name and its stat choices through a journey's result and a replay of the remembered
     // deck; a new paste is a new deck.
@@ -689,19 +682,19 @@ export function useDeckTool(
       suggestedWith.current = null;
       setCut({ status: "idle" });
     }
-    return { parsed: true, analysis: r.data.analysis, lines: r.data.lines, bracket };
+    return { status: "read", analysis: r.data.analysis, lines: r.data.lines, bracket };
   }
 
   /**
    * Puts the deck from the last visit back in the decklist box without analyzing it: opening the tool must not run an
    * old deck on its own. `unsavedOnly` (a fresh visit to the paste screen) passes over a deck saved to the account,
-   * which waits in My decks. Returns null when there was none to restore.
+   * which waits in My decks. Returns null when there was none to restore, or the player has brought a deck since.
    */
   function restoreLastDeck({ unsavedOnly = false }: { unsavedOnly?: boolean } = {}): SavedDeck | null {
     const saved = loadSavedDeck();
     if (!saved || (unsavedOnly && saved.accountCode !== undefined)) return null;
+    if (reading.send({ type: "restored", remembered: saved }).status !== "restored") return null;
     setText(saved.text);
-    setRestored(saved);
     if (saved.bracketOverride !== null) setStartBracket(saved.bracketOverride);
     if (saved.competitive !== undefined) trackCompetitive(saved.competitive);
     // The setting follows the budget once the player picks the deck back up (`submit`), not while it only sits in the box.
@@ -714,19 +707,24 @@ export function useDeckTool(
    * when a commander deck lookup has rebuilt the play-rate data. The deck is unchanged, so this is not a new round:
    * the journey keeps the player's choices. Each stage waits for both its work and the promise `onStage` returns, so
    * the caller can keep a stage on screen long enough to read. Resolves to the new analysis, or null when there's no
-   * deck or it failed.
+   * deck or it failed. What the analysis may still replace once it is in is `refreshTakes`'s.
    */
   async function refreshRecommendations(onStage: (stage: RefreshStage) => Promise<void>): Promise<DeckAnalysis | null> {
     if (!analysis) return null;
-    const id = ++recsRequest.current;
+    const asked = () => ({ round: reading.now().round, lists: recsRequest.current });
+    const before = asked();
     const { actions, recs } = getApis();
     const [analyzed] = await Promise.all([actions.analyzeDeck({ deck: analysis.deck }), onStage("rating")]);
     if (!analyzed.ok) return null;
-    // A newer deck or setting change owns the panels now; the analysis still tells the caller what the lookup found.
-    if (id !== recsRequest.current) return analyzed.data;
+    const takes = refreshTakes(before, asked());
+    // A newer deck owns the panels now; the analysis still tells the caller what the lookup found.
+    if (takes === "nothing") return analyzed.data;
     roundDeckRef.current = null;
     roundPlacementRef.current = null;
-    setAnalysis(analyzed.data);
+    reading.send({ type: "refreshed", round: before.round, analysis: analyzed.data });
+    // The player changed a setting meanwhile, which asked for its own lists.
+    if (takes === "analysis") return analyzed.data;
+    const id = ++recsRequest.current;
     const ctx = contextFor(analyzed.data, bracketOverride, ownership);
     suggestedWith.current = ownershipKey;
     // A deck with no Cut step still shows the "cuts" stage; it only asks for no cut list.
@@ -740,6 +738,16 @@ export function useDeckTool(
   }
 
   /**
+   * Submits a list the tool wrote. The box takes it once it is read or couldn't be, and keeps what it holds when the read
+   * is superseded.
+   */
+  async function submitWritten(written: SavedDeck, options: SubmitOptions): Promise<SubmitOutcome> {
+    const outcome = await submit(written, options);
+    if (outcome.status === "failed") setText(written.text);
+    return outcome;
+  }
+
+  /**
    * Puts a decklist the tool produced (a round's result) in the box and analyzes it, keeping the player's settings.
    * `placement`: who placed the result's cards.
    */
@@ -747,8 +755,7 @@ export function useDeckTool(
     nextText: string,
     { placement, persist }: { placement?: DeckPlacement; persist?: boolean } = {},
   ): Promise<SubmitOutcome> {
-    setText(nextText);
-    return submit(
+    return submitWritten(
       { text: nextText, bracketOverride, importedFrom: null },
       { keepOrigin: true, ...(placement ? { placement } : {}), ...(persist === undefined ? {} : { persist }) },
     );
@@ -760,8 +767,7 @@ export function useDeckTool(
    */
   function pickCommanders(picked: readonly CardId[]): Promise<SubmitOutcome> {
     const nextText = decklistOf(withCommanders(lines, picked));
-    setText(nextText);
-    return submit({ text: nextText, bracketOverride, importedFrom }, { skipped });
+    return submitWritten({ text: nextText, bracketOverride, importedFrom: held?.importedFrom ?? null }, { skipped });
   }
 
   /**
@@ -770,16 +776,14 @@ export function useDeckTool(
    */
   async function fixLines(fixes: LineFixes): Promise<SubmitOutcome> {
     if (lines.every(({ line }) => fixes.get(line.lineNo) === null)) {
-      setParse({ status: "error", message: "No cards left in this list. Paste another one." });
-      setLines([]);
-      setSkipped([]);
-      return { parsed: false, analysis: null };
+      reading.send({ type: "emptied", message: "No cards left in this list. Paste another one." });
+      return FAILED;
     }
     return submit(
       {
         text: applyLineFixes(lines, fixes),
         bracketOverride,
-        importedFrom,
+        importedFrom: held?.importedFrom ?? null,
         deckName,
         ...(privateRef.current ? { isPublic: false } : {}),
         statChoices: statChoicesRef.current,
@@ -790,33 +794,25 @@ export function useDeckTool(
   }
 
   /**
-   * Forgets the deck here and in this browser's storage. `keepRemembered` empties the tool alone, for leaving a built
-   * deck for the commander picker: what the browser remembers stays until another deck replaces it.
+   * Forgets the deck here and in this browser's storage, and one still being read. `keepRemembered` empties the tool
+   * alone, for leaving a built deck for the commander picker: what the browser remembers stays until another deck
+   * replaces it.
    */
   function clearDeck({ keepRemembered = false }: { keepRemembered?: boolean } = {}) {
     if (!keepRemembered) discardRememberedDeck();
-    setRestored(null);
+    reading.send({ type: "cleared" });
     setDeckName(null);
     privateRef.current = false;
     trackStatChoices(NO_CHOICES);
     originDeckRef.current = null;
     // Let go of the account deck rather than emptying it: Clear means "not working on this now", not "delete it".
     trackOpenDeck(null);
-    saveRequest.current++;
     recsRequest.current++;
     suggestedWith.current = null;
-    setRound((n) => n + 1);
     setText("");
-    setAnalyzedText(null);
-    setParse({ status: "idle" });
-    setLines([]);
-    setSkipped([]);
-    listedRef.current = new Map();
     roundDeckRef.current = null;
     roundPlacementRef.current = null;
     placementRef.current = NO_PLACEMENT;
-    setAnalysis(null);
-    setImportedFrom(null);
     setBracketOverride(null);
     setCut({ status: "idle" });
   }
@@ -908,7 +904,6 @@ export function useDeckTool(
 
   /** Stops editing the account deck but keeps the decklist on screen: Clear is what empties the tool. */
   function closeSavedDeck() {
-    saveRequest.current++;
     trackOpenDeck(null);
   }
 
@@ -925,12 +920,10 @@ export function useDeckTool(
     }
     const r = await getApis().actions.renameDeck({ deckId: open.deckId, name });
     if (!r.ok) return r.error.message;
-    const current = openDeckRef.current;
-    if (current?.deckId === open.deckId) trackOpenDeck({ ...current, name });
+    if (openDeckRef.current?.deckId === open.deckId) updateOpenDeck({ type: "renamed", name });
     return null;
   }
 
-  /** Remembers the deck a fresh save created, so later edits update it instead of making another one. */
   /**
    * Writes the round's deck to the open account deck while the round goes on (Buy in Deck stats, owner 2026-11-18).
    * The open deck's status shows the write, as for any auto-save.
@@ -939,7 +932,7 @@ export function useDeckTool(
     if (!analysis || !openDeckRef.current) return;
     roundDeckRef.current = deck;
     roundPlacementRef.current = placement;
-    void persist(analysis, bracketOverride);
+    void persist(analysis, bracketOverride, true);
   }
 
   /**
@@ -948,15 +941,20 @@ export function useDeckTool(
    */
   async function saveRoundChanges(deck: DeckInput, placement: DeckPlacement): Promise<string | null> {
     if (!analysis || !openDeckRef.current) return null;
-    const failure = await persist(analysis, bracketOverride, { deck, placement });
-    if (failure === null) {
-      // As for Buy: a later auto-save in this analysis writes the saved deck, not the one the round started from.
-      roundDeckRef.current = deck;
-      roundPlacementRef.current = placement;
+    const before = { deck: roundDeckRef.current, placement: roundPlacementRef.current };
+    // As for Buy: an auto-save in this analysis, one that starts while this is on its way included, writes the saved
+    // deck and not the one the round started from.
+    roundDeckRef.current = deck;
+    roundPlacementRef.current = placement;
+    const failure = await persist(analysis, bracketOverride);
+    if (failure !== null && roundDeckRef.current === deck) {
+      roundDeckRef.current = before.deck;
+      roundPlacementRef.current = before.placement;
     }
     return failure;
   }
 
+  /** Remembers the deck a fresh save created, so later edits update it instead of making another one. */
   function trackSavedDeck(saved: Pick<SavedDeckContents, "deckId" | "code" | "name">, deck: DeckInput, placement: DeckPlacement) {
     // The save that made it carried the budget and the switch, so the account deck has them.
     storedBudget.current = budgetKey(budgetRef.current);
@@ -998,7 +996,7 @@ export function useDeckTool(
     /** The remembered deck put back in the box on this visit, until it is analyzed or cleared. */
     restoredDeck: restored,
     /** True when the current round replays the remembered deck from the last visit: its journey picks up where it was. */
-    resumed: resumedRound === round,
+    resumed: held?.resumed === true,
     /** True while the box holds the remembered deck, untouched, and it has not been analyzed yet. */
     showsRestoredDeck: restored !== null && restored.text === text,
     refreshRecommendations,
@@ -1006,23 +1004,29 @@ export function useDeckTool(
     pickCommanders,
     fixLines,
     clearDeck,
-    parse,
-    importedFrom,
+    /** Back to the deck on screen: a list still being read is let go, and so is what waited on one (`stillAsked`). */
+    cancelRead: () => reading.send({ type: "cancelled" }),
+    /** Says why the deck just read can't be used as the player asked, where a list that couldn't be read says so. */
+    blockRead: (message: string) => reading.send({ type: "blocked", message }),
+    stillAsked: reading.stillAsked,
+    /** Where reading the box stands; what it holds is spelled out below. */
+    reading: reading.state,
+    importedFrom: held?.importedFrom ?? null,
     lines,
     /** The printings the analysed lines name (v51), by card. */
     listed,
     /** The listed printings of a deck's cards as of the latest parse, for a save (v51). */
-    printingsFor: (deck: DeckInput) => deckPrintings(deck, listedRef.current),
+    printingsFor: printingsOf,
     unresolvedLines: lines.filter((l) => l.resolution.status !== "resolved"),
     /** True when the box was edited after `unresolvedLines` were read from it. */
-    linesOutdated: text !== analyzedText,
+    linesOutdated: isStale(reading.state, text),
     /** The pasted lines this deck is read without, as they were typed. */
     skippedLines: skipped,
     analysis,
     /** Changes with each analysis (and Clear), not with settings. */
-    round,
+    round: reading.state.round,
     /** True when the decklist box no longer holds the text the analysis on screen was read from. */
-    stale: analysis !== null && text !== analyzedText,
+    stale: analysis !== null && isStale(reading.state, text),
     context,
     /** The player's own bracket choice; null while the bracket is estimated. */
     bracketOverride,

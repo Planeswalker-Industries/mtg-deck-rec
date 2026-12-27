@@ -1,6 +1,15 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import {
+  ACCOUNT_UNREAD,
+  answerAccount,
+  askAccount,
+  awaitsAnswer,
+  chooseEarly,
+  resetAccount,
+  type AccountHandshake,
+} from "@mtg/core/account";
 import type { AffiliateStore } from "@mtg/core/contract";
 import { AFFILIATE_STORES } from "@mtg/core/schemas";
 import { mergeStorePreference } from "@mtg/core/shop";
@@ -17,12 +26,11 @@ import { getApis } from "@/lib/api/client";
 const AFFILIATE_PREFERRED_KEY = "mtg-deck-rec:pref-store";
 
 let preferred: AffiliateStore | null = null;
-let signedIn = false;
-let loaded = false;
-/** Set when the visitor picks before the account's answer arrives: their pick then wins over the stored one. */
-let pickedEarly = false;
-/** Set when the account couldn't be read: every pick is then sent, and the server refuses a signed-out one harmlessly. */
-let accountUnknown = false;
+/**
+ * Where the account's answer stands; its early choice is a pick made before it. A failed read stays `unknown`: every pick
+ * is then sent, and the server refuses a signed-out one harmlessly.
+ */
+let account: AccountHandshake<AffiliateStore> = ACCOUNT_UNREAD;
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((listener) => listener());
 
@@ -49,18 +57,20 @@ function save(store: AffiliateStore): void {
   void getApis().actions.setMyAffiliatePreferred({ store });
 }
 
-/** Reads the browser's pick at once, then the account's; once per page load. */
+/** Reads the browser's pick at once, then the account's: once per page load, and again after a sign-in or sign-out. */
 function load(): void {
-  if (loaded) return;
-  loaded = true;
-  preferred = readLocal();
+  if (account.state !== "unread") return;
+  account = askAccount(account);
+  const asked = account.generation;
+  // A pick already in memory stands: with storage blocked it is the only copy.
+  preferred ??= readLocal();
   changed();
   void getApis()
     .actions.getMyAffiliatePreferred()
     .then((result) => {
-      const merged = mergeStorePreference({ store: preferred, pickedEarly }, result.ok ? result.data : null);
-      signedIn = merged.signedIn;
-      accountUnknown = merged.accountUnknown;
+      if (!awaitsAnswer(account, asked)) return;
+      const merged = mergeStorePreference({ store: preferred, pickedEarly: account.early !== null }, result.ok ? result.data : null);
+      account = answerAccount(account, merged.account);
       if (merged.save) save(merged.save);
       if (merged.store !== preferred && merged.store !== null) {
         preferred = merged.store;
@@ -68,6 +78,15 @@ function load(): void {
         changed();
       }
     });
+}
+
+/**
+ * Forgets whose pick this is, after a sign-in or sign-out that doesn't load the page again. A Buy or a price that stays on
+ * screen through it won't subscribe again, so the account is asked at once for those; otherwise the next reader asks.
+ */
+export function forgetStoreAccount(): void {
+  account = resetAccount(account);
+  if (listeners.size > 0) load();
 }
 
 function subscribe(listener: () => void): () => void {
@@ -99,10 +118,10 @@ export function currentPreferred(): AffiliateStore | null {
 
 /** Remembers the visitor's pick: in this browser, and on their account when signed in. */
 export function setAffiliatePreferred(store: AffiliateStore): void {
-  if (!loaded) load();
-  if (!signedIn) pickedEarly = true;
+  load();
+  account = chooseEarly(account, store);
   preferred = store;
   writeLocal(store);
   changed();
-  if (signedIn || accountUnknown) save(store);
+  if (account.state === "signedIn" || account.state === "unknown") save(store);
 }

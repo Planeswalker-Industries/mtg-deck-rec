@@ -710,9 +710,9 @@ func (r *Runner) logRunFailure(ctx context.Context, runID int64, end runEnd, sum
 	}
 }
 
-// throttledErrorPrefix starts a throttled run's error in crawl.runs. The worker's schedule (apps/worker/src/jobs/serve.ts
-// dailyCrawls) reads it and does not resume that day: the source asked us to slow down, and a new run starts at the
-// base pace.
+// throttledErrorPrefix starts a throttled run's error in crawl.runs. crawlRunOutcome (packages/core/src/crawl/run-state.ts)
+// reads it, like "already running", and the worker does not resume that day: the source asked us to slow down, and a new
+// run starts at the base pace.
 const throttledErrorPrefix = "throttled: "
 
 // hoursPerDay turns the streak's length into the whole days its ticket reports.

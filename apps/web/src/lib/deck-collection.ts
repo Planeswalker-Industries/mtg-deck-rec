@@ -1,16 +1,26 @@
-import type { CardId } from "@mtg/core/contract";
+import type { CardId, Result } from "@mtg/core/contract";
 import { ownedCounts, shortfallRows, withShortfallAdded, type CollectionShortfall } from "@mtg/core/collection";
 import { notifyCollectionChanged, type CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { loadCollection, saveCollection, updateCollectionRows } from "@/lib/collection-store";
 
-/** Copies per card in the visitor's collection, wherever it lives; empty when there is none (or it can't be read). */
-export async function collectionCounts(source: CollectionSource): Promise<Map<CardId, number>> {
-  if (source.kind === "browser") return ownedCounts(source.collection.rows);
-  if (source.kind !== "account") return new Map();
+/** Which collection to count isn't known yet: not the same as having none. */
+const STILL_LOADING: Result<never> = {
+  ok: false,
+  error: { code: "UPSTREAM_UNAVAILABLE", message: "Your collection is still loading. Try again." },
+};
+
+/**
+ * Copies per card in the visitor's collection, wherever it lives; empty when they have none. An error when the copies
+ * aren't known (the read failed, or the collection is still loading): a caller must not take those cards for missing.
+ */
+export async function collectionCounts(source: CollectionSource): Promise<Result<ReadonlyMap<CardId, number>>> {
+  if (source.kind === "loading") return STILL_LOADING;
+  if (source.kind === "none") return { ok: true, data: new Map() };
+  if (source.kind === "browser") return { ok: true, data: ownedCounts(source.collection.rows) };
   const r = await getApis().actions.getMyCollectionEntries();
-  return r.ok ? new Map(r.data.map((entry) => [entry.cardId, entry.quantity])) : new Map();
+  return r.ok ? { ok: true, data: new Map(r.data.map((entry) => [entry.cardId, entry.quantity])) } : r;
 }
 
 /**

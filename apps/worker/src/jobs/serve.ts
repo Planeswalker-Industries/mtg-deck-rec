@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  crawlDayRuns,
+  crawlRunOutcome,
   DEFAULT_CRAWL_RUN_MINUTES,
-  DEFAULT_CRAWL_STALE_CLAIM_SECONDS,
   shouldStartCrawl,
   type CrawlDay,
   type CrawlRunState,
@@ -14,6 +15,7 @@ import {
   type WorkerDuty,
   type WorkerSchedule as Schedule,
 } from '@mtg/core/worker';
+import { crawlSourceState } from '../lib/crawl-state';
 import { connect, type Sql } from '../lib/db';
 import { abandonOpenRuns } from '../lib/sync-runs';
 import { requestAdminAlerts } from '../lib/web-app';
@@ -121,59 +123,30 @@ async function takeRunRequests(sql: Sql, deferGlobalPairs: boolean): Promise<Run
 async function dailyCrawls(sql: Sql, schedule: Schedule): Promise<void> {
   if (new Date().getUTCHours() < schedule.crawlHourUtc) return;
   for (const source of schedule.crawlSources) {
-    // Today's runs (UTC) that held the claim, as crawl_used_today counts them: an 'already running' row crawled nothing.
-    const [row] = await sql<
-      {
-        disabled: boolean;
-        claim_held: boolean;
-        used_seconds: number;
-        budget_seconds: number;
-        newest_state: CrawlRunState | null;
-        newest_finished_at: Date | null;
-        newest_throttled: boolean | null;
-        failed_today: number;
-      }[]
-    >`
-      with policy as (
-        select coalesce((value ->> 'runMinutes')::int, ${DEFAULT_CRAWL_RUN_MINUTES}) * ${SECONDS_PER_MINUTE} as budget_seconds,
-               coalesce((value ->> 'staleClaimSeconds')::int, ${DEFAULT_CRAWL_STALE_CLAIM_SECONDS}) as stale_seconds
-        from (select (select value from public.app_config where key = ${source}) as value) v
-      ),
-      today as (
-        select id, state, started_at, finished_at, error from crawl.runs
-        where source = ${source}
-          and started_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'
-          and error is distinct from 'already running'
-      )
-      select coalesce((select disabled from crawl.state where source = ${source}), true) as disabled,
-             exists (
-               select 1 from crawl.state s, policy p
-               where s.source = ${source} and s.running_run_id is not null
-                 and s.claimed_at > now() - make_interval(secs => p.stale_seconds)
-             ) as claim_held,
-             public.crawl_used_today(${source}) as used_seconds,
-             (select budget_seconds from policy) as budget_seconds,
-             (select state from today order by started_at desc, id desc limit 1) as newest_state,
-             (select finished_at from today order by started_at desc, id desc limit 1) as newest_finished_at,
-             (select error like 'throttled: %' from today order by started_at desc, id desc limit 1) as newest_throttled,
-             (select count(*)::int from today where state = 'failed') as failed_today
+    const state = await crawlSourceState(sql, source);
+    const [allowance] = await sql<{ used_seconds: number; budget_seconds: number }[]>`
+      select public.crawl_used_today(${source}) as used_seconds,
+             coalesce((select (value ->> 'runMinutes')::int from public.app_config where key = ${source}), ${DEFAULT_CRAWL_RUN_MINUTES})
+               * ${SECONDS_PER_MINUTE} as budget_seconds
     `;
-    if (!row) continue;
+    if (!state || !allowance) continue;
+    const runs = await sql<{ state: CrawlRunState; finished_at: Date | null; error: string | null }[]>`
+      select state, finished_at, error from crawl.runs
+      where source = ${source}
+        and started_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'
+      order by started_at desc, id desc
+    `;
     const day: CrawlDay = {
-      disabled: row.disabled,
-      claimHeld: row.claim_held,
-      usedSeconds: row.used_seconds,
-      newest:
-        row.newest_state === null
-          ? null
-          : { state: row.newest_state, finishedAt: row.newest_finished_at, throttled: row.newest_throttled ?? false },
-      failedToday: row.failed_today,
+      disabled: state.disabledReason !== null,
+      claim: state.claim,
+      usedSeconds: allowance.used_seconds,
+      ...crawlDayRuns(runs.map((run) => ({ outcome: crawlRunOutcome(run), finishedAt: run.finished_at }))),
     };
     const start = shouldStartCrawl(
       day,
       {
         crawlHourUtc: schedule.crawlHourUtc,
-        budgetSeconds: row.budget_seconds,
+        budgetSeconds: allowance.budget_seconds,
         resumeAfterMinutes: schedule.crawlResumeMinutes,
         resumesPerDay: schedule.crawlResumesPerDay,
       },

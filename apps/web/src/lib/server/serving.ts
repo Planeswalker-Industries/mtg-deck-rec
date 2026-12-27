@@ -24,6 +24,7 @@ import {
   type SwapPool,
   type SwapPoolCandidate,
 } from "@mtg/core/scoring";
+import { inBatches } from "../in-batches";
 import { fetchCardsById, pricesCheckedAt, rankCardOf, withPriceCheck, type CardRow } from "./cards";
 import { loadCommanderCorpus, loadIdentityMonths, type CardCorpus, type CommanderCorpus } from "./corpus";
 import type { Database } from "./database.types";
@@ -45,10 +46,10 @@ type ServingCard = Database["public"]["CompositeTypes"]["serving_card"];
  */
 const CARD_ROLE_PAGE_ROWS = 1000;
 
-/** One tag match as serving_swap_candidates returns it, by tag id. */
 /** serving_swap_candidates' rung numbers as the contract names them (T088). */
 const SWAP_MATCH_BY_RUNG: Readonly<Record<number, SwapMatch>> = { 1: "tags", 2: "role", 3: "slot" };
 
+/** One tag match as serving_swap_candidates returns it, by tag id. */
 interface RawMatch {
   targetTagId: string;
   candidateTagId: string;
@@ -655,9 +656,127 @@ export interface ServedSwapInput {
   identityMask?: number | undefined;
 }
 
+/** A card's candidates as either read gives them, best first within each rung. */
+interface SwapRow {
+  cardId: number | null;
+  tagSimilarity: number;
+  stapleScore: number;
+  functionalTwin: boolean;
+  matches: readonly RawMatch[];
+  rung: number;
+}
+
+/** What the reads behind several cards' pools come to: each target's rows, and the cards and tags they name. */
+interface SwapRows {
+  rows: Map<number, SwapRow[]>;
+  cards: ServingCard[];
+  tags: Map<string, TagRef>;
+}
+
+interface RawTag {
+  id: string;
+  slug: string;
+  label: string;
+}
+
+const tagsById = (tags: readonly RawTag[]) =>
+  new Map(tags.map((t) => [t.id, { id: t.id as TagId, slug: t.slug, label: t.label } satisfies TagRef]));
+
+/** serving_swap_pools' answer: rows as [card, tag similarity, staple score, twin, matches, rung]. */
+interface SwapPoolsValue {
+  pools: Record<string, [number, number, number, boolean, [string, string, string | null, number][], number][]>;
+  cards: ServingCard[];
+  tags: RawTag[];
+}
+
+/** PostgREST's code for a function the database doesn't have. */
+const NO_SUCH_FUNCTION = "PGRST202";
+
+/** Several cards' candidates in one read; null on a database without the function yet (the app can deploy first). */
+async function swapRowsTogether(db: PublicClient, input: ServedSwapInput, targetCardIds: readonly number[]): Promise<SwapRows | null> {
+  const { data, error } = await db.rpc("serving_swap_pools", {
+    p_targets: [...targetCardIds],
+    p_commander_ids: [...input.commanderIds],
+    p_exclude: [...input.excludeIds],
+    p_allow_game_changers: input.includeGameChangers,
+    p_limit: input.poolSize,
+    ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
+  });
+  if (error?.code === NO_SUCH_FUNCTION) return null;
+  if (error) throw new Error(`Swap candidates failed: ${error.message}`);
+  const value = data as unknown as SwapPoolsValue;
+  const rowsOf = ([
+    cardId,
+    tagSimilarity,
+    stapleScore,
+    functionalTwin,
+    matches,
+    rung,
+  ]: SwapPoolsValue["pools"][string][number]): SwapRow => ({
+    cardId,
+    tagSimilarity,
+    stapleScore,
+    functionalTwin,
+    matches: matches.map(([targetTagId, candidateTagId, viaTagId, distance]) => ({ targetTagId, candidateTagId, viaTagId, distance })),
+    rung,
+  });
+  return {
+    rows: new Map(Object.entries(value.pools).map(([target, rows]) => [Number(target), rows.map(rowsOf)])),
+    cards: value.cards,
+    tags: tagsById(value.tags),
+  };
+}
+
 /**
- * The pools for several cards of one deck, in one round: the commanders' decks, the price date and the cards replaced are
- * read once, the candidates once a card (`serving_swap_candidates` takes one). A card that isn't in the catalog has none.
+ * How many cards' candidates are read at once, each a query of its own. More only wait for the database's two cores, and
+ * past the 3 s a visitor's query may take they fail there, Build's beside them.
+ */
+const SWAP_READS_AT_ONCE = 3;
+
+/** Several cards' candidates, one read a card. */
+async function swapRowsApart(db: PublicClient, input: ServedSwapInput, targetCardIds: readonly number[]): Promise<SwapRows> {
+  const commanderIds = [...input.commanderIds];
+  const [results, targets] = await Promise.all([
+    inBatches(targetCardIds, SWAP_READS_AT_ONCE, async (target) => {
+      const { data, error } = await db.rpc("serving_swap_candidates", {
+        p_target: target,
+        p_commander_ids: commanderIds,
+        p_exclude: [...input.excludeIds],
+        p_allow_game_changers: input.includeGameChangers,
+        p_limit: input.poolSize,
+        ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
+        ...(input.identityMask !== undefined ? { p_identity_mask: input.identityMask } : {}),
+      });
+      // Thrown here, so a read that failed stops the ones still waiting.
+      if (error) throw new Error(`Swap candidates failed: ${error.message}`);
+      return data ?? [];
+    }),
+    db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: [...targetCardIds] }),
+  ]);
+  if (targets.error) throw new Error(`Loading the card failed: ${targets.error.message}`);
+  const found = results.flat();
+  return {
+    rows: new Map(
+      targetCardIds.map((target, at) => [
+        target,
+        results[at]!.map((r) => ({
+          cardId: r.card.card_id,
+          tagSimilarity: r.tag_similarity,
+          stapleScore: r.staple_score,
+          functionalTwin: r.is_functional_twin,
+          matches: (r.matches ?? []) as unknown as RawMatch[],
+          rung: r.rung,
+        })),
+      ]),
+    ),
+    cards: [...asCards(targets.data), ...found.map((r) => r.card)],
+    tags: tagsById(found.flatMap((r) => (r.match_tags ?? []) as unknown as RawTag[])),
+  };
+}
+
+/**
+ * The pools for several cards of one deck, in one round: the commanders' decks and the price date are read once, and the
+ * candidates of every card in one query (`serving_swap_pools`). A card that isn't in the catalog has none.
  */
 export async function loadServedSwapPools(
   db: PublicClient,
@@ -666,71 +785,41 @@ export async function loadServedSwapPools(
   const targetCardIds = [...new Set(input.targetCardIds)];
   const pools = new Map<number, SwapPool>();
   if (targetCardIds.length === 0) return pools;
-  const commanderIds = [...input.commanderIds];
-  const [candidateResults, corpus, targetResult, identityMonths, checkedAt] = await Promise.all([
-    Promise.all(
-      targetCardIds.map((target) =>
-        db.rpc("serving_swap_candidates", {
-          p_target: target,
-          p_commander_ids: commanderIds,
-          p_exclude: [...input.excludeIds],
-          p_allow_game_changers: input.includeGameChangers,
-          p_limit: input.poolSize,
-          ...(input.ownedIds ? { p_owned: [...input.ownedIds] } : {}),
-          ...(input.identityMask !== undefined ? { p_identity_mask: input.identityMask } : {}),
-        }),
-      ),
-    ),
-    loadCommanderCorpus(db, commanderIds),
-    db.rpc("serving_cards", { p_commander_ids: commanderIds, p_card_ids: targetCardIds }),
+  // One card has nothing to share, and only its own read takes a card page's colours.
+  const together = targetCardIds.length > 1 && input.identityMask === undefined;
+  const [found, corpus, identityMonths, checkedAt] = await Promise.all([
+    (async () => (together ? await swapRowsTogether(db, input, targetCardIds) : null) ?? swapRowsApart(db, input, targetCardIds))(),
+    loadCommanderCorpus(db, [...input.commanderIds]),
     loadIdentityMonths(db),
     pricesCheckedAt(db),
   ]);
-  if (targetResult.error) throw new Error(`Loading the card failed: ${targetResult.error.message}`);
-  const targetRows = servedCards(asCards(targetResult.data), corpus, identityMonths, checkedAt).rows;
+  const cards = servedCards(found.cards, corpus, identityMonths, checkedAt);
 
-  for (const [at, targetCardId] of targetCardIds.entries()) {
-    const candidatesResult = candidateResults[at]!;
-    if (candidatesResult.error) throw new Error(`Swap candidates failed: ${candidatesResult.error.message}`);
-    const targetRow = targetRows.get(targetCardId);
+  for (const targetCardId of targetCardIds) {
+    const targetRow = cards.rows.get(targetCardId);
     if (!targetRow) continue;
-    const rows = candidatesResult.data ?? [];
-    const tags = new Map<string, TagRef>();
-    for (const r of rows) {
-      for (const t of (r.match_tags ?? []) as { id: string; slug: string; label: string }[]) {
-        tags.set(t.id, { id: t.id as TagId, slug: t.slug, label: t.label });
-      }
-    }
-    const cards = servedCards(
-      rows.map((r) => r.card),
-      corpus,
-      identityMonths,
-      checkedAt,
-    );
     pools.set(targetCardId, {
       target: rankCardOf(targetRow),
       corpus,
-      candidates: rows.flatMap((r): SwapPoolCandidate[] => {
-        const cardId = r.card.card_id;
-        const row = cardId === null ? undefined : cards.rows.get(cardId);
-        if (cardId === null || !row) return [];
-        const matches = (r.matches ?? []) as unknown as RawMatch[];
+      candidates: (found.rows.get(targetCardId) ?? []).flatMap((r): SwapPoolCandidate[] => {
+        const row = r.cardId === null ? undefined : cards.rows.get(r.cardId);
+        if (r.cardId === null || !row) return [];
         return [
           {
-            cardId,
+            cardId: r.cardId,
             card: rankCardOf(row),
-            tagSimilarity: r.tag_similarity,
-            stapleScore: r.staple_score,
-            functionalTwin: r.is_functional_twin,
+            tagSimilarity: r.tagSimilarity,
+            stapleScore: r.stapleScore,
+            functionalTwin: r.functionalTwin,
             match: SWAP_MATCH_BY_RUNG[r.rung] ?? "tags",
-            matchedTags: matches.flatMap((m) => {
-              const targetTag = tags.get(m.targetTagId);
-              const candidateTag = tags.get(m.candidateTagId);
+            matchedTags: r.matches.flatMap((m) => {
+              const targetTag = found.tags.get(m.targetTagId);
+              const candidateTag = found.tags.get(m.candidateTagId);
               if (!targetTag || !candidateTag) return [];
-              return [{ targetTag, candidateTag, via: m.viaTagId ? (tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
+              return [{ targetTag, candidateTag, via: m.viaTagId ? (found.tags.get(m.viaTagId) ?? null) : null, distance: m.distance }];
             }),
-            rates: cards.rates.get(cardId) ?? null,
-            roles: cards.roles.get(cardId) ?? [],
+            rates: cards.rates.get(r.cardId) ?? null,
+            roles: cards.roles.get(r.cardId) ?? [],
           },
         ];
       }),
