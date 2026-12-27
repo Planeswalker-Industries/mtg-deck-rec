@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T169. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T170. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,6 +10,31 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
+
+### T169: A faster, simpler deck tool
+
+Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
+
+- [ ] **Swap ranks first:** it reads ids and numbers for every candidate, and cards and tag matches for the winners alone
+- [ ] **Build's one long query is split**, so a first build for a commander stays clear of the 3 s limit
+- [ ] Speed: review, end-to-end tests, pull request
+- [ ] **Jobs end once:** an abandoned one can't turn into a success, Run now waits for a running job, a lookup whose rebuild keeps failing ends, and undoing a first collection card at once says nothing
+- [ ] **A dead crawl is noticed in 10 minutes**, by one rule that everything reads
+- [ ] **A commander's place in the crawl queue has a name**
+- [ ] Jobs: review, tests, pull request
+- [ ] **The database makes a deck with the id it is given**, private from its first moment
+- [ ] **Every new deck's save carries its own id**, so saving twice can't make two decks
+- [ ] Deck ids: review, end-to-end tests, pull request
+- [ ] **One draft** holds a deck in progress, and reads what browsers keep today
+- [ ] The store behind it, with Home and sign-in on it
+- [ ] The pasted deck lives in the draft
+- [ ] The built deck and its round live in the draft
+- [ ] Draft: review, end-to-end tests, pull request
+- [ ] **`/build` and `/build/deck`** are two pages
+- [ ] **`/upgrade` and `/upgrade/deck`** are two pages; Edit decklist opens the paste page on its own
+- [ ] The step is in the address, and Back goes to the step before
+- [ ] Old links and sign-in emails land on the new pages
+- [ ] Sprint end: review, end-to-end tests, the tours walked, pull request
 
 ### T162: Shorter tutorials, kept with the account
 
