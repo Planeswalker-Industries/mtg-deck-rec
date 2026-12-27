@@ -134,7 +134,7 @@ const NO_CART = { entries: [], missing: null };
 /** The built page's cart is the whole deck, whatever its round holds. */
 const NO_ROUND: readonly CardId[] = [];
 
-/** The built page's Upgrades, which the bracket line's link opens. */
+/** The built page's Upgrades. */
 const UPGRADES_ID = "build-upgrades";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
@@ -268,30 +268,40 @@ interface ShortfallBlame {
   lines: string[];
 }
 
+/** The cause named when the player's own cards are why. */
+const COLLECTION_BLAME = "Insufficient Collection";
+
 /**
- * Why a Build without a collection fell under its bracket (owner, 2026-12-18): the causes, each with what it kept out, a
- * few words a line. The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's
- * one-card-short combos the bracket allows) and more Game Changers than the bracket below allows. The budget is blamed
- * when one applied; otherwise the commander's play data, the decks the build learns from. Game Changers switched off is a
- * line of the first cause. A collection build says its own line (`BelowBracketLine`).
+ * Why a Build fell under its bracket (owner, 2026-12-18): one of three causes, each with what it kept out, a few words
+ * a line. The rules give two ways to a bracket a build can be short of: a combo at that bracket (Build's
+ * one-card-short combos the bracket allows) and more Game Changers than the bracket below allows. The collection is
+ * blamed unless the same search without it fell short too (T139); the budget when one applied; otherwise the
+ * commander's play data, the decks the build learns from. Game Changers switched off is a line of the first cause.
  */
 function shortfallBlames(
   result: BuildResult,
   bracket: Bracket,
-  includeGameChangers: boolean,
+  request: { collection: boolean; includeGameChangers: boolean },
   limits: Pick<BracketLimits, "gameChangerLimits"> | null,
 ): ShortfallBlame[] {
   const { bracketSignals: signals, shortfall: s } = result;
   // Game Changers lift a deck only past a finite limit of the bracket below: bracket 5 has none to pass.
   const below = limits && bracket > 1 ? gameChangerLimit((bracket - 1) as Bracket, limits) : Number.POSITIVE_INFINITY;
   const gameChangersShort = Number.isFinite(below) ? Math.max(0, below + 1 - signals.gameChangerCount) : 0;
-  const wantsGameChangers = gameChangersShort > 0 && includeGameChangers;
+  const wantsGameChangers = gameChangersShort > 0 && request.includeGameChangers;
   const comboShort = (signals.comboBracket ?? 0) < bracket;
   // Combos one card short that would reach the bracket (template pieces can't be checked, so they don't count).
   const nearCombos = comboShort ? result.combos.filter((c) => c.minBracket >= bracket && c.alsoNeeded.length === 0) : [];
+  const unowned = nearCombos.filter((c) => !c.owned);
   const missingGameChangers = `Missing ${count(gameChangersShort, "Game Changer")}`;
   const blames: ShortfallBlame[] = [];
 
+  if (request.collection && !(s && s.unrestricted !== null && s.unrestricted < bracket)) {
+    const lines: string[] = [];
+    if (comboShort) lines.push(unowned.length ? `Missing ${count(unowned.length, "Combo")}` : "No owned Combos");
+    if (wantsGameChangers) lines.push(signals.gameChangerCount === 0 ? "No Game Changers Owned" : missingGameChangers);
+    blames.push({ blame: COLLECTION_BLAME, lines });
+  }
   if (s?.budgeted) {
     const lines: string[] = [];
     if (wantsGameChangers) lines.push("Cannot afford Game Changers");
@@ -305,7 +315,7 @@ function shortfallBlames(
     blames.push({ blame: "Low Play Data", lines });
   }
   const first = blames[0]!;
-  if (!includeGameChangers && gameChangersShort > 0) first.lines.push("Game Changers excluded");
+  if (!request.includeGameChangers && gameChangersShort > 0) first.lines.push("Game Changers excluded");
   if (s && s.openSlots > 0) first.lines.push("Not enough Cards");
   if (!first.lines.length) first.lines.push("Card power too low");
   return blames;
@@ -384,13 +394,20 @@ function BracketWarning({
   const offer = current?.offer ?? null;
   // Still asking Build whether a fix exists: the button holds its place, so nothing jumps when the answer lands.
   const finding = !approved && !tournament && !current;
-  const blames = shortfallBlames(result, context.bracket, context.includeGameChangers, limits);
+  const blames = shortfallBlames(
+    result,
+    context.bracket,
+    { collection: state.fromCollection, includeGameChangers: context.includeGameChangers },
+    limits,
+  );
   // The alert has room for one line: the first cause.
   const reason = blames[0]?.blame ?? "Couldn’t reach the target";
   // No fix reaches the bracket within the budget: the alert asks for a larger one (owner, 2026-12-15), unless the
   // Game Changers switch is what holds the build back.
   const shortfall = result.shortfall;
-  const askBudget = !offer && !finding && !tournament && shortfall?.budgeted === true && !shortfall.excludesGameChangers;
+  // Where the player's own cards are why, the alert says that, never "Insufficient budget".
+  const askBudget =
+    !offer && !finding && !tournament && reason !== COLLECTION_BLAME && shortfall?.budgeted === true && !shortfall.excludesGameChangers;
   const description = askBudget ? `${BUDGET_SHORT_TITLE}. Increase it to reach bracket ${context.bracket}.` : reason;
   const dismiss = () => {
     setDismissed(result);
@@ -906,8 +923,6 @@ export function BuildView({
   /** Upgrades starts closed for every deck, read at once behind its heading (owner, 2026-12-25). */
   const builtKey = useMemo(() => (ready ? deckKey(builtDeckOf(ready.result)) : null), [ready]);
   const [upgradesOpenFor, setUpgradesOpenFor] = useState<string | null>(null);
-  /** The build whose look left no upgrade to point at: none at any total, or every one picked. */
-  const [noneLeftFor, setNoneLeftFor] = useState<BuildResult | null>(null);
   // A line the collection had nothing more for is a fact about the collection, not an adjustment to make. The lines
   // the player answered stay listed after a rebuild fills them, so the answer can still be changed.
   const choices: StatChoices = state.request.choices ?? {};
@@ -1040,14 +1055,11 @@ export function BuildView({
   const commandersToBuy = ownedCopies ? request.commanders.filter((c) => (ownedCopies.get(c.id) ?? 0) === 0).length : 0;
   // TopDeck.gg's tournament decks are behind the power reading, tournament play's cards and its targets: its credit.
   const credit = under || tournament || stats?.tournamentTargets === true;
-  // The collection is why it fell short unless the same search without it did too (T139); the upgrades are the way to act.
-  const collectionIsWhy = !(built.shortfall && built.shortfall.unrestricted !== null && built.shortfall.unrestricted < request.bracket);
   // With upgrades picked the bracket is read again for the deck they make, as Review reads it.
   const picked = upgrades.picks.length > 0;
-  const noneLeft = noneLeftFor === built;
-  const notable = under && !tournament && collectionIsWhy && offersUpgrades && built.confidence !== "none";
-  const showsBelowLine = notable && (picked ? stats !== null && stats.bracket.under : !noneLeft);
-  const reachedByPicks = notable && picked && stats !== null && stats.bracket.state === "ok";
+  // Fix Now builds the deck again, which would drop the picks: with some in, the page says only where the deck stands.
+  const showsBelowLine = under && !tournament && picked && stats !== null && stats.bracket.under;
+  const reachedByPicks = under && !tournament && picked && stats !== null && stats.bracket.state === "ok";
   const copiesUnread = onRetryOwnedCopies !== null && ownedCopies === undefined;
   const hasBasics = result.basics.length > 0;
   // A card bought for a line the player opened says so, with its price; the date is on the cart's line. What the
@@ -1129,9 +1141,8 @@ export function BuildView({
                   </p>
                 )}
                 {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-                {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. A collection build
-                  says it in its own line below, but for bracket 5's notice. */}
-                {(under || state.upgrade) && (!fromCollection || tournament) && (
+                {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. */}
+                {(under || state.upgrade) && !picked && (
                   <BracketWarning
                     state={state}
                     analysisIds={liftIds}
@@ -1141,10 +1152,10 @@ export function BuildView({
                     disabled={opening}
                   />
                 )}
-                {showsBelowLine && <BelowBracketLine bracket={request.bracket} picked={picked} />}
-                {/* Over the bracket is always said; that it fits where neither the checks nor the lead stand above, or where
-                  picked upgrades brought it there. */}
-                {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || (!fromCollection && !showsProof)))) && (
+                {showsBelowLine && <BelowBracketLine bracket={request.bracket} />}
+                {/* Said unless the checks stand above, which count it: over the bracket always, and where picked upgrades brought the
+                  deck to it. */}
+                {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || !showsProof))) && (
                   <BracketEstimate
                     asked={request.bracket}
                     estimated={reachedByPicks ? request.bracket : built.estimatedBracket}
@@ -1245,7 +1256,6 @@ export function BuildView({
                 onOpenChange={(open) => setUpgradesOpenFor(open ? builtKey : null)}
                 // The round couldn't be taken, or the page's analysis failed: taking the deck reads both again.
                 onRetryRound={upgrades.failed || (!pending && analysis === null) ? upgrades.take : null}
-                onLeft={(left) => setNoneLeftFor(left ? null : built)}
                 foot={(_, totalCapUsd) =>
                   upgrades.picks.length > 0 && (
                     <PickedDock

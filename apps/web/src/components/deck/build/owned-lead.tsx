@@ -71,17 +71,11 @@ export function OwnedLead({
   );
 }
 
-/**
- * A deck under its bracket because of what the collection holds, said once and shown only where the upgrades are on offer.
- * Once something is picked the cards are no longer only theirs.
- */
-export function BelowBracketLine({ bracket, picked }: { bracket: number; picked: boolean }) {
+/** A deck still under its bracket with upgrades picked; before any pick the Sub Bracket alert says it, with Fix Now. */
+export function BelowBracketLine({ bracket }: { bracket: number }) {
   return (
     <Alert variant="warning">
-      <AlertTitle className="font-bold">
-        Below bracket {bracket}
-        {!picked && " with only your cards"}
-      </AlertTitle>
+      <AlertTitle className="font-bold">Below bracket {bracket}</AlertTitle>
     </Alert>
   );
 }

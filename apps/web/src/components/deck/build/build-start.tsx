@@ -60,6 +60,14 @@ export function BuildStart({
       left={
         <Sheet padding="none" aria-labelledby={HEADING_ID}>
           <div className="flex flex-col gap-4 p-4 sm:p-6 lg:gap-0 lg:p-0">
+            {/* The land art's banner on phones and tablets, as on every opening screen (`PageHero`). */}
+            <ArtPlate
+              src={TOOL_VISTA.src}
+              credit={TOOL_VISTA}
+              sizes="(min-width: 1024px) 1px, 100vw"
+              position={TOOL_VISTA.position}
+              className="aspect-[16/7] max-sm:aspect-[16/4] lg:hidden"
+            />
             {!commanders && (
               <div className={cn("relative flex max-lg:hidden", ART_ON_PAGE)}>
                 <ArtPlate

@@ -83,7 +83,7 @@ function RemoveButton({ name, coarse, onRemove }: { name: string; coarse: boolea
   );
 }
 
-/** Up to this many cards, the book's "To buy" opens by itself, without its types' headings: two rows of plates. */
+/** Up to this many cards, the book's "To buy" shows without its types' headings: two rows of plates. */
 const OPEN_LINES_MAX = 4;
 
 /**
@@ -146,10 +146,10 @@ export function ShoppingList({
   const coarse = useCoarsePointer();
   const { list, buyLines, scope, setScope, scopeToggle, removed } = cart;
   const [undoShown, setUndoShown] = useState(false);
-  // On the book's right page a short list needs no press to see.
-  const [linesOpen, setLinesOpen] = useState(part === "lines" && (cart.list?.count ?? 0) <= OPEN_LINES_MAX);
+  // On the book's right page the cards show at once.
+  const [linesOpen, setLinesOpen] = useState(part === "lines");
   /** Decided as the list first shows, so removing a card never regroups the rest. */
-  const [short] = useState(linesOpen);
+  const [short] = useState((cart.list?.count ?? 0) <= OPEN_LINES_MAX);
   const [showAll, setShowAll] = useState(false);
   const headingId = useId();
   const linesId = useId();
@@ -227,7 +227,7 @@ export function ShoppingList({
       </GroupTitle>
       <ul
         aria-label={`${cardCategoryLabel[group.category]} to buy`}
-        className={cn("flex flex-col gap-1.5", folded && part !== "lines" && "lg:max-h-96 lg:overflow-y-auto lg:pr-1 lg:*:shrink-0")}
+        className={cn("flex flex-col gap-1.5", folded && "lg:max-h-96 lg:overflow-y-auto lg:pr-1 lg:*:shrink-0")}
       >
         {group.lines.map(line)}
       </ul>
@@ -300,13 +300,7 @@ export function ShoppingList({
               {list.groups.flatMap((group) => group.lines.map(line))}
             </ul>
           ) : (
-            <div className="columns-2 gap-1.5">
-              {list.groups.map((group) => (
-                <div key={group.category} className="mb-4 break-inside-avoid-column">
-                  {groupLines(group)}
-                </div>
-              ))}
-            </div>
+            lines
           )}
         </div>
         {toast}

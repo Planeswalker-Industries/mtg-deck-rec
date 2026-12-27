@@ -133,7 +133,7 @@ function Opening({
         intro={<p className="text-foreground">{WHAT_IT_DOES}</p>}
         vista={COLLECTION_VISTA}
         landscapeArt
-        noBanner
+        slimArt
       >
         <div className="flex flex-col gap-4">
           {waiting && (

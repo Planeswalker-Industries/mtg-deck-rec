@@ -178,7 +178,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A page section | [`Sheet`](../apps/web/src/components/ui/sheet.tsx), its `padding` named for the job (the steps are listed in the file) | the raw `sheet` class, a bordered `div` |
 | A sheet inside a column that keeps the wood beside it | `Sheet` with `inset` | negative margins |
 | The page column | the `page-column` utility | a hand-built `max-w-…` wrapper |
-| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy; `noBanner` when the form needs the phone's first screen (the build start) | art behind body copy, a square that leaves half the sheet blank |
+| A page's opening screen | [`PageHero`](../apps/web/src/components/ui/page-hero.tsx); `landscapeArt` when its copy is shorter than a square plate, so the art is as tall as the copy; `slimArt` when a phone's form needs the room | art behind body copy, a square that leaves half the sheet blank |
 | Framed art beside or above copy | [`ArtPlate`](../apps/web/src/components/ui/art-plate.tsx) | |
 | The way back to a list from a page that opens on art (the saved deck's "Decks") | [`ArtBackLink`](../apps/web/src/components/ui/art-back-link.tsx), in `ArtPortraitHeader`'s `corner`: a chevron and a word on an onyx label in the plate's top left, 44 px; the artist's credit then takes the top right on a book's page, where the art's foot fades | a text link in the meta line, a bare icon over art |
 | Art across a card or commander page's first sheet | [`ArtHeader`](../apps/web/src/components/ui/art-header.tsx) | |
@@ -222,8 +222,8 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
 - **The saved deck page is the built deck's book** (owner, 2026-12-26), so a deck looks the same before and after saving.
   Left page: the art, the name, its colors and bracket, Edit and Upgrade; past a seam what is left to do and Buy, or
-  Assemble alone with every card owned; past another the switches. Right page: "To buy" with its lines (open for up to four
-  cards), then the Decklist under the built deck's own bar. On a phone the same parts are sheets in the same order, the
+  Assemble alone with every card owned; past another the switches. Right page: "To buy" with its lines (in
+  their types' columns past four cards), then the Decklist under the built deck's own bar. On a phone the same parts are sheets in the same order, the
   lines folded under Buy; on a tablet the count stands beside Buy and Assemble.
 - **A save lands on the deck's page**, whose heading says "Saved <name>" beside a check (`?saved=1`, the owner's view
   only), with buying next and Edit and Upgrade after it, on the switches' sheet (`DeckSettingsStrip`'s `lead`).
@@ -505,8 +505,9 @@ around it uses the shared language.
   status icon (whose decks the targets come from behind it), the four counts, and "See the checks", which opens each target range
   in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
   decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
-  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
-  line when only their cards keep it under the bracket. On a tablet the reason and the ways on
+  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards. Under the
+  bracket asked, every build says why and offers Fix Now (the Sub Bracket alert); with upgrades picked, one line says where
+  the deck stands, since a fix would build it again without them. On a tablet the reason and the ways on
   stand side by side. Tune deck and Save deck are a pair at every width, so all of the left page's actions are on screen
   at 1440×900. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck**. Buy
   is the seal when there is something to buy, else Save deck. What a count of cards to buy leaves out opens

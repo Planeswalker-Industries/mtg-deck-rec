@@ -134,7 +134,6 @@ export function Upgrades({
   inset = true,
   readAhead = false,
   onRetryRound = null,
-  onLeft,
   foot,
 }: {
   /** Null while the round is being taken from the built deck. */
@@ -155,8 +154,6 @@ export function Upgrades({
   readAhead?: boolean;
   /** Set when the round couldn't be taken: the panel says so, with another try. */
   onRetryRound?: (() => void) | null;
-  /** Whether an upgrade is still on offer: one not picked, at this total or a higher one. */
-  onLeft?: (left: boolean) => void;
   /** Under the list once something is picked, open or closed: the built page's Buy and Save. */
   foot?: (picked: readonly JourneySwap[], totalCapUsd: number | undefined) => ReactNode;
 }) {
@@ -176,7 +173,15 @@ export function Upgrades({
 
   return (
     <Sheet as="div" id={id} padding={inset ? "compact" : "page"} inset={inset} className="scroll-mt-4 xl:col-start-1">
-      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades @container">
+      <details
+        open={open}
+        onToggle={(e) => onOpenChange(e.currentTarget.open)}
+        className={cn(
+          "group/upgrades @container",
+          // Closed in the book, a seam parts it from the Decklist's heading.
+          !inset && !open && "lg:border-b lg:border-seam lg:pb-3",
+        )}
+      >
         <summary
           // Not openable yet: a press (Enter and Space included) does nothing, and it keeps its place in the Tab order.
           aria-disabled={!ready || undefined}
@@ -222,7 +227,7 @@ export function Upgrades({
           <div className="mt-3 border-t border-seam pt-4">
             <div className="@container flex flex-col gap-4">
               {round ? (
-                <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onLeft={onLeft} onSettled={settle} />
+                <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onSettled={settle} />
               ) : onRetryRound ? (
                 <Unread message={DECK_UNREAD} onRetry={onRetryRound} />
               ) : (
@@ -308,13 +313,11 @@ function UpgradePicks({
   reads,
   budget,
   cart,
-  onLeft,
   onSettled,
 }: UpgradeRound & {
   reads: Reads;
   budget: UpgradeBudget;
   cart: ShoppingCart;
-  onLeft: ((left: boolean) => void) | undefined;
   /** The first answer is in, or couldn't be had. */
   onSettled: (outcome: "read" | "failed") => void;
 }) {
@@ -411,7 +414,7 @@ function UpgradePicks({
       problemOf={problemOf}
       holds={(pair) => everyPickHolds([pair], offWith)}
       onRetry={() => setAttempt((n) => n + 1)}
-      onLeft={onLeft}
+
       onSettled={onSettled}
       totalCapUsd={capUsd}
       store={cart.store}
@@ -514,7 +517,6 @@ function UpgradeOffers({
   problemOf,
   holds,
   onRetry,
-  onLeft,
   onSettled,
   totalCapUsd,
   store,
@@ -529,7 +531,6 @@ function UpgradeOffers({
   holds: (pair: UpgradePair) => boolean;
   /** Remounts the panel, which reads again whatever failed. */
   onRetry: () => void;
-  onLeft: ((left: boolean) => void) | undefined;
   onSettled: (outcome: "read" | "failed") => void;
   totalCapUsd: number | undefined;
   /** The store the cart's Buy opens on. */
@@ -612,13 +613,6 @@ function UpgradeOffers({
   // What is picked is the round's own state, so Undo unticks a tile.
   const picked = useMemo(() => upgradeSwaps(state).map(pairOf), [state]);
   const pickedKeys = new Set(picked.map(pairKey));
-  // One that only cost too much for this total is still on offer: another total would show it.
-  const left = holding === undefined ? undefined : offers.some((u) => !pickedKeys.has(pairKey(u))) || (chosen?.overTotal ?? 0) > 0;
-  useEffect(() => {
-    if (left !== undefined) onLeft?.(left);
-    // By the answer; the callback is new with every render of the page.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [left]);
   // The whole set holding doesn't say that a part of it does, so the mix in the deck is checked too. The deck for a mix
   // already checked (the whole set among them) is kept, so ticking back and forth reads nothing twice.
   const pickedKey = picked.map(pairKey).join();

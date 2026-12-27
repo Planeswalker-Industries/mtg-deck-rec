@@ -11,7 +11,8 @@ import { cn } from "cn";
 /**
  * Under the built page's Upgrades once something is picked, held at the foot of the window while they scroll: what went
  * in, what the picks cost against their total (TCGplayer's estimates, which the total is kept in), and the ways on. Buy
- * is here only where the deck had nothing to buy before the picks, so the page has one Buy. In the book it is one row.
+ * is here only where the deck had nothing to buy before the picks, so the page has one Buy. In the book it is one row, and
+ * Save deck is the left page's, which stays in view.
  */
 export function PickedDock({
   picked,
@@ -50,7 +51,7 @@ export function PickedDock({
           {unpriced > 0 && `, ${unpriced} without a price`}
         </span>
       </p>
-      <div className="flex flex-col gap-1">
+      <div className={cn("flex flex-col gap-1", !buying && "lg:hidden")}>
         <div className="flex flex-wrap items-stretch gap-2">
           {buying && (
             <BuyButtons
@@ -69,7 +70,7 @@ export function PickedDock({
             // Something is picked, so there is something to buy: Buy is the seal, here or above, and Save its partner.
             className={cn(
               SEAL_OUTLINE_BUTTON,
-              "self-start px-4 disabled:pointer-events-none disabled:opacity-50",
+              "self-start px-4 disabled:pointer-events-none disabled:opacity-50 lg:hidden",
               !buying && "flex-1",
             )}
             disabled={disabled}
