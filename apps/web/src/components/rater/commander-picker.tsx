@@ -322,14 +322,7 @@ export function CommanderPicker({
                 className={cn(HIT_ROW, i === highlighted && "bg-primary/10")}
               >
                 {art ? (
-                  <Image
-                    src={art}
-                    alt=""
-                    width={64}
-                    height={46}
-                    unoptimized
-                    className={cn(HIT_ART, "object-cover ring-1 ring-seam")}
-                  />
+                  <Image src={art} alt="" width={64} height={46} unoptimized className={cn(HIT_ART, "object-cover ring-1 ring-seam")} />
                 ) : (
                   <span aria-hidden className={cn(HIT_ART, "bg-seam")} />
                 )}
