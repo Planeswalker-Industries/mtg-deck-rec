@@ -60,6 +60,8 @@ const SWIPE_MOVES = 5;
  * only taps. Needs `hasTouch: true`.
  */
 export async function swipe(target: Locator, dx: number, dy: number) {
+  // Waits for the element to hold still: one still springing back from the last swipe is measured where it won't be.
+  await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   if (!box) throw new Error("swipe: the target is not on screen");
   const x = box.x + box.width / 2;
