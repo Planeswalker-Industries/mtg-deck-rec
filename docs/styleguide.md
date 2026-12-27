@@ -478,7 +478,7 @@ around it uses the shared language.
   status icon, whose decks the targets come from, the four counts, and "See the checks", which opens each target range
   in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
   decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
-  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
+  "You own all 99 cards", "$0 to buy", or what is left to buy at the player's store's prices; no price on owned cards, and one
   line when only their cards keep it under the bracket, pointing at Upgrades. Then **Tune deck** and **Save deck**. Buy
   is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
   included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
@@ -592,15 +592,19 @@ around it uses the shared language.
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
   (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer.
+- **Every price is the player's store's** (owner, 2026-12-26): shown, summed, sorted by, filtered by or counted against
+  a budget; TCGplayer's until they pick one, and for a card the store doesn't list. A collection's value is the one
+  exception: each printing at TCGplayer's estimate. What adds up, sorts or judges cards the screen already holds reads
+  them through `usePricedCards` (`priceAt` in `@mtg/core/shop`), never `card.price` as it arrived. While a store's
+  prices are on their way there is no total and no budget verdict. A budget field and its heading name no store.
 - **One total per cart.** A total shown with a Buy is the one Buy shows, at the store Buy opens on, and so are the lines'
   prices (`useListOffer`; `PriceTag` with `store`): never one store's total over another store's Buy. A total on the
   button isn't said again above it (`CartTotal` with `besideBuy`): that line keeps the count and the date, or on
-  Finish, whose heading has the count, only what the total leaves out ("2 not in stock"). Anything weighed
-  against a budget (Deck stats' money slot, the Budget dialog and its lines, a build's offer) stays in TCGplayer's
-  estimates (`budgetTotalUsd`; `PriceTag` without `cardId`) and says so ("$2.25 of $10, TCGplayer estimate"); the Buy
-  beside it names its store with no total (`showTotal={false}`), and Finish leaves it out. Only Buy's store list compares
-  stores. No "~" before a price (it reads as a minus in DM
-  Mono). Never "cheap" (lint): "lower cost" or "better price".
+  Finish, whose heading has the count, only what the total leaves out ("2 not in stock"). The money weighed against a
+  budget (`budgetTotalUsd`) is every card at its shown price; where the store lacks one it counts the fallback price,
+  says "N not in stock", and the Buy beside it names no total (`showTotal={false}`), since a store's cart can't hold
+  that card. Only Buy's store list compares stores. No "~" before a price (it reads as a minus in DM Mono). Never
+  "cheap" (lint): "lower cost" or "better price".
 - A low play rate reads "rarely played with this commander", never as wrong.
 - Never show the estimated bracket as "plays like N" (lint): say where the deck stands against the bracket asked.
 

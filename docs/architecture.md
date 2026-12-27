@@ -129,6 +129,15 @@ eval:discover` measures the ranking and derives `scoring.discover`'s numbers.
 nothing of the visitor's, so it can't be slow or fail. `scripts/build-discover-example.ts` writes the file from the real
 ranking and build; run it by hand when either changes what the page should say.
 
+**Prices** (v64). A request names the player's store when it isn't TCGplayer (`RecContext.store`). `loadPricing`
+(`lib/server/pricing.ts`) reads that store's whole list in one row (`serving_store_price_map`), kept per instance for
+10 minutes, beside the step's other reads, and `recs.ts` prices the rows with it on their way to the rankers: a cached
+swap pool after the cache, so it stays the same for every store. Ranking never reads `card.price` as a sign of
+strength (the card grade and the learned rows read `card_stats`), so scores are the same at any store and only what a
+budget lets in, and what things cost, moves. The browser applies the same rule (`priceAt`, `@mtg/core/shop`) to the
+cards it already holds, through `usePricedCards`. A store picked while suggestions are on screen asks for them again
+only under a budget. A list that can't be read prices the request at TCGplayer, with a warning ticket.
+
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
 a minute (`config-cache.ts`).
@@ -183,7 +192,8 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 A search holding a code (`t:dragon id:gruul`) is answered by Postgres alone: the index matches whole words and can't
 read codes the same way. `parseSearch` (`@mtg/core/search`) turns the text into a tree, or says it is a name, and
 `lib/server/card-query.ts` sends a tree to `search_cards_query` (a page with its total) or `search_card_ids` (every
-match, which My Collection intersects in the browser). Both functions run as the caller and are stable, and the SQL
+match, which My Collection intersects in the browser). Both take the player's store for `usd:` and the price sorts (`p_store`), joining its list from
+`serving_store_price_map`; the index reads no prices. Both functions run as the caller and are stable, and the SQL
 they build never holds a byte of input (`search_filter_sql`). `printings.rarity` and a double-faced card's
 `cards.colors` are filled by the syncs for it. Routes: `/api/cards/search/page` and `/api/cards/search/ids`.
 `apps/worker/src/checks/search-query-check.ts` runs the searches in `@mtg/core/search-cases` against a real catalog.

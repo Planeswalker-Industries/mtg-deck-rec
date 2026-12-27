@@ -21,6 +21,7 @@ import type { BracketBandCounts } from './corpus';
 import { scoringConfigSchema, type ScoringConfig } from './config';
 import { askedBandOf, type BracketRules, type WinRole } from '../formats/commander/bracket';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
+import { storePricing } from '../shop/store-pricing';
 
 const WU = 3;
 const COMMANDER = 1000;
@@ -1385,6 +1386,23 @@ describe('buildDeck with a budget (T091)', () => {
     );
     expect(fromCollection.feasibility.filledByValue).toBe(3);
     expect(fromCollection.fillCost).toEqual({ usd: 3, cards: 3, asOf: '2026-10-06T00:00:00Z' });
+  });
+
+  it("spends the chosen store's prices, scoring every card as at TCGplayer", () => {
+    // A store asking $2 for the odd-numbered cards: the same $10 buys a different deck.
+    const usd = new Map([...cards.keys()].map((id) => [id, id % 2 === 1 ? 2 : 1]));
+    const pricing = storePricing('cardkingdom', { asOf: '2026-10-06T00:00:00Z' as IsoDateTime, usd });
+    const budgeted = context({ budget: { spendLeftUsd: 10 } });
+    const atTcgplayer = buildDeck(input({ context: budgeted }));
+    const atStore = buildDeck(input({ context: budgeted, cards: pricing.ranks(cards) }));
+    expect(spent(atStore)).toBeLessThanOrEqual(10);
+    expect(deckIds(atStore)).not.toEqual(deckIds(atTcgplayer));
+    const scores = (result: ReturnType<typeof buildDeck>) =>
+      new Map(result.groups.flatMap((g) => g.cards).map((c) => [c.card.id as number, c.score.total]));
+    const tcgplayer = scores(atTcgplayer);
+    for (const [id, score] of scores(atStore)) if (tcgplayer.has(id)) expect(score).toBe(tcgplayer.get(id));
+    // Without a budget the store changes no pick at all.
+    expect(deckIds(buildDeck(input({ cards: pricing.ranks(cards) })))).toEqual(deckIds(buildDeck(input())));
   });
 
   describe('pays for the commander', () => {

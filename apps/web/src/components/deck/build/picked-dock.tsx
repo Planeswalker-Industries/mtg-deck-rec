@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { CircleCheck } from "lucide-react";
 import type { JourneySwap } from "@mtg/core/journey";
 import { BuyButtons, type BuySaveState } from "@/components/decks/buy-buttons";
@@ -5,12 +6,13 @@ import { AffiliateNote } from "@/components/decks/affiliate-note";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { SEAL_OUTLINE_BUTTON } from "@/lib/constants";
 import { displayName } from "@/lib/cards";
-import { asOfSuffix, formatUsd } from "@/lib/format";
+import { asOfSuffix, formatTotal, formatUsd } from "@/lib/format";
+import { usePricedCards } from "@/lib/shown-prices";
 import { cn } from "cn";
 
 /**
  * Under the built page's Upgrades once something is picked, held at the foot of the window while they scroll: what went
- * in, what the picks cost against their total (TCGplayer's estimates, which the total is kept in), and the ways on. Buy
+ * in, what the picks cost against their total, and the ways on. Buy
  * is here only where the deck had nothing to buy before the picks, so the page has one Buy.
  */
 export function PickedDock({
@@ -29,8 +31,10 @@ export function PickedDock({
   onSave: () => void;
   disabled: boolean;
 }) {
-  const cards = picked.map((swap) => swap.replacement);
-  const usd = cards.reduce((cents, card) => cents + Math.round((card.price?.usd ?? 0) * 100), 0) / 100;
+  const held = useMemo(() => picked.map((swap) => swap.replacement), [picked]);
+  const { priceOf, ready } = usePricedCards(held);
+  const cards = held.map(priceOf);
+  const usd = ready ? cards.reduce((cents, card) => cents + Math.round((card.price?.usd ?? 0) * 100), 0) / 100 : null;
   const asOf = cards.reduce<string | null>(
     (newest, card) => (card.price && (newest === null || card.price.asOf > newest) ? card.price.asOf : newest),
     null,
@@ -44,9 +48,10 @@ export function PickedDock({
         {cards.length === 1 ? `${displayName(cards[0]!)} is in your deck` : `${cards.length} upgrades are in your deck`}
       </p>
       <p>
-        <span className="font-mono text-2xl">{formatUsd(usd)}</span>{" "}
+        <span className="font-mono text-2xl">{formatTotal(usd)}</span>{" "}
         <span className="text-sm text-muted-foreground">
-          {totalCapUsd === undefined ? "" : `of ${formatUsd(totalCapUsd)}, `}TCGplayer estimate{asOfSuffix(asOf)}
+          {totalCapUsd === undefined ? "Prices" : `of ${formatUsd(totalCapUsd)}, prices`}
+          {asOfSuffix(asOf)}
           {unpriced > 0 && `, ${unpriced} without a price`}
         </span>
       </p>

@@ -19,8 +19,9 @@ import { LABEL_TITLE } from "@/lib/constants";
 
 /**
  * The round's money (T091), for the Deck stats footer and the summary's Budget gear. Without a budget its total is the
- * cart's at the store Buy opens on (T102), the number Finish and Buy show. With one it is TCGplayer's estimate, the
- * prices the budget is kept to, and Buy beside it names no total.
+ * cart's at the store Buy opens on (T102), the number Finish and Buy show. With one it is every card at the price it
+ * shows: the same number, unless the store lacks a card, which the budget still counts at its fallback price and Buy
+ * can't, so Buy beside it then names no total.
  */
 export interface RoundBudget {
   /**
@@ -28,6 +29,8 @@ export interface RoundBudget {
    * Null while its store's prices are unknown.
    */
   totalUsd: number | null;
+  /** The copies the store can't supply ("2 not in stock"), or null. */
+  notStocked: string | null;
   /** Under a budget, what the cart's picked upgrades cost: the player's own choice, named apart and never over it. */
   upgradesUsd?: number | undefined;
   /** The newest price date among those lines. */
@@ -46,12 +49,11 @@ export interface RoundBudget {
   buy?: RoundBuy | null;
 }
 
-/** Whether the player set either limit: the money is then in TCGplayer's estimates. */
+/** Whether the player set either limit: the money is then judged against it. */
 export const isBudgeted = (budget: DeckBudget | undefined): boolean => budget?.spendUsd !== undefined || budget?.cardCapUsd !== undefined;
 
-/** Whose prices the money's total is in, over its date: "TCGplayer estimate (Dec 20, 2026)" under a budget. */
-export const pricesNote = ({ budget, asOf }: Pick<RoundBudget, "budget" | "asOf">) =>
-  `${isBudgeted(budget) ? "TCGplayer estimate" : "Prices"}${asOfSuffix(asOf)}`;
+/** The date of the prices in the money's total: "Prices (Dec 20, 2026)". */
+export const pricesNote = ({ asOf }: Pick<RoundBudget, "asOf">) => `Prices${asOfSuffix(asOf)}`;
 
 /** Whether the cart costs more than the budget allows: only after the player lowered it. */
 export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | "budget">) =>
@@ -140,7 +142,7 @@ function OverCapMark() {
  * amber, never taken out.
  */
 export function BudgetButton({ money }: { money: RoundBudget }) {
-  const { totalUsd, upgradesUsd = 0, asOf, store, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
+  const { totalUsd, upgradesUsd = 0, asOf, store, lines, budget, unpricedSkipped, notStocked, onBudget, importHref, buy } = money;
   const budgeted = isBudgeted(budget);
   const cardsHeading = useId();
   const spend = budget?.spendUsd;
@@ -186,6 +188,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
             </DialogDescription>
             <UpgradesApart usd={upgradesUsd} />
             {asOf && <span className="text-xs text-muted-foreground">{pricesNote(money)}</span>}
+            {budgeted && notStocked && <span className="text-xs text-muted-foreground">{notStocked}</span>}
             {status && (
               <span className={cn("inline-flex items-center gap-1.5 text-sm", over ? "text-destructive" : "text-muted-foreground")}>
                 <Mark state={over ? "off" : "ok"} />
@@ -194,7 +197,14 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
             )}
           </div>
           {buy && lines.length > 0 && (
-            <BuyButtons placement="deckStats" lines={buy.lines} onBuy={buy.onBuy} saved={buy.saved} showTotal={!budgeted} align="end" />
+            <BuyButtons
+              placement="deckStats"
+              lines={buy.lines}
+              onBuy={buy.onBuy}
+              saved={buy.saved}
+              showTotal={!budgeted || !notStocked}
+              align="end"
+            />
           )}
         </div>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-t border-seam pt-4">
@@ -221,15 +231,10 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                       overCap(card, budget) ? (
                         <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
                           <OverCapMark />
-                          {/* Under a budget the dialog speaks in TCGplayer's estimates throughout, the prices its cap and total use. */}
-                          <PriceTag price={card.price} className="text-warning" />
+                          <PriceTag price={card.price} cardId={card.id} store={store} className="text-warning" />
                         </span>
                       ) : (
-                        <PriceTag
-                          price={card.price}
-                          {...(budgeted ? {} : { cardId: card.id, store })}
-                          className="mx-1 text-xs whitespace-nowrap"
-                        />
+                        <PriceTag price={card.price} cardId={card.id} store={store} className="mx-1 text-xs whitespace-nowrap" />
                       )
                     }
                   />

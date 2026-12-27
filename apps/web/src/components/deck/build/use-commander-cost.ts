@@ -6,6 +6,7 @@ import { capBlocksSpend } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET } from "@/lib/budget-prefs";
 import { commanderShortName } from "@/lib/cards";
+import { usePricedCards, useRequestStore } from "@/lib/shown-prices";
 import { buildContextOf, type BuildRequest } from "./use-deck-build";
 
 /** Wait this long after the last change before asking Build: an amount is typed a digit at a time. */
@@ -30,6 +31,8 @@ interface CostCheck {
   ownership: OwnershipInput | null;
 }
 
+const NOTHING_BOUGHT: readonly CardSummary[] = [];
+
 /**
  * Whether the commanders to buy leave the spend limit short of a whole deck, asked of Build itself before it is pressed.
  * Only Build knows: what the other cards cost at least depends on the commander's pool. A price over the limit is said
@@ -38,10 +41,12 @@ interface CostCheck {
  * Build has filled a deck at it. Nothing is recorded or shown from these builds.
  */
 export function useCommanderCost(check: CostCheck | null): CommanderCost | null {
-  const priceUsd = check?.bought.reduce((sum, card) => sum + (card.price?.usd ?? 0), 0) ?? 0;
+  const store = useRequestStore();
+  const { priceOf, ready } = usePricedCards(check?.bought ?? NOTHING_BOUGHT);
+  const priceUsd = check?.bought.reduce((sum, card) => sum + (priceOf(card).price?.usd ?? 0), 0) ?? 0;
   const spendUsd = check?.request.budget?.spendUsd;
   // An unpriced commander takes nothing from the limit, and a $0 cap says its own error.
-  const asked = check !== null && spendUsd !== undefined && priceUsd > 0 && !capBlocksSpend(check.request.budget) ? check : null;
+  const asked = check !== null && ready && spendUsd !== undefined && priceUsd > 0 && !capBlocksSpend(check.request.budget) ? check : null;
   const key = asked
     ? [
         asked.request.commanders.map((c) => c.id).join(),
@@ -51,6 +56,7 @@ export function useCommanderCost(check: CostCheck | null): CommanderCost | null 
         asked.request.budget?.cardCapUsd,
         spendUsd,
         asked.ownership?.kind,
+        store,
       ].join("|")
     : null;
   const [found, setFound] = useState<{ key: string; raiseToUsd: number | null } | null>(null);
@@ -61,7 +67,7 @@ export function useCommanderCost(check: CostCheck | null): CommanderCost | null 
     /** Whether Build fills the whole deck at this limit; null when it couldn't say. */
     const fills = async (limitUsd: number) => {
       const request = { ...asked.request, budget: { ...asked.request.budget, spendUsd: limitUsd } };
-      const r = await getApis().recs.build({ context: buildContextOf(request, asked.ownership), fill: "none" });
+      const r = await getApis().recs.build({ context: buildContextOf(request, asked.ownership, store), fill: "none" });
       return r.ok ? r.data.feasibility.open === 0 : null;
     };
     const timer = window.setTimeout(() => {

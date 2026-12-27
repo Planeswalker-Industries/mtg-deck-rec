@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import type { CardId, IsoDateTime, PricedStore, StorePrices } from "@mtg/core/contract";
-import { MAX_DECK_ENTRIES } from "@mtg/core/schemas";
+import { MAX_DECK_ENTRIES, PRICED_STORES } from "@mtg/core/schemas";
+import type { ListedPrices } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
 
 /**
  * Mana Pool's and Card Kingdom's prices for the cards in a cart (v55), fetched once per card per page load and shared
  * by every Buy on the page. A card a store lacks is remembered as lacking, so it isn't asked for again.
  */
-const PRICED_STORES: readonly PricedStore[] = ["manapool", "cardkingdom"];
 
 /** A card's price at a store, and the product page of the printing at that price. */
 interface HeldPrice {
@@ -121,35 +121,54 @@ export function useStorePrices(ids: readonly CardId[], enabled: boolean): StoreP
   }, [key, seen]);
 }
 
-/** One card's prices at the stores other than TCGplayer, each with its list's date. */
-export type CardStorePrices = ReadonlyMap<PricedStore, { usd: number; asOf: IsoDateTime }>;
+const NO_STORE_PRICES: ListedPrices = new Map();
 
-const NO_STORE_PRICES: CardStorePrices = new Map();
+/** One card's prices at the other stores, from what has arrived. */
+function heldPrices(id: CardId): ListedPrices {
+  const held = cache.get(id);
+  if (!held) return NO_STORE_PRICES;
+  const prices = new Map<PricedStore, { usd: number; asOf: IsoDateTime }>();
+  for (const [store, { usd }] of held) {
+    const listDate = asOf.get(store);
+    if (listDate) prices.set(store, { usd, asOf: listDate });
+  }
+  return prices;
+}
+
+/**
+ * The cards' prices at the other stores once they have arrived, for a handler that has to sum them before going on. A
+ * card whose read failed has none.
+ */
+export function loadStorePrices(ids: readonly CardId[]): Promise<(id: CardId) => ListedPrices> {
+  request(ids);
+  const settled = () => ids.every((id) => !queued.has(id) && !pending.has(id) && (cache.has(id) || failed.has(id)));
+  return new Promise((resolve) => {
+    if (settled()) return resolve(heldPrices);
+    const unsubscribe = subscribe(() => {
+      if (!settled()) return;
+      unsubscribe();
+      resolve(heldPrices);
+    });
+  });
+}
 
 /**
  * Each card's prices at the other stores, for showing a price per card (owner, 2026-12-20): asks for `ids` like
  * `useStorePrices`, and returns a lookup that has nothing for a card until its prices arrive (it shows TCGplayer's
  * meanwhile). `enabled` false asks for nothing.
  */
-export function useStorePriceLookup(ids: readonly CardId[], enabled: boolean): (id: CardId) => CardStorePrices {
+export function useStorePriceLookup(ids: readonly CardId[], enabled: boolean): (id: CardId) => ListedPrices {
   const seen = useSyncExternalStore(subscribe, snapshot, snapshot);
   const key = enabled ? [...new Set(ids)].sort((a, b) => a - b).join(",") : "";
   useEffect(() => {
     if (key) request(key.split(",").map((id) => Number(id) as CardId));
   }, [key]);
+  // A lookup that reads nothing stays the same one, so whatever is built on it isn't rebuilt as other prices arrive.
+  const version = enabled ? seen : 0;
   return useMemo(() => {
     if (!enabled) return () => NO_STORE_PRICES;
-    return (id: CardId) => {
-      const held = cache.get(id);
-      if (!held) return NO_STORE_PRICES;
-      const prices = new Map<PricedStore, { usd: number; asOf: IsoDateTime }>();
-      for (const [store, { usd }] of held) {
-        const listDate = asOf.get(store);
-        if (listDate) prices.set(store, { usd, asOf: listDate });
-      }
-      return prices;
-    };
-    // `seen` is the cache's version: a change to it is what makes the cached prices worth reading again.
+    return (id: CardId) => heldPrices(id);
+    // `version` is the cache's: a change to it is what makes the cached prices worth reading again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, seen]);
+  }, [enabled, version]);
 }

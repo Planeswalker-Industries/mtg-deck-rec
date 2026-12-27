@@ -289,5 +289,11 @@
  * deck, the settings and a purpose, and returns SwapPairsResult: each weaker card with its replacements. 'swap' is the
  * Swap step's (the lead first, a card with nothing better left out), 'upgrades' the cards Upgrades may offer. New types
  * SwapPairsPurpose, SwappedCard, SwapPairing. No database change. Additive.
+ *
+ * v64 (2026-12-26): every price is the player's store's (owner approved 2026-12-26). `RecContext.store` (a PricedStore;
+ * absent is TCGplayer) prices a request's cards at that store, so budgets, spend and costs follow it; ranking does not.
+ * `PriceEstimate.source` gains 'manapool' and 'cardkingdom', and a price from one carries TCGplayer's beside it in
+ * `tcgplayer`. `CardSearchPageInput.store` and `searchCardIds`' `store` option give `usd:` and the price sorts the
+ * store's prices. A Buy with no store picked now opens on TCGplayer rather than the lowest total. Additive.
  */
-export const CONTRACT_VERSION = 63;
+export const CONTRACT_VERSION = 64;

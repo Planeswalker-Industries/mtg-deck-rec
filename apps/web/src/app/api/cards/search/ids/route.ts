@@ -12,7 +12,7 @@ const PUBLIC_CACHE = "public, s-maxage=3600, stale-while-revalidate=86400";
 
 /**
  * GET /api/cards/search/ids?q=t:elf: every card a code search finds, as ids. My Collection keeps the ones it holds, so
- * nothing about a collection is sent.
+ * nothing about a collection is sent. `store` names whose prices `usd:` reads.
  */
 export async function GET(request: Request): Promise<Response> {
   const db = createPublicClient();
@@ -20,11 +20,12 @@ export async function GET(request: Request): Promise<Response> {
   if (limited) return errorResponse(limited);
 
   const params = new URL(request.url).searchParams;
-  const input = parseInput(searchCardIdsInputSchema, { q: params.get("q") ?? "" });
+  const store = params.get("store");
+  const input = parseInput(searchCardIdsInputSchema, { q: params.get("q") ?? "", ...(store ? { store } : {}) });
   if (!input.ok) return errorResponse(input.error);
 
   try {
-    const ids = await searchCardIds(db, input.data.q);
+    const ids = await searchCardIds(db, input.data.q, input.data.store);
     if (ids === null) return errorResponse({ code: "VALIDATION", message: "That search has no codes." });
     return Response.json({ ok: true, data: ids } satisfies Result<CardId[]>, { headers: { "Cache-Control": PUBLIC_CACHE } });
   } catch (err) {

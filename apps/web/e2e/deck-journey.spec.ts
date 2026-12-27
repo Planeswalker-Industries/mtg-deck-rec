@@ -1004,10 +1004,10 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   // TCGplayer alone and no list.
   if (!process.env.CI && (await chevron.count()) === 0) test.skip(true, "this build has no Mana Pool or Card Kingdom code");
 
-  // One Buy split by a seam: the cart's link and the chevron that opens the stores.
-  await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
-  // The total is on Buy, whichever store it opened on (no pick: the lowest total), with no line above
-  // it: the heading has the count.
+  // One Buy split by a seam: the cart's link and the chevron that opens the stores. Until a store is picked it is
+  // TCGplayer's.
+  await expect(list.getByRole("link", { name: /^Buy on TCGplayer/ })).toBeVisible();
+  // The total is on Buy, with no line above it: the heading has the count.
   const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
   const totalOnce = async (buying: Locator) => {
     await expect(buying).toContainText(/\$\d/);
@@ -1076,7 +1076,7 @@ async function cartTotals(page: Page): Promise<{ heading: number; bar: number; b
 }
 
 test("Finish's totals follow the shopping list", async ({ page }) => {
-  // A picked store, so removing a line can't move Buy to another one with the lowest total.
+  // A picked store, so the totals are read from another list than the cards' own estimates.
   await page.addInitScript(() => localStorage.setItem("mtg-deck-rec:pref-store", "cardkingdom"));
   const list = await finishAt100(page);
   const before = await cartTotals(page);

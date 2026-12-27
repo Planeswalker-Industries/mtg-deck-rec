@@ -42,13 +42,15 @@ export function swapIn(before: BuildResult, lifts: readonly CardId[], everyDeck:
 /**
  * Ask Build for the swapped deck, every card reserved, so it only lays the lands again and reads the bracket of
  * exactly that deck. The lift cards are a one-list exception. They must count toward the cart and round spend,
- * unlike the cards the player actually kept from a pasted list.
+ * unlike the cards the player actually kept from a pasted list. `priceOf` prices the build's cards at the store the
+ * context names, which may not be the one it was built at.
  */
 export async function preparePowerOffer(
   before: BuildResult,
   context: RecContext,
   analysisIds: CardId[],
   everyDeck: readonly CardId[] = [],
+  priceOf: (card: CardSummary) => CardSummary = (card) => card,
 ): Promise<PowerOffer | null> {
   const { liftIds, competitiveShare } = before.bracketSignals;
   // Both lists are sized to a bracket's window, so they are never added together: that pushed the share past the
@@ -61,7 +63,7 @@ export async function preparePowerOffer(
   const spentCents = before.groups
     .flatMap((g) => g.cards)
     .filter((c) => !context.ownership || !c.owned)
-    .reduce((sum, c) => sum + cents(c.card), 0);
+    .reduce((sum, c) => sum + cents(priceOf(c.card)), 0);
   const spendLeft = context.budget?.spendLeftUsd;
   const budget =
     context.budget && spendLeft !== undefined
@@ -127,7 +129,7 @@ export async function preparePowerOffer(
   const usd = paid.reduce((sum, card) => sum + cents(card), 0) / 100;
   const { spendLeftUsd, cardCapUsd } = context.budget ?? {};
   // The commanders come out of the same money (Build takes them off too); with a collection it is the build's to tell.
-  const commanderCents = context.ownership ? 0 : before.commanderKey.commanders.reduce((sum, card) => sum + cents(card), 0);
+  const commanderCents = context.ownership ? 0 : before.commanderKey.commanders.reduce((sum, card) => sum + cents(priceOf(card)), 0);
   const total = (commanderCents + groups.flatMap((g) => g.cards).reduce((sum, c) => sum + (c.owned ? 0 : cents(c.card)), 0)) / 100;
   const overBudget =
     (spendLeftUsd !== undefined && total > spendLeftUsd) ||

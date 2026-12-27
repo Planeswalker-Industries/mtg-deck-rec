@@ -1,6 +1,7 @@
 "use client";
 
 import type { AffiliateStore, CardId, PriceEstimate } from "@mtg/core/contract";
+import { storeOfPrice } from "@mtg/core/shop";
 import { cn } from "cn";
 import { Tip } from "@/components/ui/tip";
 import { STORE_NAMES } from "@/lib/affiliate";
@@ -23,7 +24,7 @@ export function PriceTag({
   interactive = true,
   lower = false,
 }: {
-  /** The card's own (TCGplayer) estimate. */
+  /** The card's price as it holds it. */
   price: PriceEstimate | null | undefined;
   /** The card, so its shown price can come from the visitor's store. */
   cardId?: CardId;
@@ -36,7 +37,7 @@ export function PriceTag({
   const shown = useShownPrice(cardId === undefined ? null : { id: cardId, price }, cartStore);
   const usd = cardId === undefined ? price?.usd : shown?.usd;
   const asOf = cardId === undefined ? price?.asOf : shown?.asOf;
-  const store = shown?.store ?? "tcgplayer";
+  const store = cardId === undefined ? storeOfPrice(price) : (shown?.store ?? "tcgplayer");
   if (usd === undefined || asOf === undefined) {
     return <span className={cn("font-mono", className)}>{lower ? "no price" : "No price"}</span>;
   }

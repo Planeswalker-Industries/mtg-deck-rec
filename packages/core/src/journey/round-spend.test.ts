@@ -32,6 +32,12 @@ describe('roundSpendUsd', () => {
     expect(roundSpendUsd(state, (id) => id === 12)).toBe(2.8);
   });
 
+  it("reads each card at the store's price given", () => {
+    const state = { ...base, adds: [card(10, 'Artifact', 2.5), card(12, 'Creature', 4)] };
+    const doubled = (held: CardSummary): CardSummary => ({ ...held, price: held.price && { ...held.price, usd: held.price.usd * 2 } });
+    expect(roundSpendUsd(state, () => false, doubled)).toBe(13);
+  });
+
   it('is 0 for a round that brought nothing in', () => {
     expect(roundSpendUsd(base, () => false)).toBe(0);
   });

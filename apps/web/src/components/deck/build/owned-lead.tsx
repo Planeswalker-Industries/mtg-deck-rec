@@ -5,11 +5,11 @@ import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FOCAL_TITLE, PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
-import { asOfSuffix, formatUsd } from "@/lib/format";
+import { asOfSuffix, formatTotal } from "@/lib/format";
 
 /**
- * The lead of a deck built from a collection: what the player already has of it, then what is left to buy at TCGplayer's
- * estimates, which the build's budget is kept in. No price on what they own.
+ * The lead of a deck built from a collection: what the player already has of it, then what is left to buy at the prices
+ * the build's budget is kept in. No price on what they own.
  */
 export function OwnedLead({
   cart,
@@ -26,7 +26,7 @@ export function OwnedLead({
   /** TopDeck.gg's data is behind what the page says. */
   credit: boolean;
 }) {
-  const { list, budgetTotalUsd, budgetAsOf, lines } = cart;
+  const { list, budgetTotalUsd, budgetAsOf, notStocked, lines } = cart;
   const toBuy = list?.count ?? 0;
   const owned = Math.max(0, cards - open - toBuy);
   const unpriced = lines.filter((line) => !line.card.price).length;
@@ -54,10 +54,11 @@ export function OwnedLead({
                 </>
               ) : (
                 <>
-                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatUsd(budgetTotalUsd)}</span>{" "}
+                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatTotal(budgetTotalUsd)}</span>{" "}
                   <span className="text-sm text-muted-foreground">
-                    TCGplayer estimate{asOfSuffix(budgetAsOf)}
+                    Prices{asOfSuffix(budgetAsOf)}
                     {unpriced > 0 && `, ${unpriced} without a price`}
+                    {notStocked && `, ${notStocked}`}
                   </span>
                 </>
               )}

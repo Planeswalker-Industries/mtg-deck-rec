@@ -1,5 +1,5 @@
 import type { AffiliateStore, CardId, PricedStore, StorePrices } from "@mtg/core/contract";
-import { AFFILIATE_STORES } from "@mtg/core/schemas";
+import { AFFILIATE_STORES, PRICED_STORES } from "@mtg/core/schemas";
 import { storeProductPage } from "@mtg/core/shop";
 import type { createAuthClient } from "./auth";
 import type { PublicClient } from "./supabase";
@@ -7,8 +7,6 @@ import type { PublicClient } from "./supabase";
 type AuthClient = Awaited<ReturnType<typeof createAuthClient>>;
 
 // Store prices and the visitor's store (v55): what the Buy dropdown totals a cart with, and the store it opens on.
-
-const PRICED_STORES: readonly PricedStore[] = ["manapool", "cardkingdom"];
 
 const isStore = (value: unknown): value is AffiliateStore => (AFFILIATE_STORES as readonly unknown[]).includes(value);
 

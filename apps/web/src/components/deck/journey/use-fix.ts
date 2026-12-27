@@ -113,7 +113,8 @@ function settingsKey(context: RecContext): string {
       : ownership.kind === "session"
         ? `session:${ownership.catalogEpoch}:${ownership.ownedCardIds.length}`
         : `${ownership.kind}:${ownership.deckId ?? ""}`;
-  // The card cap shapes the pool; the spend left doesn't (the engine reads it on every move, T091).
+  // The card cap shapes the pool; the spend left doesn't (the engine reads it on every move, T091). Under a budget the
+  // pool's prices decide what fits, so another store is another pool.
   return [
     context.bracket,
     context.includeGameChangers,
@@ -121,6 +122,7 @@ function settingsKey(context: RecContext): string {
     context.ownershipMode ?? "",
     (context.buyFor ?? []).join(","),
     context.budget?.cardCapUsd ?? "",
+    context.budget ? (context.store ?? "") : "",
   ].join("|");
 }
 

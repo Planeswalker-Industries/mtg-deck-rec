@@ -10,12 +10,12 @@ const CONFIG_TTL_MS = 60_000;
 const entries = new Map<string, { value: Promise<unknown>; loadedAt: number }>();
 
 /**
- * The value under `key`, loaded at most once a minute per instance. Concurrent callers share one read, and a read that
- * fails isn't kept, so the next caller tries again.
+ * The value under `key`, loaded at most once a minute per instance, or once per `ttlMs` for a value that changes less
+ * often. Concurrent callers share one read, and a read that fails isn't kept, so the next caller tries again.
  */
-export function cachedConfig<T>(key: string, load: () => Promise<T>): Promise<T> {
+export function cachedConfig<T>(key: string, load: () => Promise<T>, ttlMs = CONFIG_TTL_MS): Promise<T> {
   const hit = entries.get(key);
-  if (hit && Date.now() - hit.loadedAt < CONFIG_TTL_MS) return hit.value as Promise<T>;
+  if (hit && Date.now() - hit.loadedAt < ttlMs) return hit.value as Promise<T>;
   const value = load();
   entries.set(key, { value, loadedAt: Date.now() });
   value.catch(() => {

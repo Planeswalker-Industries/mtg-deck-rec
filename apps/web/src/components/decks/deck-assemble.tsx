@@ -48,6 +48,7 @@ import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useAssembleChecklist } from "./use-assemble-checklist";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
+import { usePricedCards } from "@/lib/shown-prices";
 
 /** Percent of the progress bar a fully found deck fills. */
 const FULL_PERCENT = 100;
@@ -211,6 +212,8 @@ export function DeckAssemble({
   const listPending = listFilters !== filters || listSort !== sort || listHideFound !== hideFound;
   const [confirmingReset, setConfirmingReset] = useState(false);
 
+  const listed = useMemo(() => allGroups.flatMap((group) => group.entries.map((e) => e.card)), [allGroups]);
+  const { priceOf } = usePricedCards(listed);
   const shownGroups = useMemo(
     () =>
       allGroups.flatMap((group) => {
@@ -218,9 +221,10 @@ export function DeckAssemble({
           // Assemble has no search box, so there is no search text to match.
           (e) => !(listHideFound && found.has(e.card.id)) && matchesCardFilters(e.card, "", listFilters),
         );
-        return entries.length > 0 ? [{ ...group, entries: sortCards(entries, listSort, (e) => e.card) }] : [];
+        // A price sort goes by the price shown.
+        return entries.length > 0 ? [{ ...group, entries: sortCards(entries, listSort, (e) => priceOf(e.card)) }] : [];
       }),
-    [allGroups, listFilters, listHideFound, found, listSort],
+    [allGroups, listFilters, listHideFound, found, listSort, priceOf],
   );
 
   // As plates, the cards a filter (or Hide found) hides erase before the groups take their new shape.

@@ -41,7 +41,7 @@ function singleCardStore(totals: readonly StoreTotal[], order: readonly Affiliat
 /**
  * The store these lines' Buy opens on and what they cost there. Buy and every total beside it read this one answer, so
  * a screen never shows one store's total over another store's Buy (owner, 2026-12-25). `single`: one card, which opens
- * on the store its price comes from rather than the lowest total.
+ * on the store its price comes from, the next that lists it when the visitor's doesn't.
  */
 export function useCartOffer(lines: readonly BuyLine[], single = false): CartOffer {
   // The stores are fixed for a deploy: their codes are inlined at build time.

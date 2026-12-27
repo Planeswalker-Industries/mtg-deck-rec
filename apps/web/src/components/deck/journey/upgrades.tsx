@@ -30,6 +30,7 @@ import {
   type UpgradePair,
   type UpgradeSetProblem,
   type UpgradeTarget,
+  withStore,
 } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
 import { SourceLinks } from "@/components/cards/deck-sources";
@@ -49,6 +50,7 @@ import { FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/const
 import { formatUsd } from "@/lib/format";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { upgradeContext } from "./upgrade-context";
+import { usePricedCards, useRequestStore } from "@/lib/shown-prices";
 import type { DeckJourney } from "./use-deck-journey";
 
 /** The totals a player can hold all the upgrades to; "any" holds them to none. */
@@ -171,7 +173,7 @@ export function Upgrades({
             <div className="flex w-full flex-col gap-1 sm:w-fit @xl:flex-row @xl:items-center @xl:gap-3">
               <p className="text-sm font-semibold">
                 <Tip
-                  content={budgetNote(capUsd !== undefined, round?.context.budget?.cardCapUsd)}
+                  content={budgetNote(round?.context.budget?.cardCapUsd)}
                   className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
                 >
                   Total budget
@@ -226,7 +228,7 @@ function UpgradePicks({
   journey,
   state,
   analysis,
-  context,
+  context: roundContext,
   choices,
   reads,
   budget,
@@ -237,6 +239,12 @@ function UpgradePicks({
   const base = useMemo(() => deckBeforeUpgrades(state), [state]);
   const baseKey = deckKey(base);
   const capUsd = budget === "any" ? undefined : budget;
+  // The built page's round keeps the context it was built with: the store is the one picked now.
+  const store = useRequestStore();
+  const context = withStore(roundContext, store);
+  /** The store the cards are asked at, where a total or a card limit reads their prices: another is another read. */
+  const pricedFor = capUsd !== undefined || context.budget?.cardCapUsd ? (store ?? "") : "";
+  const readKey = `${baseKey}|${pricedFor}`;
 
   function readDeck(deck: DeckInput, incoming: readonly CardSummary[]): Promise<ReadDeck> {
     const key = deckKey(deck);
@@ -307,19 +315,19 @@ function UpgradePicks({
   }
 
   function load(): Promise<Answer> {
-    const kept = reads.answers.get(baseKey);
+    const kept = reads.answers.get(readKey);
     if (kept) return kept;
     const answer = readTargets(upgradeContext(context, base));
-    reads.answers.set(baseKey, answer);
+    reads.answers.set(readKey, answer);
     void answer.then((read) => {
-      if (!read.ok) reads.answers.delete(baseKey);
+      if (!read.ok) reads.answers.delete(readKey);
     });
     return answer;
   }
 
   return (
     <UpgradeOffers
-      key={`${baseKey}|${budget}|${attempt}`}
+      key={`${readKey}|${budget}|${attempt}`}
       state={state}
       load={load}
       readBase={() => readDeck(base, [])}
@@ -369,8 +377,8 @@ const TILE_PICK = cn(
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
 
 /** What the budget counts, behind its heading. */
-const budgetNote = (capped: boolean, cardCapUsd: number | undefined) =>
-  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
+const budgetNote = (cardCapUsd: number | undefined) =>
+  `For all the swaps together, before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
 
 /** Said when the deck couldn't be read, so nothing can be checked against its roles and combos. */
 const DECK_UNREAD = "Couldn't check the deck for upgrades. Try again in a moment.";
@@ -455,12 +463,16 @@ function UpgradeOffers({
   // Which of the weaker cards are mass removal: read only once the section is open.
   const cutIds = useMemo(() => (read.status === "done" ? read.targets.map((t) => t.cut.card.id) : []), [read]);
   const { tagsOf, error: tagsError } = useCardTagsRequest(cutIds);
+  const heldCards = useMemo(() => held.map((u) => u.card), [held]);
+  const { priceOf, loading: pricesLoading } = usePricedCards(heldCards);
   const chosen = useMemo(() => {
     if (read.status !== "done") return null;
+    // What the picks already in the deck cost comes off the total, so it waits for their prices.
+    if (totalCapUsd !== undefined && pricesLoading) return null;
     const { analysis, stats } = read.deck;
     // Until every card's tags are in, one could be mass removal without saying so.
     if (cutIds.some((id) => tagsOf(id) === undefined)) return null;
-    const spent = held.reduce((usd, u) => usd + (u.card.price?.usd ?? 0), 0);
+    const spent = held.reduce((usd, u) => usd + (priceOf(u.card).price?.usd ?? 0), 0);
     return straightUpgrades({
       targets: read.targets,
       deckRoles: analysis.cardRoles,
@@ -474,7 +486,7 @@ function UpgradeOffers({
     });
     // `holds` grades the deck the key names, and what was turned down is that deck's too: picks change neither.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, cutIds, totalCapUsd, tagsOf, held, chosenThisRound]);
+  }, [read, cutIds, totalCapUsd, tagsOf, held, chosenThisRound, priceOf, pricesLoading]);
   // The set chosen is only shown once the deck holds up with all of it swapped in, beside what is already picked.
   const chosenKey = chosen ? chosen.upgrades.map(pairKey).join() : null;
   const [checked, setChecked] = useState<{ key: string; upgrades: PlayedUpgrade[] | null } | null>(null);

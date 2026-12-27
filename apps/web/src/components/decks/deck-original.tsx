@@ -18,6 +18,7 @@ import { TEXT_LINK, SUBSECTION_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/co
 import type { DeckBuildInfo, DeckOriginal as DeckOriginalData } from "@/lib/server/deck-page";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet } from "@/components/ui/sheet";
+import { usePricedCards } from "@/lib/shown-prices";
 
 /**
  * How the deck differs from the one its owner first brought, and for the owner a way to put that one back.
@@ -55,8 +56,11 @@ export function DeckOriginal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unchanged = original.out.length === 0 && original.in.length === 0;
-  const out = useMemo(() => sortCards(original.out, sort, (entry) => entry.card), [original.out, sort]);
-  const put = useMemo(() => sortCards(original.in, sort, (entry) => entry.card), [original.in, sort]);
+  const listed = useMemo(() => [...original.out, ...original.in].map((entry) => entry.card), [original]);
+  const { priceOf } = usePricedCards(listed);
+  // A price sort goes by the price shown.
+  const out = useMemo(() => sortCards(original.out, sort, (entry) => priceOf(entry.card)), [original.out, sort, priceOf]);
+  const put = useMemo(() => sortCards(original.in, sort, (entry) => priceOf(entry.card)), [original.in, sort, priceOf]);
   const copies = (list: DeckOriginalData["out"]) => list.reduce((n, c) => n + c.quantity, 0);
 
   async function restore(deck: DeckInput) {
