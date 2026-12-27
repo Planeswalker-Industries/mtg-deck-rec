@@ -240,6 +240,8 @@ export const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
 /** A pocket grid's columns (`PocketGrid`, `PocketGridLoading`, `PageLoading`): they answer to the container, 3 to 6 across. */
 export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+/** A short row of cards to choose from (the build start's popular commanders): twelve end on a full row at every width. */
+export const CHOICE_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4";
 /** A card list's columns, one plate a card (the List view of a deck, a collection, a build and Assemble; `PageLoading`). */
 export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
 /** The same on a book's right page, narrower than the window (a built deck's list and a saved one's). */

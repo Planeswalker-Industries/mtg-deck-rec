@@ -11,7 +11,15 @@ import { Sheet } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
 import { reportClientError } from "@/lib/client-error-report";
 import { displayName } from "@/lib/cards";
-import { BUILD_POPULAR_TILES, buildCommanderHref, DISCOVER_HREF, PHONE_HIT_AREA, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
+import {
+  BUILD_POPULAR_TILES,
+  buildCommanderHref,
+  CHOICE_COLUMNS,
+  DISCOVER_HREF,
+  PHONE_HIT_AREA,
+  SECTION_TITLE,
+  TEXT_LINK,
+} from "@/lib/constants";
 import { formatDeckCount } from "@/lib/labels";
 import type { BuildPopular, PopularCommander } from "@/lib/server/commander-index";
 import { readCollectionMode } from "./use-deck-tool";
@@ -139,6 +147,7 @@ export function PopularCommanders({
       <PocketGrid
         label={ownedTiles ? "Most built commanders you own" : "Most built commanders"}
         items={items}
+        columns={CHOICE_COLUMNS}
         onFollow={(item) => {
           const tile = item.href === undefined ? undefined : byHref.get(item.href);
           if (tile) onPick(tile.commanders);

@@ -168,7 +168,7 @@ export function PickedNotOwned({ commanders, onBuildFromAny }: { commanders: rea
       <p role="status" className="text-sm">
         You don&apos;t own {commanders.map(displayName).join(" or ")}.
       </p>
-      <Button type="button" variant="outline" size="lg" onClick={onBuildFromAny}>
+      <Button type="button" variant="outline" size="lg" className="lg:w-full" onClick={onBuildFromAny}>
         Build from any card
       </Button>
     </div>

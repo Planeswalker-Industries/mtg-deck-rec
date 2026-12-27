@@ -500,6 +500,8 @@ around it uses the shared language.
 
 - **The build form keeps one right edge**: choices, fields, Bracket and the seal all take the form's width, and from `lg` the
   seal stands on the art's foot (on a phone the Bracket select keeps its own width).
+- **Its popular commanders are large** (`CHOICE_COLUMNS`): four across from a tablet up, three on a phone, so the twelve end
+  on a full row at every width and fill the book's right page. A deck's own cards stay six across (`GRID_COLUMNS`).
 - **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is
   [`BuiltProof`](../apps/web/src/components/deck/build/built-proof.tsx): "15 of 15 checks passed" with the verdict's
   status icon (whose decks the targets come from behind it), the four counts, and "See the checks", which opens each target range
