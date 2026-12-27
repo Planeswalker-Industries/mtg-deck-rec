@@ -88,6 +88,9 @@ const deckId = (message: string) =>
     .uuid(message)
     .transform((id) => id as DeckId);
 
+/** A deck's id as a browser kept it. */
+export const deckIdSchema = deckId('That deck is not valid.');
+
 export const deckInputSchema: InputSchema<DeckInput> = z.object(
   {
     commanders: z.array(cardId('Invalid commander.')).max(2, 'A deck has at most two commanders.'),
