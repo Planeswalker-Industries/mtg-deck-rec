@@ -1,7 +1,7 @@
-import { Analytics } from "@vercel/analytics/next";
 import type { Metadata, Viewport } from "next";
 import { AdSlot } from "@/components/layout/ad-slot";
 import { ClientErrorListener } from "@/components/layout/client-error-listener";
+import { PageViewCounts } from "@/components/layout/page-view-counts";
 import { SiteFooter } from "@/components/layout/site-footer";
 import { SiteAlert } from "@/components/layout/site-alert";
 import { SiteHeader } from "@/components/layout/site-header";
@@ -61,7 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <PasteLimitBubble />
           <ClientErrorListener />
         </TourProvider>
-        <Analytics />
+        <PageViewCounts />
       </body>
     </html>
   );

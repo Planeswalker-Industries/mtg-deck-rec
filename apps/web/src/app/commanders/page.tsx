@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { PocketGrid, type PocketItem } from "@/components/cards/pocket-grid";
 import { SourceLinks } from "@/components/cards/deck-sources";
+import { CommanderSearch } from "@/components/commanders/commander-search";
 import { LetterIndex } from "@/components/commanders/letter-index";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
@@ -30,6 +31,10 @@ export default function CommandersPage() {
           Commanders
         </h1>
         <p className="max-w-prose text-muted-foreground">What real Commander (EDH) decks run, for every Magic commander.</p>
+        {/* Narrower than the sheet on a wide screen: a name and its art need no more. */}
+        <div className="mt-2 max-w-md">
+          <CommanderSearch />
+        </div>
       </Sheet>
       <Suspense
         fallback={
