@@ -43,6 +43,7 @@ describe('saved progress', () => {
     const again = open();
     expect(again.resumed?.units).toBe(2);
     expect(logged.at(-1)).toContain('2 finished parts reused');
+    expect(NAMES.filter((name) => again.has(name))).toEqual(['a', 'b']);
     expect(resumedNote(again)).toContain('**Resumed:** 2 finished parts');
     expect(workedOut(again, NAMES)).toEqual(['c', 'd']);
     again.finish();
