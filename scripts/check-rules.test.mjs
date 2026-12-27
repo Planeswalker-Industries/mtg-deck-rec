@@ -77,6 +77,24 @@ describe("findBannedStrings", () => {
     assert.deepEqual(findBannedStrings("apps/web/src/lib/x.ts", 'db.rpc("my_collection_tokens")'), []);
   });
 
+  it("flags requests to sites that refuse us, not the link that sends a player there", () => {
+    const code = "const res = await get('https://api2.moxfield.com/v3/decks/all/x');";
+    assert.deepEqual(rulesOf(findBannedStrings("packages/core/src/parse/deck-links.ts", code)), ["never-fetched-site"]);
+    assert.deepEqual(rulesOf(findBannedStrings("services/search-api/a.go", '"https://edhrec.com/deckpreview/x"')), ["never-fetched-site"]);
+    assert.deepEqual(findBannedStrings("packages/core/src/parse/export-targets.ts", "importUrl: 'https://moxfield.com/collection',"), []);
+    assert.deepEqual(findBannedStrings("packages/core/src/parse/deck-links.test.ts", "'https://moxfield.com/decks/x'"), []);
+  });
+
+  it("keeps the network and the database out of core, and reserve() in one place", () => {
+    assert.deepEqual(rulesOf(findBannedStrings("packages/core/src/shop/x.ts", "await fetch(url)")), ["core-network"]);
+    assert.deepEqual(rulesOf(findBannedStrings("packages/core/src/shop/x.ts", "import { request } from 'undici';")), ["core-network"]);
+    assert.deepEqual(findBannedStrings("packages/core/src/search/client.ts", "await fetch(url)"), []);
+    assert.deepEqual(findBannedStrings("packages/core/src/shop/x.ts", "queue.fetch(1); prefetch(2)"), []);
+    assert.deepEqual(rulesOf(findBannedStrings("packages/core/src/shop/x.ts", "import postgres from 'postgres';")), ["core-database"]);
+    assert.deepEqual(rulesOf(findBannedStrings("apps/worker/src/jobs/x.ts", "const db = await sql.reserve();")), ["worker-reserve"]);
+    assert.deepEqual(findBannedStrings("apps/worker/src/lib/db.ts", "const db = await sql.reserve();"), []);
+  });
+
   it("leaves the files that define the bans alone", () => {
     assert.deepEqual(findBannedStrings("apps/web/eslint.config.mjs", 'const m = "edhrec_rank";'), []);
     assert.deepEqual(findBannedStrings("apps/web/eslint.rules.test.mjs", "card.edhrecRank"), []);
@@ -125,6 +143,26 @@ const AFTER = "20261216000200";
 const migration = (version, text) => ({ path: `supabase/migrations/${version}_x.sql`, text });
 const OLD = "20261201000000";
 const NEW = "20261217000000";
+
+describe("checkMigrations: materialized views and fitted rows", () => {
+  const found = (text, path = "supabase/migrations/20270101000100_x.sql") => rulesOf(checkMigrations([{ path, text }]));
+
+  it("flags a materialized view and a fitted row", () => {
+    assert.deepEqual(found("create materialized view corpus.x as select 1;"), ["migration-materialized-view"]);
+    assert.deepEqual(found("insert into public.app_config (key, value) values ('learned_ranker_deck', '{}');"), ["migration-fitted-row"]);
+    for (const where of ["key = 'learned_ranker'", "key='learned_ranker'", "key like 'learned_ranker%'"])
+      assert.deepEqual(found(`update public.app_config set value = '{}' where ${where};`), ["migration-fitted-row"], where);
+    assert.deepEqual(found("insert into public.app_config (key, value) select 'learned_ranker', '{}'::jsonb;"), ["migration-fitted-row"]);
+  });
+
+  it("leaves a plain setting, a read of the row and older files alone", () => {
+    assert.deepEqual(found("insert into public.app_config (key, value) values ('worker', '{}');"), []);
+    assert.deepEqual(found("select value from public.app_config where key = 'learned_ranker';"), []);
+    const names = "update public.app_config set value = value || jsonb_build_object('scorer', 'learned_ranker') where key = 'scoring';";
+    assert.deepEqual(found(names), []);
+    assert.deepEqual(found("create materialized view x as select 1;", "supabase/migrations/20260913230100_tags.sql"), []);
+  });
+});
 
 describe("checkMigrations: grants", () => {
   it("flags a new public function without a grant", () => {

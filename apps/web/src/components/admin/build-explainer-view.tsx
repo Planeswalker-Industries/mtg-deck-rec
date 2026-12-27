@@ -726,7 +726,7 @@ function WeightBars({ name, features, weights }: { name: string; features: reado
         ))}
       </ul>
       <figcaption className="text-xs text-muted-foreground">
-        Weights per standard deviation, so sizes compare. Grey bars are negative: they push a card down.
+        Weights per standard deviation, so sizes compare. Gray bars are negative: they push a card down.
       </figcaption>
     </figure>
   );

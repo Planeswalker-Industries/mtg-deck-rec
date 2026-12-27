@@ -439,6 +439,7 @@ function StoreMenu({
                     alt=""
                     className={cn(
                       "h-11 w-16 shrink-0 rounded-md object-contain p-1.5 ring-1 ring-seam",
+                      // eslint-disable-next-line no-restricted-syntax -- the stores' logos are drawn for plain white
                       logo.onDark ? "bg-primary" : "bg-white",
                     )}
                   />
