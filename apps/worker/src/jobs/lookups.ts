@@ -22,10 +22,13 @@ import { precomputeCommanders } from './precompute-commanders';
 export const WORKER_NAME = 'commander-requests';
 /** The source lookups are served from; the crawl's only active source. */
 const LOOKUP_SOURCE = 'archidekt';
+/**
+ * The last visit found no decks. The crawl tries again only a month later (crawl.commander_state), which is too long for
+ * a lookup to wait.
+ */
+const NOT_FOUND = 'not_found';
 /** Visit outcomes that mean Archidekt has no decks led by the commander under any name the crawl tried. */
-const NOTHING_FOUND = new Set(['not_found', 'no_led_decks']);
-/** The crawl never hands this commander out again until a person clears it, so a lookup can't wait for a visit. */
-const NEVER_REVISITED = 'not_found';
+const NOTHING_FOUND = new Set([NOT_FOUND, 'no_led_decks']);
 const MS_PER_MINUTE = 60_000;
 
 interface LookupConfig extends LookupLimits {
@@ -125,7 +128,7 @@ export async function serveLookups(sql: Sql): Promise<void> {
     const visited =
       r.last_visited_at !== null &&
       (r.last_visited_at >= r.started_at || (state.runningRunId !== null && r.last_run_id === state.runningRunId));
-    const nothingFound = r.outcome === NEVER_REVISITED || (visited && NOTHING_FOUND.has(r.outcome ?? ''));
+    const nothingFound = r.outcome === NOT_FOUND || (visited && NOTHING_FOUND.has(r.outcome ?? ''));
     const timedOut = lookupTimedOut(r.status, r.started_at, config, now);
     if (r.status === 'aggregating') {
       if (timedOut) await finish(sql, r.id, 'failed', { error: 'The decks came in, but working out their play rates failed.' });

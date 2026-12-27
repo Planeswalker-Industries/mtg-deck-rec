@@ -36,6 +36,9 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   sync or crawl. `crawl` holds the Go crawl's runs, queue and state. A running crawl marks its run every minute, and
   `crawl.claim_state(source)` alone says whether a source's claim is free, held or stale (no mark for
   `app_config.<source>.staleClaimSeconds`, 10 minutes): the claim, the sweep of dead runs, the worker and the admin read it.
+  `crawl.commander_state(source)` does the same for each commander's place in the queue (partial, never visited, under
+  target, resting, not found, given up); `crawl_next_commanders` serves the first four in that order, after the
+  commanders a deck lookup asked for.
 - **`corpus`** is the merged, deduplicated view of the decklists and combos, written only by `cli collate`. It marks
   the commanders whose numbers changed in `corpus.dirty_commanders`.
 - **`public` serving tables** are what requests read, written only by `aggregate:corpus` and the precompute jobs:
