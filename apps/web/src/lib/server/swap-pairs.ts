@@ -3,14 +3,14 @@ import type { CardId, RecContext, SwappedCard, SwapPairing, SwapPairsPurpose, Sw
 import { deckBeforeSwapped, PAIR_LIMITS, pairTargets, pairUp } from "@mtg/core/journey";
 import { ownedOnly, SWAP_POOL_SIZE, type SwapPool } from "@mtg/core/scoring";
 import { availabilityFor } from "./collection-availability";
-import { getCutSuggestions, loadSwapInputs, mainCopies, openSwapPool, rankServedSwap, swapGuard, withCandidateRulesText } from "./recs";
+import { getCutSuggestions, loadSwapInputs, mainCopies, openSwapPools, rankServedSwap, swapGuard, withCandidateRulesText } from "./recs";
 import { COMBO_ROW_LIMIT, loadDeckCombos, loadServedSwapPools } from "./serving";
 import type { PublicClient } from "./supabase";
 
 /**
  * The deck's weaker cards with their replacements in one request (v63), for the Swap step and for Upgrades: the cuts
  * and swaps the routes for them rank, with what a deck's lists share read once. Kept apart from recs-cache.ts so scripts
- * can run it outside Next.js; the route passes its cached pool.
+ * can run it outside Next.js; the route passes its cached pools.
  */
 export async function getSwapPairs(
   db: PublicClient,
@@ -19,13 +19,13 @@ export async function getSwapPairs(
     collection = null,
     purpose,
     swapped = [],
-    openPool = openSwapPool,
+    openPools = openSwapPools,
   }: {
     context: RecContext;
     collection?: CollectionCopies | null;
     purpose: SwapPairsPurpose;
     swapped?: readonly SwappedCard[] | undefined;
-    openPool?: typeof openSwapPool;
+    openPools?: typeof openSwapPools;
   },
 ): Promise<SwapPairsResult> {
   const limits = PAIR_LIMITS[purpose];
@@ -39,9 +39,9 @@ export async function getSwapPairs(
   ]);
   const targets = pairTargets(purpose, cuts.suggestions, swapped);
   const ids = targets.map((t) => t.card.id);
-  // Which cards are weak is known only now, so their pools are a second round.
+  // Which cards are weak is known only now, so their pools are a second round: one read for all of them, two in 'only' mode.
   const [open, own] = await Promise.all([
-    Promise.all(ids.map((id) => openPool(db, id, commanders, context.includeGameChangers))),
+    openPools(db, ids, commanders, context.includeGameChangers),
     only
       ? loadServedSwapPools(db, {
           targetCardIds: ids,
