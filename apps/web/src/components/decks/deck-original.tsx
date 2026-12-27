@@ -100,7 +100,8 @@ export function DeckOriginal({
             onClick={() => setOpen((o) => !o)}
             className={`flex min-h-11 items-center gap-2 rounded-lg ${SECTION_TITLE} ${FOCUS_RING}`}
           >
-            <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform", !open && "-rotate-90")} />
+            {/* After its name in the book, as on the groups above it. */}
+            <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform lg:order-last", !open && "-rotate-90")} />
             Changelog
           </button>
         </h2>
@@ -123,8 +124,13 @@ export function DeckOriginal({
 
       {open && (
         <div id={bodyId} className="flex flex-col gap-4">
-          {/* Plates sit Out beside In, as on Finish; images need the width, so they stack. */}
-          <div className={view === "plates" ? "grid grid-cols-2 items-start gap-x-3" : "flex flex-col gap-4"}>
+          {/* Plates sit Out beside In, as on Finish. Images need the width, so they do on the book's page only, where half
+              of it holds three across at the decklist's own card size. */}
+          <div
+            className={
+              view === "plates" ? "grid grid-cols-2 items-start gap-x-3" : "flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start"
+            }
+          >
             {original.out.length > 0 && (
               <div className="flex flex-col gap-2">
                 <h3 className={`${SUBSECTION_TITLE} text-cut`}>Out</h3>

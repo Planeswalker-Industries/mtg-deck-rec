@@ -206,7 +206,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | Taking a deck or a collection away | [`ExportMenuItems`](../apps/web/src/components/ui/export-menu.tsx) in a `DropdownMenu`: "Export to" and the sites, then Text and CSV, each row ending in "Copy" or "File". The rows come from the tables in `packages/core/src/parse/export-targets.ts`. A deck has it beside its one-tap Copy ([`DeckExport`](../apps/web/src/components/decks/deck-export.tsx)); a collection has it in the settings wheel | a second list of sites, a Download button |
 | Filters over a card list | [`CardFilters`](../apps/web/src/components/cards/card-filters.tsx): colour and mana value as the Colors and Cost wheels ([`FilterWheel`](../apps/web/src/components/cards/filter-wheel.tsx)); on screen the mana value filter is "Cost" | pip rows, a second filter bar |
 | A pressable tile (a card, a deck, a row) | a `button` or link with `FOCUS_RING` | a `div` with `onClick` |
-| One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx); `fill` where the choice is a form's own question (Build from, Spending) | `aria-pressed` buttons in a `div` |
+| One of a few options side by side (Images/List, swipe/list, the cart's views) | [`SegmentedControl`](../apps/web/src/components/ui/segmented-control.tsx); `fill` where the choice is a form's own question (Build from, Spending, who can see a deck being saved) | `aria-pressed` buttons in a `div` |
 | A toggle pill / a toggle segment | `PILL_OFF` / `PILL_ON`; `TOGGLE_OFF` / `TOGGLE_ON` | a fill for the selected state |
 | A text link / an artist credit | `TEXT_LINK` / `CREDIT_LINK` | `underline text-primary` by hand |
 | Picking some of a list (Upgrades, on Finish and on a deck built from a collection) | a native `input type="checkbox"` (`size-5 accent-(--primary)`) inside a `label` that is the whole choice, a bordered box with no fill. Picked, it takes the espresso edge (a 2 px inset ring). A label that holds another control (a card's magnifier) names its box with `htmlFor` | a `Switch`, a choice that ticks only at its box, a strike-through as the sign |
@@ -233,7 +233,9 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 - **The saved deck page's Buy sheet leads with what is left to do:** the count is its heading ("72 cards to buy", the
   prices' date and what it leaves out behind it), then Buy, Assemble outlined, and "Import your collection" for a viewer
   with none. No invitation or slogan over it, and no second way to
-  import in the header. With every card owned the sheet goes and Assemble is the seal, in the header's row on a phone.
+  import in the header. With every card owned the sheet goes and Assemble is the seal, over Edit and Upgrade on a phone.
+- **Edit and Upgrade are equal halves** at every width, as Tune deck and Save deck are; a visitor's Edit alone takes the row.
+  In the book the Changelog sets Out beside In, each half as wide as three of the decklist's cards.
 - **A long list in a drawer scrolls between a head and a foot that hold still** (the save sheet's missing cards), so
   the ways on are on screen at any length.
 - **A busy label is put back when the page is hidden** ([`useResetWhenHidden`](../apps/web/src/lib/use-reset-when-hidden.ts)).

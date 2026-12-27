@@ -206,7 +206,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
                   <header className="flex min-w-0 flex-col gap-4">
                     <div>
                       <div className="flex items-start gap-3">
-                        {justSaved && <CircleCheck aria-hidden className="mt-0.5 size-7 shrink-0 text-success" />}
+                        {justSaved && <CircleCheck aria-hidden className="mt-1.5 size-7 shrink-0 text-success" />}
                         <h1 id="deck-heading" className={cn(PAGE_TITLE, "min-w-0 text-balance break-words lg:text-2xl")}>
                           {justSaved ? `Saved ${deck.name}` : deck.name}
                         </h1>
