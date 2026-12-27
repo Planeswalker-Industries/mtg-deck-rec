@@ -612,8 +612,9 @@ export const MIRRORS = [
       { file: "packages/core/src/scoring/rank.ts", pattern: /^export const ADD_POOL_SIZE = ([\d_]+);/m },
       // The seed of app_config.serving_limits.poolCards, the most pool cards a serving read returns.
       { migration: /"poolCards":\s*(\d+)/ },
-      // The p_limit defaults of serving_build_pool and serving_add_pool.
+      // The p_limit defaults of serving_build_pool, serving_build_part and serving_add_pool.
       { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_build_pool") },
+      { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_build_part") },
       { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_add_pool") },
     ],
   },
@@ -1007,7 +1008,7 @@ export const MIRRORS = [
     id: "land-entry-tapped-tag",
     what: "Tagger's tapland tag: lands that always enter tapped",
     places: [
-      // The seed of app_config.land_entry.tappedTagId, which serving_build_pool reads.
+      // The seed of app_config.land_entry.tappedTagId, which serving_build_part reads.
       { migration: /'tappedTagId',\s*'([0-9a-f-]{36})'/ },
       { file: "apps/worker/src/jobs/eval-holdout.ts", pattern: /^export const TAPLAND_TAG_ID = '([0-9a-f-]{36})';/m },
     ],
@@ -1016,7 +1017,7 @@ export const MIRRORS = [
     id: "land-entry-conditional-tag",
     what: "Tagger's conditional-tapland tag: lands that may enter untapped",
     places: [
-      // The seed of app_config.land_entry.conditionalTagId, which serving_build_pool reads.
+      // The seed of app_config.land_entry.conditionalTagId, which serving_build_part reads.
       { migration: /'conditionalTagId',\s*'([0-9a-f-]{36})'/ },
       { file: "apps/worker/src/jobs/eval-holdout.ts", pattern: /^export const CONDITIONAL_TAPLAND_TAG_ID = '([0-9a-f-]{36})';/m },
     ],

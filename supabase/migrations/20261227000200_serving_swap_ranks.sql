@@ -2,10 +2,13 @@
 -- cards and tag matches of the few that are shown. serving_swap_pools carries all of it for some 3,000 cards, about 6 MB
 -- for 20 targets, of which ranking reads a seventh.
 --
--- serving_swap_ranks: serving_swap_pools' rungs, order and numbers, with the facts of each card that ranking reads. serving_swap_matches: the tag matches of the pairs it is given. The shown cards
--- themselves come from serving_cards. serving_swap_pools stays for the app while these aren't there.
+-- serving_swap_ranks: serving_swap_pools' rungs, order and numbers, with the facts of each card that ranking reads.
+-- serving_swap_matches: the tag matches of the pairs it is given. The shown cards themselves come from serving_cards.
+-- serving_swap_pools stays for the app while these aren't there.
 --
--- Rollback: drop function public.serving_swap_ranks(integer[], integer[], integer[], boolean, integer[], integer); drop function public.serving_swap_matches(integer[], integer[], smallint[]); the app goes back to serving_swap_pools.
+-- Rollback: drop function public.serving_swap_ranks(integer[], integer[], integer[], boolean, integer[], integer);
+-- drop function public.serving_swap_matches(integer[], integer[], smallint[]); the app goes back to serving_swap_pools.
+-- Then revalidate the tag "recs": pools the app has cached still ask serving_swap_matches for what they show.
 
 create function public.serving_swap_ranks(
   p_targets integer[],

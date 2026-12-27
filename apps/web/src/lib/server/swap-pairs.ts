@@ -35,12 +35,15 @@ interface RankedPair {
 
 const askedOf = ({ targetId, ranked }: RankedPair): SwapPairAsked => ({ targetId, cardId: ranked.candidate.cardId, match: ranked.match });
 
-/** Ranked replacements with what they show: their cards whole, with their roles and tag matches, read for these alone. */
+/**
+ * Ranked replacements with what they show: their cards whole, with their roles and tag matches, read for these alone.
+ * One whose card is gone shows nothing: cached pools can still rank a card the catalog has since dropped.
+ */
 async function showSwaps(
   db: PublicClient,
   pairs: readonly RankedPair[],
   standIns: ReadonlyMap<number, RankCard>,
-): Promise<(pair: RankedPair) => SwapSuggestion> {
+): Promise<(pair: RankedPair) => SwapSuggestion[]> {
   const shown = await loadSwapShown(
     db,
     pairs.flatMap(({ shownAs }) => (shownAs && !isShown(shownAs) ? [shownAs.cardId] : [])),
@@ -51,13 +54,14 @@ async function showSwaps(
     const { shownAs } = pair;
     const read = shownAs && (isShown(shownAs) ? { summary: shownAs.card.summary, roles: shownAs.roles } : shown.cards.get(shownAs.cardId));
     const summary = read?.summary ?? standIns.get(facts.id)?.summary;
-    if (!summary) throw new Error(`Card ${facts.id} was ranked but could not be read.`);
-    return {
+    if (!summary) return [];
+    const suggestion: SwapSuggestion = {
       ...rest,
       // The ranking's facts go last: they carry the player's store's price.
       card: { ...summary, ...facts, roles: [...(read?.roles ?? [])] },
       matchedTags: isShown(candidate) ? candidate.matchedTags : shown.matchesOf(askedOf(pair)),
     };
+    return [suggestion];
   };
 }
 
@@ -139,6 +143,6 @@ export async function getSwapPairs(
     }),
   );
   const show = await showSwaps(db, ranked.flat(), inputs.standIns);
-  const pairs = targets.map((cut, at) => pairUp(purpose, cut, (ranked[at] ?? []).map(show), swapped));
+  const pairs = targets.map((cut, at) => pairUp(purpose, cut, (ranked[at] ?? []).flatMap(show), swapped));
   return { mode: cuts.mode, confidence: cuts.confidence, pairs: pairs.filter((p) => p !== null) };
 }

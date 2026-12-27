@@ -312,7 +312,7 @@ export interface Data {
    */
   mana: Map<number, ManaFields>;
   /**
-   * Which lands enter tapped, always or maybe (T144), as `serving_build_pool` serves them to Build. Absent from a
+   * Which lands enter tapped, always or maybe (T144), as `serving_build_part` serves them to Build. Absent from a
    * snapshot: `eval:ranker` fills it from the snapshot's Tagger tags.
    */
   landEntry?: LandEntry;
@@ -349,7 +349,7 @@ export const TAPLAND_TAG_ID = '66cf0e37-bf81-4ef6-9b07-f319f44efe7c';
 export const CONDITIONAL_TAPLAND_TAG_ID = 'f45f1a50-c48d-4312-87b0-ef7fd4b43852';
 
 /**
- * Which lands enter tapped, as `serving_build_pool` serves them to Build (T144): always (Tagger `tapland`, not
+ * Which lands enter tapped, as `serving_build_part` serves them to Build (T144): always (Tagger `tapland`, not
  * `conditional-tapland`) or maybe (`conditional-tapland`). Nonland cards (a spell with a land back face) are left out.
  */
 export function landEntryOf(
@@ -369,7 +369,7 @@ export function landEntryOf(
   return entry;
 }
 
-/** Which lands enter tapped (`Data.landEntry`), read as `serving_build_pool` reads it: the tag ids in `land_entry`. */
+/** Which lands enter tapped (`Data.landEntry`), read as `serving_build_part` reads it: the tag ids in `land_entry`. */
 export async function loadLandEntry(sql: Sql): Promise<LandEntry> {
   const rows = await sql<{ card_id: number; conditional: boolean }[]>`
     with g as (

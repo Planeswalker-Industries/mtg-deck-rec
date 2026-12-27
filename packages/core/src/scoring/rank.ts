@@ -1043,7 +1043,7 @@ export interface SwapRankOptions<C extends SwapRankCandidate = SwapRankCandidate
   buyPool?: SwapRankPool<C> | null;
   /** Cards the bracket keeps out (`bracketExclusions`). */
   excluded?: ReadonlySet<number>;
-  /** Card pairs for the deck (T064): a replacement's `deck` component, against the deck without the target. */
+  /** Card pairs for the deck: a replacement's `deck` component, against the deck without the target. */
   affinity?: AffinityInput | null;
   /** A deck ranker for this Swap request. Static alternatives use the blend. */
   learned?: LearnedRanker | null;
@@ -1051,7 +1051,7 @@ export interface SwapRankOptions<C extends SwapRankCandidate = SwapRankCandidate
   month?: string | null;
   /** EASE inputs from the deck without the target, with neutral over its nonland candidates. */
   easeFor?: (candidates: readonly number[]) => EaseContext;
-  /** The deck's companion (T126): replacements that break its condition are left out. */
+  /** The deck's companion: replacements that break its condition are left out. */
   companion?: RankCompanion | null;
 }
 

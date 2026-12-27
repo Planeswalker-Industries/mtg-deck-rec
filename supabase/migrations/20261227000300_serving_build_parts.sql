@@ -32,8 +32,8 @@ set search_path = ''
 as $$
 declare
   v_limits jsonb := (select value from public.app_config where key = 'serving_limits');
-  -- A collection's pool, the colours' beside it and everyone's, then the deck.
-  v_ids integer[] := (coalesce(p_card_ids, '{}'::integer[]))[1:3 * (v_limits ->> 'poolCards')::integer + (v_limits ->> 'deckCards')::integer];
+  -- A collection's pool and everyone's, each up to two pools (the commanders' or their partners', and the colours'), then the deck.
+  v_ids integer[] := (coalesce(p_card_ids, '{}'::integer[]))[1:4 * (v_limits ->> 'poolCards')::integer + (v_limits ->> 'deckCards')::integer];
 begin
   case p_part
   when 'pool' then

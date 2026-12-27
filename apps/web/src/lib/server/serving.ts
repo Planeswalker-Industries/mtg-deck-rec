@@ -35,10 +35,11 @@ import { loadScoringConfig } from "./scoring-config";
 import type { PublicClient } from "./supabase";
 
 /**
- * The recommendation reads (T055). Every read a request makes goes out at once: the database functions take the
- * deck's commander ids and work out the rest themselves, and each card comes back as one serving_card row (the card,
- * its stored counts for those commanders, its baseline and its roles), which becomes the CardRow and CardCorpus the
- * ranking in recs.ts reads. Keep `next/cache` out of this file, so scripts can run it outside Next.js.
+ * The recommendation reads. Every read a request makes goes out at once, but for what only a first read's answer can
+ * name: the cards of Build's pools, and Swap's winners. The database functions take the deck's commander ids and work
+ * out the rest themselves, and each card comes back as one serving_card row (the card, its stored counts for those
+ * commanders, its baseline and its roles), which becomes the CardRow and CardCorpus the ranking in recs.ts reads. Keep
+ * `next/cache` out of this file, so scripts can run it outside Next.js.
  */
 
 type ServingCard = Database["public"]["CompositeTypes"]["serving_card"];
@@ -474,7 +475,7 @@ export interface ServedBuild {
   landEntry: LandEntry;
   /**
    * The card grade's inputs for every card the build may place, when the load asked for them; the Error when
-   * reading them failed, so Build falls back to the mode's scorer with one ticket rather than failing.
+   * they came back unusable, so Build falls back to the mode's scorer with one ticket rather than failing.
    */
   grade: GradePayload | Error | null;
 }
@@ -523,7 +524,7 @@ interface BuildReadInput {
   grade?: boolean;
 }
 
-/** A grade payload as read, or the Error that reading it threw: a grade failure never fails the build. */
+/** A grade payload as read, or the Error that parsing it threw: a malformed payload never fails the build. */
 function readGradePayload(raw: unknown): GradePayload | Error {
   try {
     return parseGradePayload(raw);
@@ -532,20 +533,27 @@ function readGradePayload(raw: unknown): GradePayload | Error {
   }
 }
 
+/**
+ * The grade's inputs for these cards. A query that fails throws, as every other part of a build's read does: the browser
+ * tries again, where a build without the grade would be another deck.
+ */
 async function loadGradePayload(
   db: PublicClient,
   commanderIds: readonly number[],
   cardIds: readonly number[],
 ): Promise<GradePayload | Error> {
   const { data, error } = await db.rpc("serving_grade_inputs", { p_commander_ids: [...commanderIds], p_card_ids: [...cardIds] });
-  return error ? new Error(`Loading the grade inputs failed: ${error.message}`) : readGradePayload(data);
+  if (error) throw new Error(`Loading the grade inputs failed: ${error.message}`);
+  return readGradePayload(data);
 }
 
-/** Two reads' payloads as one; null when a build has none, and the Error when either failed. */
+/** Two reads' payloads as one; null when a build has none, and the Error when either is unusable or another pass wrote it. */
 function joinGrades(a: GradePayload | Error | null, b: GradePayload | Error | null): GradePayload | Error | null {
   if (!a || !b) return a;
   if (a instanceof Error) return a;
-  return b instanceof Error ? b : mergeGradePayloads(a, b);
+  if (b instanceof Error) return b;
+  if (a.state?.stamp !== b.state?.stamp) return new Error("a grade pass finished between the build's two grade reads");
+  return mergeGradePayloads(a, b);
 }
 
 const buildExclude = (input: BuildReadInput) => [...new Set([...input.commanderIds, ...input.keptIds])];
