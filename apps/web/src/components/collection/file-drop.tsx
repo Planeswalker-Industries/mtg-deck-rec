@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type DragEvent } from "react";
 import { FileText, Upload, X } from "lucide-react";
 import { cn } from "cn";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { TEXT_LINK } from "@/lib/constants";
 import { IMPORT_FILE_NOTE, IMPORT_FILE_TYPES } from "@/lib/import-guides";
 import { ErrorText } from "@/components/ui/error-text";
@@ -34,6 +34,7 @@ export function FileDrop({
   onFile,
   maxBytes = DEFAULT_MAX_BYTES,
   disabled = false,
+  compact = false,
 }: {
   /**
    * Called with the file's text and its name, once it has been read. A returned string is the file's problem, shown
@@ -43,6 +44,8 @@ export function FileDrop({
   /** Largest file taken; the deck tool's is far smaller than a collection's. */
   maxBytes?: number;
   disabled?: boolean;
+  /** An outline button in place of the dashed box, to stand beside a form's submit. Takes a drop all the same. */
+  compact?: boolean;
 }) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -83,21 +86,63 @@ export function FileDrop({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const drop = {
+    onDragOver: (e: DragEvent) => {
+      e.preventDefault();
+      if (!disabled) setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e: DragEvent) => {
+      e.preventDefault();
+      setOver(false);
+      void take(e.dataTransfer.files[0]);
+    },
+  };
+  const input = (
+    <input
+      ref={inputRef}
+      id={inputId}
+      type="file"
+      aria-label="Choose a file"
+      accept={ACCEPT}
+      disabled={disabled}
+      className="sr-only"
+      onChange={(e) => {
+        void take(e.target.files?.[0]);
+        // Let the same file be chosen again after a failed import.
+        e.target.value = "";
+      }}
+    />
+  );
+
+  if (compact) {
+    return (
+      <div className="flex flex-col gap-2">
+        <label
+          htmlFor={inputId}
+          {...drop}
+          className={cn(
+            buttonVariants({ variant: "outline", size: "lg" }),
+            "w-full has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-primary",
+            over && "border-primary bg-primary/10",
+            disabled ? "pointer-events-none opacity-50" : "cursor-pointer",
+          )}
+        >
+          <Upload aria-hidden />
+          Choose a file
+          {input}
+        </label>
+        {problem && <ErrorText>{problem}</ErrorText>}
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-2">
       {/* The whole box is the file input's label: a press anywhere in it opens the picker. */}
       <label
         htmlFor={inputId}
-        onDragOver={(e) => {
-          e.preventDefault();
-          if (!disabled) setOver(true);
-        }}
-        onDragLeave={() => setOver(false)}
-        onDrop={(e) => {
-          e.preventDefault();
-          setOver(false);
-          void take(e.dataTransfer.files[0]);
-        }}
+        {...drop}
         className={cn(
           // Phones don't drag files: there it is a compact row with the picker.
           "block rounded-lg border border-dashed p-6 text-center transition-colors max-sm:p-3",
@@ -113,20 +158,7 @@ export function FileDrop({
           <span className="text-muted-foreground max-sm:hidden">or drag one here</span>
         </p>
         <p className="mt-1 text-xs text-muted-foreground">{IMPORT_FILE_NOTE}</p>
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="file"
-          aria-label="Choose a file"
-          accept={ACCEPT}
-          disabled={disabled}
-          className="sr-only"
-          onChange={(e) => {
-            void take(e.target.files?.[0]);
-            // Let the same file be chosen again after a failed import.
-            e.target.value = "";
-          }}
-        />
+        {input}
       </label>
       {problem && <ErrorText>{problem}</ErrorText>}
     </div>

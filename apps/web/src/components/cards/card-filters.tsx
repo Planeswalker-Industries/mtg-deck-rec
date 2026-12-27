@@ -15,6 +15,7 @@ import {
 } from "@mtg/core/collection";
 import type { ColorIdentity } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
+import { MAX_CODE_SEARCH_CHARS } from "@mtg/core/search";
 import { cn } from "cn";
 import {
   BUTTON_PIP_PX,
@@ -37,6 +38,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCloseOnBack } from "@/lib/close-on-back";
 import { Sheet } from "@/components/ui/sheet";
+import { SearchCodesButton } from "@/components/search/search-codes";
 import { FOCUS_RING, FOCUS_RING_ON_DARK } from "@/lib/constants";
 
 /** One pip per mana value from 0 to the curve's top, which also takes everything above it. */
@@ -158,6 +160,7 @@ export function CardFilters({
   pips = ALL_PIPS,
   phoneTourTarget,
   tools,
+  codes = false,
 }: {
   /** The filters' region name, e.g. "Filter your collection". */
   label: string;
@@ -188,6 +191,8 @@ export function CardFilters({
   phoneTourTarget?: string;
   /** From sm up, at the start of the bar (a saved deck's export icons); the page shows them itself on phones. */
   tools?: ReactNode;
+  /** The search box takes search codes (the collection): a (?) in it lists them. */
+  codes?: boolean;
 }) {
   const [overlay, setOverlay] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -209,11 +214,17 @@ export function CardFilters({
           // The overlay opens for typing: the keyboard comes up with it.
           autoFocus={autoFocus}
           enterKeyHint={onEnter ? "done" : undefined}
-          maxLength={MAX_SEARCH_QUERY_CHARS}
+          maxLength={codes ? MAX_CODE_SEARCH_CHARS : MAX_SEARCH_QUERY_CHARS}
           placeholder={placeholder}
           aria-label={searchLabel}
-          className="pl-9 text-base sm:h-11 sm:text-sm"
+          className={cn("pl-9 text-base sm:h-11 sm:text-sm", codes && "pr-10")}
         />
+        {codes && (
+          <SearchCodesButton
+            onPick={(code) => onChange({ ...value, query: code })}
+            className="absolute top-1/2 right-1.5 -translate-y-1/2"
+          />
+        )}
       </div>
     );
 

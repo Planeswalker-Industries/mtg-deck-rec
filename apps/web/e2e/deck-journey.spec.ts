@@ -15,7 +15,6 @@ import {
   openReview,
   openSwap,
   reviewHeadline,
-  skipCollectionOffer,
   swipe,
   swapOut,
   test,
@@ -934,7 +933,6 @@ test("Swap never deals a piece of a combo the deck holds", async ({ page, browse
   // A fresh visitor, so the deck tool doesn't offer the last deck back.
   const fresh = await browser.newContext({ viewport: page.viewportSize() });
   const freshPage = await fresh.newPage();
-  await skipCollectionOffer(freshPage);
   const withCombo = await swapTargets(freshPage, true);
   await fresh.close();
   expect(withCombo.some((t) => t.includes("Counterspell"))).toBe(false);

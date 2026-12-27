@@ -41,9 +41,24 @@ export const DECK_TOOL_UPGRADE = "upgrade";
 /** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
 export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+/** The search results page: `?q=` holds the search, names or codes, so it can be shared. */
+export const SEARCH_HREF = "/search";
+/** `for=commander` keeps the results to cards that can lead a deck. */
+export const SEARCH_FOR_PARAM = "for";
+export const SEARCH_FOR_COMMANDER = "commander";
+export const searchHref = (q: string, { sort, forCommander = false }: { sort?: string; forCommander?: boolean } = {}) =>
+  `${SEARCH_HREF}?${new URLSearchParams({
+    q,
+    ...(sort ? { sort } : {}),
+    ...(forCommander ? { [SEARCH_FOR_PARAM]: SEARCH_FOR_COMMANDER } : {}),
+  }).toString()}` as Route;
 /** On Build, `collection=on` applies the player's collection for that visit, even with "Use my collection" left off. */
 export const BUILD_COLLECTION_PARAM = "collection";
 export const BUILD_COLLECTION_ON = "on";
+/** On Build, the Bracket the start form opens at, and `cedh=1` for its cEDH switch: what a way back from the import keeps. */
+export const BUILD_BRACKET_PARAM = "bracket";
+export const BUILD_CEDH_PARAM = "cedh";
+export const BUILD_CEDH_ON = "1";
 /**
  * What a link to the deck tool asks it to do on arrival: `build` the linked commander at once, or start saving the deck
  * the address brings back.
@@ -228,7 +243,7 @@ export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;
 
 /** The site's name as link previews and the title template show it. */
-export const SITE_NAME = "Spell Chasm";
+export const SITE_NAME = "SpellChasm";
 
 /** The owner's Ko-fi page: voluntary, for the servers. A link behind their button image, never a widget, and nothing on the site depends on it. */
 export const SUPPORT_URL = "https://ko-fi.com/spellchasm";

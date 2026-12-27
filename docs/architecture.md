@@ -1,6 +1,6 @@
 # Architecture
 
-A map of how Spell Chasm fits together: where data comes from, which code writes each layer, and what a request runs.
+A map of how SpellChasm fits together: where data comes from, which code writes each layer, and what a request runs.
 The rules live in the root `CLAUDE.md` (and `apps/web/CLAUDE.md`, `supabase/CLAUDE.md`); this file only says where
 things are. When it and the code disagree, the code wins and this file is fixed in the same change.
 
@@ -158,6 +158,11 @@ Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for mo
 `resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
 (open saving).
 
+The build start sends the `build` request ahead of the press too, when a commander to be bought may not leave enough of
+Max to spend (`use-commander-cost.ts`): a result with open slots, filled once the commander's price is added to the
+limit, is what the warning under the amounts says, and the sum it offers is one a build has filled. Nothing is recorded
+from these.
+
 Home is prerendered and the same for everyone. A returning visitor (an unsaved deck here, or a session cookie and saved
 decks) is told apart in the browser by an inline script before the first paint (`lib/home-returning.ts`), which shows a
 skeleton in place of the public page; `components/home/returning-view.tsx` then reads the recent decks
@@ -182,6 +187,12 @@ match, which My Collection intersects in the browser). Both functions run as the
 they build never holds a byte of input (`search_filter_sql`). `printings.rarity` and a double-faced card's
 `cards.colors` are filled by the syncs for it. Routes: `/api/cards/search/page` and `/api/cards/search/ids`.
 `apps/worker/src/checks/search-query-check.ts` runs the searches in `@mtg/core/search-cases` against a real catalog.
+
+On screen: the header's suggestions (`components/search/site-search.tsx`) take names from `searchCards` and codes from
+`searchPage`, `enterTarget` (`@mtg/core/search`) says where Enter goes, and `/search` (`components/search/search-results.tsx`)
+lists the results. It is not indexed, and the page-view counts drop `q` from addresses (`page-view-counts.tsx`).
+The Deckbuilder's add box and the commander picker send codes to `searchPage` and names to `searchCards`; My Collection
+asks `searchCardIds` and narrows the cards it already holds (`use-code-search.ts`).
 
 ## `packages/core`
 

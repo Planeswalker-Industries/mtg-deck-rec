@@ -18,7 +18,7 @@ export function SiteHeader() {
           {/* Wider than the whole row, it scales down; it is never squeezed. */}
           <Image
             src="/logo-stacked.png"
-            alt="Spell Chasm"
+            alt="SpellChasm"
             width={868}
             height={251}
             priority

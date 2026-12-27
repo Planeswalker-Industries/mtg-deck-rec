@@ -1,4 +1,5 @@
 import { TOURS_ENABLED_KEY, TOURS_SEEN_KEY, TOURS_SYNCED_KEY } from "../src/lib/constants";
+import { BUILT_DECK_KEY } from "../src/lib/deck-storage-keys";
 import { MAX_TOUR_STEPS } from "../src/lib/tours";
 import {
   CUT_CARD,
@@ -15,7 +16,6 @@ import {
   openCorrection,
   openReview,
   openSwap,
-  skipCollectionOffer,
   swipe,
   openSaveSheet,
   test,
@@ -116,8 +116,18 @@ const tour = (page: Page) => page.getByRole("dialog", { name: "Tour" });
 const seen = async (page: Page): Promise<string[]> => JSON.parse((await stored(page, TOURS_SEEN_KEY)) ?? "[]");
 const commanderBox = (page: Page) => page.getByRole("combobox", { name: "Commander", exact: true });
 
+const help = (page: Page) => page.getByRole("button", { name: "Show the tutorial" });
+/**
+ * A browser that has had a deck, so a page may start its own tour. The built deck's key, which neither start page reads
+ * on arrival.
+ */
+const withADeck = (page: Page) => page.addInitScript((key) => localStorage.setItem(key, "{}"), BUILT_DECK_KEY);
+
+/** The build start's tour, which only the help control runs. The box is waited for, so the page is ready to be pressed. */
 async function openBuildStartTour(page: Page) {
   await page.goto(BUILD_START);
+  await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await help(page).click();
   await expect(tour(page)).toContainText("Welcome to BUILD!", { timeout: PAGE_WAIT_MS });
 }
 
@@ -165,16 +175,19 @@ async function expectBubbleBeside(page: Page, target: string) {
     .toBe("beside");
 }
 
-test("build start tour shows once", async ({ page }) => {
-  await openBuildStartTour(page);
+test("the build start opens no tour by itself; the help control runs it, seen before or not", async ({ page }) => {
+  await page.goto(BUILD_START);
+  await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await page.waitForTimeout(TOUR_SETTLE_MS);
+  await expect(tour(page)).toHaveCount(0);
+
+  await help(page).click();
   await tour(page).getByRole("button", { name: "Skip" }).click();
   await expect(tour(page)).toBeHidden();
   expect(await seen(page)).toContain("build-start");
 
-  await page.reload();
-  await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
-  await page.waitForTimeout(TOUR_SETTLE_MS);
-  await expect(tour(page)).toHaveCount(0);
+  await help(page).click();
+  await expect(tour(page)).toContainText("Welcome to BUILD!");
 });
 
 test("the scrim ignores taps, under the welcome and beside a lit area", async ({ page }) => {
@@ -189,7 +202,7 @@ test("the scrim ignores taps, under the welcome and beside a lit area", async ({
   await expect(tour(page)).toContainText("Welcome to BUILD!");
   await nextUntil(page, "Fill the info out here.");
   await expectRingOn(page, "build-start.form");
-  const heading = (await page.getByRole("heading", { name: /Choose commander/ }).boundingBox())!;
+  const heading = (await page.getByRole("heading", { name: "Build a deck" }).boundingBox())!;
   await page.mouse.click(heading.x + 4, heading.y + 4);
   await expect(tour(page)).toContainText("Fill the info out here.");
   await expect(page).toHaveURL(/\/build(\?|$)/);
@@ -249,6 +262,10 @@ test("build start tour: a welcome, the form, the budget; then the built deck's o
   await clearBuildBudget(page);
   await page.getByRole("button", { name: "Build deck" }).click();
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+  // The built deck's tour waits to be asked too.
+  await page.waitForTimeout(TOUR_SETTLE_MS);
+  await expect(tour(page)).toHaveCount(0);
+  await help(page).click();
 
   await expect(tour(page)).toContainText("Here's your new DECK!", { timeout: PAGE_WAIT_MS });
   await expectWelcome(page, 2);
@@ -259,27 +276,6 @@ test("build start tour: a welcome, the form, the budget; then the built deck's o
   await tour(page).getByRole("button", { name: "Done" }).click();
   await expect(tour(page)).toBeHidden();
   expect(await seen(page)).toContain("build-result");
-});
-
-test("a tour left half way by a reload doesn't come back", async ({ page }) => {
-  await openBuildStartTour(page);
-  // No Skip, no Done: as when a new release loads the page again under the player.
-  await page.reload();
-  await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
-  await page.waitForTimeout(TOUR_SETTLE_MS);
-  await expect(tour(page)).toHaveCount(0);
-  expect(await seen(page)).toEqual(["build-start"]);
-});
-
-test("a list seen before a release keeps its tours away, retired ids and all", async ({ page }) => {
-  await page.addInitScript(
-    ([key, value]) => localStorage.setItem(key!, value!),
-    [TOURS_SEEN_KEY, JSON.stringify(["build-start", "journey", "finish"])],
-  );
-  await page.goto(BUILD_START);
-  await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
-  await page.waitForTimeout(TOUR_SETTLE_MS);
-  await expect(tour(page)).toHaveCount(0);
 });
 
 test("the overlay follows its element on scroll and resize", async ({ page }) => {
@@ -296,21 +292,86 @@ test("the overlay follows its element on scroll and resize", async ({ page }) =>
   await expectBubbleBeside(page, "build-start.form");
 });
 
-test("tours off: no overlay", async ({ page }) => {
-  await page.addInitScript((key) => localStorage.setItem(key, "0"), TOURS_ENABLED_KEY);
-  await page.goto(BUILD_START);
-  await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+// The paste screen's tour (`deck-start`), without a collection: a welcome, the box with its "Where is it from?" list, then the budget.
+const DECK_START = "/upgrade";
+
+const decklistBox = (page: Page) => page.getByRole("textbox", { name: "Decklist" });
+
+async function openDeckStartTour(page: Page) {
+  await withADeck(page);
+  await page.goto(DECK_START);
+  await expect(tour(page)).toContainText("Welcome to UPGRADE!", { timeout: PAGE_WAIT_MS });
+}
+
+test("the paste screen opens no tour before a first deck", async ({ page }) => {
+  await page.goto(DECK_START);
+  await expect(decklistBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
   await page.waitForTimeout(TOUR_SETTLE_MS);
   await expect(tour(page)).toHaveCount(0);
 });
 
-// The paste screen's tour (`deck-start`), without a collection: a welcome, the box with its "Where is it from?" list, then the budget.
-const DECK_START = "/upgrade";
+test("the build start's budget step is passed over and not counted where no budget field is on screen", async ({ page }) => {
+  await page.goto(BUILD_START);
+  const from = page.getByRole("group", { name: "Build from" });
+  await expect(from.getByRole("button", { name: "Any card" })).toHaveAttribute("aria-pressed", "true", { timeout: PAGE_WAIT_MS });
+  /** The tour as the help control runs it now: how many steps it counts, then away. */
+  const stepsCounted = async (count: number) => {
+    await help(page).click();
+    await expectWelcome(page, count);
+    await tour(page).getByRole("button", { name: "Skip" }).click();
+    await expect(tour(page)).toBeHidden();
+  };
 
-async function openDeckStartTour(page: Page) {
+  // "Cards I own" with no collection yet: the import stands where the budget would.
+  await from.getByRole("button", { name: "Cards I own" }).click();
+  await stepsCounted(2);
+  // Only my cards: nothing is spent, so there is still no field.
+  await page.getByRole("textbox", { name: "Your collection" }).fill("1 Chulane, Teller of Tales");
+  await page.getByRole("button", { name: "Add my cards" }).click();
+  const spending = page.getByRole("group", { name: "Spending" });
+  await expect(spending.getByRole("button", { name: "Only my cards" })).toHaveAttribute("aria-pressed", "true", { timeout: PAGE_WAIT_MS });
+  await stepsCounted(2);
+
+  // Up to an amount: the fields, lit, with the same words as any card's.
+  await spending.getByRole("button", { name: "Up to an amount" }).click();
+  await help(page).click();
+  await expectWelcome(page, 3);
+  await nextUntil(page, "An empty BUDGET field means NO LIMIT.");
+  await expect(tour(page)).not.toContainText("$0");
+  await expectRingOn(page, "build-start.budget-any");
+  await expectLastStep(page, 3);
+});
+
+test("a tour left half way by a reload doesn't come back", async ({ page }) => {
+  await openDeckStartTour(page);
+  // No Skip, no Done: as when a new release loads the page again under the player.
+  await page.reload();
+  await expect(decklistBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await page.waitForTimeout(TOUR_SETTLE_MS);
+  await expect(tour(page)).toHaveCount(0);
+  expect(await seen(page)).toEqual(["deck-start"]);
+});
+
+test("a list seen before a release keeps its tours away, retired ids and all", async ({ page }) => {
+  await withADeck(page);
+  await page.addInitScript(
+    ([key, value]) => localStorage.setItem(key!, value!),
+    [TOURS_SEEN_KEY, JSON.stringify(["deck-start", "journey", "finish"])],
+  );
   await page.goto(DECK_START);
-  await expect(tour(page)).toContainText("Welcome to UPGRADE!", { timeout: PAGE_WAIT_MS });
-}
+  await expect(decklistBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await page.waitForTimeout(TOUR_SETTLE_MS);
+  await expect(tour(page)).toHaveCount(0);
+});
+
+test("tours off: no overlay", async ({ page }) => {
+  await withADeck(page);
+  await page.addInitScript((key) => localStorage.setItem(key, "0"), TOURS_ENABLED_KEY);
+  await page.goto(DECK_START);
+  await expect(decklistBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+  await page.waitForTimeout(TOUR_SETTLE_MS);
+  await expect(tour(page)).toHaveCount(0);
+});
 
 test("deck start tour runs once", async ({ page }) => {
   await openDeckStartTour(page);
@@ -699,30 +760,30 @@ test.describe("tours follow the account", () => {
   const email = () => `e2e-tours-account-${Date.now()}@example.com`;
   /** One account's sign-in codes come at least a second apart (`max_frequency`, supabase/config.toml), or are refused. */
   const NEXT_CODE_WAIT_MS = 1_500;
-  /** Sign-in, then the build start, once the account has answered. */
+  /** The paste screen on a browser that has had a deck, once the account has answered. */
   const settled = async (page: Page) => {
-    await page.goto(BUILD_START);
-    await expect(commanderBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
+    await withADeck(page);
+    await page.goto(DECK_START);
+    await expect(decklistBox(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
     await page.waitForTimeout(TOUR_SETTLE_MS);
   };
 
   test("a tour finished signed out goes to the account, and stays away on another device", async ({ page, request, browser }) => {
     const player = email();
-    await openBuildStartTour(page);
+    await openDeckStartTour(page);
     await tour(page).getByRole("button", { name: "Skip" }).click();
     await signIn(page, request, player, "/account");
     // The account page reads the account's tours, and sends it what this browser had.
     await expect(tutorials(page)).toBeVisible({ timeout: PAGE_WAIT_MS });
-    await expect.poll(() => stored(page, TOURS_SYNCED_KEY)).toContain("build-start");
+    await expect.poll(() => stored(page, TOURS_SYNCED_KEY)).toContain("deck-start");
 
     const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const phone = await other.newPage();
-    await skipCollectionOffer(phone);
     await page.waitForTimeout(NEXT_CODE_WAIT_MS);
     await signIn(phone, request, player, "/account");
     await settled(phone);
     await expect(tour(phone)).toHaveCount(0);
-    expect(await seen(phone)).toContain("build-start");
+    expect(await seen(phone)).toContain("deck-start");
 
     // Restarted on the first device, it shows again on the other, though that one had it as seen.
     await page.reload();
@@ -732,7 +793,7 @@ test.describe("tours follow the account", () => {
     await expect(tutorials(page)).toBeChecked();
     await page.waitForLoadState("networkidle");
     await phone.reload();
-    await expect(tour(phone)).toContainText("Welcome to BUILD!", { timeout: PAGE_WAIT_MS });
+    await expect(tour(phone)).toContainText("Welcome to UPGRADE!", { timeout: PAGE_WAIT_MS });
     await other.close();
   });
 
@@ -746,7 +807,6 @@ test.describe("tours follow the account", () => {
 
     const other = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const phone = await other.newPage();
-    await skipCollectionOffer(phone);
     await page.waitForTimeout(NEXT_CODE_WAIT_MS);
     await signIn(phone, request, player, "/account");
     await expect(tutorials(phone)).not.toBeChecked({ timeout: PAGE_WAIT_MS });
@@ -757,7 +817,7 @@ test.describe("tours follow the account", () => {
 
   test("when the account can't be read, no tour shows", async ({ page }) => {
     // Every Server Action on this page fails, the account's read among them.
-    await page.route("**/build", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+    await page.route("**/upgrade", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
     await settled(page);
     await expect(tour(page)).toHaveCount(0);
     expect(await seen(page)).toEqual([]);

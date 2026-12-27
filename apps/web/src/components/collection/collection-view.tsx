@@ -47,6 +47,9 @@ import { useTokenEditor, type TokenEditor } from "./use-token-editor";
 import { useCollectionView, useSharedCollectionView } from "./use-collection-view";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
+import { Alert } from "@/components/ui/alert";
+import { SearchNotes } from "@/components/search/search-codes";
+import { useCodeSearch } from "@/components/search/use-code-search";
 import {
   BROWSER_COLLECTION_DAYS,
   PAGE_TITLE,
@@ -405,6 +408,11 @@ function CollectionBrowser({
   const whose = owner ? "your" : "this";
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const deferredQuery = useDeferredValue(filters.query);
+  // A search with codes is matched against the whole catalog and narrowed to what is owned here; words alone are read
+  // off the cards, as before.
+  const codeSearch = useCodeSearch(deferredQuery);
+  const textQuery = codeSearch.isCode ? "" : deferredQuery;
+  const codeIds = codeSearch.ids;
   const [setValue, setSetValue] = useState(ALL_SETS);
   const [finishValue, setFinishValue] = useState<Finish | "all">("all");
   // Quantity edits apply to the whole card. Always show the full count until Done editing.
@@ -419,7 +427,12 @@ function CollectionBrowser({
   const listFinish = useDeferredValue(finish);
   // A change the list hasn't rendered yet: its groups' headings and Expand all wait for it, as for the motion it brings.
   const listPending =
-    listFilters !== filters || listSetValue !== setValue || listSort !== sort || listFinish !== finish || deferredQuery !== filters.query;
+    listFilters !== filters ||
+    listSetValue !== setValue ||
+    listSort !== sort ||
+    listFinish !== finish ||
+    deferredQuery !== filters.query ||
+    codeSearch.pending;
 
   const majorSets = useMemo(() => majorSetsNewestFirst(sets), [sets]);
   const majorCodes = useMemo(() => new Set(majorSets.map((s) => s.code)), [majorSets]);
@@ -427,10 +440,11 @@ function CollectionBrowser({
 
   const groups = useMemo(() => {
     const setFilter = toSetFilter(listSetValue);
-    const matching = { ...listFilters, query: deferredQuery };
+    const matching = { ...listFilters, query: textQuery };
     const byGroup = new Map<CollectionGroup, CollectionViewItem[]>();
     for (const original of items) {
       if (!matchesCardFilters(original.card, original.searchText, matching)) continue;
+      if (codeIds && !codeIds.has(original.catalogCard.id)) continue;
       const item = editing
         ? matchesSet(original.setCodes, setFilter, majorCodes) && original
         : matchingCopies(original, listFinish, setFilter, majorCodes);
@@ -444,14 +458,15 @@ function CollectionBrowser({
       const inGroup = byGroup.get(group);
       return inGroup ? [{ group, items: sortCards(inGroup, listSort, (item) => item.card) }] : [];
     });
-  }, [items, listFilters, listSetValue, editing, listFinish, majorCodes, deferredQuery, listSort]);
+  }, [items, listFilters, listSetValue, editing, listFinish, majorCodes, textQuery, codeIds, listSort]);
 
   // A token has no color, mana value or set in the filters, so any of those (or a finish) hides the group whole: one rule
   // for all of them. The search box reads a token's name and type.
   const shownTokens = useMemo(() => {
-    if (hasCardFilters({ ...listFilters, query: "" }) || listSetValue !== ALL_SETS || listFinish !== "all") return [];
+    // Codes search cards, and a token isn't one.
+    if (codeSearch.isCode || hasCardFilters({ ...listFilters, query: "" }) || listSetValue !== ALL_SETS || listFinish !== "all") return [];
     return tokens.filter(({ token }) => matchesSearchText(cardSearchText(token), deferredQuery));
-  }, [tokens, listFilters, listSetValue, listFinish, deferredQuery]);
+  }, [tokens, codeSearch.isCode, listFilters, listSetValue, listFinish, deferredQuery]);
 
   const shown = groups.reduce((n, g) => n + g.items.length, 0);
   // Stable per item, so only the plates whose own state changed re-render (`CardPlate` is memoised).
@@ -517,6 +532,7 @@ function CollectionBrowser({
         label={`Filter ${whose} collection`}
         searchLabel={`Search ${whose} collection by name, type or what it does`}
         placeholder="Search by name, type or what it does"
+        codes
         value={filters}
         onChange={setFilters}
         // The count stays when nothing matches ("Showing 0 of …"); only the subtotal, with nothing to add up, goes.
@@ -597,6 +613,13 @@ function CollectionBrowser({
           </div>
         }
       />
+
+      {(codeSearch.ignored.length > 0 || codeSearch.error) && (
+        <Sheet as="div" padding="bar" className="flex flex-col gap-2">
+          <SearchNotes ignored={codeSearch.ignored} />
+          {codeSearch.error && <Alert variant="destructive">{codeSearch.error}</Alert>}
+        </Sheet>
+      )}
 
       <PlateScope active={view === "plates" && !editableCards}>
         {visibleGroups.length === 0 && shownTokens.length === 0 ? (

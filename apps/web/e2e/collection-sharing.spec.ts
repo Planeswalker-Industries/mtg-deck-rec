@@ -56,7 +56,7 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   const crawler = await browser.newContext({ userAgent: CRAWLER_UA });
   const preview = await crawler.newPage();
   await preview.goto(path);
-  expect(await headMeta(preview, "og:title")).toBe("View my Magic: The Gathering collection on Spell Chasm!");
+  expect(await headMeta(preview, "og:title")).toBe("View my Magic: The Gathering collection on SpellChasm!");
   expect(await headMeta(preview, "og:description")).toMatch(/^3 cards worth \$[\d,.]+ \(\w+ \d+, \d{4}\)$/);
   const image = `${path}/opengraph-image`;
   const plate = await stranger.request.get(image);

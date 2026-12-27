@@ -134,7 +134,7 @@ export type ParsedSearch =
     };
 
 export interface ParseSearchOptions {
-  /** The player is still typing: a last code with no value yet (`t:`) is left out without a complaint. */
+  /** The player is still typing: a last code with no value yet (`t:`) or half of one (`is:comm`) is no complaint. */
   typing?: boolean;
   /** The search covers every card (a collection), so the sentence doesn't say Commander-legal. */
   allCards?: boolean;
@@ -195,22 +195,22 @@ const KEYS = new Map<string, Key>(
   ).flatMap(([key, aliases]) => aliases.map((alias): [string, Key] => [alias, key])),
 );
 
-const NO_ART_TAGS = 'Spell Chasm can’t search by what the art shows.';
+const NO_ART_TAGS = 'SpellChasm can’t search by what the art shows.';
 const SORT_MENU = 'Use the Sort menu.';
-const NO_PRINTING_DETAIL = 'Spell Chasm can’t search by that printing detail.';
+const NO_PRINTING_DETAIL = 'SpellChasm can’t search by that printing detail.';
 const ONE_PER_CARD = 'Each card is listed once.';
 const US_DOLLARS = 'Prices are searched in US dollars: use usd.';
-const NO_RELEASE_DATE = 'Spell Chasm can’t search by release date.';
+const NO_RELEASE_DATE = 'SpellChasm can’t search by release date.';
 
 /** Codes Scryfall has that we don't: they still make a text a code search, so they are answered, not read as a name. */
 const UNSUPPORTED = new Map<string, string>([
-  ['a', 'Spell Chasm can’t search by artist.'],
-  ['artist', 'Spell Chasm can’t search by artist.'],
+  ['a', 'SpellChasm can’t search by artist.'],
+  ['artist', 'SpellChasm can’t search by artist.'],
   ['art', NO_ART_TAGS],
   ['atag', NO_ART_TAGS],
   ['arttag', NO_ART_TAGS],
-  ['ft', 'Spell Chasm can’t search flavor text.'],
-  ['flavor', 'Spell Chasm can’t search flavor text.'],
+  ['ft', 'SpellChasm can’t search flavor text.'],
+  ['flavor', 'SpellChasm can’t search flavor text.'],
   ['wm', NO_PRINTING_DETAIL],
   ['watermark', NO_PRINTING_DETAIL],
   ['frame', NO_PRINTING_DETAIL],
@@ -218,15 +218,15 @@ const UNSUPPORTED = new Map<string, string>([
   ['stamp', NO_PRINTING_DETAIL],
   ['cn', NO_PRINTING_DETAIL],
   ['number', NO_PRINTING_DETAIL],
-  ['st', 'Spell Chasm can’t search by kind of set.'],
-  ['cube', 'Spell Chasm has no cube lists.'],
+  ['st', 'SpellChasm can’t search by kind of set.'],
+  ['cube', 'SpellChasm has no cube lists.'],
   ['lang', 'Only English cards are listed.'],
   ['language', 'Only English cards are listed.'],
   ['game', 'Only paper cards are listed.'],
   ['year', NO_RELEASE_DATE],
   ['date', NO_RELEASE_DATE],
   ['new', NO_RELEASE_DATE],
-  ['devotion', 'Spell Chasm can’t search by devotion.'],
+  ['devotion', 'SpellChasm can’t search by devotion.'],
   ['eur', US_DOLLARS],
   ['tix', US_DOLLARS],
   ['order', SORT_MENU],
@@ -235,13 +235,13 @@ const UNSUPPORTED = new Map<string, string>([
   ['dir', SORT_MENU],
   ['unique', ONE_PER_CARD],
   ['prefer', ONE_PER_CARD],
-  ['include', 'Spell Chasm has nothing extra to include.'],
-  ['has', 'Spell Chasm can’t search that.'],
-  ['block', 'Spell Chasm can’t search by block: use s:.'],
-  ['b', 'Spell Chasm can’t search by block: use s:.'],
-  ['def', 'Spell Chasm can’t search by defense.'],
-  ['defense', 'Spell Chasm can’t search by defense.'],
-  ['indicator', 'Spell Chasm can’t search by color indicator.'],
+  ['include', 'SpellChasm has nothing extra to include.'],
+  ['has', 'SpellChasm can’t search that.'],
+  ['block', 'SpellChasm can’t search by block: use s:.'],
+  ['b', 'SpellChasm can’t search by block: use s:.'],
+  ['def', 'SpellChasm can’t search by defense.'],
+  ['defense', 'SpellChasm can’t search by defense.'],
+  ['indicator', 'SpellChasm can’t search by color indicator.'],
   ['layout', 'Use is:dfc or is:mdfc.'],
 ]);
 
@@ -560,7 +560,7 @@ function readValue(key: Key, typed: string, op: string, value: string, exact: bo
         : land
           ? { f: 'tags', v: [...LAND_NICKNAMES[land].tags], nickname: land }
           : null;
-      if (!node) return { reason: `Spell Chasm can’t search ${key}:${value}.` };
+      if (!node) return { reason: `SpellChasm can’t search ${key}:${value}.` };
       return { node: key === 'is' ? node : { op: 'not', of: node } };
     }
     case 'in':
@@ -575,10 +575,51 @@ function readValue(key: Key, typed: string, op: string, value: string, exact: bo
     }
     case 'format':
     case 'banned':
-      if (!COMMANDER_FORMATS.has(value.toLowerCase())) return { reason: 'Spell Chasm is Commander only.' };
+      if (!COMMANDER_FORMATS.has(value.toLowerCase())) return { reason: 'SpellChasm is Commander only.' };
       return { node: { f: 'legal', v: key === 'banned' ? 'banned' : 'legal' } };
     default:
       return null;
+  }
+}
+
+// --- A code still being typed -------------------------------------------------------------------------------------
+
+/** A number or a cost with its end not typed yet: `$`, `1.`, `{w/`. */
+const UNFINISHED_NUMBER = /^\$?-?\d{0,4}\.?$/;
+const UNFINISHED_SYMBOL = /\{[^{}]*$/;
+
+/** Whether a value `readValue` refused is the start of one it takes, so there is nothing to complain about yet. */
+function couldBecome(key: Key, value: string): boolean {
+  const word = value.toLowerCase();
+  const starts = (words: Iterable<string>) => [...words].some((known) => known.startsWith(word));
+  switch (key) {
+    case 'is':
+    case 'not':
+      return starts([...IS_WORDS, ...Object.keys(LAND_NICKNAMES)]);
+    case 'rarity':
+      return starts(RARITIES);
+    case 'color':
+    case 'identity':
+    case 'produces':
+      return starts([...NICKNAMES.keys(), 'colorless', 'multicolor']);
+    case 'format':
+    case 'banned':
+      return starts(COMMANDER_FORMATS);
+    case 'set':
+      return value.length < 2;
+    case 'mana':
+      return UNFINISHED_SYMBOL.test(value);
+    case 'mv':
+      return UNFINISHED_NUMBER.test(value) || starts(['even', 'odd']);
+    case 'power':
+    case 'toughness':
+    case 'loyalty':
+      return UNFINISHED_NUMBER.test(value) || starts(STAT_WORDS.keys());
+    case 'usd':
+    case 'pt':
+      return UNFINISHED_NUMBER.test(value);
+    default:
+      return false;
   }
 }
 
@@ -613,20 +654,23 @@ function buildTree(tokens: Token[], typing: boolean, ignored: IgnoredTerm[]): Se
     };
 
     if (token.key === null) return nameTerm(token.value);
+    // The last word of a search still being typed: it may not be finished.
+    const unfinished = typing && position === tokens.length;
     const key = KEYS.get(token.key);
     if (!key) {
       const unsupported = UNSUPPORTED.get(token.key);
-      if (unsupported) return skip(unsupported);
+      if (unsupported) return unfinished && token.value === '' ? null : skip(unsupported);
       // "Summon:" or "Protection:" in a name, beside a real code.
       if (token.value === '' && !token.quoted) return nameTerm(token.raw);
-      return skip(`Spell Chasm has no “${token.key}” code.`);
+      return skip(`SpellChasm has no “${token.key}” code.`);
     }
     if (token.pattern) return skip('Patterns between slashes aren’t supported.');
     const value = token.value.trim();
-    if (value === '') return typing && position === tokens.length ? null : skip(`Add a value after “${token.raw}”.`);
+    if (value === '') return unfinished ? null : skip(`Add a value after “${token.raw}”.`);
     const read = readValue(key, token.key, token.op, value, token.exact);
     if (read === null) return null;
-    return 'reason' in read ? skip(read.reason) : count(read.node);
+    if (!('reason' in read)) return count(read.node);
+    return unfinished && couldBecome(key, value) ? null : skip(read.reason);
   }
 
   /** Past a bracket too deep to read, to the one that closes it. */
@@ -882,6 +926,7 @@ export function parseSearch(input: string, { typing = false, allCards = false }:
       reason: `A search can be ${MAX_CODE_SEARCH_CHARS} characters at most.`,
     });
   }
-  const tree = buildTree(read, typing, ignored);
+  // A space after the last word says it is finished.
+  const tree = buildTree(read, typing && !/\s$/.test(input), ignored);
   return { kind: 'query', tree, ignored, sentence: tree ? describeSearch(tree, { allCards }) : '' };
 }

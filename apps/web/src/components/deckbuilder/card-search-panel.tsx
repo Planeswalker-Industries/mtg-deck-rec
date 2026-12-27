@@ -4,7 +4,8 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode 
 import { ArrowDownAZ, ArrowDownZA, Crown, Plus, Search, X } from "lucide-react";
 import type { CardSearchSort, CardSummary, CardTypeFilter } from "@mtg/core/contract";
 import { canAdd, CURVE_TOP_MANA_VALUE, withinColorIdentity, withOffColorPartners } from "@mtg/core/journey";
-import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
+import { MAX_SEARCH_OFFSET } from "@mtg/core/schemas";
+import { MAX_CODE_SEARCH_CHARS, nameFirst, parseSearch } from "@mtg/core/search";
 import { cn } from "cn";
 import { EMPTY_CARD_FILTERS, FilterWheels } from "@/components/cards/card-filters";
 import { DealtCard } from "@/components/cards/dealt-card";
@@ -19,6 +20,8 @@ import { BasicLandButtons } from "./basic-land-buttons";
 import type { DeckBuilderState } from "./use-deck-builder";
 import { usePartnerSet } from "./use-partner-set";
 import { ErrorText } from "@/components/ui/error-text";
+import { SearchCodesButton, SearchNotes } from "@/components/search/search-codes";
+import { useCodeSearch } from "@/components/search/use-code-search";
 
 /**
  * Typing waits this long before searching, so a word is one request rather than one per letter. It has to sit above a
@@ -84,8 +87,10 @@ interface Query {
   name: string;
   cardTypes: CardTypeFilter[];
   manaValues: number[];
-  /** Results are always alphabetical; the button flips the direction. */
+  /** Results are alphabetical; the button flips the direction. */
   sort: CardSearchSort;
+  /** The player has used that button. Until then a plain name's own matches lead. */
+  sortPicked: boolean;
 }
 
 /** The list with `value` added, or taken out when it was already in: a pill is a toggle. */
@@ -98,19 +103,36 @@ const toggled = <T,>(list: readonly T[], value: T): T[] => (list.includes(value)
  * for the cards both searches had in common, whose images were already decoded.
  */
 type Results =
-  { status: "idle" } | { status: "error"; message: string } | { status: "ready"; cards: CardSummary[]; more: boolean; scope: string };
+  | { status: "idle" }
+  | { status: "error"; message: string }
+  | {
+      status: "ready";
+      cards: CardSummary[];
+      /** A plain name's best matches, which may belong to later pages of `cards`; empty otherwise. */
+      matches: CardSummary[];
+      more: boolean;
+      scope: string;
+      total: number | null;
+    };
 
 const isLegendaryCreature = (card: CardSummary) => {
   const front = card.typeLine.split(" // ")[0] ?? card.typeLine;
   return /\bLegendary\b/.test(front) && /\bCreature\b/.test(front);
 };
 
+/** The box's text as a search: a name, or codes with what they leave out. */
+const readBox = (name: string) => parseSearch(name, { typing: true });
+
 /**
  * A search needs a name of two letters or more, or a type or cost pill. The commander's colours alone are not a
  * search: they narrow every search, but browsing on them alone filled the panel whenever the box was emptied, with
- * cards that looked like results for the last letter left in it.
+ * cards that looked like results for the last letter left in it. A code with nothing usable in it searches nothing.
  */
-const searchable = (q: Query) => q.name.length >= MIN_NAME_CHARS || q.cardTypes.length > 0 || q.manaValues.length > 0;
+const searchable = (q: Query) => {
+  const parsed = readBox(q.name);
+  if (parsed.kind === "query") return parsed.tree !== null;
+  return q.name.length >= MIN_NAME_CHARS || q.cardTypes.length > 0 || q.manaValues.length > 0;
+};
 
 function Pill({ pressed, onClick, children }: { pressed: boolean; onClick: () => void; children: ReactNode }) {
   return (
@@ -129,8 +151,8 @@ function Pill({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
 }
 
 /**
- * Finds cards to put in the deck: card types (all of them), mana values (any of them) and a name, always within the
- * commander's colours, alphabetical either way. A deck with no
+ * Finds cards to put in the deck: card types (all of them), mana values (any of them) and a name or search codes,
+ * always within the commander's colours, alphabetical either way (a plain name's own matches lead until the player picks). A deck with no
  * commander yet searches commanders only. With no name, a type or cost pill browses; the commander's colours alone
  * are not a search, so an empty box with no pill shows nothing.
  *
@@ -139,7 +161,7 @@ function Pill({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
  * until the next set is ready to take their place.
  */
 export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuilderState; colorIdentity: string | undefined }) {
-  const [query, setQuery] = useState<Query>({ name: "", cardTypes: [], manaValues: [], sort: "name_asc" });
+  const [query, setQuery] = useState<Query>({ name: "", cardTypes: [], manaValues: [], sort: "name_asc", sortPicked: false });
   const typeRow = useWheelSideways();
   const [text, setText] = useState("");
   const [results, setResults] = useState<Results>({ status: "idle" });
@@ -169,21 +191,30 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
   const searching = pending || (results.status === "ready" && results.scope !== scope);
   /** Who can join a lone commander: Partner shows on these cards only. */
   const partners = usePartnerSet(builder.deck.commanders.length === 1 ? builder.commanders[0] : undefined);
+  const parsed = readBox(query.name);
+  const isCode = parsed.kind === "query";
+  // The partners are matched by name text here, which a code can't be: its matches are asked for by id.
+  const partnerCodes = useCodeSearch(partners.cards.length > 0 ? query.name : "");
   /** A card the deck's colours keep out of the 99: a partner from outside them can only join the commander. */
   const outsideColors = (card: CardSummary) => colorIdentity !== undefined && !withinColorIdentity(card, colorIdentity);
-  /** The results, with the commander's partners from outside its colours put back in (they bring their own). */
-  const listed =
+  /** The results in name order, with the commander's partners from outside its colours put back in (they bring their own). */
+  const inOrder =
     results.status !== "ready"
       ? []
       : colorIdentity === undefined || partners.cards.length === 0
         ? results.cards
         : withOffColorPartners(
             results.cards,
-            partners.cards,
+            partnerCodes.isCode ? partners.cards.filter((card) => partnerCodes.ids?.has(card.id)) : partners.cards,
             colorIdentity,
-            { ...query, name: query.name.length >= MIN_NAME_CHARS ? query.name : "" },
+            { ...query, name: !isCode && query.name.length >= MIN_NAME_CHARS ? query.name : "" },
             results.more,
           );
+  // The card a typed name means leads, however late in the alphabet it comes.
+  const listed =
+    results.status === "ready" && results.matches.length > 0
+      ? nameFirst(query.name, [...results.matches, ...inOrder.filter((card) => partners.ids.has(card.id))], inOrder)
+      : inOrder;
 
   // Only offer safe additions from the name box. Removing a card or changing partners needs its own button.
   const choices = searching ? [] : listed.filter((card) => commanderless || (canAdd(builder.deck, card) && !outsideColors(card)));
@@ -214,37 +245,50 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
     inFlight.current = controller;
     setPending(true);
     setPicked(null);
-    const r = await getApis().catalog.searchCards(
-      {
-        q: q.name.length >= MIN_NAME_CHARS ? q.name : "",
-        limit: PAGE_SIZE,
-        offset,
-        sort: q.sort,
-        ...(commanderlessRef.current ? { commanderEligible: true } : {}),
-        ...(colorIdentity !== undefined ? { colorIdentity } : {}),
-        ...(q.cardTypes.length > 0 ? { cardTypes: q.cardTypes } : {}),
-        ...(q.manaValues.length > 0 ? { manaValues: q.manaValues } : {}),
-      },
-      { signal: controller.signal },
-    );
+    const asked = {
+      limit: PAGE_SIZE,
+      offset,
+      ...(commanderlessRef.current ? { commanderEligible: true } : {}),
+      ...(colorIdentity !== undefined ? { colorIdentity } : {}),
+      ...(q.cardTypes.length > 0 ? { cardTypes: q.cardTypes } : {}),
+      ...(q.manaValues.length > 0 ? { manaValues: q.manaValues } : {}),
+    };
+    const code = readBox(q.name).kind === "query";
+    // Until the player picks an order, a plain name also asks for its best matches, which lead the first page.
+    const byName = !code && !q.sortPicked && offset === 0 && q.name.length >= MIN_NAME_CHARS;
+    const best = byName ? getApis().catalog.searchCards({ ...asked, q: q.name }, { signal: controller.signal }) : null;
+    const answer = code
+      ? await getApis()
+          .catalog.searchPage({ ...asked, sort: q.sort, q: q.name }, { signal: controller.signal })
+          .then((r) => (r.ok ? { ok: true as const, data: r.data.cards.map((hit) => hit.card), total: r.data.total } : r))
+      : await getApis()
+          .catalog.searchCards({ ...asked, sort: q.sort, q: q.name.length >= MIN_NAME_CHARS ? q.name : "" }, { signal: controller.signal })
+          .then((r) => (r.ok ? { ok: true as const, data: r.data, total: null } : r));
+    const found = await best;
+    const matches = found?.ok ? found.data : [];
     // A superseded search says nothing: it was aborted, so its answer is either stale or the abort itself.
     if (id !== request.current) return;
     inFlight.current = null;
     setPending(false);
-    if (!r.ok) {
-      setResults({ status: "error", message: r.error.message });
+    if (!answer.ok) {
+      setResults({ status: "error", message: answer.error.message });
       return;
     }
+    const { data, total } = answer;
+    // A code search says how many there are; past the last offset a search may ask for, there is no next page.
+    const more = total === null ? data.length === PAGE_SIZE : offset + PAGE_SIZE < total && offset + PAGE_SIZE <= MAX_SEARCH_OFFSET;
     setResults((prev) => {
-      if (offset === 0 || prev.status !== "ready") return { status: "ready", cards: r.data, more: r.data.length === PAGE_SIZE, scope };
+      if (offset === 0 || prev.status !== "ready") return { status: "ready", cards: data, matches, more, scope, total };
       // A commander search drops Backgrounds from a larger page on the server, so the next page can start a few cards
       // early: keep each card once.
       const shown = new Set(prev.cards.map((c) => c.id));
       return {
         status: "ready",
-        cards: [...prev.cards, ...r.data.filter((c) => !shown.has(c.id))],
-        more: r.data.length === PAGE_SIZE,
+        cards: [...prev.cards, ...data.filter((c) => !shown.has(c.id))],
+        matches: prev.matches,
+        more,
         scope,
+        total,
       };
     });
   }
@@ -308,9 +352,10 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
   function addCard(card: CardSummary) {
     if (commanderless) builder.makeCommander(card, "replace");
     else builder.add(card);
-    setText("");
-    // Browsing by type or cost alone leaves the query unchanged. Keep the loaded pages ready for the next pick.
-    if (query.name) change({ name: "" });
+    if (!isCode) setText("");
+    // Browsing by type or cost alone leaves the query unchanged, and one code search often holds several picks: keep
+    // the loaded pages ready for the next one.
+    if (query.name && !isCode) change({ name: "" });
     else setPicked(null);
     box.current?.focus();
   }
@@ -358,6 +403,8 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
   function searchStatus() {
     if (searching) return "Searching…";
     if (results.status === "error") return null;
+    // A code with nothing usable says why in the notice under the box.
+    if (parsed.kind === "query" && !parsed.tree) return null;
     if (results.status === "idle") {
       if (query.name) return "Type at least two letters to search by name.";
       return commanderless
@@ -365,6 +412,7 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
         : "Type a card name, or pick a type or a cost to browse cards in your commander's colors.";
     }
     if (!showing) {
+      if (isCode) return commanderless ? "No commanders match that search." : "No cards in this deck's colors match that search.";
       return commanderless
         ? "No commanders match. Try a shorter name or fewer filters."
         : "No cards in this deck's colors match. Try a shorter name or fewer filters.";
@@ -378,7 +426,9 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
     }
     return (
       <>
-        {showing.length} {showing.length === 1 ? "card" : "cards"} shown
+        {showing.length}
+        {results.status === "ready" && results.total !== null && results.total > showing.length && ` of ${results.total}`}{" "}
+        {showing.length === 1 ? "card" : "cards"} shown
         {choices.length > 0 && (
           <span className="max-sm:sr-only">
             {" "}
@@ -419,27 +469,35 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
               aria-label="Card name"
               // Focus comes back here after every add, so while it is empty Ctrl/⌘ Z undoes the deck (useHistoryKeys).
               data-deck-history-when-empty=""
-              maxLength={MAX_SEARCH_QUERY_CHARS}
+              maxLength={MAX_CODE_SEARCH_CHARS}
               aria-controls={showing ? resultsId : undefined}
               onKeyDown={onSearchKey}
               onBlur={() => setPicked(null)}
               onPointerDown={() => setPicked(null)}
-              placeholder={commanderless ? "Search for a commander" : "Search by card name"}
+              placeholder={commanderless ? "Search for a commander" : "Search by name or code"}
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
                 change({ name: e.target.value.trim() });
               }}
-              className="pl-9 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+              className="pr-10 pl-9 text-base sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+            />
+            <SearchCodesButton
+              onPick={(code) => {
+                setText(code);
+                change({ name: code });
+                box.current?.focus();
+              }}
+              className="absolute top-1/2 right-1 -translate-y-1/2"
             />
           </div>
-          {/* Results are always alphabetical; this flips the direction, and the label says which way it runs now. */}
+          {/* Flips the alphabetical direction; the label says which way it runs now. */}
           <Button
             type="button"
             variant="outline"
             aria-label={`Sorted ${sortLabel[query.sort]}. Sort ${sortLabel[nextSort]}`}
             title={`Sort ${sortLabel[nextSort]}`}
-            onClick={() => change({ sort: nextSort })}
+            onClick={() => change({ sort: nextSort, sortPicked: true })}
             className="shrink-0 font-mono"
           >
             {query.sort === "name_asc" ? <ArrowDownAZ aria-hidden /> : <ArrowDownZA aria-hidden />}
@@ -452,6 +510,8 @@ export function CardSearchPanel({ builder, colorIdentity }: { builder: DeckBuild
             </Button>
           )}
         </div>
+        {/* Inside the controls, which stay in view: under them it would slide out of sight as the results scroll. */}
+        <SearchNotes ignored={parsed.kind === "query" ? parsed.ignored : []} />
         {/*
           Cost on the left, the commander's basic lands on the right, one row. Cost opens the mana value wheel; the
           commander already fixes the colours, so there is no colour wheel.

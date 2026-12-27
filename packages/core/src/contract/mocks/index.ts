@@ -1552,8 +1552,19 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       const { offset = 0, limit = 24 } = input;
       if (parsed.kind === 'query') {
         const { tree } = parsed;
-        const hits = tree ? mockCards.filter((card) => mockMatches(card, tree)) : [];
-        const cards = hits.slice(offset, offset + limit).map((card) => ({ card }));
+        const { colorIdentity, cardTypes: types = [], manaValues = [], ownedOnly, sort } = input;
+        const owned = ownedOnly ? ownedIds(ownedOnly) : null;
+        const inBar = (mv: number, bar: number) => (bar >= CURVE_TOP_MANA_VALUE ? mv >= bar : Math.floor(mv) === bar);
+        const hits = (tree ? mockCards.filter((card) => mockMatches(card, tree)) : [])
+          .filter((c) => !input.commanderEligible || (isCommanderEligible(c) && c.partner !== 'background'))
+          .filter((c) => colorIdentity === undefined || withinIdentity(c, colorIdentity))
+          .filter((c) => types.every((t) => cardTypes(c.typeLine).includes(t)))
+          .filter((c) => manaValues.length === 0 || manaValues.some((bar) => inBar(c.manaValue, bar)))
+          .filter((c) => owned === null || owned.has(c.id))
+          .sort((a, b) => (sort === 'name_asc' ? a.name.localeCompare(b.name) : sort === 'name_desc' ? b.name.localeCompare(a.name) : 0));
+        const cards = hits
+          .slice(offset, offset + limit)
+          .map((card) => ({ card, ...(input.commanderEligible ? { hasCommanderPage: true as const } : {}) }));
         return delay(ok({ cards, total: hits.length, notes: [] }), 50);
       }
       const { sort } = input;
@@ -1573,7 +1584,9 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
         options,
       );
       if (!named.ok) return named;
-      return ok({ cards: named.data.map((card) => ({ card })), total: null, notes: [] });
+      // The mock commanders each have a commander page, as built commanders do on the real catalog.
+      const cards = named.data.map((card) => ({ card, ...(input.commanderEligible ? { hasCommanderPage: true as const } : {}) }));
+      return ok({ cards, total: null, notes: [] });
     },
 
     async searchCardIds(q) {

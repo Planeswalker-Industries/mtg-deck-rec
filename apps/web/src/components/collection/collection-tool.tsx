@@ -11,7 +11,7 @@ import { useCollectionSource } from "./use-collection-source";
 const SIGN_IN_HREF = "/sign-in?next=/collection/import" as Route;
 
 /** The import page: `CollectionImport`, with where the player goes next read from the address. */
-export function CollectionTool({ topdeck }: { topdeck: boolean }) {
+export function CollectionTool({ topdeck, backLabel }: { topdeck: boolean; backLabel?: string | undefined }) {
   const params = useSearchParams();
   const next = params.get("next");
   const nextPath = next === null ? null : (safeNextPath(next, "/upgrade") as Route);
@@ -36,6 +36,7 @@ export function CollectionTool({ topdeck }: { topdeck: boolean }) {
       signInHref={SIGN_IN_HREF}
       fromDiscovery={fromDiscovery}
       deckHref={fromDiscovery ? null : nextPath}
+      backLabel={backLabel}
       topdeck={topdeck}
     />
   );

@@ -99,7 +99,7 @@ function StepRecording({ clip }: { clip: StepClip }) {
 }
 
 /**
- * The three things Spell Chasm does, as a tabber on one sheet. On a phone each tab reveals its line and recording
+ * The three things SpellChasm does, as a tabber on one sheet. On a phone each tab reveals its line and recording
  * beneath, one at a time. From `md` all three panels sit in a row under their tabs, and the selected tab highlights its
  * own. Arrow keys move between tabs.
  */
