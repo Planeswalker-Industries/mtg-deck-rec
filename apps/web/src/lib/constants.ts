@@ -41,12 +41,34 @@ export const DECK_TOOL_UPGRADE = "upgrade";
 /** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
 export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
+/** The search results page: `?q=` holds the search, names or codes, so it can be shared. */
+export const SEARCH_HREF = "/search";
+/** `for=commander` keeps the results to cards that can lead a deck. */
+export const SEARCH_FOR_PARAM = "for";
+export const SEARCH_FOR_COMMANDER = "commander";
+export const searchHref = (q: string, { sort, forCommander = false }: { sort?: string; forCommander?: boolean } = {}) =>
+  `${SEARCH_HREF}?${new URLSearchParams({
+    q,
+    ...(sort ? { sort } : {}),
+    ...(forCommander ? { [SEARCH_FOR_PARAM]: SEARCH_FOR_COMMANDER } : {}),
+  }).toString()}` as Route;
 /** On Build, `collection=on` applies the player's collection for that visit, even with "Use my collection" left off. */
 export const BUILD_COLLECTION_PARAM = "collection";
 export const BUILD_COLLECTION_ON = "on";
-/** A Discover result's Build link: the commander picked, built from the collection the result was about. */
+/** On Build, the Bracket the start form opens at, and `cedh=1` for its cEDH switch: what a way back from the import keeps. */
+export const BUILD_BRACKET_PARAM = "bracket";
+export const BUILD_CEDH_PARAM = "cedh";
+export const BUILD_CEDH_ON = "1";
+/**
+ * What a link to the deck tool asks it to do on arrival: `build` the linked commander at once, or start saving the deck
+ * the address brings back.
+ */
+export const START_PARAM = "start";
+export const START_BUILD = "build";
+export const START_SAVE = "save";
+/** A Discover result's Build Now: the commander built at once, from the collection the result was about. */
 export const buildFromCollectionHref = (slug: string) =>
-  `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}` as Route;
+  `${buildCommanderHref(slug)}&${BUILD_COLLECTION_PARAM}=${BUILD_COLLECTION_ON}&${START_PARAM}=${START_BUILD}` as Route;
 /** Discover: the Commander decks the player's collection is closest to. */
 export const DISCOVER_HREF = "/discover";
 /** Discover's and Build's real results over a fixed collection, for a visitor who hasn't imported one. */
@@ -125,6 +147,10 @@ export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
  */
 export const VERDICT_TITLE = "font-heading text-2xl leading-tight font-bold tracking-tight xl:text-3xl";
 export const FOCAL_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight lg:text-2xl";
+/** The line a book's left page leads with ("You own all 99 cards", "15 of 15 checks passed", "72 cards to buy"): one size, so it keeps to one line there. */
+export const BOOK_LEAD_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight";
+/** Buy on a book's left page: the page's width, its label's sides close, so a three-figure total keeps to one line. */
+export const BOOK_BUY = "lg:items-stretch lg:[&>div>*]:flex-1 lg:[&_a]:flex-1 lg:[&_a]:px-2";
 export const REGION_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl";
 /** The deck bar's name: 18 px on a phone, then 24 and 32 as the bar widens, within the bar's two rows. */
 export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl xl:text-2xl";
@@ -170,6 +196,15 @@ export const TIP_TEXT = "underline decoration-foreground/60 decoration-dotted de
  */
 export const LABELLED_ICON = "h-11 min-w-11 flex-col gap-0.5 px-2 text-xs leading-none";
 
+/**
+ * A seal with its quiet partner, or two quiet ones, in a row of actions. `gap-3`: the seal's lip takes 3 px of it.
+ * `ACTION_STACK` when a label is long or a Buy is among them: full width one under another on a phone, side by side from
+ * sm. `ACTION_PAIR` for two short labels (Continue, Save deck): equal halves at every width, stacking only at very large
+ * text, so it needs an `@container` around it.
+ */
+export const ACTION_STACK = "flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start";
+export const ACTION_PAIR = "grid grid-cols-2 gap-3 @max-[16rem]:grid-cols-1";
+
 /** The shape both seals share: the heading face, a 44 px target. */
 const SEAL_SHAPE = `group inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 ${SEAL_LABEL} transition-colors ${FOCUS_RING}`;
 
@@ -205,14 +240,18 @@ export const CARD_CORNERS = "rounded-[4.75%/3.4%]";
 export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
 /** A pocket grid's columns (`PocketGrid`, `PocketGridLoading`, `PageLoading`): they answer to the container, 3 to 6 across. */
 export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
+/** A short row of cards to choose from (the build start's popular commanders): twelve end on a full row at every width. */
+export const CHOICE_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4";
 /** A card list's columns, one plate a card (the List view of a deck, a collection, a build and Assemble; `PageLoading`). */
 export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
+/** The same on a book's right page, narrower than the window (a built deck's list and a saved one's). */
+export const BOOK_PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 2xl:grid-cols-3";
 
 /** A native <select> (the admin's filters): espresso like a toggle, 44 px on phones, compact from sm. */
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;
 
 /** The site's name as link previews and the title template show it. */
-export const SITE_NAME = "Spell Chasm";
+export const SITE_NAME = "SpellChasm";
 
 /** The owner's Ko-fi page: voluntary, for the servers. A link behind their button image, never a widget, and nothing on the site depends on it. */
 export const SUPPORT_URL = "https://ko-fi.com/spellchasm";
@@ -296,3 +335,11 @@ export const SITE_ALERT_MAX_CHARS = 120;
 
 /** Adds asked for per card type when picking upgrades: the server's most, since only some of them are candidates. */
 export const ADDS_PER_TYPE = 30;
+
+/** Said beside a count of cards to buy: the cart leaves basic lands out (the built page, the saved deck page). */
+export const BASIC_LANDS_NOTE = "Basic lands not included.";
+
+/** How long the edge keeps an answer that reads a store's prices: they change at most hourly (the worker's sync). */
+export const STORE_PRICES_CACHE_SECONDS = 600;
+/** The Cache-Control of such an answer. */
+export const STORE_PRICED_CACHE = `public, s-maxage=${STORE_PRICES_CACHE_SECONDS}, stale-while-revalidate=${STORE_PRICES_CACHE_SECONDS}`;

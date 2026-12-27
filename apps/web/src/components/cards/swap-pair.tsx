@@ -12,14 +12,28 @@ import { SwapMark } from "./move-card";
 /** A pair's card at its widest: about two fifths of a phone, 13rem from `sm`. */
 const PAIR_CARD_SIZES = "(max-width: 640px) 40vw, 208px";
 
-/** Each card over its own words, the swap mark between the two. Names share a row, and so do counts, whatever wraps. */
-const GRID = "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[auto_auto_auto] gap-x-2 gap-y-1";
+/**
+ * Each card over its own words, the swap mark between the two. Names share a row, and so do counts, whatever wraps. In a
+ * tile as wide as a page (a `@container/swap` of 34rem) the pair opens out: the cards meet in the middle and each one's
+ * words stand on its outer side.
+ */
+const GRID = cn(
+  "grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] grid-rows-[auto_auto_auto] gap-x-2 gap-y-1",
+  "@min-[34rem]/swap:grid-cols-[minmax(0,1fr)_9rem_auto_9rem_minmax(0,1fr)] @min-[34rem]/swap:grid-rows-[1fr_auto_auto_1fr] @min-[34rem]/swap:gap-x-4",
+);
 /** The mark's place, level with the middle of the cards. It turns over as its swap is picked. */
 const MARK =
-  "col-start-2 row-start-1 flex items-center transition-transform duration-200 ease-table motion-safe:group-has-checked/swap:rotate-180 sm:[&>svg]:size-6";
+  "col-start-2 row-start-1 flex items-center @min-[34rem]/swap:col-start-3 @min-[34rem]/swap:row-span-4 transition-transform duration-200 ease-table motion-safe:group-has-checked/swap:rotate-180 sm:[&>svg]:size-6";
 
 type Side = "out" | "in";
-const COLUMN: Record<Side, string> = { out: "col-start-1", in: "col-start-3" };
+const CARD_PLACE: Record<Side, string> = {
+  out: "col-start-1 @min-[34rem]/swap:col-start-2 @min-[34rem]/swap:row-span-4",
+  in: "col-start-3 @min-[34rem]/swap:col-start-4 @min-[34rem]/swap:row-span-4",
+};
+const WORDS_PLACE: Record<Side, string> = {
+  out: "col-start-1 @min-[34rem]/swap:items-end @min-[34rem]/swap:text-right",
+  in: "col-start-3 @min-[34rem]/swap:col-start-5 @min-[34rem]/swap:items-start @min-[34rem]/swap:text-left",
+};
 
 export interface PairedCard {
   card: CardSummary;
@@ -36,8 +50,13 @@ function DeckCount({ evidence }: { evidence: CorpusEvidence | null }) {
   }
   return (
     <>
-      <span className="font-mono text-lg text-foreground lg:text-base">{evidence.decksWith.toLocaleString("en-US")}</span> of{" "}
-      {evidence.commanderDeckCount.toLocaleString("en-US")} {evidence.commanderDeckCount === 1 ? "deck" : "decks"}
+      <span className="font-mono text-lg text-foreground lg:text-base @min-[34rem]/swap:text-xl">
+        {evidence.decksWith.toLocaleString("en-US")}
+      </span>{" "}
+      {/* Under its count where a wide tile's sides are still narrow. */}
+      <span className="@min-[34rem]/swap:block @min-[34rem]/swap:whitespace-nowrap @min-[44rem]/swap:inline">
+        of {evidence.commanderDeckCount.toLocaleString("en-US")} {evidence.commanderDeckCount === 1 ? "deck" : "decks"}
+      </span>
     </>
   );
 }
@@ -48,8 +67,9 @@ function PairSide({ side, card, evidence }: PairedCard & { side: Side }) {
     <>
       <span
         className={cn(
-          COLUMN[side],
-          "row-start-1 block transition-[opacity,translate] duration-200 ease-table",
+          CARD_PLACE[side],
+          // Never wider than the image is meant for: in a tile half a page wide the cards keep their size.
+          "row-start-1 mx-auto block w-full max-w-44 transition-[opacity,translate] duration-200 ease-table",
           out
             ? "group-has-checked/swap:opacity-75 motion-safe:group-has-checked/swap:translate-y-1"
             : "motion-safe:group-has-checked/swap:-translate-y-2",
@@ -61,14 +81,14 @@ function PairSide({ side, card, evidence }: PairedCard & { side: Side }) {
           </span>
         </ZoomableCard>
       </span>
-      <span className={cn(COLUMN[side], "row-start-2 mt-1 flex min-w-0 flex-col items-center gap-0.5 text-center")}>
+      <span className={cn("row-start-2 mt-1 flex min-w-0 flex-col items-center gap-0.5 text-center", WORDS_PLACE[side])}>
         <span className={cn("text-xs font-semibold", out ? "text-cut" : "text-add")}>{out ? "Out" : "In"}</span>
-        {/* Room for two lines whatever the name where pairs lie side by side, so the counts line up between them. */}
-        <span className="sm:min-h-10 max-w-full text-base leading-tight lg:text-sm lg:leading-tight font-semibold text-balance wrap-break-word">
+        {/* Room for two lines whatever the name where narrow pairs lie side by side, so the counts line up between them. */}
+        <span className="max-w-full text-base leading-tight font-semibold text-balance wrap-break-word sm:min-h-10 lg:text-sm lg:leading-tight @min-[24rem]/swap:min-h-0 @min-[34rem]/swap:text-lg @min-[34rem]/swap:leading-tight">
           {displayName(card)}
         </span>
       </span>
-      <span className={cn(COLUMN[side], "row-start-3 text-center text-sm text-muted-foreground lg:text-xs")}>
+      <span className={cn("row-start-3 text-center text-sm text-muted-foreground lg:text-xs @min-[34rem]/swap:text-sm", WORDS_PLACE[side])}>
         <DeckCount evidence={evidence} />
       </span>
     </>
@@ -99,7 +119,13 @@ export function SwapPairLoading() {
   return (
     <span className={GRID}>
       {(["out", "in"] as const).map((side) => (
-        <span key={side} className={cn(COLUMN[side], "row-span-3 row-start-1 grid grid-rows-subgrid justify-items-center gap-y-1")}>
+        <span
+          key={side}
+          className={cn(
+            side === "out" ? "col-start-1" : "col-start-3",
+            "row-span-3 row-start-1 grid grid-rows-subgrid justify-items-center gap-y-1",
+          )}
+        >
           <CardBack sizes={PAIR_CARD_SIZES} eager />
           <Skeleton className="mt-6 mb-5 h-5 w-4/5" />
           <Skeleton className="my-1.5 h-4 w-3/5" />

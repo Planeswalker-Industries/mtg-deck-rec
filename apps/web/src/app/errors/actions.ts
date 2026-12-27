@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import type { ActionsApi } from "@mtg/core/contract";
 import { parseInput, reportClientErrorInputSchema } from "@mtg/core/schemas";
 import { recordFailure } from "@/lib/server/error-log";
+import { isOwnRequest } from "@/lib/server/own-traffic";
 import { checkRateLimit } from "@/lib/server/rate-limit";
 import { createPublicClient } from "@/lib/server/supabase";
 import { visitorKey } from "@/lib/server/visitor";
@@ -33,6 +34,7 @@ export async function reportClientErrorAction(
       pagePath: report.pagePath,
       userAgent: h.get("user-agent") ?? undefined,
       requestId: h.get("x-vercel-id") ?? undefined,
+      own: isOwnRequest(h),
       cookieHeader: h.get("cookie") ?? undefined,
     },
     { name: report.name ?? "Error", message: report.message, ...(report.stack ? { stack: report.stack } : {}) },

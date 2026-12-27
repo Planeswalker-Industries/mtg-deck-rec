@@ -1,7 +1,9 @@
 import type { ActionsApi, CardId, CardSearchPage, CardSummary, CatalogApi, RecsApi, Result } from "@mtg/core/contract";
 import { callAction, offline } from "./call-action";
 import { startWarmUp } from "./warm-up";
+import { markDeckSaved } from "@/lib/built-deck";
 import { pickedFromDiscover } from "@/lib/discover-pick";
+import { noteDeckSaved } from "@/lib/home-returning";
 import { countStep } from "@/lib/steps";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS, RECS_RETRY_DELAYS_MS } from "@/lib/constants";
 import {
@@ -125,6 +127,23 @@ async function post<T>(path: string, input: unknown): Promise<Result<T>> {
   return result;
 }
 
+/**
+ * The longest a request for pairs may take, its tries and their pauses counted: past it the request has failed, so
+ * Explore swaps and Upgrades offer a way on instead of waiting.
+ */
+const SWAP_PAIRS_WAIT_MS = 30_000;
+
+/** A request given up on after `ms`; its late answer is ignored. */
+function within<T>(ms: number, request: Promise<Result<T>>): Promise<Result<T>> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve({ ok: false, error: offline }), ms);
+    void request.then((result) => {
+      clearTimeout(timer);
+      resolve(result);
+    });
+  });
+}
+
 const notYet = async (): Promise<Result<never>> => ({
   ok: false,
   error: { code: "INTERNAL", message: "This isn't available yet." },
@@ -133,6 +152,7 @@ const notYet = async (): Promise<Result<never>> => ({
 /** Recommendations run as Route Handlers so add, cut and swap requests can load in parallel. */
 export const realRecs: RecsApi = {
   swap: (input) => post("/api/recs/swap", input),
+  swaps: (input) => within(SWAP_PAIRS_WAIT_MS, post("/api/recs/swaps", input)),
   add: (input) => post("/api/recs/add", input),
   fix: (input) => post("/api/recs/fix", input),
   cut: (input) => post("/api/recs/cut", input),
@@ -166,7 +186,12 @@ export const realActions: ActionsApi = {
   saveDeck: async (input) => {
     const result = await callAction(() => saveDeckAction(input));
     // Here, so that every screen's save counts once it is stored; a save over an open deck is an edit, not a new deck.
-    if (result.ok && !input.deckId) countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
+    if (result.ok && !input.deckId) {
+      countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
+      // Here for the same reason: a deck just saved is no longer one this browser alone holds (Home, the built page).
+      markDeckSaved(input.deck.commanders, result.data.code);
+      noteDeckSaved();
+    }
     return result;
   },
   openSavedDeck: (input) => callAction(() => openSavedDeckAction(input)),
@@ -238,9 +263,10 @@ export const realCatalog: CatalogApi = {
   async searchPage(input, options) {
     // A search limited to a collection is private and can carry thousands of card ids, so it goes as a POST body.
     if (input.ownedOnly !== undefined) return post<CardSearchPage>("/api/cards/search/page", input);
-    const { q, sort, offset, limit, commanderEligible, colorIdentity, cardTypes, manaValues, partnerFor } = input;
+    const { q, sort, offset, limit, commanderEligible, colorIdentity, cardTypes, manaValues, partnerFor, store } = input;
     const params = new URLSearchParams({ q });
     if (sort !== undefined) params.set("sort", sort);
+    if (store !== undefined) params.set("store", store);
     if (offset !== undefined) params.set("offset", String(offset));
     if (limit !== undefined) params.set("limit", String(limit));
     if (commanderEligible) params.set("commander", "1");
@@ -251,7 +277,10 @@ export const realCatalog: CatalogApi = {
     return get<CardSearchPage>(`/api/cards/search/page?${params.toString()}`, options?.signal);
   },
 
-  searchCardIds: (q, options) => get<CardId[]>(`/api/cards/search/ids?${new URLSearchParams({ q }).toString()}`, options?.signal),
+  searchCardIds: (q, options) => {
+    const params = new URLSearchParams({ q, ...(options?.store ? { store: options.store } : {}) });
+    return get<CardId[]>(`/api/cards/search/ids?${params.toString()}`, options?.signal);
+  },
 
   // POST, not GET: a hundred card ids do not belong in a URL. The answer is the same for everyone, so the
   // route still sets cache headers.

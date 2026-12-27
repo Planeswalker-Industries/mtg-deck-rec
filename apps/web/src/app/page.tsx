@@ -1,12 +1,13 @@
 import Link from "next/link";
 import type { Metadata, Route } from "next";
 import { Suspense } from "react";
-import { ArrowRight, Compass, Library, ScrollText } from "lucide-react";
+import { ChevronRight, Compass, Library, ScrollText } from "lucide-react";
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { HeroPile } from "@/components/home/hero-pile";
 import { CommandersAndDecks } from "@/components/home/commanders-and-decks";
 import { HowItWorks } from "@/components/home/how-it-works";
+import { PickUp } from "@/components/home/pick-up";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { getHomeShowcase } from "@/lib/server/recs-cache";
 import {
@@ -28,7 +29,7 @@ import { HOME_TITLE, SITE_DESCRIPTION } from "@/lib/seo-text";
  */
 
 export const metadata: Metadata = {
-  // Absolute: the title already leads with the brand, so the layout's " | Spell Chasm" would repeat it.
+  // Absolute: the title already leads with the brand, so the layout's " | SpellChasm" would repeat it.
   title: { absolute: HOME_TITLE },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
@@ -76,7 +77,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
           >
             <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
             <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
-            <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
           {/* Close under the way in it belongs to. */}
           {compact && start.href === DISCOVER_HREF && (
@@ -177,7 +178,10 @@ export default function Home() {
   return (
     <div className={`${SHEET_STACK} pt-2 md:pt-4`}>
       <Hero />
-      <HowItWorks />
+      {/* A signed-in player with a deck gets "Pick up where you left off" here; the page stays prerendered. */}
+      <PickUp>
+        <HowItWorks />
+      </PickUp>
       <Sheet padding="feature" aria-label="Commanders & Decks">
         <Suspense fallback={<CommandersAndDecksSkeleton />}>
           <CommandersAndDecksSection />

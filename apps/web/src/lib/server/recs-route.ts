@@ -9,7 +9,8 @@ import { NotFoundError } from "./recs";
 import { createPublicClient, type PublicClient } from "./supabase";
 import { visitorKey } from "./visitor";
 import { logError } from "./error-log";
-import { recordRecLatency } from "./rec-latency";
+import { isOwnRequest } from "./own-traffic";
+import { recordRecLatency, type RecOutcome } from "./rec-latency";
 import { RECS_ATTEMPT_HEADER, RECS_ATTEMPTS } from "@/lib/constants";
 
 const STATUS: Partial<Record<ApiError["code"], number>> = {
@@ -40,8 +41,8 @@ export function refuseNonJson(request: Request): Response | null {
 
 /**
  * The request's try number from `RECS_ATTEMPT_HEADER`, read strictly: one digit from 1 to `RECS_ATTEMPTS`. Anything
- * else (no header, another caller) counts as the last try, so its failure is always logged; the header can only keep
- * a failure off the error log, which a visitor gains nothing by doing.
+ * else (no header, another caller) counts as the last try, so its failure is always logged and counted as one the
+ * player saw; the header can only keep a failure off the error log, which a visitor gains nothing by doing.
  */
 function attemptOf(request: Request): number {
   const raw = request.headers.get(RECS_ATTEMPT_HEADER) ?? "";
@@ -139,6 +140,8 @@ export async function handleOwnedRequest<I, T>(
     if (limited) return errorResponse(limited);
   }
 
+  // A 401 or a 404 is an answer: the database worked, and the browser doesn't try again.
+  let outcome: RecOutcome = "answered";
   // Never rejects: every outcome is a response, so the budget check decides alone whether it is sent.
   const answer = async (): Promise<Response> => {
     try {
@@ -154,7 +157,8 @@ export async function handleOwnedRequest<I, T>(
       if (err instanceof NotFoundError) return errorResponse({ code: "NOT_FOUND", message: err.message });
       // The browser tries again (`post` in lib/api/real.ts): only a last try that fails opens a ticket.
       const attempt = attemptOf(request);
-      if (attempt < RECS_ATTEMPTS) return errorResponse({ code: "UPSTREAM_UNAVAILABLE", message: unavailableMessage });
+      outcome = attempt < RECS_ATTEMPTS ? "retried" : "gaveUp";
+      if (outcome === "retried") return errorResponse({ code: "UPSTREAM_UNAVAILABLE", message: unavailableMessage });
       logError({
         area: `recs.${route}`,
         error: err,
@@ -171,7 +175,8 @@ export async function handleOwnedRequest<I, T>(
   };
   const [limited, response] = await Promise.all([limit, answer()]);
   if (limited) return errorResponse(limited);
-  // Answered requests only: a refusal over budget or a bad body says nothing about how fast recommendations are.
-  recordRecLatency(route, performance.now() - started, response.ok);
+  // Players' answered requests only: a refusal over budget or a bad body says nothing about how fast recommendations
+  // are, and our own scripts and previews nothing about what players got.
+  if (!isOwnRequest(request.headers)) recordRecLatency(route, performance.now() - started, outcome);
   return response;
 }

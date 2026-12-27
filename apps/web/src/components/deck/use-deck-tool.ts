@@ -7,6 +7,7 @@ import type {
   CutResult,
   DeckAnalysis,
   DeckBudget,
+  PricedStore,
   DeckId,
   DeckInput,
   OwnershipInput,
@@ -39,11 +40,14 @@ import { mockDecklistText } from "@mtg/core/mocks";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
+import { requestStore, useRequestStore } from "@/lib/shown-prices";
+import { loadStorePrices } from "@/lib/store-prices";
 import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/collection-ownership";
 import { displayName } from "@/lib/cards";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
 import { readDecklist, type ImportedFrom } from "@/lib/read-decklist";
-import { clearSavedDeck, loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
+import { discardRememberedDeck } from "@/lib/built-deck";
+import { loadSavedDeck, saveDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 
 /** Mock mode's card pool only covers the mock sample, so real data gets a sample with play-rate data behind it. */
@@ -154,6 +158,7 @@ function buildContext(
   choices: StatChoices,
   deckBudget: DeckBudget | undefined,
   competitive: boolean,
+  store: PricedStore | undefined,
 ): RecContext {
   const bracket = bracketOverride ?? analysis.estimatedBracket;
   const buyFor = buyLinesOf(choices);
@@ -171,6 +176,7 @@ function buildContext(
     // Read only where suggestions keep to the collection; sent whenever the player opened a line.
     ...(buyFor.length > 0 ? { buyFor } : {}),
     ...(budget ? { budget } : {}),
+    ...(store ? { store } : {}),
   };
 }
 
@@ -195,6 +201,8 @@ export type ContextChange =
   | { kind: "collection" }
   | { kind: "playRates" }
   | { kind: "budget" }
+  /** The player picked another store while a budget is set: its prices decide what the budget lets in. */
+  | { kind: "store" }
   | { kind: "tournament" };
 
 /** Two budgets as one comparable value. */
@@ -235,13 +243,21 @@ function writeCollectionMode(mode: CollectionMode) {
  *
  * `useCollection` starts with the collection applied even where the player last turned it off (a Discover result's
  * Build link). It is this visit's setting only: nothing is remembered until they change it themselves.
+ * `initialBracket` and `initialCompetitive` are what the address asks the start form to open at.
  */
 export function useDeckTool(
   source: CollectionSource,
   {
     onContextChange,
     useCollection = false,
-  }: { onContextChange?: (context: RecContext, change: ContextChange) => Promise<void>; useCollection?: boolean } = {},
+    initialBracket = null,
+    initialCompetitive = false,
+  }: {
+    onContextChange?: (context: RecContext, change: ContextChange) => Promise<void>;
+    useCollection?: boolean;
+    initialBracket?: Bracket | null;
+    initialCompetitive?: boolean;
+  } = {},
 ) {
   const [text, setText] = useState("");
   const [parse, setParse] = useState<Async<null>>({ status: "idle" });
@@ -272,6 +288,8 @@ export function useDeckTool(
    * it is saved; null keeps the commanders' names. An open account deck goes by its own name instead.
    */
   const [deckName, setDeckName] = useState<string | null>(null);
+  /** The player chose Private for this unsaved deck (`SavedDeck.isPublic`). A ref: only handlers read it. */
+  const privateRef = useRef(false);
   /**
    * The player's choices for Deck stats lines the deck can't bring in line (ignore it, or allow buying for it): kept
    * with the remembered deck in this browser, and written to an open account deck. A ref beside the state, like the
@@ -287,7 +305,7 @@ export function useDeckTool(
    * The start form's Bracket (T091): the bracket a pasted deck aims for, 3 until the player picks another, in place of
    * the estimated one.
    */
-  const [startBracket, setStartBracket] = useState<Bracket>(DEFAULT_START_BRACKET);
+  const [startBracket, setStartBracket] = useState<Bracket>(initialBracket ?? DEFAULT_START_BRACKET);
   /**
    * The player's budget (T091), from the start form or the Deck stats sheet: kept with the remembered deck and, for its
    * owner, with an account deck. A ref beside the state, like the choices.
@@ -304,8 +322,8 @@ export function useDeckTool(
    * The Tournament (cEDH) switch (v49): at bracket 5, suggestions follow tournament decks. Off by default; kept like the
    * start form's Bracket, with the remembered deck and with an account deck. A ref beside the state, like the budget.
    */
-  const [competitive, setCompetitive] = useState(false);
-  const competitiveRef = useRef(false);
+  const [competitive, setCompetitive] = useState(initialCompetitive);
+  const competitiveRef = useRef(initialCompetitive);
   /** The switch the open account deck has stored, so an auto-save sends it only when it changed. */
   const storedCompetitive = useRef(false);
   function trackCompetitive(next: boolean) {
@@ -339,6 +357,9 @@ export function useDeckTool(
   const recsRequest = useRef(0);
   /** The collection setting the analysis's suggestions were made with; null before there is an analysis. */
   const suggestedWith = useRef<string | null>(null);
+  /** The store they were priced at (`contextFor` notes it): prices decide what a budget let in. */
+  const suggestedStore = useRef<PricedStore | undefined>(undefined);
+  const store = useRequestStore();
   const contextChange = useRef(onContextChange);
   useEffect(() => {
     contextChange.current = onContextChange;
@@ -382,12 +403,15 @@ export function useDeckTool(
   const ownershipKey = collectionKey(ownership);
 
   /** The settings suggestions are made with, with the choices as of this handler (see `statChoicesRef`). */
-  const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext =>
-    buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current, competitiveRef.current);
+  const contextFor = (deck: DeckAnalysis, bracket: Bracket | null, collection: CollectionUse | null): RecContext => {
+    const next = buildContext(deck, bracket, collection, statChoicesRef.current, budgetRef.current, competitiveRef.current, requestStore());
+    suggestedStore.current = next.store;
+    return next;
+  };
   // A deck still waiting for its commander to be picked has nothing to suggest for yet (T138).
   const context =
     analysis && !needsCommanderPick(analysis.issues)
-      ? buildContext(analysis, bracketOverride, ownership, statChoices, budget, competitive)
+      ? buildContext(analysis, bracketOverride, ownership, statChoices, budget, competitive, store)
       : null;
 
   /** Loads the cut list for a deck with a Cut step; for any other, records the settings and leaves the cut state idle. */
@@ -427,6 +451,32 @@ export function useDeckTool(
     // Keyed on the collection and the analysis: the bracket has a handler of its own that reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownershipKey, analysis]);
+
+  /*
+   * A store picked while suggestions are on screen. Under a budget they are asked for again, as for a new Max to spend;
+   * without one the store changes only what prices read, which the screen does by itself.
+   */
+  useEffect(() => {
+    if (!analysis || needsCommanderPick(analysis.issues) || suggestedWith.current === null || suggestedStore.current === store) return;
+    if (!budgetRef.current) {
+      suggestedStore.current = store;
+      return;
+    }
+    let live = true;
+    const ids = [...analysis.deck.commanders, ...analysis.deck.cards.map((c) => c.cardId)];
+    // The round's spend is read from the new store's prices, so they are in first; the timeout lets the screen take
+    // them up before anything is asked.
+    void (store ? loadStorePrices(ids) : Promise.resolve()).then(() =>
+      window.setTimeout(() => {
+        if (live) reloadFor(contextFor(analysis, bracketOverride, ownership), ownership, { kind: "store" });
+      }, 0),
+    );
+    return () => {
+      live = false;
+    };
+    // Keyed on the store alone: every other setting has a handler of its own that reloads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store]);
 
   function trackOpenDeck(next: OpenDeck | null) {
     openDeckRef.current = next;
@@ -528,6 +578,15 @@ export function useDeckTool(
     return NO_PLACEMENT;
   }
 
+  /** Whether a deck analyzed from the box stays private, by the rule its placement follows (`boxPlacement`). */
+  function boxPrivate(commanderName: string | null): boolean {
+    const held = privateRef.current || restored?.isPublic === false;
+    // No commander read yet (unmatched lines): keep what was said until the deck is known.
+    if (commanderName === null) return held;
+    if (analysis) return commanderNameOf(analysis) === commanderName && privateRef.current;
+    return restored?.commanderName === commanderName && restored.isPublic === false;
+  }
+
   /**
    * Parses (or imports) the decklist and loads recommendations, then remembers the deck in this browser. `restore`
    * replays a given deck with its bracket and Game Changer choices; without it, the remembered deck put back in the
@@ -592,6 +651,7 @@ export function useDeckTool(
     // deck; a new paste is a new deck.
     const name = keepOrigin ? deckName : (replay?.deckName ?? null);
     setDeckName(name);
+    privateRef.current = keepOrigin ? privateRef.current : replay !== undefined ? replay.isPublic === false : boxPrivate(commanderName);
     // A list analyzed over an open account deck is still that deck: its choices stay with it.
     const sameDeck = keepOrigin || (replay === undefined && openDeckRef.current !== null);
     const choices = sameDeck ? statChoicesRef.current : (replay?.statChoices ?? NO_CHOICES);
@@ -603,12 +663,17 @@ export function useDeckTool(
       importedFrom: source,
       commanderName,
       deckName: name,
+      ...(privateRef.current ? { isPublic: false } : {}),
       statChoices: choices,
       ...(kept ? { budget: kept } : {}),
       competitive: competitiveRef.current,
       placement: placementRef.current,
       // A list analyzed over an open account deck is written to it, so the remembered deck is that one.
       ...(openDeckRef.current ? { accountCode: openDeckRef.current.code } : {}),
+      // What Home shows an unsaved deck with; a list with no commander read yet has nothing to show.
+      ...(r.data.analysis && r.data.analysis.commanderKey.commanders.length > 0
+        ? { deck: r.data.analysis.deck, commanders: r.data.analysis.commanderKey.commanders }
+        : {}),
     });
     if (r.data.analysis) {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
@@ -716,6 +781,7 @@ export function useDeckTool(
         bracketOverride,
         importedFrom,
         deckName,
+        ...(privateRef.current ? { isPublic: false } : {}),
         statChoices: statChoicesRef.current,
         placement: placementRef.current,
       },
@@ -723,11 +789,15 @@ export function useDeckTool(
     );
   }
 
-  /** Forgets the deck here and in this browser's storage. */
-  function clearDeck() {
-    clearSavedDeck();
+  /**
+   * Forgets the deck here and in this browser's storage. `keepRemembered` empties the tool alone, for leaving a built
+   * deck for the commander picker: what the browser remembers stays until another deck replaces it.
+   */
+  function clearDeck({ keepRemembered = false }: { keepRemembered?: boolean } = {}) {
+    if (!keepRemembered) discardRememberedDeck();
     setRestored(null);
     setDeckName(null);
+    privateRef.current = false;
     trackStatChoices(NO_CHOICES);
     originDeckRef.current = null;
     // Let go of the account deck rather than emptying it: Clear means "not working on this now", not "delete it".
@@ -916,6 +986,14 @@ export function useDeckTool(
     /** The name the player gave a deck not saved yet; null while it goes by its commanders. */
     deckName,
     renameDeck,
+    /** Whether the player chose Private for this unsaved deck; read in the handler that saves or opens the sheet. */
+    keptPrivate: () => privateRef.current,
+    /** Keeps the Save sheet's name and visibility with the remembered deck, as the player is sent to sign in. */
+    keepSaveChoice(name: string, isPublic: boolean) {
+      setDeckName(name);
+      privateRef.current = !isPublic;
+      updateSavedDeck({ deckName: name, isPublic });
+    },
     restoreLastDeck,
     /** The remembered deck put back in the box on this visit, until it is analyzed or cleared. */
     restoredDeck: restored,

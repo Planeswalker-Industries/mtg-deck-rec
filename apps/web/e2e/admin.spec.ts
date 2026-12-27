@@ -60,6 +60,7 @@ const ADMIN_API = [
 const ADMIN_WRITES = [
   { method: "PUT", path: "/api/admin/settings", data: { key: "serving_limits", value: {}, expected: {} } },
   { method: "POST", path: "/api/admin/revalidate", data: { path: "/" } },
+  { method: "POST", path: "/api/admin/sources/enable", data: { source: "edhrec" } },
 ] as const;
 
 test("signed out, the admin API refuses", async ({ request }) => {

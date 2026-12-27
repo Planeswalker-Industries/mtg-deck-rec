@@ -20,8 +20,9 @@ import { ErrorText } from "@/components/ui/error-text";
 import { cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
 import { countBuyPress } from "@/lib/buy-presses";
 import { useCartOffer } from "@/lib/cart-offer";
-import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
-import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
+import { Tip } from "@/components/ui/tip";
+import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK, TIP_TEXT } from "@/lib/constants";
+import { formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred } from "@/lib/store-preference";
 import { AffiliateNote } from "./affiliate-note";
 import type { ShoppingCart } from "./use-shopping-cart";
@@ -76,11 +77,14 @@ const shortLabel: BuyLabel = (store, totalUsd) =>
 /** How the split Buy's label is set: the full words, the short ones, or the short ones a text size down. */
 type LabelFit = "full" | "short" | "small";
 
+/** A label that has run out of room takes a second line, breaking a word only if the word alone is too long. */
+const WRAPPED = "wrap-break-word whitespace-normal text-balance";
+
 /**
  * The split Buy's label: the full words while they fit on one line, else the short ones, else the short ones a text
- * size down (a 320 px phone), cut with an ellipsis only if even that doesn't fit. A custom label or a split cart's words
- * have no short form and are cut straight away. Invisible copies of each are measured against the room the label has,
- * again whenever the button changes size.
+ * size down (a 320 px phone), on two lines if even that doesn't fit (very large text). It is never cut off: what Buy
+ * costs is on the button. A custom label or a split cart's words have no short form and wrap straight away. Invisible
+ * copies of each are measured against the room the label has, again whenever the button changes size.
  */
 function FitLabel({
   full,
@@ -118,7 +122,7 @@ function FitLabel({
     return () => observer.disconnect();
   }, [measureKey, hasShort]);
   return (
-    <span ref={room} className="relative min-w-0 flex-auto truncate text-center">
+    <span ref={room} className="relative min-w-0 flex-auto overflow-hidden text-center">
       {/* The copies keep the button's own size, so the small setting below never changes what is measured. */}
       <span ref={fullCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
         {full}
@@ -126,7 +130,9 @@ function FitLabel({
       <span ref={shortCopy} aria-hidden className="invisible absolute top-0 left-0 whitespace-nowrap">
         {short}
       </span>
-      <span className={cn(fit === "small" && small)}>{fit === "full" || !hasShort ? full : short}</span>
+      <span className={cn(fit === "small" && small, fit === "small" || !hasShort ? WRAPPED : "whitespace-nowrap")}>
+        {fit === "full" || !hasShort ? full : short}
+      </span>
     </span>
   );
 }
@@ -142,6 +148,7 @@ const CHEVRON_HIT_AREA =
  *   chevron is a fixed 44 px (a width taken from the height is unknown when the button sizes itself to its words, and
  *   cut the label 2 px short); a brass seam.
  * - compact (a card's price in a grid): the outline button's own height, a narrow chevron, an ink seam.
+ * - outline (where another seal is the page's main action): the grid's outline look at the seal's touch size.
  */
 const FULL_LOOK = {
   shell: "hover:bg-primary max-sm:min-h-12 max-sm:flex-auto",
@@ -167,6 +174,13 @@ const COMPACT_LOOK = {
   icon: "size-3.5",
 };
 
+const OUTLINE_LOOK = {
+  ...FULL_LOOK,
+  shell: "bg-background/70 hover:bg-background/70 max-sm:min-h-12 max-sm:flex-auto",
+  half: "transition-colors hover:bg-primary/10",
+  seam: "my-2 bg-primary/30",
+};
+
 /**
  * What a store row says under its name: that its prices are on their way, or the copies it can't supply and the date
  * of its price list ("2 cards not in stock · Dec 20, 2026"). TCGplayer's date is on the cart beside Buy.
@@ -188,7 +202,8 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * there is nothing to buy (no greyed Buy), and under it what became of the save a signed-in press makes and the
  * affiliate disclosure, so every Buy carries it (a page that says it once in its footer turns it off). Every button
  * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
- * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
+ * grid (an outline button reading the total); `outline` is that look at full size, beside another seal; otherwise it is
+ * the solid primary button. A single card goes to its
  * product page instead of a cart: TCGplayer's when the page passes `tcgplayerPage`, and Mana Pool's or Card Kingdom's
  * when the store's price list gave one (T156), else that store's deck importer with the one card. Following any of these
  * links is counted here, by placement and store (`countBuyPress`), so no page counts its own.
@@ -200,6 +215,7 @@ export function BuyButtons({
   saved = { status: "idle" },
   seal = false,
   compact = false,
+  outline = false,
   single = false,
   showTotal = true,
   label,
@@ -218,6 +234,8 @@ export function BuyButtons({
   seal?: boolean;
   /** A card's price under it in a grid: a small outline button whose words are the total alone. */
   compact?: boolean;
+  /** Outlined at full touch size, where something else is the page's main action. */
+  outline?: boolean;
   /**
    * One card, priced as every card on the site is (owner, 2026-12-20): Buy opens on the visitor's store, TCGplayer by
    * default, or the next store that lists the card. A cart instead opens on the visitor's store or the lowest total.
@@ -258,8 +276,10 @@ export function BuyButtons({
     ? SEAL_BUTTON
     : compact
       ? cn(buttonVariants({ variant: "outline", size: "sm" }), "font-mono")
-      : cn(buttonVariants({ size: "lg" }), "lit");
-  const look = compact ? COMPACT_LOOK : FULL_LOOK;
+      : outline
+        ? cn(buttonVariants({ variant: "outline", size: "lg" }), "bg-background/70")
+        : cn(buttonVariants({ size: "lg" }), "lit");
+  const look = compact ? COMPACT_LOOK : outline ? OUTLINE_LOOK : FULL_LOOK;
   const words = (i: number) =>
     // Split carts can't each carry the whole list.
     carts.length > 1
@@ -268,7 +288,7 @@ export function BuyButtons({
         ? label(name, total)
         : defaultLabel(name, choosing ? total : null);
   // The split Buy's words when its full label doesn't fit: the default label only (a custom label and a split cart's
-  // words keep themselves, cut with an ellipsis).
+  // words keep themselves, on a second line where they must).
   const shortWords = carts.length > 1 || label ? null : shortLabel(name, total);
   return (
     <div
@@ -446,17 +466,39 @@ function buyShowsTotal({ store, buyLines, totalUsd }: ShoppingCart, placement: B
 }
 
 /**
+ * What there is to buy, with its small print behind it: one dotted underline that opens every note there is, a line each.
+ * With none it is plain text.
+ */
+export function BuyCount({ notes, children }: { notes: readonly (string | false | null | undefined)[]; children: ReactNode }) {
+  const said = notes.filter((note): note is string => Boolean(note));
+  if (said.length === 0) return children;
+  return (
+    <Tip
+      content={said.map((note) => (
+        <span key={note} className="block">
+          {note}
+        </span>
+      ))}
+      className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}
+    >
+      {children}
+    </Tip>
+  );
+}
+
+/**
  * The cart's total in one line, beside or above its Buy (T102): "12 cards to buy, $54.20 (Nov 16, 2026)", the same
  * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). Nothing renders
  * when there is nothing to buy, or while the collection is checked. `besideBuy`: where a default-label Buy for the same
- * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy · Prices from
- * Nov 16, 2026". `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
+ * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy". The prices' date
+ * and `note` (what the count leaves out) open from the count (`BuyCount`), never as a line. `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
  * the total leaves out is said ("2 not in stock"). `as` and `id`: where the line is itself the list's heading.
  */
 export function CartTotal({
   cart,
   besideBuy,
   counted = false,
+  note,
   className,
   as: Tag = "p",
   id,
@@ -464,6 +506,8 @@ export function CartTotal({
   cart: ShoppingCart;
   besideBuy?: BuyPlacement;
   counted?: boolean;
+  /** What the count leaves out, in its tip. */
+  note?: string | undefined;
   className?: string;
   as?: "p" | "h2";
   id?: string;
@@ -474,15 +518,14 @@ export function CartTotal({
   if (onButton && counted) return lacking && <p className={cn("text-sm text-muted-foreground", className)}>{lacking}</p>;
   return (
     <Tag id={id} className={cn("text-sm", className)}>
-      {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
-      {cart.totalUsd !== null && !onButton && (
-        <>
-          , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
-        </>
-      )}
-      <span className="text-xs text-muted-foreground">
-        {onButton ? cart.asOf && ` · Prices from ${formatAsOf(cart.asOf)}` : asOfSuffix(cart.asOf)}
-      </span>
+      <BuyCount notes={[cart.asOf && `Prices from ${formatAsOf(cart.asOf)}.`, note]}>
+        {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
+        {cart.totalUsd !== null && !onButton && (
+          <>
+            , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
+          </>
+        )}
+      </BuyCount>
       {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
     </Tag>
   );

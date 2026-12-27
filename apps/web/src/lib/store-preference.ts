@@ -91,6 +91,12 @@ export function useAffiliatePreferred(enabled: boolean): AffiliateStore | null {
   );
 }
 
+/** The pick as it stands, for a handler: the browser's at once, the account's once it has answered. */
+export function currentPreferred(): AffiliateStore | null {
+  load();
+  return preferred;
+}
+
 /** Remembers the visitor's pick: in this browser, and on their account when signed in. */
 export function setAffiliatePreferred(store: AffiliateStore): void {
   if (!loaded) load();

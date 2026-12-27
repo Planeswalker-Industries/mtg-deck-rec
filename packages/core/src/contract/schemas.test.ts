@@ -32,6 +32,7 @@ import {
   submitFeedbackInputSchema,
   reportClientErrorInputSchema,
   swapInputSchema,
+  swapPairsInputSchema,
   upgradesInputSchema,
 } from './schemas';
 import { PLAYER_STEPS } from './steps';
@@ -335,6 +336,20 @@ describe('recEventsInputSchema', () => {
   it('refuses events from different batches', () => {
     const other = accepted(1, { batchId: '7a2b3c4d-5e6f-4a70-8b8c-9d0e1f2a3b4c' });
     expect(parseInput(recEventsInputSchema, { events: [accepted(0), other] }).ok).toBe(false);
+  });
+});
+
+describe('swapPairsInputSchema (v63)', () => {
+  it('takes a deck, a purpose and the swaps so far', () => {
+    expect(parseInput(swapPairsInputSchema, { context: context(), purpose: 'upgrades' }).ok).toBe(true);
+    const swapped = [{ targetId: 1, replacementId: 2 }];
+    expect(parseInput(swapPairsInputSchema, { context: context(), purpose: 'swap', swapped }).ok).toBe(true);
+  });
+
+  it('refuses another purpose or a half swap', () => {
+    expect(parseInput(swapPairsInputSchema, { context: context(), purpose: 'both' }).ok).toBe(false);
+    expect(parseInput(swapPairsInputSchema, { context: context() }).ok).toBe(false);
+    expect(parseInput(swapPairsInputSchema, { context: context(), purpose: 'swap', swapped: [{ targetId: 1 }] }).ok).toBe(false);
   });
 });
 

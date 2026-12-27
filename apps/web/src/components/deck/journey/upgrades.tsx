@@ -1,19 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "cn";
-import { ChevronDown } from "lucide-react";
-import type {
-  CardId,
-  CardSummary,
-  CorpusEvidence,
-  CutSuggestion,
-  DeckAnalysis,
-  DeckInput,
-  RecContext,
-  Result,
-  StatChoices,
-} from "@mtg/core/contract";
+import { ChevronDown, LoaderCircle } from "lucide-react";
+import type { CardId, CardSummary, CorpusEvidence, DeckAnalysis, DeckInput, RecContext, Result, StatChoices } from "@mtg/core/contract";
 import {
   deckBeforeUpgrades,
   isSweeper,
@@ -23,6 +14,7 @@ import {
   tallyCache,
   upgradeSwaps,
   type DeckStatsReport,
+  type JourneyAction,
   type JourneyState,
   type JourneySwap,
 } from "@mtg/core/journey";
@@ -39,6 +31,7 @@ import {
   type UpgradePair,
   type UpgradeSetProblem,
   type UpgradeTarget,
+  withStore,
 } from "@mtg/core/shop";
 import { PriceTag } from "@/components/cards/buy-price";
 import { SourceLinks } from "@/components/cards/deck-sources";
@@ -51,14 +44,15 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
-import { isFrontLand } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
-import { FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { FOCUS_RING, MS_PER_S, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
+import { CLOSED_AT_S, ScoreRing } from "../deck-stats/score-ring";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { upgradeContext } from "./upgrade-context";
+import { usePricedCards, useRequestStore } from "@/lib/shown-prices";
 import type { DeckJourney } from "./use-deck-journey";
 
 /** The totals a player can hold all the upgrades to; "any" holds them to none. */
@@ -66,13 +60,6 @@ const UPGRADE_BUDGETS = [5, 10, 25, "any"] as const;
 type UpgradeBudget = (typeof UPGRADE_BUDGETS)[number];
 /** A first guess at the total a player with a finished deck would spend, to be tested. */
 const DEFAULT_UPGRADE_BUDGET_USD: UpgradeBudget = 10;
-
-/** The deck's weakest cards looked up for a better one: as many requests at once, well inside the visitor's rate limit. */
-const TARGETS_READ = 20;
-/** Cuts asked for: the lands among them are left out, and that many are still wanted. */
-const CUTS_READ = 40;
-/** Replacements asked for each: the player's own cards lead the list, and what is wanted here comes after them. */
-const REPLACEMENTS_READ = 20;
 
 /** The weaker cards with their replacements, and whether there are decks enough with this commander to go by. */
 type Answer = { ok: true; targets: UpgradeTarget[]; tooFewDecks: boolean } | { ok: false; message: string };
@@ -101,30 +88,10 @@ const turnedDown = (state: JourneyState): CardId[] => [
   ]),
 ];
 
-/**
- * Finish's offer of upgrades, the round's last decision, under "Deck Complete!" and before the cart: cards the player
- * doesn't own, each beside a card of the deck whose job it does in more of this commander's decks (`straightUpgrades`,
- * over the replacements Swap finds for the deck's weakest cards), the set
- * checked against the deck with all of them in it (`upgradesThatHold`). None is offered that would lower the score
- * Finish shows, whatever else is picked (`everyPickHolds`). They are found for the deck as every other step left it, so
- * picking one changes neither the rest nor their order.
- *
- * A pick is a swap of the round: the card goes in for the one beside it, onto the cart and its total, and Undo, Changes,
- * the decklist and a save all follow. Unticking takes it back. Closed until the player asks, and nothing is read before
- * then.
- */
-export function Upgrades({
-  journey,
-  state,
-  analysis,
-  context,
-  choices,
-  topdeck,
-  cart,
-  open,
-  onOpenChange,
-}: {
-  journey: DeckJourney;
+/** The round Upgrades picks into: Finish's own, or the one taken from the built deck behind its page. */
+export interface UpgradeRound {
+  /** What Upgrades reads of the round's journey, and where its picks go. */
+  journey: Pick<DeckJourney, "cards" | "overBracketAdds"> & { dispatch: (...actions: JourneyAction[]) => void };
   state: JourneyState;
   /** The analysis of the deck the round started from: read again only once the round changed the deck. */
   analysis: DeckAnalysis;
@@ -132,26 +99,245 @@ export function Upgrades({
   context: RecContext;
   /** The player's choices for Deck stats lines: an ignored line lowers no score. */
   choices: StatChoices;
+}
+
+/** Looks already made, kept while the panel is closed: opening it again reads nothing twice. */
+interface Reads {
+  /** Answers by deck, so another budget reads nothing again. A failure isn't kept. */
+  answers: Map<string, Promise<Answer>>;
+  /** Decks read for the checks, so a set is analyzed once. A failure isn't kept. */
+  decks: Map<string, Promise<ReadDeck>>;
+  /** The Deck stats tally the swaps are graded on. */
+  grades: ReturnType<typeof tallyCache>;
+}
+
+const NO_PICKS: readonly JourneySwap[] = [];
+
+/**
+ * The offer of upgrades, on Finish (the round's last decision, under "Deck Complete!" and before the cart) and on a deck
+ * built from a collection: cards the player doesn't own, each beside a card of the deck whose job it does in more of
+ * this commander's decks (`straightUpgrades`, over the replacements Swap finds for the deck's weakest cards), the set
+ * checked against the deck with all of them in it (`upgradesThatHold`). None is offered that would lower the score
+ * Finish shows, whatever else is picked (`everyPickHolds`). They are found for the deck as every other step left it, so
+ * picking one changes neither the rest nor their order.
+ *
+ * A pick is a swap of the round, so both places show one list: the card goes in for the one beside it, onto the cart and
+ * its total, and Review, Swap, Finish, Save and Buy all have it, Undo included. Unticking takes it back. Both start
+ * closed: Finish's reads nothing until the player opens it, the built page's reads at once behind its heading and opens
+ * only when the answer is in (`readAhead`, `useUpgradeRound`).
+ */
+export function Upgrades({
+  round,
+  topdeck,
+  cart,
+  open,
+  onOpenChange,
+  id,
+  inset = true,
+  readAhead = false,
+  onRetryRound = null,
+  foot,
+}: {
+  /** Null while the round is being taken from the built deck. */
+  round: UpgradeRound | null;
   /** TopDeck.gg's decks count in the play rates, so it is credited. */
   topdeck: boolean;
-  /** The round's cart, which a pick joins: its store prices the tiles. */
+  /** The cart a pick joins: its store prices the tiles. */
   cart: ShoppingCart;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  id?: string;
+  /** Finish's column keeps the wood beside its sheets on a phone; the built page's run edge to edge, this one with them. */
+  inset?: boolean;
+  /**
+   * The built page's (owner, 2026-12-25): the section is read at once behind its closed heading. A wheel turns in the
+   * chevron's place and it can't open until the answer is in and the mark has played (`SummaryMark`).
+   */
+  readAhead?: boolean;
+  /** Set when the round couldn't be taken: the panel says so, with another try. */
+  onRetryRound?: (() => void) | null;
+  /** Under the list once something is picked, open or closed: the built page's Buy and Save. */
+  foot?: (picked: readonly JourneySwap[], totalCapUsd: number | undefined) => ReactNode;
 }) {
   const [budget, setBudget] = useState<UpgradeBudget>(DEFAULT_UPGRADE_BUDGET_USD);
+  const [reads] = useState<Reads>(() => ({ answers: new Map(), decks: new Map(), grades: tallyCache() }));
+  const capUsd = budget === "any" ? undefined : budget;
+  const state = round?.state;
+  const picked = useMemo(() => (state ? upgradeSwaps(state) : NO_PICKS), [state]);
+  const reduceMotion = useReducedMotion() ?? false;
+  /** Set once, by the first answer: another budget is read inside the open section, under its own placeholders. */
+  const [phase, setPhase] = useState<MarkPhase>(readAhead ? "loading" : "ready");
+  const ready = phase === "ready";
+  const settle = (outcome: "read" | "failed") =>
+    setPhase((now) => (now !== "loading" ? now : reduceMotion ? "ready" : outcome === "read" ? "closing" : "chevron"));
+  // A round that couldn't be taken has nothing to wait for: the section opens on the message and another try.
+  if (phase === "loading" && round === null && onRetryRound !== null) settle("failed");
+
+  return (
+    <Sheet as="div" id={id} padding={inset ? "compact" : "page"} inset={inset} className="scroll-mt-4 xl:col-start-1">
+      <details
+        open={open}
+        onToggle={(e) => onOpenChange(e.currentTarget.open)}
+        className={cn(
+          "group/upgrades @container",
+          // Closed in the book, a seam parts it from the Decklist's heading.
+          !inset && !open && "lg:border-b lg:border-seam lg:pb-3",
+        )}
+      >
+        <summary
+          // Not openable yet: a press (Enter and Space included) does nothing, and it keeps its place in the Tab order.
+          aria-disabled={!ready || undefined}
+          aria-busy={!ready || undefined}
+          onClick={(e) => {
+            if (!ready) e.preventDefault();
+          }}
+          className={cn(
+            FOCUS_RING,
+            "flex min-h-11 list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden",
+            ready ? "cursor-pointer" : "cursor-default",
+          )}
+        >
+          <h3 className={SECTION_TITLE}>Upgrades</h3>
+          <SummaryMark phase={phase} onPhase={setPhase} />
+        </summary>
+        {open && (
+          // With room, the heading's own row holds these, laid over it: a summary can't hold controls of its own. The row
+          // lets a press through to the heading everywhere but on them, and keeps clear of its chevron.
+          <div className="mt-4 grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 @xl:pointer-events-none @xl:relative @xl:-mt-11 @xl:flex @xl:min-h-11 @xl:justify-end @xl:gap-x-3 @xl:pr-11 @xl:*:pointer-events-auto">
+            <p className="text-sm font-semibold">
+              <Tip
+                content={budgetNote(round?.context.budget?.cardCapUsd)}
+                // 24 px tall for a mouse too: the first amount stands right beside it.
+                className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm py-0.5")}
+              >
+                Total budget
+              </Tip>
+            </p>
+            <SegmentedControl
+              label="Total budget"
+              options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
+              value={budget}
+              onChange={setBudget}
+              className="col-span-2 row-start-2 w-full [&>button]:flex-1 @xl:w-fit"
+            />
+            <p className="col-start-2 row-start-1 text-sm text-muted-foreground @xl:ml-3">
+              Decks: <SourceLinks topdeck={topdeck} />
+            </p>
+          </div>
+        )}
+        {/* Read while closed, so it is there when the section opens. */}
+        {(open || readAhead) && (
+          <div className="mt-3 border-t border-seam pt-4">
+            <div className="@container flex flex-col gap-4">
+              {round ? (
+                <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onSettled={settle} />
+              ) : onRetryRound ? (
+                <Unread message={DECK_UNREAD} onRetry={onRetryRound} />
+              ) : (
+                <UpgradesLoading />
+              )}
+            </div>
+          </div>
+        )}
+      </details>
+      {foot && picked.length > 0 && foot(picked, capUsd)}
+    </Sheet>
+  );
+}
+
+/**
+ * What stands at the end of the heading: the wheel while the upgrades are read, the ring closing into its check once they
+ * are in, then the chevron fading in, and "ready" when it has.
+ */
+type MarkPhase = "loading" | "closing" | "chevron" | "ready";
+/** The ring's segments: enough to be seen filling one after another at 24 px. */
+const RING_SEGMENTS = 8;
+/** The closed ring's check stays this long, so it is seen before it fades. */
+const CHECK_HOLD_S = 0.35;
+/** The check fades out, then the chevron in, over this long each. */
+const MARK_FADE_S = 0.2;
+
+function SummaryMark({ phase, onPhase }: { phase: MarkPhase; onPhase: (phase: MarkPhase) => void }) {
+  const next = useEffectEvent(onPhase);
+  useEffect(() => {
+    if (phase !== "closing") return;
+    const timer = setTimeout(() => next("chevron"), (CLOSED_AT_S + CHECK_HOLD_S) * MS_PER_S);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  return (
+    // One size for all three, so nothing beside them moves.
+    <span className="grid size-6 shrink-0 place-items-center">
+      {phase !== "ready" && <span className="sr-only">Looking for upgrades</span>}
+      {phase === "loading" ? (
+        <LoaderCircle aria-hidden className="size-5 animate-spin text-primary opacity-50 motion-reduce:animate-none" />
+      ) : (
+        <AnimatePresence mode="wait" initial={false}>
+          {phase === "closing" ? (
+            <motion.span key="ring" className="inline-flex" exit={{ opacity: 0 }} transition={{ duration: MARK_FADE_S }}>
+              <ScoreRing level="ok" okCount={RING_SEGMENTS} total={RING_SEGMENTS} size="dock" closing="play" />
+            </motion.span>
+          ) : (
+            <motion.span
+              key="chevron"
+              className="inline-flex"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: MARK_FADE_S }}
+              onAnimationComplete={() => phase === "chevron" && onPhase("ready")}
+            >
+              <ChevronDown aria-hidden className="size-5 text-primary transition-transform group-open/upgrades:rotate-180" />
+            </motion.span>
+          )}
+        </AnimatePresence>
+      )}
+    </span>
+  );
+}
+
+/** A look that failed, said with another try. */
+function Unread({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <ErrorText>{message}</ErrorText>
+      <Button type="button" variant="outline" size="lg" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+/** The list for one round: its reads, the checks over each set and what a tick does. */
+function UpgradePicks({
+  journey,
+  state,
+  analysis,
+  context: roundContext,
+  choices,
+  reads,
+  budget,
+  cart,
+  onSettled,
+}: UpgradeRound & {
+  reads: Reads;
+  budget: UpgradeBudget;
+  cart: ShoppingCart;
+  /** The first answer is in, or couldn't be had. */
+  onSettled: (outcome: "read" | "failed") => void;
+}) {
   const [attempt, setAttempt] = useState(0);
   const base = useMemo(() => deckBeforeUpgrades(state), [state]);
   const baseKey = deckKey(base);
-  /** Answers by deck, so another budget reads nothing again. A failure isn't kept. */
-  const answers = useRef(new Map<string, Promise<Answer>>());
-  /** Decks read for the checks, so a set is analyzed once. A failure isn't kept. */
-  const decks = useRef(new Map<string, Promise<ReadDeck>>());
   const capUsd = budget === "any" ? undefined : budget;
+  // The built page's round keeps the context it was built with: the store is the one picked now.
+  const store = useRequestStore();
+  const context = withStore(roundContext, store);
+  /** The store the cards are asked at, where a total or a card limit reads their prices: another is another read. */
+  const pricedFor = capUsd !== undefined || context.budget?.cardCapUsd ? (store ?? "") : "";
+  const readKey = `${baseKey}|${pricedFor}`;
 
   function readDeck(deck: DeckInput, incoming: readonly CardSummary[]): Promise<ReadDeck> {
     const key = deckKey(deck);
-    const kept = decks.current.get(key);
+    const kept = reads.decks.get(key);
     if (kept) return kept;
     const known = new Map([...journey.cards, ...incoming.map((card) => [card.id, card] as const)]);
     const asked: Promise<Result<DeckAnalysis>> =
@@ -169,10 +355,10 @@ export function Upgrades({
           })
         : null;
       if (answer.ok && stats) return { analysis: answer.data, stats };
-      decks.current.delete(key);
+      reads.decks.delete(key);
       return null;
     });
-    decks.current.set(key, read);
+    reads.decks.set(key, read);
     return read;
   }
 
@@ -180,10 +366,9 @@ export function Upgrades({
    * The Deck stats lines off with `mix` swapped in, graded as Finish grades the deck on screen, from the round's own
    * analysis; 0 for a deck with no targets, which has no score to lower.
    */
-  const [grades] = useState(tallyCache);
   function offWith(mix: readonly UpgradePair[]): number {
     const out = new Set(mix.map((u) => u.target.id));
-    const report = deckStatsReport(grades, {
+    const report = deckStatsReport(reads.grades, {
       analysis,
       entries: [
         ...base.cards.flatMap((e) => {
@@ -219,88 +404,44 @@ export function Upgrades({
   }
 
   function load(): Promise<Answer> {
-    const kept = answers.current.get(baseKey);
+    const kept = reads.answers.get(readKey);
     if (kept) return kept;
     const answer = readTargets(upgradeContext(context, base));
-    answers.current.set(baseKey, answer);
+    reads.answers.set(readKey, answer);
     void answer.then((read) => {
-      if (!read.ok) answers.current.delete(baseKey);
+      if (!read.ok) reads.answers.delete(readKey);
     });
     return answer;
   }
 
   return (
-    <Sheet as="div" padding="compact" inset className="xl:col-start-1">
-      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades">
-        <summary
-          className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
-        >
-          <h3 className={SECTION_TITLE}>Upgrades</h3>
-          <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
-        </summary>
-        {open && (
-          <div className="@container mt-4 flex flex-col gap-4">
-            <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-              <div className="flex w-full flex-col gap-1 sm:w-fit">
-                <p className="text-sm font-semibold">
-                  <Tip
-                    content={budgetNote(capUsd !== undefined, context.budget?.cardCapUsd)}
-                    className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
-                  >
-                    Total budget
-                  </Tip>
-                </p>
-                <SegmentedControl
-                  label="Total budget"
-                  options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
-                  value={budget}
-                  onChange={setBudget}
-                  className="w-full [&>button]:flex-1 sm:w-fit"
-                />
-              </div>
-              <p className="text-sm text-muted-foreground">
-                Decks: <SourceLinks topdeck={topdeck} />
-              </p>
-            </div>
-            <UpgradeOffers
-              key={`${baseKey}|${budget}|${attempt}`}
-              state={state}
-              load={load}
-              readBase={() => readDeck(base, [])}
-              problemOf={problemOf}
-              holds={(pair) => everyPickHolds([pair], offWith)}
-              onRetry={() => setAttempt((n) => n + 1)}
-              totalCapUsd={capUsd}
-              store={cart.store}
-              onPick={({ target, card }, on) => {
-                if (!on) return journey.dispatch({ type: "unswap", targetId: target.id });
-                journey.dispatch({ type: "swap", target, replacement: card, upgrade: true });
-                // Picked again after its line was taken off the cart: it is to be bought after all.
-                cart.restore(card.id);
-              }}
-            />
-          </div>
-        )}
-      </details>
-    </Sheet>
+    <UpgradeOffers
+      key={`${readKey}|${budget}|${attempt}`}
+      state={state}
+      load={load}
+      readBase={() => readDeck(base, [])}
+      problemOf={problemOf}
+      holds={(pair) => everyPickHolds([pair], offWith)}
+      onRetry={() => setAttempt((n) => n + 1)}
+
+      onSettled={onSettled}
+      totalCapUsd={capUsd}
+      store={cart.store}
+      onPick={({ target, card }, on) => {
+        if (!on) return journey.dispatch({ type: "unswap", targetId: target.id });
+        journey.dispatch({ type: "swap", target, replacement: card, upgrade: true });
+        // Picked again after its line was taken off the cart: it is to be bought after all.
+        cart.restore(card.id);
+      }}
+    />
   );
 }
 
-/** The deck's weakest nonland cards, each with what Swap would put in its place. */
+/** The deck's weakest nonland cards, each with the cards that would do its job in more decks: one request for them all. */
 async function readTargets(context: RecContext): Promise<Answer> {
-  const { recs } = getApis();
-  const cut = await recs.cut({ context, limit: CUTS_READ });
-  if (!cut.ok) return { ok: false, message: cut.error.message };
-  const cuts: CutSuggestion[] = cut.data.suggestions.filter((s) => !isFrontLand(s.card.typeLine)).slice(0, TARGETS_READ);
-  const swaps = await Promise.all(cuts.map((c) => recs.swap({ context, targetCardId: c.card.id, limit: REPLACEMENTS_READ })));
-  // One card's list that failed only leaves that card out; none in at all is a failure to say.
-  const failed = swaps.find((r) => !r.ok);
-  if (failed && !failed.ok && swaps.every((r) => !r.ok)) return { ok: false, message: failed.error.message };
-  const targets = cuts.flatMap((c, i): UpgradeTarget[] => {
-    const r = swaps[i];
-    return r?.ok ? [{ cut: c, replacements: r.data.suggestions }] : [];
-  });
-  return { ok: true, targets, tooFewDecks: cut.data.confidence === "none" };
+  const answer = await getApis().recs.swaps({ context, purpose: "upgrades" });
+  if (!answer.ok) return { ok: false, message: answer.error.message };
+  return { ok: true, targets: answer.data.pairs, tooFewDecks: answer.data.confidence === "none" };
 }
 
 type Read =
@@ -309,10 +450,28 @@ type Read =
   | { status: "done"; targets: UpgradeTarget[]; tooFewDecks: boolean; deck: NonNullable<ReadDeck> };
 
 /**
- * As many across as the sheet has room for, each pair's cards large enough to know by their art. A control reached by
- * keyboard scrolls clear of the docked Deck stats bar.
+ * The offers fill the sheet whatever their number, the strongest first and largest. A control reached by keyboard scrolls
+ * clear of the docked Deck stats bar.
  */
-const TILES = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 sm:gap-4 max-lg:[&_:is(input,button)]:scroll-mb-24";
+const TILES = "grid gap-3 sm:gap-4 @min-[35rem]:grid-cols-6 max-lg:[&_:is(input,button)]:scroll-mb-24";
+/** Offer `index` of `count`: in two columns an odd number opens with one across both; in three, see `WIDE_ROWS`. */
+const tilePlace = (index: number, count: number) =>
+  cn(
+    "@container/swap flex",
+    count % 2 === 1 && index === 0 ? "@min-[35rem]:col-span-6" : "@min-[35rem]:col-span-3",
+    WIDE_ROWS[Math.min(count, WIDE_ROWS.length) - 1]?.[index] ?? THIRD,
+  );
+const WHOLE = "@min-[53rem]:col-span-6";
+const HALF = "@min-[53rem]:col-span-3";
+const THIRD = "@min-[53rem]:col-span-2";
+/** With room for three across: one is a spread, two are halves, and four and five put the strongest over a row of three. */
+const WIDE_ROWS: readonly (readonly string[])[] = [
+  [WHOLE],
+  [HALF, HALF],
+  [THIRD, THIRD, THIRD],
+  [WHOLE, THIRD, THIRD, THIRD],
+  [HALF, HALF, THIRD, THIRD, THIRD],
+];
 /** A swap's tile: a bordered box with no fill, all of it its checkbox's label. */
 const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4";
 const TILE_PICK = cn(
@@ -326,8 +485,8 @@ const TILE_PICK = cn(
 const TILE_FOOT = "mt-auto flex min-h-10 items-center justify-between gap-3 border-t border-seam pt-3";
 
 /** What the budget counts, behind its heading. */
-const budgetNote = (capped: boolean, cardCapUsd: number | undefined) =>
-  `For all the swaps together, ${capped ? "by TCGplayer's estimates " : ""}before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
+const budgetNote = (cardCapUsd: number | undefined) =>
+  `For all the swaps together, before shipping and tax.${cardCapUsd ? ` Up to ${formatUsd(cardCapUsd)} a card.` : ""}`;
 
 /** Said when the deck couldn't be read, so nothing can be checked against its roles and combos. */
 const DECK_UNREAD = "Couldn't check the deck for upgrades. Try again in a moment.";
@@ -367,6 +526,7 @@ function UpgradeOffers({
   problemOf,
   holds,
   onRetry,
+  onSettled,
   totalCapUsd,
   store,
   onPick,
@@ -380,6 +540,7 @@ function UpgradeOffers({
   holds: (pair: UpgradePair) => boolean;
   /** Remounts the panel, which reads again whatever failed. */
   onRetry: () => void;
+  onSettled: (outcome: "read" | "failed") => void;
   totalCapUsd: number | undefined;
   /** The store the cart's Buy opens on. */
   store: ShoppingCart["store"];
@@ -410,12 +571,16 @@ function UpgradeOffers({
   // Which of the weaker cards are mass removal: read only once the section is open.
   const cutIds = useMemo(() => (read.status === "done" ? read.targets.map((t) => t.cut.card.id) : []), [read]);
   const { tagsOf, error: tagsError } = useCardTagsRequest(cutIds);
+  const heldCards = useMemo(() => held.map((u) => u.card), [held]);
+  const { priceOf, loading: pricesLoading } = usePricedCards(heldCards);
   const chosen = useMemo(() => {
     if (read.status !== "done") return null;
+    // What the picks already in the deck cost comes off the total, so it waits for their prices.
+    if (totalCapUsd !== undefined && pricesLoading) return null;
     const { analysis, stats } = read.deck;
     // Until every card's tags are in, one could be mass removal without saying so.
     if (cutIds.some((id) => tagsOf(id) === undefined)) return null;
-    const spent = held.reduce((usd, u) => usd + (u.card.price?.usd ?? 0), 0);
+    const spent = held.reduce((usd, u) => usd + (priceOf(u.card).price?.usd ?? 0), 0);
     return straightUpgrades({
       targets: read.targets,
       deckRoles: analysis.cardRoles,
@@ -429,7 +594,7 @@ function UpgradeOffers({
     });
     // `holds` grades the deck the key names, and what was turned down is that deck's too: picks change neither.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [read, cutIds, totalCapUsd, tagsOf, held, chosenThisRound]);
+  }, [read, cutIds, totalCapUsd, tagsOf, held, chosenThisRound, priceOf, pricesLoading]);
   // The set chosen is only shown once the deck holds up with all of it swapped in, beside what is already picked.
   const chosenKey = chosen ? chosen.upgrades.map(pairKey).join() : null;
   const [checked, setChecked] = useState<{ key: string; upgrades: PlayedUpgrade[] | null } | null>(null);
@@ -481,15 +646,13 @@ function UpgradeOffers({
 
   // A deck that couldn't be read, its sweepers included, is never one with nothing to keep.
   const unread = read.status === "done" && (tagsError !== null || holding === null);
+  const outcome = read.status === "error" || unread ? "failed" : read.status === "done" && chosen && holding !== undefined ? "read" : null;
+  const settled = useEffectEvent(onSettled);
+  useEffect(() => {
+    if (outcome) settled(outcome);
+  }, [outcome]);
   if (read.status === "error" || unread) {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <ErrorText>{read.status === "error" ? read.message : DECK_UNREAD}</ErrorText>
-        <Button type="button" variant="outline" onClick={onRetry}>
-          Try again
-        </Button>
-      </div>
-    );
+    return <Unread message={read.status === "error" ? read.message : DECK_UNREAD} onRetry={onRetry} />;
   }
   if (read.status !== "done" || !chosen || holding === undefined) return <UpgradesLoading />;
   if (offers.length === 0) {
@@ -503,11 +666,11 @@ function UpgradeOffers({
   return (
     <section aria-label="Swaps" className="flex flex-col gap-3">
       <ul aria-label="Upgrades" className={TILES}>
-        {offers.map((u) => {
+        {offers.map((u, index) => {
           const isPicked = pickedKeys.has(pairKey(u));
           const boxId = `upgrade-${u.card.id}`;
           return (
-            <li key={u.card.id} className="flex">
+            <li key={u.card.id} className={tilePlace(index, offers.length)}>
               {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
               <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
                 <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
@@ -542,13 +705,21 @@ function UpgradeOffers({
   );
 }
 
-/** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
+/** One row of tiles while loading, whatever the width: the second and third show where `TILES` has a column for them. */
+const LOADING_TILES = ["flex", "hidden @min-[35rem]:flex", "hidden @min-[53rem]:flex"].map((shown) =>
+  cn(shown, "@min-[35rem]:col-span-3 @min-[53rem]:col-span-2"),
+);
+
+/**
+ * The upgrades while they are looked for: one row of tiles, the cards face down until they are known. Only one, so an
+ * answer never leaves blank paper where more were promised.
+ */
 function UpgradesLoading() {
   return (
     <div role="status" aria-label="Looking for upgrades">
       <ul aria-hidden className={TILES}>
-        {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
-          <li key={i} className="flex">
+        {LOADING_TILES.map((shown) => (
+          <li key={shown} className={shown}>
             <div className={TILE}>
               <SwapPairLoading />
               <span className={TILE_FOOT}>

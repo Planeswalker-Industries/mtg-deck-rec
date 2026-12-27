@@ -14,12 +14,16 @@ import type {
   DeckInput,
   RecContext,
   ResolvedLine,
+  Result,
   StatChoices,
+  SwapPairsResult,
+  SwapResult,
 } from "@mtg/core/contract";
 import {
   addBreaksBand,
   buildTally,
   copiesInDeck,
+  countableCopies,
   cutsNeeded,
   deckBeforeSwaps,
   deckKey,
@@ -35,6 +39,9 @@ import {
   missingSpendUsd,
   roundSpendUsd,
   startJourney,
+  swapStepCounts,
+  swapStepList,
+  upgradeSpendUsd,
   withSpent,
   targetsAtBracket,
   toTallyCard,
@@ -43,12 +50,14 @@ import {
   type JourneyAction,
   type JourneyPhase,
   type JourneyState,
+  type SwapStepList,
 } from "@mtg/core/journey";
 import type { DeckExportEntry } from "@mtg/core/parse";
 import { byStaple, isFrontLand, ownedOnly, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { loadJourney, saveJourney } from "@/lib/saved-deck";
 import { recordDecision, recordDecisions, recordShown, type RecBatch, type RecDecision } from "@/lib/rec-events";
+import { usePricedCards } from "@/lib/shown-prices";
 import type { Async } from "../use-deck-tool";
 import type { Candidates } from "../use-swipe-rater";
 import { basicsToFill } from "./fill-basics";
@@ -111,13 +120,23 @@ interface ListFor<T> {
 }
 
 /**
- * The Swap list, with the replacements fetched for its cards, kept for as long as the list is: a sitting closes when
- * the player leaves the phase, and coming back must not ask the database again for cards it already has. A new list
- * (new deck, new settings, new round) starts empty, since its replacements were asked for under other settings.
+ * The Swap step's pairs, one request for them all, with the replacements the sitting has read from them: kept for as long
+ * as the list is, since a sitting closes when the player leaves the phase. `key` is the deck before swaps (null once the
+ * settings changed): a new one starts the list over. `askKey` is the deck and money the latest request was for, so a
+ * swap asks again and an answer for an older deck is thrown away.
  */
-interface ReplaceList extends ListFor<CutResult> {
+interface ReplaceList extends ListFor<SwapStepList> {
+  askKey: string | null;
+  /** A request is out for a newer deck than the list shows. */
+  pending: boolean;
   candidates: Map<CardId, Candidates>;
 }
+
+/** What the Swap step has to offer: its pairs still on the way, none, or some to look at. */
+export type SwapOffer = "busy" | "none" | "open";
+
+const askKeyOf = (s: JourneyState, context: RecContext) =>
+  `${deckKey(deckBeforeSwaps(s))}|${deckKey(workingDeck(s))}|${context.budget?.spendLeftUsd ?? ""}`;
 
 /** A deck's main cards as entries, with the cards the round has seen; cards it hasn't are left out. */
 const entriesFor = (deck: DeckInput | null, cards: ReadonlyMap<CardId, CardSummary>): DeckEntry[] =>
@@ -151,6 +170,7 @@ function tallyOf(analysis: DeckAnalysis, entries: readonly DeckEntry[]): DeckTal
   return buildTally(
     entries.filter((e) => !commanderIds.has(e.card.id)).map((e) => ({ card: toTallyCard(e.card, rolesOf(e.card)), quantity: e.quantity })),
     analysis.commanderKey.commanders.map((c) => toTallyCard(c, rolesOf(c))),
+    countableCopies(analysis.issues),
   );
 }
 
@@ -244,7 +264,10 @@ export function useDeckJourney({
   /** An Add list asked for and not yet in: it is recorded on arrival, under the filter on screen then. */
   const addPending = useRef(false);
   const cutBatch = useRef<{ from: CutResult; batch: RecBatch } | null>(null);
-  const replaceRequest = useRef(0);
+  /** The Swap step's requests by what they asked for (`askKeyOf`); a failure isn't kept. */
+  const pairsAsked = useRef(new Map<string, Promise<Result<SwapPairsResult>>>());
+  /** Bumped when the settings change, so an answer asked for under the old ones is thrown away. */
+  const pairsSettings = useRef(0);
   /**
    * Cards added this round whose suggestion would complete a combo above the bracket (T045), with those combos: Deck
    * stats counts them against the bracket while they are in the deck and a combo is still over the bracket chosen. Kept
@@ -291,7 +314,8 @@ export function useDeckJourney({
   }, [state, accountCode, bracket]);
   const idle: Async<never> = { status: "idle" };
   const add = current && addFor?.round === current.id ? addFor.value : idle;
-  const replace = current && replaceFor?.round === current.id ? replaceFor.value : idle;
+  const replaceHere = current && replaceFor?.round === current.id ? replaceFor : null;
+  const replace = replaceHere?.value ?? idle;
 
   const overBracketAdds = current && overBracket?.round === current.id ? overBracket.adds : NO_ADDS;
   /** The round whose Finish has played its all-in-line celebration: once a round, not on every return to Finish. */
@@ -316,13 +340,19 @@ export function useDeckJourney({
 
   // Every card the round has seen, for names and images of cards that are not in the pasted list. Kept between renders
   // while its inputs stand, so what is built on it (the deck as entries, which Deck stats re-tallies) keeps too.
-  const cards = useMemo(() => {
+  const seenCards = useMemo(() => {
     const seen = new Map<CardId, CardSummary>();
     for (const { resolution } of lines) if (resolution.status === "resolved") seen.set(resolution.card.id, resolution.card);
     for (const c of analysis?.commanderKey.commanders ?? []) seen.set(c.id, c);
     if (state) for (const c of choiceCards(state)) seen.set(c.id, c);
     return seen;
   }, [lines, analysis, state]);
+  // At the player's store: a card read from the deck, or chosen before they switched, carries another price.
+  const seenList = useMemo(() => [...seenCards.values()], [seenCards]);
+  const { priceOf, ready: pricesReady, loading: pricesLoading } = usePricedCards(seenList);
+  const cards = useMemo(() => new Map([...seenCards].map(([id, card]) => [id, priceOf(card)])), [seenCards, priceOf]);
+  /** The round's money is read from those prices, so no list is asked for under a budget until they are in. */
+  const awaitingPrices = pricesLoading && context?.budget?.spendLeftUsd !== undefined;
 
   const deck = useMemo(() => (state ? workingDeck(state) : null), [state]);
   const ownsRef = useRef(owns);
@@ -352,20 +382,25 @@ export function useDeckJourney({
   const companion = useMemo(() => companionFor(deck, cards), [deck, cards]);
   /**
    * What the round counts as spent (T091, T102): requests carry the budget less this. With the collection's copies, the
-   * copies the deck as it stands lacks; without, the unowned cards the round brought in.
+   * copies the deck as it stands lacks; without, the unowned cards the round brought in. Never the picked upgrades: they
+   * have their own total.
    */
   const spendOf = (
     s: JourneyState,
     entries: readonly DeckEntry[],
     copies: ReadonlyMap<CardId, number> | null,
     owned: (cardId: CardId) => boolean,
-  ) => (copies ? missingSpendUsd([...entries, ...companion], copies) : roundSpendUsd(s, owned));
+  ) => {
+    if (!copies) return roundSpendUsd(s, owned, priceOf);
+    const upgrades = upgradeSpendUsd(s, (id) => (copies.get(id) ?? 0) === 0, priceOf);
+    return Math.max(0, Math.round((missingSpendUsd([...entries, ...companion], copies) - upgrades) * 100) / 100);
+  };
   const spentUsd = state ? spendOf(state, after, ownedCopies, owns) : 0;
   const workingContext = context && deck ? { ...withSpent(context, spentUsd), deck } : null;
   /** The spend once `next` is the deck: a choice ahead of the render, so its cards are read from the choices too. */
   const spendAfter = (next: JourneyState) => {
     const seen = new Map(cards);
-    for (const c of choiceCards(next)) seen.set(c.id, c);
+    for (const c of choiceCards(next)) seen.set(c.id, priceOf(c));
     return spendOf(next, [...commanders, ...entriesFor(workingDeck(next), seen)], copiesRef.current, ownsRef.current);
   };
   /** The round's starting deck the same way: Deck stats draws its round-start ticks from it. */
@@ -417,37 +452,60 @@ export function useDeckJourney({
     }
   }
 
+  /** The settings and deck the pairs are asked for, for the round as `next` leaves it. */
+  const pairsContext = (next: JourneyState, ctx: RecContext): RecContext =>
+    next === state && ctx === context && workingContext ? workingContext : { ...withSpent(ctx, spendAfter(next)), deck: workingDeck(next) };
+
   /**
-   * Weaker fits in the deck as `next` leaves it before any swap (`deckBeforeSwaps`), so the list is the same however
-   * many swaps are picked from it. Cards swapped earlier in the round that the list no longer names lead it, so every
-   * swap stays on the list with its replacement marked. Kept cards stay too: the sitting steps over decided cards as
-   * their turn comes, since it deals the list by position and a card vanishing from it would skip the one after it.
+   * Asks for the Swap step's pairs for the deck as `next` leaves it: the weaker cards of the deck before swaps, each with
+   * what would replace it now. One request per deck and money left, shared by everyone who asks. Resolves to whether there
+   * is nothing to look at, or null when the answer was overtaken or failed.
    */
-  async function loadReplaceTargets(next: JourneyState, ctx: RecContext | null = context): Promise<boolean> {
-    if (!ctx || !current) return false;
+  async function loadPairs(next: JourneyState, ctx: RecContext | null = context): Promise<boolean | null> {
+    if (!ctx || !current) return null;
     const round = current.id;
-    const id = ++replaceRequest.current;
-    const deck = deckBeforeSwaps(next);
-    const key = deckKey(deck);
-    const candidates = new Map<CardId, Candidates>();
-    setReplace({ round, key, candidates, value: { status: "loading" } });
-    setReplaceVersion((v) => v + 1);
-    const r = await getApis().recs.cut({ context: { ...ctx, deck } });
-    if (id !== replaceRequest.current) return false;
-    if (!r.ok) {
-      setReplace({ round, key, candidates, value: toAsync(r) });
-      return false;
+    const listKey = deckKey(deckBeforeSwaps(next));
+    const asked = pairsContext(next, ctx);
+    const askKey = askKeyOf(next, asked);
+    const settings = pairsSettings.current;
+    let request = pairsAsked.current.get(askKey);
+    if (!request) {
+      request = getApis().recs.swaps({
+        context: asked,
+        purpose: "swap",
+        swapped: next.swaps.map((s) => ({ targetId: s.target.id, replacementId: s.replacement.id })),
+      });
+      pairsAsked.current.set(askKey, request);
     }
-    // Additions and Fix's cards were chosen just now, so they aren't dealt as weaker fits; combo pieces are never dealt.
-    const added = new Set<number>([...next.adds.map((c) => c.id), ...next.fixes.map((move) => move.in.id)]);
+    const sameList = (prev: ReplaceList | null): prev is ReplaceList => prev?.round === round && prev.key === listKey;
+    if (!sameList(replaceFor)) setReplaceVersion((v) => v + 1);
+    setReplace((prev) =>
+      sameList(prev) && prev.value.status !== "error"
+        ? { ...prev, askKey, pending: true }
+        : { round, key: listKey, askKey, pending: true, candidates: new Map(), value: { status: "loading" } },
+    );
+    const r = await request;
+    if (!r.ok && pairsAsked.current.get(askKey) === request) pairsAsked.current.delete(askKey);
+    if (settings !== pairsSettings.current) return null;
     const pieces = protectedPiecesOf(next, roundCombos);
-    const listed = r.data.suggestions.filter((s) => !added.has(s.card.id) && !pieces.has(s.card.id));
-    const named = new Set<number>(listed.map((s) => s.card.id));
-    const swapped = next.swaps
-      .filter((s) => !named.has(s.target.id))
-      .map((s): CutSuggestion => ({ card: s.target, cutScore: 0, reasons: [], severity: "suggested", corpus: null, owned: null }));
-    setReplace({ round, key, candidates, value: { status: "ready", data: { ...r.data, suggestions: [...swapped, ...listed] } } });
-    return swapped.length === 0 && listed.length === 0;
+    // Additions and Fix's cards were chosen just now, so they aren't dealt as weaker fits; combo pieces are never dealt.
+    const never = new Set<CardId>([...next.adds.map((c) => c.id), ...next.fixes.map((move) => move.in.id), ...pieces.keys()]);
+    setReplace((prev) => {
+      if (!sameList(prev) || prev.askKey !== askKey) return prev;
+      // A newer deck's request that failed leaves the list on screen: each card's own look-up says what failed.
+      const value: Async<SwapStepList> = r.ok
+        ? {
+            status: "ready",
+            data: swapStepList(prev.value.status === "ready" ? prev.value.data : null, r.data.pairs, next, never),
+          }
+        : prev.value.status === "ready"
+          ? prev.value
+          : { status: "error", message: r.error.message };
+      return { ...prev, pending: false, value };
+    });
+    if (!r.ok) return null;
+    const { decided, open } = swapStepCounts(swapStepList(null, r.data.pairs, next, never), next);
+    return decided + open === 0;
   }
 
   /** Whether the Add list on hand was made for the deck as `s` leaves it (or is on its way). */
@@ -455,10 +513,29 @@ export function useDeckJourney({
     current !== null && addFor?.round === current.id && addFor.key === deckKey(workingDeck(s)) && addFor.value.status !== "error";
   /** Whether the Swap list on hand was made for the deck as `s` leaves it before swaps (or is on its way). */
   const replaceFresh = (s: JourneyState) =>
-    current !== null &&
-    replaceFor?.round === current.id &&
-    replaceFor.key === deckKey(deckBeforeSwaps(s)) &&
-    replaceFor.value.status !== "error";
+    replaceHere !== null && replaceHere.key === deckKey(deckBeforeSwaps(s)) && replaceHere.value.status !== "error";
+
+  /*
+   * Review says whether there is anything to swap before the player goes there, so the pairs are asked for as soon as it
+   * is up, and again when the deck or the money left changes on it or on Swap. Finish only asks when it has no answer at
+   * all (a reload), for the stepper.
+   */
+  const pairsWanted =
+    state !== null &&
+    workingContext !== null &&
+    !awaitingPrices &&
+    roundPhases(state).includes("replace") &&
+    (state.phase === "fix" || state.phase === "replace" || (state.phase === "review" && replaceHere === null))
+      ? askKeyOf(state, workingContext)
+      : null;
+  useEffect(() => {
+    if (pairsWanted === null || replaceHere?.askKey === pairsWanted) return;
+    // Queued rather than called here: the request sets state, which an effect body must not do synchronously.
+    queueMicrotask(() => {
+      const now = latest.current?.state;
+      if (now) void loadPairs(now);
+    });
+  });
 
   /**
    * A round opens on its first step, or on the step a resumed round was on, so that step's list is asked for as the
@@ -467,12 +544,12 @@ export function useDeckJourney({
    */
   const startedRound = useRef<number | null>(null);
   useEffect(() => {
-    if (!current || !context || startedRound.current === current.id) return;
+    if (!current || !context || awaitingPrices || startedRound.current === current.id) return;
     startedRound.current = current.id;
     const opening = current.state;
-    // A round restored on Swap asks for its targets as the stepper would; Cut deals from the tool's list, Finish needs none.
+    // A round restored on Swap asks for its pairs as the stepper would; Cut deals from the tool's list.
     if (opening.phase === "replace") {
-      queueMicrotask(() => void loadReplaceTargets(opening, context));
+      queueMicrotask(() => void loadPairs(opening, context));
       return;
     }
     if (opening.phase !== "add" || openSlots(opening) === 0 || addFresh(opening)) return;
@@ -483,7 +560,10 @@ export function useDeckJourney({
   /** The settings changed: every list on hand was made with the old ones, so each is asked for again on the way in. */
   function invalidateLists() {
     setAdd((prev) => prev && { ...prev, key: null });
-    setReplace((prev) => prev && { ...prev, key: null });
+    setReplace((prev) => prev && { ...prev, key: null, askKey: null });
+    pairsAsked.current.clear();
+    pairsSettings.current++;
+    setReplaceVersion((v) => v + 1);
   }
 
   /**
@@ -497,7 +577,7 @@ export function useDeckJourney({
     invalidateLists();
     const { state: chosen } = now;
     if (chosen.phase === "add" && openSlots(chosen) > 0) return loadAdds(chosen, ctx);
-    if (chosen.phase === "replace") await loadReplaceTargets(chosen, ctx);
+    if (chosen.phase === "replace") await loadPairs(chosen, ctx);
   }
 
   /**
@@ -515,10 +595,17 @@ export function useDeckJourney({
     return next;
   }
 
+  /** Opens the Swap step's pairs on the way into it; with none, the round goes on to Finish rather than stop on it. */
+  function enterSwap(next: JourneyState, ctx: RecContext | null = context) {
+    void loadPairs(next, ctx).then((empty) => {
+      if (empty && latest.current?.state.phase === "replace") apply({ type: "goto", phase: "review" });
+    });
+  }
+
   /** Asks for the list of the step `s` is on, unless the one on hand was made for the same deck. */
   function refreshStep(s: JourneyState) {
     if (s.phase === "add" && openSlots(s) > 0 && !addFresh(s)) void loadAdds(s);
-    if (s.phase === "replace" && !replaceFresh(s)) void loadReplaceTargets(s);
+    if (s.phase === "replace" && !replaceFresh(s)) void loadPairs(s);
   }
 
   /** Undo: back to the state before the last choice, on the step it was made on, wherever the player is now. */
@@ -554,12 +641,8 @@ export function useDeckJourney({
     // the one on hand was made for the same deck: then the player picks up where they left off. A full deck has no
     // room to add, so Add asks for nothing.
     if (phase === "add" && openSlots(next) > 0 && !addFresh(next)) void loadAdds(next);
-    // Nothing to swap: the round goes straight on to Finish rather than stop on an empty step (T102). Only as the
-    // list arrives on the way in, so a player who comes back to Swap later sees it empty instead of being sent away.
-    if (phase === "replace" && !replaceFresh(next))
-      void loadReplaceTargets(next).then((empty) => {
-        if (empty && latest.current?.state.phase === "replace") apply({ type: "goto", phase: "review" });
-      });
+    // Nothing to swap: the round goes straight on to Finish rather than stop on an empty step (T102).
+    if (phase === "replace") enterSwap(next);
   }
 
   // ── Cut ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -797,6 +880,20 @@ export function useDeckJourney({
   /** The steps this round runs, by the deck it started from. */
   const phases = state ? roundPhases(state) : [];
 
+  /*
+   * What Swap has to offer. Its pairs are on the way while a request is out, or about to be on Review; a list that failed
+   * can still be opened, to say so and ask again.
+   */
+  const swapList = replaceHere?.value.status === "ready" ? replaceHere.value.data : null;
+  const swapCounts = swapList && state ? swapStepCounts(swapList, state) : null;
+  const pairsStale =
+    pairsWanted !== null && state !== null && (state.phase === "fix" || state.phase === "replace") && replaceHere?.askKey !== pairsWanted;
+  const pairsOut = pairsStale || (replaceHere?.pending ?? false);
+  /** Review's way on: Explore swaps only with a card still to decide. */
+  const swapOffer: SwapOffer = pairsOut ? "busy" : swapCounts && swapCounts.open === 0 ? "none" : "open";
+  /** The stepper's: a swap already picked keeps the step there to change it. */
+  const swapTab = !pairsOut && (swapCounts === null || swapCounts.open > 0 || (state?.swaps.some((s) => !s.upgrade) ?? false));
+
   /**
    * Leaving Add for a later step while the deck is under 100 asks first, since Fix and Swap trade one card for one and
    * leave it short. True when it asked instead of going.
@@ -849,6 +946,8 @@ export function useDeckJourney({
     if (!state || !phases.includes(phase)) return false;
     const at = phases.indexOf(state.phase);
     const to = phases.indexOf(phase);
+    // No Swap step without something on it: a pair to decide or a swap to change.
+    if (phase === "replace" && state.phase !== "replace" && !swapTab) return false;
     if (to <= at) return true;
     if (state.phase === "cut" && cutsOwed > 0) return false;
     if (to === at + 1) return true;
@@ -872,9 +971,24 @@ export function useDeckJourney({
   if (leaveAsk !== null && leaving === null) setLeaveAsk(null);
 
   // ── Replace ────────────────────────────────────────────────────────────────────────────────────────────────────
-  /** Weaker fits in the deck as it now stands, each dealt with a replacement (kept ones left out when they load). */
-  const replaceTargets: CutSuggestion[] =
-    replace.status === "ready" ? replace.data.suggestions.filter((s) => s.severity === "suggested") : [];
+  /** Weaker fits in the deck as it stands before swaps, in the order they are dealt. */
+  const replaceTargets: CutSuggestion[] = swapList?.targets ?? [];
+
+  /**
+   * One card's replacements from the pairs for the deck as it stands; null for a card with no pair there. The sitting reads
+   * them one card at a time, so this waits for the request every card shares.
+   */
+  async function replacementsFor(cardId: CardId): Promise<Result<Pick<SwapResult, "suggestions">> | null> {
+    const now = latest.current?.state;
+    if (!now || !context) return null;
+    const askKey = askKeyOf(now, pairsContext(now, context));
+    if (!pairsAsked.current.has(askKey)) void loadPairs(now);
+    const answer = await pairsAsked.current.get(askKey);
+    if (!answer) return null;
+    if (!answer.ok) return answer;
+    const pair = answer.data.pairs.find((p) => p.cut.card.id === cardId);
+    return pair ? { ok: true, data: { suggestions: pair.replacements } } : null;
+  }
 
   // ── Result ─────────────────────────────────────────────────────────────────────────────────────────────────────
   /** The decklist the round ends with, for committing (save) and export. */
@@ -923,6 +1037,8 @@ export function useDeckJourney({
     /** What the round counts as spent (T091): with a collection, the copies the deck lacks (T102). */
     spentUsd,
     cards,
+    /** False while the store's prices for those cards aren't in: no value is said for the deck then. */
+    pricesReady,
     /** The round's starting deck and the deck as it stands, as entries, commanders first. */
     before,
     after,
@@ -986,12 +1102,19 @@ export function useDeckJourney({
     replace: {
       state: replace,
       targets: replaceTargets,
+      /** Whether Review offers swaps: still looking, none, or some. */
+      offer: swapOffer,
+      /** Cards decided and cards still to decide; a card with nothing better is neither. */
+      counts: swapCounts ?? { decided: 0, open: 0 },
+      /** Whether a card has a replacement worth dealing for the deck as it stands. */
+      hasPair: (cardId: CardId) => swapList?.replacements.has(cardId) ?? false,
+      replacementsFor,
       /** Keeps a card the Replace phase dealt, so coming back to the phase doesn't deal it again. */
       keep: (cardId: CardId) => void apply({ type: "keepInReplace", cardId }),
       /** Changes each time the targets are asked for again. */
       version: replaceVersion,
       /** Replacements already fetched for this list, by card, for every sitting over it. */
-      candidates: current && replaceFor?.round === current.id ? replaceFor.candidates : undefined,
+      candidates: replaceHere?.candidates,
       /** Whether a card is still in the deck: a target swapped out, or one an undone addition took out, is decided. */
       inDeck: (cardId: CardId) => (state ? copiesInDeck(state, cardId) > 0 : false),
       /** Whether the player kept a card the Replace phase dealt. */

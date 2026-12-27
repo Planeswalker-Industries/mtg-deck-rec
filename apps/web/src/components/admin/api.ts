@@ -1,5 +1,6 @@
 "use client";
 
+import type { SwitchableSource } from "@mtg/core/worker";
 import {
   ADMIN_AUDIT_PAGE,
   ADMIN_DECK_PAGE,
@@ -39,6 +40,7 @@ import {
   type AdminStepCounts,
   type AdminBuyCounts,
   type AdminErrorMuted,
+  type AdminErrorOrigins,
   type AdminErrorSort,
   type AdminErrorTriage,
   type AdminReportErrorTicket,
@@ -72,6 +74,7 @@ const HOME = "/api/admin/home";
 const CRAWLS = "/api/admin/crawls";
 const WORKER = "/api/admin/worker";
 const TOPDECK = "/api/admin/topdeck";
+const SOURCES = "/api/admin/sources";
 const REPORTS = "/api/admin/reports";
 const ERRORS = "/api/admin/errors";
 
@@ -172,6 +175,7 @@ export interface AdminErrorFilter {
   source: "server" | "client" | null;
   area: string | null;
   muted: AdminErrorMuted;
+  origin: AdminErrorOrigins;
   sort: AdminErrorSort;
 }
 
@@ -243,8 +247,8 @@ export const adminApi = {
   deleteUser: (id: string, confirm: string) =>
     call<AdminUser>(recordUrl(USERS, id), { method: "DELETE", body: JSON.stringify({ confirm }) }),
 
-  // The overview: counts and status, no player's data, so no audit row and free to refresh; and its two switches,
-  // Run now and whether TopDeck counts.
+  // The overview: counts and status, no player's data, so no audit row and free to refresh; and its switches: Run now,
+  // whether TopDeck counts, and a source that refused us back on.
   getSiteStats: () => call<AdminSiteStats>(HOME),
   getOpenCounts: () => call<{ reports: number; errors: number }>("/api/admin/open-counts"),
   getCrawlSources: async () => (await call<{ sources: AdminCrawlSource[] }>(`${CRAWLS}/sources`)).sources,
@@ -255,6 +259,9 @@ export const adminApi = {
     call<{ duty: string; requestedAt: string }>(`${WORKER}/run`, { method: "POST", body: JSON.stringify({ duty }) }),
   getTopdeckOverview: () => call<AdminTopdeckOverview>(TOPDECK),
   setTopdeckCounted: (counted: boolean) => call<AdminTopdeckOverview>(TOPDECK, { method: "POST", body: JSON.stringify({ counted }) }),
+
+  enableSource: (source: SwitchableSource) =>
+    call<{ changed: boolean }>(`${SOURCES}/enable`, { method: "POST", body: JSON.stringify({ source }) }),
 
   // The inboxes and the crawl corpus, paged by "More". A report also reads the error tickets around it.
   getReports: (openOnly: boolean, offset: number) =>
@@ -272,6 +279,7 @@ export const adminApi = {
     if (filter.source) query.set("source", filter.source);
     if (filter.area) query.set("area", filter.area);
     if (filter.muted !== "hide") query.set("muted", filter.muted);
+    if (filter.origin !== "visitor") query.set("origin", filter.origin);
     if (filter.sort !== "last_seen") query.set("sort", filter.sort);
     return call<AdminErrorTicketPage>(`${ERRORS}?${query}`);
   },

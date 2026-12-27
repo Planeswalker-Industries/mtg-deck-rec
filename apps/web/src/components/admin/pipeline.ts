@@ -2,11 +2,24 @@
 
 import { useEffect, useRef } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { WORKER_DUTIES, nextWorkerRuns, type NextRun } from "@mtg/core/worker";
-import type { AdminCrawlSource, AdminSyncRun, AdminWorkerSchedule } from "@/lib/admin/types";
+import {
+  SWITCHABLE_SOURCES,
+  WORKER_DUTIES,
+  crawlLateSince,
+  dailySyncLate,
+  lateSince,
+  nextRunOnceOn,
+  nextWorkerRuns,
+  workerQuietSince,
+  type DailySyncLate,
+  type NextRun,
+  type SwitchableSource,
+  type WorkerDuty,
+} from "@mtg/core/worker";
+import type { AdminCrawlSource, AdminSyncJob, AdminSyncRun, AdminWorkerSchedule } from "@/lib/admin/types";
 import { adminApi } from "./api";
 import { MS_PER_DAY } from "./format";
-import { DUTY_JOB, crawlDuty, dutyLabel, isLive, isStuck, lateSince } from "./jobs";
+import { DUTY_JOB, SOURCE_JOB, crawlDuty, dutyLabel, isLive, isStuck } from "./jobs";
 
 /** The worker and the crawls as the console reads them: one set of cached queries behind every screen that shows them. */
 
@@ -14,6 +27,8 @@ export const SCHEDULE_QUERY = ["admin", "worker-schedule"] as const;
 export const LATEST_RUNS_QUERY = ["admin", "latest-sync-runs"] as const;
 export const SOURCES_QUERY = ["admin", "crawl-sources"] as const;
 export const TOPDECK_QUERY = ["admin", "topdeck"] as const;
+/** The four `usePipeline` reads. */
+export const PIPELINE_QUERIES = [SCHEDULE_QUERY, LATEST_RUNS_QUERY, SOURCES_QUERY, TOPDECK_QUERY] as const;
 const LANES_QUERY = ["admin", "lanes"] as const;
 export const SYNC_RUNS_QUERY = ["admin", "sync-runs"] as const;
 
@@ -47,6 +62,73 @@ function inFlight(queries: QueryClient): boolean {
   );
 }
 
+/** What stopped, or is running late, as of the schedule's read (the rules are @mtg/core/worker's). */
+export interface Alarms {
+  /** The worker's last check-in, once it has been quiet for too long. */
+  quietSince: string | null;
+  /** Since when each duty of the worker's own is late; only the late ones. */
+  duties: { duty: WorkerDuty; since: string }[];
+  /** Since when each source's daily crawl is late; only the late ones. */
+  crawls: Partial<Record<string, string>>;
+  sync: DailySyncLate | null;
+}
+
+function alarmsOf(schedule: AdminWorkerSchedule, now: number): Alarms {
+  const next = nextWorkerRuns(schedule, now);
+  return {
+    quietSince: workerQuietSince(schedule, now),
+    duties: WORKER_DUTIES.flatMap((duty) => {
+      const since = lateSince(next.duties[duty], now);
+      return since === null ? [] : [{ duty, since }];
+    }),
+    crawls: Object.fromEntries(
+      Object.keys(schedule.crawls).flatMap((source) => {
+        const since = crawlLateSince(schedule, source, now);
+        return since === null ? [] : [[source, since]];
+      }),
+    ),
+    sync: dailySyncLate(schedule, now),
+  };
+}
+
+/** A source that refused us and was switched off: only a person switches it back on. */
+export interface OffSource {
+  source: SwitchableSource;
+  reason: string | null;
+  /** When it stopped: a crawl keeps the time, the others' is the end of the run that was refused. Null when neither says. */
+  stoppedAt: string | null;
+  /** When it would run next were it switched on now; null until the schedule is read. */
+  next: NextRun | null;
+}
+
+/** Switched off now, from what has been read so far: a query still loading names nothing. */
+function offSourcesOf(
+  schedule: AdminWorkerSchedule | undefined,
+  latest: AdminSyncRun[] | undefined,
+  crawls: AdminCrawlSource[] | undefined,
+  topdeckReason: string | null | undefined,
+  now: number,
+): OffSource[] {
+  return SWITCHABLE_SOURCES.flatMap((source): OffSource[] => {
+    const next = schedule ? nextRunOnceOn(schedule, source, now) : null;
+    if (source === "archidekt") {
+      const crawl = crawls?.find((c) => c.source === source);
+      return crawl?.disabled
+        ? [{ source, reason: crawl.disabledReason, stoppedAt: schedule?.crawls[source]?.disabledAt ?? null, next }]
+        : [];
+    }
+    const reason = source === "topdeck" ? topdeckReason : schedule?.switchedOff?.[source];
+    if (!reason) return [];
+    // The refused run's error opens with the reason it left; any other run says nothing about when the source stopped.
+    const run = latest?.find((r) => r.job === SOURCE_JOB[source]);
+    return [{ source, reason, stoppedAt: run?.error?.startsWith(reason) ? run.finishedAt : null, next }];
+  });
+}
+
+/** The jobs of the sources that are off: each one's last run is the one that was refused. */
+export const refusedJobs = (off: OffSource[]): Set<AdminSyncJob> =>
+  new Set(off.flatMap(({ source }) => (source === "archidekt" ? [] : [SOURCE_JOB[source]])));
+
 /**
  * The schedule, each job's newest run, the crawl sources and TopDeck. While anything is in flight they are read again
  * every few seconds; a run left "running" by a worker that died isn't in flight and doesn't keep that going. When the
@@ -64,7 +146,7 @@ export function usePipeline() {
   const wasLive = useRef(live);
   useEffect(() => {
     if (wasLive.current && !live) {
-      for (const queryKey of [SCHEDULE_QUERY, LATEST_RUNS_QUERY, SOURCES_QUERY, TOPDECK_QUERY, LANES_QUERY, SYNC_RUNS_QUERY]) {
+      for (const queryKey of [...PIPELINE_QUERIES, LANES_QUERY, SYNC_RUNS_QUERY]) {
         void queries.invalidateQueries({ queryKey });
       }
     }
@@ -80,6 +162,8 @@ export function usePipeline() {
     topdeck,
     now,
     next: schedule.data ? nextWorkerRuns(schedule.data, now) : null,
+    alarms: schedule.data ? alarmsOf(schedule.data, now) : null,
+    off: offSourcesOf(schedule.data, latest.data, sources.data, topdeck.data?.disabledReason, now),
     loading: schedule.isPending || latest.isPending || sources.isPending || topdeck.isPending,
     error: schedule.error ?? latest.error ?? sources.error ?? topdeck.error,
   };
@@ -108,7 +192,7 @@ export interface Lane {
   running: boolean;
   /** Older runs than this were not read (a lane reads its newest 200): what comes before it is unknown, not empty. */
   knownFrom: number | null;
-  /** Switched off by a refusal: nothing to run until a person clears it. */
+  /** Switched off by a refusal: nothing to run until a person switches it back on. */
   off: boolean;
 }
 
@@ -120,7 +204,7 @@ const syncState = (run: AdminSyncRun): LaneRun["state"] => {
 
 /** Each duty's and each crawl's runs over the last days with what comes next: the worker's timeline. */
 export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | null; error: Error | null } {
-  const { schedule, sources, latest, now, next } = pipeline;
+  const { schedule, sources, latest, now, next, alarms } = pipeline;
   // The newest run of each job is read again as it moves; its lane follows it.
   const newest = new Map((latest.data ?? []).map((run) => [run.job, run]));
   const jobs = useQueries({
@@ -156,17 +240,16 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
     }));
     const oldest = runs.at(-1);
     const cut = jobs[i]!.data!.total > runs.length && oldest !== undefined && oldest.start > from;
-    const off = duty === "topdeck" && Boolean(schedule.data.topdeck?.disabled);
     return {
       duty,
       label: dutyLabel(duty),
       runs: runs.filter(seen),
       next: next.duties[duty],
-      late: off ? null : lateSince(next.duties[duty], now),
+      late: lateSince(next.duties[duty], now),
       asked: askedAt(schedule.data, duty),
       running: runs.some((run) => run.state === "live"),
       knownFrom: cut ? oldest.start : null,
-      off,
+      off: next.duties[duty].kind === "off",
     };
   });
   for (const source of sources.data) {
@@ -196,7 +279,7 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
       label: dutyLabel(duty),
       runs: runs.filter(seen),
       next: next.crawls[source.source] ?? null,
-      late: source.disabled ? null : lateSince(next.crawls[source.source], now),
+      late: alarms?.crawls[source.source] ?? null,
       asked: askedAt(schedule.data, duty),
       running: source.runningRunId !== null && !stuck,
       knownFrom: null,

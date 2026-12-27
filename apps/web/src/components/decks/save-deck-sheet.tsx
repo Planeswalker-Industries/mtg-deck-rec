@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import type { Route } from "next";
 import { cn } from "cn";
 import type { CardId, CardSummary, DeckAnalysis, DeckId, DeckInput, Result } from "@mtg/core/contract";
+import { tcgplayerPriceOf } from "@mtg/core/shop";
 import { collectionShortfall, type CollectionShortfall } from "@mtg/core/collection";
 import { pendingSaveInput, type PendingSave } from "@mtg/core/parse";
 import { isBasicLand } from "@mtg/core/journey";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
 import type { BuyLine } from "@mtg/core/shop";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
@@ -19,7 +19,7 @@ import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
 import { signInToSave } from "@/lib/pending-save";
-import { SEAL_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
@@ -48,7 +48,7 @@ interface Confirm {
 const isSignedIn = (source: CollectionSource) => source.kind === "account" || source.kind === "loading" || source.signedIn;
 
 /**
- * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save for Later): the deck's name,
+ * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save deck): the deck's name,
  * who can see it, one Save. Closing it leaves that page as it was. Saving is deliberately explicit: a new deck is
  * public unless the player says otherwise, so a throwaway paste must never become a page on its own.
  *
@@ -59,6 +59,7 @@ const isSignedIn = (source: CollectionSource) => source.kind === "account" || so
 export function SaveDeckSheet({
   read,
   defaultName,
+  defaultPrivate = false,
   collection,
   earlier,
   onSaved,
@@ -69,20 +70,22 @@ export function SaveDeckSheet({
   read: () => SheetDeck | null;
   /** A name the player already gave the deck, or its commanders'. */
   defaultName: string;
+  /** The player chose Private for this deck before (a save given up at sign-in): the sheet opens on it. */
+  defaultPrivate?: boolean;
   /** The player's collection, which the deck is checked against. */
   collection: CollectionSource;
   /** The deck an earlier Buy or Save from this page made: the save goes into it rather than making another. */
   earlier: (deck: DeckInput) => { deckId: DeckId } | null;
   onSaved: (saved: SavedFromSheet, deck: SheetDeck) => void;
-  /** Runs as a signed-out player is sent to sign in, after the save is kept for them. */
-  onSignIn?: (() => void) | undefined;
+  /** Runs as a signed-out player is sent to sign in, with what they asked to save. */
+  onSignIn?: ((save: PendingSave) => void) | undefined;
   onClose: () => void;
 }) {
   const router = useRouter();
   const nameId = useId();
   const [name, setName] = useState(defaultName);
   /** Null until the player picks: Public shows, and a deck already saved keeps what it has. */
-  const [visibility, setVisibility] = useState<boolean | null>(null);
+  const [visibility, setVisibility] = useState<boolean | null>(defaultPrivate ? false : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
@@ -94,7 +97,7 @@ export function SaveDeckSheet({
 
   /** Keeps the deck for after sign-in and goes there. */
   function signIn(save: PendingSave) {
-    onSignIn?.();
+    onSignIn?.(save);
     router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
   }
 
@@ -162,7 +165,7 @@ export function SaveDeckSheet({
     }
     const lines = lacking.flatMap(({ cardId, missing }): BuyLine[] => {
       const card = byId.get(cardId);
-      return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: card.price?.usd ?? null }];
+      return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: tcgplayerPriceOf(card.price)?.usd ?? null }];
     });
     setBusy(false);
     setConfirm({ name: deckName, shortfall: lacking, names, lines });
@@ -248,7 +251,7 @@ export function SaveDeckSheet({
                 ))}
               </ul>
             </div>
-            <DrawerFooter className="mt-0 shrink-0 gap-2 border-t border-seam px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+            <DrawerFooter className="mt-0 shrink-0 gap-3 border-t border-seam px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
               {!signedIn && <p className="text-sm text-muted-foreground">You will be asked to sign in to save.</p>}
               {error && <ErrorText>{error}</ErrorText>}
               {/* Buy is the sheet's seal (owner, 2026-11-25): the missing copies go to a TCGplayer cart in a new tab, and
@@ -258,28 +261,26 @@ export function SaveDeckSheet({
                 lines={confirm.lines}
                 onBuy={() => void finish(confirm.name, [], confirm.names)}
                 seal
-                align="end"
-                className="w-full"
+                className="max-sm:items-stretch max-sm:[&_a]:flex-1 max-sm:[&>div>*]:flex-1"
               />
-              <div className="flex flex-wrap items-start justify-end gap-2">
-                <Button
+              {/* Beside a seal: its quiet partners, in the same shape. */}
+              <div className={ACTION_STACK}>
+                <button
                   type="button"
-                  size="lg"
-                  variant="outline"
+                  className={cn(SEAL_OUTLINE_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
                   disabled={busy}
                   onClick={() => void finish(confirm.name, [], confirm.names)}
                 >
                   {busy ? "Saving…" : "Save"}
-                </Button>
-                <Button
+                </button>
+                <button
                   type="button"
-                  size="lg"
-                  variant="outline"
+                  className={cn(SEAL_OUTLINE_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
                   disabled={busy}
                   onClick={() => void finish(confirm.name, confirm.shortfall, confirm.names)}
                 >
                   I own these — add them and save
-                </Button>
+                </button>
               </div>
             </DrawerFooter>
           </>

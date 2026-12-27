@@ -25,10 +25,11 @@ values
 insert into public.platform_admins (user_id, note) values ('aaaaaaaa-0000-4000-8000-0000000000d1', 'test admin');
 
 -- === Latest sync run of each job ===
+-- The failed run starts now, so it is newer than any a sync wrote here in the last hour.
 insert into public.sync_runs (job, status, worker_id, started_at, heartbeat_at, finished_at)
 values
   ('oracle_tags', 'succeeded', 'test', now() - interval '2 days', now() - interval '2 days', now() - interval '2 days'),
-  ('oracle_tags', 'failed', 'test', now() - interval '1 hour', now() - interval '1 hour', now() - interval '1 hour'),
+  ('oracle_tags', 'failed', 'test', now(), now(), now()),
   ('scryfall_catalog', 'succeeded', 'test', now() - interval '3 hours', now() - interval '3 hours', now() - interval '3 hours');
 
 set local role authenticated;
@@ -123,11 +124,244 @@ update public.app_config set value = value || '{"enabled": false}'::jsonb where 
 insert into public.feedback_reports (user_id, message, page_path) values ('bbbbbbbb-0000-4000-8000-0000000000d1', 'again', '/decks');
 select chk('switched off, nothing is collected', (select count(*) = 0 from public.admin_alerts_collect()));
 
+-- === Late alerts: a daily crawl that didn't start, a daily card sync that didn't run ===
+-- As crawlLateSince and dailySyncLate decide it (packages/core/src/worker/worker.test.ts has the same cases). Earlier runs
+-- move back a year, so the newest are this test's, and what the collections above sent for them is forgotten.
+update public.app_config set value = value || '{"enabled": true}'::jsonb where key = 'admin_alerts';
+delete from public.admin_alerts_sent where kind in ('crawl_late', 'sync_late');
+update crawl.runs set started_at = started_at - interval '1 year' where source = 'archidekt';
+update public.sync_runs set started_at = started_at - interval '1 year'
+ where job in ('scryfall_catalog', 'scryfall_printings', 'oracle_tags', 'spellbook_combos');
+
+-- The crawl's newest run starts at p_last and its hour is p_hour; returns the refs that alert, then forgets them and the run.
+create function crawl_alerts(p_hour int, p_last timestamptz, p_error text default null) returns text[] language plpgsql as $$
+declare v_id bigint; v_refs text[];
+begin
+  update public.app_config set value = value || jsonb_build_object('crawlHourUtc', p_hour) where key = 'worker';
+  insert into crawl.runs (source, state, started_at, error)
+  values ('archidekt', case when p_error is null then 'succeeded' else 'failed' end, p_last, p_error) returning id into v_id;
+  select coalesce(array_agg(a.ref), '{}') into v_refs from public.admin_alerts_collect() a where a.kind = 'crawl_late';
+  delete from public.admin_alerts_sent where kind = 'crawl_late';
+  delete from crawl.runs where id = v_id;
+  return v_refs;
+end $$;
+-- The four jobs last started this long ago (null: never); returns the sync's alerts and forgets the runs, and the alerts
+-- unless p_keep.
+create function sync_alerts(p_catalog interval, p_printings interval, p_tags interval, p_spellbook interval, p_keep boolean default false)
+returns table (ref text, title text, detail jsonb, happened_at timestamptz) language plpgsql as $$
+#variable_conflict use_column
+begin
+  insert into public.sync_runs (job, status, worker_id, started_at, finished_at)
+  select j.job::public.sync_job, 'succeeded', 'test-daily', now() - j.gone, now()
+  from (values ('scryfall_catalog', p_catalog), ('scryfall_printings', p_printings), ('oracle_tags', p_tags),
+               ('spellbook_combos', p_spellbook)) j (job, gone)
+  where j.gone is not null;
+  return query select a.ref, a.title, a.detail, a.happened_at from public.admin_alerts_collect() a where a.kind = 'sync_late';
+  delete from public.admin_alerts_sent where kind = 'sync_late' and not p_keep;
+  delete from public.sync_runs where worker_id = 'test-daily';
+end $$;
+
+-- The hours are picked so the checks hold at any time of day: a crawl hour of 23 is never an hour past today, and 0 is
+-- from 01:00 on. `slot` is the newest day whose 00:00 crawl is over an hour past.
+select case when extract(hour from now() at time zone 'utc') >= 1 then today else today - 1 end as slot, today
+  from (select (now() at time zone 'utc')::date as today) d \gset
+update public.app_config set value = value || '{"crawlSources": ["archidekt"]}'::jsonb where key = 'worker';
+update crawl.state set disabled = false, running_run_id = null, claimed_at = null where source = 'archidekt';
+
+select chk('a crawl with no run since its slot''s day began is late, keyed by the day',
+  crawl_alerts(0, :'slot'::date::timestamp at time zone 'utc' - interval '1 minute') = array['archidekt:' || :'slot']);
+select chk('a run that day is the day''s, before the hour by hand or failed',
+  crawl_alerts(23, now()) = '{}' and crawl_alerts(0, now(), 'cancelled') = '{}');
+select chk('before today''s hour, a yesterday that had its run says nothing, whatever came of it',
+  crawl_alerts(23, (:'today'::date - 1)::timestamp at time zone 'utc' + interval '1 hour', 'cancelled') = '{}');
+select chk('before today''s hour, a missed yesterday is still late, as yesterday''s',
+  crawl_alerts(23, (:'today'::date - 1)::timestamp at time zone 'utc' - interval '1 hour')
+    = array['archidekt:' || to_char(:'today'::date - 1, 'YYYY-MM-DD')]);
+select chk('a run refused as already running is no run',
+  crawl_alerts(0, now(), 'already running') = array['archidekt:' || :'slot']);
+update crawl.state set running_run_id = 1, claimed_at = now() - interval '7 hours' where source = 'archidekt';
+select chk('a crawl under way is not late', crawl_alerts(0, now() - interval '3 days') = '{}');
+update crawl.state set claimed_at = now() - interval '9 hours' where source = 'archidekt';
+select chk('a dead crawler''s claim hides nothing', crawl_alerts(0, now() - interval '3 days') = array['archidekt:' || :'slot']);
+update crawl.state set running_run_id = null, claimed_at = null where source = 'archidekt';
+-- Switched back on after three days off: only a slot since then can be missed. Without the switch-on both are late (above).
+delete from public.audit_log where action = 'admin.source_enable';
+insert into public.audit_log (action, payload, created_at)
+values ('admin.source_enable', '{"source": "topdeck"}', now()),
+       ('admin.source_enable', '{"source": "archidekt"}', :'slot'::date::timestamp at time zone 'utc' + interval '1 minute');
+select chk('a crawl switched on after its slot didn''t miss it', crawl_alerts(0, now() - interval '3 days') = '{}');
+update public.audit_log set created_at = :'slot'::date::timestamp at time zone 'utc' - interval '1 minute'
+ where action = 'admin.source_enable' and payload->>'source' = 'archidekt';
+select chk('one switched on before its slot did, and another source''s switch-on says nothing about it',
+  crawl_alerts(0, now() - interval '3 days') = array['archidekt:' || :'slot']);
+delete from public.audit_log where action = 'admin.source_enable';
+update public.app_config set value = value || '{"crawlSources": []}'::jsonb where key = 'worker';
+select chk('a source left out of the schedule is not late', crawl_alerts(0, now() - interval '3 days') = '{}');
+update public.app_config set value = value - 'crawlSources' where key = 'worker';
+select chk('with no sources set, the default one is watched', cardinality(crawl_alerts(0, now() - interval '3 days')) = 1);
+update crawl.state set disabled = true where source = 'archidekt';
+select chk('a switched-off source is not late', crawl_alerts(0, now() - interval '3 days') = '{}');
+update crawl.state set disabled = false where source = 'archidekt';
+-- Runs of a year ago are still runs, so "never" takes a source without any.
+update crawl.runs set source = 'moxfield' where source = 'archidekt';
+select chk('a source that never crawled is not late',
+  not exists (select 1 from public.admin_alerts_collect() a where a.kind = 'crawl_late'));
+
+select chk('the card sync says nothing in an ordinary 33 hours, nor just short of 42',
+  not exists (select 1 from sync_alerts('33 hours 3 minutes', '33 hours 2 minutes', '33 hours 1 minute', '33 hours'))
+  and not exists (select 1 from sync_alerts('42 hours 3 minutes', '42 hours 2 minutes', '42 hours 1 minute', '41 hours 59 minutes')));
+create temp table sync_missed as select * from sync_alerts('42 hours 3 minutes', '42 hours 2 minutes', '42 hours 1 minute', '42 hours');
+select chk('42 hours after its last job the sync is one alert, keyed by the day after that start',
+  (select count(*) = 1 and bool_and(ref = 'all:' || to_char((now() - interval '42 hours') at time zone 'utc' + interval '1 day', 'YYYY-MM-DD')
+     and title = 'Daily card sync hasn''t run for 42 hours' and happened_at = now() - interval '42 hours' and detail->>'message' is null)
+   from sync_missed), (select string_agg(ref || ' ' || title, '; ') from sync_missed));
+select chk('its key holds for 24 hours, then moves to the next day',
+  (select ref from sync_alerts('66 hours', '66 hours', '66 hours', '65 hours 59 minutes'))
+    = 'all:' || to_char((now() - interval '65 hours 59 minutes') at time zone 'utc' + interval '1 day', 'YYYY-MM-DD')
+  and (select ref from sync_alerts('66 hours', '66 hours', '66 hours', '66 hours'))
+    = 'all:' || to_char((now() - interval '66 hours') at time zone 'utc' + interval '2 days', 'YYYY-MM-DD'));
+select chk('jobs its last run left out are named',
+  (select title = 'Part of the daily card sync hasn''t run for 44 hours' and detail->>'message' = 'scryfall_printings, oracle_tags'
+          and ref = 'part:' || to_char((now() - interval '44 hours') at time zone 'utc' + interval '1 day', 'YYYY-MM-DD')
+   from sync_alerts('20 hours', '44 hours 1 minute', '44 hours', '20 hours')));
+-- Two jobs left out for 66 hours, then the other two stop as well: both are late for the same day.
+create temp table sync_part as select * from sync_alerts('41 hours 59 minutes', '66 hours', '66 hours', '41 hours 59 minutes', true);
+create temp table sync_whole as select * from sync_alerts('42 hours', '66 hours', '66 hours', '42 hours', true);
+select chk('the whole sync stopping still emails on a day a part of it already has, once',
+  (select p.ref like 'part:%' and w.ref like 'all:%' and split_part(p.ref, ':', 2) = split_part(w.ref, ':', 2)
+          and w.title = 'Daily card sync hasn''t run for 42 hours'
+   from sync_part p cross join sync_whole w)
+  and not exists (select 1 from sync_alerts('42 hours', '66 hours', '66 hours', '42 hours')));
+select chk('a run under way is given its two hours to reach them',
+  not exists (select 1 from sync_alerts('1 hour 59 minutes', '48 hours', '48 hours', '48 hours'))
+  and exists (select 1 from sync_alerts('2 hours', '48 hours', '48 hours', '48 hours')));
+
+delete from public.sync_runs where job = 'spellbook_combos';
+select chk('a job that never ran is left out, and the sync is whole without it',
+  not exists (select 1 from sync_alerts('1 day', '1 day', '1 day', null))
+  and (select title like 'Daily card sync hasn''t%' from sync_alerts('43 hours', '43 hours', '43 hours', null)));
+-- Kept this time: the same day's second pass.
+insert into public.sync_runs (job, status, worker_id, started_at, finished_at)
+select j::public.sync_job, 'succeeded', 'test', now() - interval '43 hours', now()
+from unnest(array['scryfall_catalog', 'scryfall_printings', 'oracle_tags']) j;
+update crawl.runs set source = 'archidekt' where source = 'moxfield';
+update public.app_config set value = value || '{"crawlHourUtc": 0}'::jsonb where key = 'worker';
+create temp table late_first as select * from public.admin_alerts_collect();
+select chk('each is emailed once for its missed day',
+  (select array_agg(kind order by kind) = array['crawl_late', 'sync_late'] from late_first where kind like '%\_late')
+  and not exists (select 1 from public.admin_alerts_collect()));
+select public.admin_alerts_release(array(select kind from late_first where kind like '%\_late'), array(select ref from late_first where kind like '%\_late'));
+select chk('and handed back when its email reached nobody',
+  (select count(*) = 2 from public.admin_alerts_collect() where kind like '%\_late'));
+delete from public.sync_runs where job in ('scryfall_catalog', 'scryfall_printings', 'oracle_tags');
+select chk('a database no sync ever reached says nothing',
+  not exists (select 1 from public.admin_alerts_collect() where kind = 'sync_late'));
+update public.app_config set value = value || '{"enabled": false}'::jsonb where key = 'admin_alerts';
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
 select refused('even an admin cannot collect alerts through the API', 'select * from public.admin_alerts_collect()');
 select refused('nor read the recipients', 'select * from public.admin_alerts_recipients()');
 reset role;
+
+-- === Switching a source that refused us back on ===
+-- Every source starts off, each with its own reason, and the rows hold other keys that must stay.
+update crawl.state set disabled = true, disabled_reason = 'archidekt 403', disabled_at = now() - interval '9 days',
+       running_run_id = 77, claimed_at = now() - interval '9 days', last_deck_id = 'kept', probe_ok_at = now() - interval '30 days'
+ where source = 'archidekt';
+update crawl.state set disabled = true where source = 'moxfield';
+insert into public.app_config (key, value) values
+  ('edhrec', '{"requestIntervalMs": 1500, "disabledReason": "edhrec 403"}'),
+  ('topdeck', '{"format": "EDH", "disabledReason": "topdeck 401"}'),
+  ('store_prices', '{"manapool": {"disabledReason": "manapool 403", "note": 1}, "cardkingdom": {"disabledReason": "cardkingdom 401"}, "other": true}')
+on conflict (key) do update set value = excluded.value;
+-- Everything the function may touch, to compare after each press.
+create function source_rows() returns jsonb language sql as $$
+  select (select jsonb_object_agg('config:' || c.key, c.value || jsonb_build_object('_updated', c.updated_at)) from public.app_config c)
+      || (select jsonb_object_agg('crawl:' || s.source, to_jsonb(s)) from crawl.state s)
+      || jsonb_build_object('audit', (select count(*) from public.audit_log), 'asks', (select count(*) from public.worker_requests))
+$$;
+-- Presses Switch on as the admin; returns the answer, the keys that differ after it, and the newest audit row's payload.
+create function press(p_source text) returns table (answer boolean, changed text[], audited jsonb) language plpgsql as $$
+declare v_before jsonb := source_rows(); v_after jsonb; v_audit bigint := (select max(id) from public.audit_log);
+begin
+  set local role authenticated;
+  answer := public.admin_enable_source(p_source);
+  reset role;
+  v_after := source_rows();
+  changed := array(select k from jsonb_object_keys(v_after) k where v_after->k is distinct from v_before->k order by k);
+  audited := (select jsonb_agg(a.payload || jsonb_build_object('action', a.action, 'actor', a.actor)) from public.audit_log a where a.id > coalesce(v_audit, 0));
+  return next;
+end $$;
+create function audit_of(p_source text, p_reason text) returns jsonb language sql as $$
+  select jsonb_build_array(jsonb_build_object('source', p_source, 'reason', p_reason, 'action', 'admin.source_enable',
+                                              'actor', 'aaaaaaaa-0000-4000-8000-0000000000d1'));
+$$;
+-- app_config.updated_at is now() in a transaction: move it back so a write shows.
+update public.app_config set updated_at = now() - interval '1 day';
+
+set local role anon;
+set local request.jwt.claims = '{}';
+select refused('signed out, no source can be switched on', $q$select public.admin_enable_source('edhrec')$q$);
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"bbbbbbbb-0000-4000-8000-0000000000d1"}';
+select refused('non-admin cannot switch a source on', $q$select public.admin_enable_source('edhrec')$q$);
+set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
+reset role;
+
+create temp table refusals as select source_rows() as before;
+do $$
+declare v_name text;
+begin
+  foreach v_name in array array['moxfield', 'spellbook', 'store_prices', 'worker', 'Archidekt', '', null] loop
+    begin
+      set local role authenticated;
+      perform public.admin_enable_source(v_name);
+      reset role;
+      insert into t values ('switching on ' || coalesce(quote_literal(v_name), 'null') || ' is refused', false, 'no error raised');
+    exception when others then
+      insert into t values ('switching on ' || coalesce(quote_literal(v_name), 'null') || ' is refused', sqlstate = '23514', sqlstate || ' ' || sqlerrm);
+    end;
+  end loop;
+end $$;
+select chk('a refused name changes nothing, Moxfield''s row included', (select before = source_rows() from refusals));
+
+create temp table pressed as
+  select 1 as nth, 'archidekt' as source, p.* from press('archidekt') p;
+insert into pressed select 1, 'edhrec', p.* from press('edhrec') p;
+insert into pressed select 1, 'topdeck', p.* from press('topdeck') p;
+insert into pressed select 1, 'manapool', p.* from press('manapool') p;
+select chk('switching Mana Pool on leaves Card Kingdom off and every other key as it was',
+  (select value = '{"manapool": {"note": 1}, "cardkingdom": {"disabledReason": "cardkingdom 401"}, "other": true}'
+     from public.app_config where key = 'store_prices'));
+insert into pressed select 1, 'cardkingdom', p.* from press('cardkingdom') p;
+insert into pressed select 2, s, p.* from unnest(array['archidekt', 'edhrec', 'topdeck', 'manapool', 'cardkingdom']) s, press(s) p;
+select chk('each press changes its own row and writes one audit row with the reason, and asks the worker for nothing',
+  (select bool_and(answer and changed = array['audit', case when source = 'archidekt' then 'crawl:archidekt'
+                                                            when source in ('manapool', 'cardkingdom') then 'config:store_prices'
+                                                            else 'config:' || source end]
+                   and audited = audit_of(source, source || case when source in ('topdeck', 'cardkingdom') then ' 401' else ' 403' end))
+     from pressed where nth = 1),
+  (select string_agg(source || ' ' || answer || ' ' || changed::text || ' ' || coalesce(audited::text, 'none'), '; ') from pressed where nth = 1));
+select chk('a second press, on a source that is on, changes nothing and writes no audit row',
+  (select count(*) = 5 and bool_and(not answer and changed = '{}' and audited is null) from pressed where nth = 2));
+select chk('the crawl''s claim, place, probe and count stay; its reason and date go',
+  (select not disabled and disabled_reason is null and disabled_at is null and running_run_id = 77
+          and claimed_at = now() - interval '9 days' and last_deck_id = 'kept' and probe_ok_at = now() - interval '30 days'
+     from crawl.state where source = 'archidekt'));
+select chk('the rest of each settings row stays',
+  (select value = '{"requestIntervalMs": 1500}' from public.app_config where key = 'edhrec')
+  and (select value = '{"format": "EDH"}' from public.app_config where key = 'topdeck')
+  and (select value = '{"manapool": {"note": 1}, "cardkingdom": {}, "other": true}' from public.app_config where key = 'store_prices'));
+select chk('Moxfield is still off', (select disabled from crawl.state where source = 'moxfield'));
+update public.app_config set value = value || '{"disabledReason": ""}' where key = 'edhrec';
+delete from public.app_config where key = 'store_prices';
+select chk('an empty reason, or no settings row, is a source that is on',
+  (select not answer and audited is null from press('edhrec')) and (select not answer and audited is null from press('manapool')));
+update crawl.state set disabled = true, disabled_reason = null where source = 'archidekt';
+select chk('a crawl switched off with no reason recorded still switches on',
+  (select answer and audited = audit_of('archidekt', null) from press('archidekt')));
+update crawl.state set running_run_id = null, claimed_at = null where source = 'archidekt';
 
 -- === Audit log: families, accounts as actor or target, and keyset paging ===
 -- Rows of our own, distinguishable from anything the seed or earlier checks wrote by their payload marker.
@@ -319,6 +553,22 @@ select chk('a visitor who took two suggestions counts once in the funnel',
   (select (public.admin_daily_trends(7, 'add')->'funnel'->>'takers')::int = takers and takers >= 1 from trend_expect));
 reset role;
 
+create temp table trend_errors as
+  select (public.admin_daily_trends(7)->'series'->-1->>'newErrors')::int as before;
+insert into public.error_tickets (fingerprint, level, source, area, message, origin)
+values (encode(sha256('trend-1'), 'hex'), 'error', 'server', 'trend.players', 'theirs', 'visitor'),
+       (encode(sha256('trend-2'), 'hex'), 'error', 'server', 'trend.ours', 'ours', 'own');
+select chk('new errors counts players'' tickets, not our own',
+  (select (public.admin_daily_trends(7)->'series'->-1->>'newErrors')::int = before + 1 from trend_errors));
+delete from public.rec_events;
+insert into public.rec_events (voter_key, batch_id, kind, mode, card_ids, position, collection, created_at)
+values ('v:since', gen_random_uuid(), 'accepted', 'swap', array[1], 0, 'none', '2026-12-21 23:59:59+00'),
+       ('v:since', gen_random_uuid(), 'accepted', 'add', array[1], 0, 'none', '2026-12-22 00:00:00+00');
+select chk('recsSince is the UTC day of the first event, whatever the list or window',
+  public.admin_daily_trends(7)->>'recsSince' = '2026-12-21' and public.admin_daily_trends(1, 'add')->>'recsSince' = '2026-12-21');
+delete from public.rec_events;
+select chk('and null before any event', public.admin_daily_trends(7)->'recsSince' = 'null');
+
 -- === Error triage: filters, sort, mutes and bulk resolve ===
 delete from public.admin_alerts_sent where kind = 'error_ticket';
 update public.app_config set value = value || '{"enabled": true}'::jsonb where key = 'admin_alerts';
@@ -341,7 +591,7 @@ select chk('the source and area filters narrow together',
   (select count(*) = 2 from public.admin_list_error_tickets(p_source => 'server', p_area => 'triage.noisy', p_limit => 200)));
 select chk('sorting by occurrences puts the most first',
   (select array_agg(code order by ord) = array['X1', 'X2']
-   from public.admin_list_error_tickets(p_area => 'triage.noisy', p_sort => 'occurrences') with ordinality as x(id, level, source, area, code, message, page_path, occurrences, accounts, first_seen_at, last_seen_at, recurrence_of, resolved_at, muted, total_count, ord)));
+   from public.admin_list_error_tickets(p_area => 'triage.noisy', p_sort => 'occurrences') with ordinality as x(id, level, source, area, code, message, page_path, occurrences, last_hour, accounts, first_seen_at, last_seen_at, recurrence_of, resolved_at, muted, origin, total_count, ord)));
 select public.admin_mute_errors('triage.noisy', 'X1');
 select chk('muting it again returns the same mute',
   public.admin_mute_errors('triage.noisy', ' X1 ') = (select id from public.admin_list_error_mutes() where area = 'triage.noisy' and code = 'X1'));
@@ -384,17 +634,33 @@ select chk('each bulk resolve is audited per ticket',
 
 -- === Service health: latency histogram, percentiles, index status ===
 delete from public.rec_latency_hourly;
+insert into public.error_tickets (fingerprint, level, source, area, message, origin)
+values
+  (encode(sha256('dash-fallback-1'), 'hex'), 'warning', 'server', 'searchIndex.dash-visitor', 'fell back', 'visitor'),
+  (encode(sha256('dash-fallback-2'), 'hex'), 'warning', 'server', 'searchIndex.dash-own', 'fell back', 'own');
 -- 10 add requests: 8 under 100 ms, one at 400 ms, one failure past 10 s.
 select public.record_rec_latency('add', 50) from generate_series(1, 8);
 select public.record_rec_latency('add', 400);
 select public.record_rec_latency('add', 20000, false);
 select public.record_rec_latency('Bad/route', 50);
+-- Seven build tries: four failed and were tried again, one failed for good, and two were answered (one of them wrongly marked).
+select public.record_rec_latency('build', 50, false) from generate_series(1, 3);
+select public.record_rec_latency('build', 50, false, true);
+select public.record_rec_latency('build', 50, true, false);
+select public.record_rec_latency('build', 50, true, true);
+select public.record_rec_latency('build', 50, false, null);
+-- Recorded before gave_up existed.
+insert into public.rec_latency_hourly (hour, route, le_ms, requests, failures) values (date_trunc('hour', now()), 'swap', 100, 9, 4);
+select chk('one record_rec_latency is left, for the service role alone',
+  (select count(*) = 1 from pg_proc where pronamespace = 'public'::regnamespace and proname = 'record_rec_latency')
+  and has_function_privilege('service_role', 'public.record_rec_latency(text, integer, boolean, boolean)', 'execute')
+  and not has_function_privilege('anon', 'public.record_rec_latency(text, integer, boolean, boolean)', 'execute'));
 select chk('a time lands in the first bucket that holds it',
   (select requests = 1 from public.rec_latency_hourly where route = 'add' and le_ms = 500));
 select chk('repeat times count in one row',
   (select requests = 8 from public.rec_latency_hourly where route = 'add' and le_ms = 100));
 select chk('a malformed route is dropped',
-  (select count(*) = 0 from public.rec_latency_hourly where route <> 'add'));
+  (select count(*) = 0 from public.rec_latency_hourly where route not in ('add', 'build', 'swap')));
 insert into public.rec_latency_hourly (hour, route, le_ms, requests) values (date_trunc('hour', now()) - interval '40 days', 'cut', 100, 5);
 delete from public.rec_latency_hourly where route = 'add' and le_ms = 750;
 select public.record_rec_latency('add', 700);
@@ -410,6 +676,17 @@ set local request.jwt.claims = '{"sub":"aaaaaaaa-0000-4000-8000-0000000000d1"}';
 select chk('requests and failures are summed per route',
   (select (r->>'requests')::int = 11 and (r->>'failures')::int = 1
      from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'add'));
+select chk('only a last try that failed counts as given up',
+  (select (r->>'requests')::int = 7 and (r->>'failures')::int = 5 and (r->>'gaveUp')::int = 1
+     from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'build'));
+select chk('a failure that names no last try is not one',
+  (select (r->>'gaveUp')::int = 0 from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'add'));
+select chk('failures recorded before the count read as retried',
+  (select (r->>'failures')::int = 4 and (r->>'gaveUp')::int = 0
+     from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'swap'));
+select chk('the fallbacks are players'' tickets only',
+  (select count(*) filter (where f->>'area' = 'searchIndex.dash-visitor') = 1 and count(*) filter (where f->>'area' = 'searchIndex.dash-own') = 0
+     from jsonb_array_elements(public.admin_service_health()->'fallbacks') f));
 select chk('the median is the bucket half the requests fall under',
   (select (r->>'p50Ms')::int = 100 from jsonb_array_elements(public.admin_service_health()->'latency') r where r->>'route' = 'add'));
 select chk('the 95th percentile reaches the slowest bucket',
@@ -435,6 +712,8 @@ select chk('the screen gets each editable setting',
 select chk('scoring is read as its weights alone',
   (select s->'value' ? 'add' and not s->'value' ? 'cuts' from jsonb_array_elements(public.admin_get_settings()) s
     where s->>'key' = 'scoring.weights'));
+select chk('the surge threshold is there to edit',
+  (select s->'value'->>'surgePerHour' = '10' from jsonb_array_elements(public.admin_get_settings()) s where s->>'key' = 'admin_alerts'));
 create temp table settings_before on commit drop as
   select s->>'key' as key, s->'value' as value from jsonb_array_elements(public.admin_get_settings()) s;
 grant all on settings_before to authenticated;

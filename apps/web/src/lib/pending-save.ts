@@ -1,6 +1,7 @@
 import { readPendingSave, writePendingSave, type PendingSave } from "@mtg/core/parse";
 import { IMPORT_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { pickedFromDiscover, rememberDiscoverPick } from "@/lib/discover-pick";
+import { RESUME_PARAM, RESUME_SAVE } from "@/lib/save-return";
 
 /*
  * A deck a signed-out player asked to save, kept in this browser while they sign in (`PendingSave`). The page they saved
@@ -8,9 +9,7 @@ import { pickedFromDiscover, rememberDiscoverPick } from "@/lib/discover-pick";
  * stash: a browser collection moves to the account on its own at sign-in.
  */
 
-/** Where the player is sent back to after signing in, to finish the save. */
-export const RESUME_PARAM = "resume";
-export const RESUME_SAVE = "save";
+export { RESUME_PARAM, RESUME_SAVE };
 /**
  * Back from a trip the deck tool sent the player on (importing their collection): the deck they were working on carries
  * on, where any other fresh link to the tool starts a new deck.
@@ -47,3 +46,8 @@ export function takePendingSave(): PendingSave | null {
     return null;
   }
 }
+
+/** The built deck's own address once it is built (`?resume=build`), so a reload and Back show it rather than the form. */
+export const RESUME_BUILD = "build";
+/** Home's Continue on a deck only this browser holds: it is read and its round opens, with no question first. */
+export const RESUME_DECK = "deck";

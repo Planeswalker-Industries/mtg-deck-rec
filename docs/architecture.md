@@ -1,6 +1,6 @@
 # Architecture
 
-A map of how Spell Chasm fits together: where data comes from, which code writes each layer, and what a request runs.
+A map of how SpellChasm fits together: where data comes from, which code writes each layer, and what a request runs.
 The rules live in the root `CLAUDE.md` (and `apps/web/CLAUDE.md`, `supabase/CLAUDE.md`); this file only says where
 things are. When it and the code disagree, the code wins and this file is fixed in the same change.
 
@@ -53,7 +53,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   Each writes only the rows that changed; the scores, pairs, substitutes and tables jobs record their progress in
   `precompute_state`.
 - **The catalog** (`cards`, `card_names`, `printings`, `sets`, `card_stats`, `tags`, `tag_edges`, `card_tags`) comes
-  straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`).
+  straight from Scryfall's bulk files and the Tagger export (`card_stats` from `sync:printings`). `sync:tags` leaves out
+  the ramp and land-tutor taggings of removal that gives the opponent a land (`lib/opponent-ramp.ts`).
 - **Tokens and emblems** are not in the catalog tables. `token_printings` (from `sync:printings`) holds them, one row a
   printing with its own images, and `collection_tokens` the copies a player owns. Only collection matching, the import
   commit, `collection_tokens_of` (the page and a shared collection), the export and a player's own removals touch the
@@ -87,7 +88,7 @@ serving rows.
 The browser calls `getApis()` (`apps/web/src/lib/api/client.ts`), which posts to a route handler. Every recs route goes
 through `handleRecsRequest` (`lib/server/recs-route.ts`): zod validation (`@mtg/core/schemas`), the rate limit, the
 visitor's collection, then the step's function in `lib/server/recs.ts` (swap through `recs-cache.ts`, upgrades in
-`upgrades.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls), then
+`upgrades.ts`, swaps in `swap-pairs.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls), then
 ranks in TypeScript with `@mtg/core/scoring`.
 
 | Step (`POST /api/recs/…`) | Reads | Ranks with | Scoring rows |
@@ -95,8 +96,9 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `add` | `serving_add_pool`, `serving_deck_affinity` (pairs and the deck's EASE rows), `serving_deck_combos`, `serving_cards` | `rankAdds` | `scoring` + `learned_ranker`; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `cut` | `serving_cards` | `rankCuts` | `scoring` |
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
+| `swaps` | the `cut` step and what every `swap` shares (affinity, settings, stand-ins, the deck's combos) once, then each weak card's pool (two rounds; the cached shared pool, or the collection's in one batch) | `pairTargets` and `pairUp` (`@mtg/core/journey`) over `rankCuts` and `rankSwaps`; `swapDeal` leads for `purpose: swap`, `couldUpgrade` keeps for `upgrades` | as `cut` and `swap` |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
-| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | `scoring.build.scorer` per mode (collection, all cards); `learned_ranker` |
+| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | per mode (collection, all cards), `buildScorerOf`: `learned_ranker_build` (the card grade) while `scoring.build.grade` is on and its inputs came; else `scoring.build.scorer`, `learned_ranker` or the blend in `scoring` |
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 
@@ -106,7 +108,9 @@ built once per limit on a card's price (`FAIR_SHARE_TRIES`, fair shares of the m
 The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
 Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 
-Finish's Upgrades (`components/deck/journey/upgrades.tsx`) don't use `upgrades`: once opened, for a deck of 100 with a collection, they send `cut`, then `swap` for each of its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
+The Swap step and both Upgrades ask `swaps` once for every weak card's replacements. Swap's answer (`purpose: swap`) holds only cards with a replacement the commander's decks don't play clearly less (`swapDeal`); Review asks for it on arriving, so "Explore swaps" knows whether there is anything to explore, and a swap or a changed budget asks again (`use-deck-journey.ts`).
+
+Finish's Upgrades and the built page's (`components/deck/journey/upgrades.tsx`, one component) don't use `upgrades`: once open, for a deck of 100 with a collection, they ask `swaps` (`purpose: upgrades`) about its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
 
 The collection import's check of a saved deck (`components/collection/new-card-decks.tsx`, `lib/new-card-check.ts`,
 after cards are added to an account collection) pairs by play rate and roles alone (`playedUpgrades`: combo pieces and any removal stay, `keptCards`), one deck at a time when asked: `add` over a session
@@ -116,13 +120,23 @@ come in where the bracket has room.
 
 `discover` takes a collection and no deck, so it runs under `handleOwnedRequest`, the flow `handleRecsRequest` is built on,
 and it reads in three rounds, not one: which commanders to show is known only once every owned one is ranked. Its page
-(`components/discover/`) links each match to Build with `collection=on`. `cli eval:discover` measures the ranking and
-derives `scoring.discover`'s numbers.
+(`components/discover/`, "Discover Decks" on screen) links each match to Build with `collection=on&start=build`, which
+builds that commander at once, and shows a visitor with no collection a preview of the example under it. `cli
+eval:discover` measures the ranking and derives `scoring.discover`'s numbers.
 
 `/discover/example` shows the same ranking, and a `build` for its best match, over a fixed collection
 (`lib/discover-example.ts` names the set). It reads a file in the repo (`lib/server/discover-example.json`), no database and
 nothing of the visitor's, so it can't be slow or fail. `scripts/build-discover-example.ts` writes the file from the real
 ranking and build; run it by hand when either changes what the page should say.
+
+**Prices** (v64). A request names the player's store when it isn't TCGplayer (`RecContext.store`). `loadPricing`
+(`lib/server/pricing.ts`) reads that store's whole list in one row (`serving_store_price_map`), kept per instance for
+10 minutes, beside the step's other reads, and `recs.ts` prices the rows with it on their way to the rankers: a cached
+swap pool after the cache, so it stays the same for every store. Ranking never reads `card.price` as a sign of
+strength (the card grade and the learned rows read `card_stats`), so scores are the same at any store and only what a
+budget lets in, and what things cost, moves. The browser applies the same rule (`priceAt`, `@mtg/core/shop`) to the
+cards it already holds, through `usePricedCards`. A store picked while suggestions are on screen asks for them again
+only under a budget. A list that can't be read prices the request at TCGplayer, with a warning ticket.
 
 `selectDeckScoring` (`lib/server/scoring-config.ts`) picks the row for Add, Swap and Fix and falls back to the base
 learned row, with an error ticket, when the EASE settings don't match. The settings are cached per server instance for
@@ -131,6 +145,44 @@ a minute (`config-cache.ts`).
 Swipe votes, rec events, step counts and deck coverage post to `/api/votes`, `/api/rec-events`, `/api/steps` and
 `/api/deck-coverage`, so that a Save never waits behind them (Server Actions run one at a time). These routes refuse a body not sent as JSON. Everything
 else the app does (saving decks, collections, feedback, admin) is a Server Action under `app/`, calling `lib/server/*`.
+
+## What the browser remembers about a deck
+
+| Store (`localStorage`) | Holds | Written by | Read by |
+| --- | --- | --- | --- |
+| `last-deck` (`lib/saved-deck.ts`) | The decklist, its settings, and for Home the deck as read and its commanders | the deck tool | the paste screen, Home |
+| `last-journey` (same file) | The round's choices | the journey | a resumed round |
+| `last-build` (`lib/built-deck.ts`) | The built deck as its page shows it, without the collection; validated on read, retired by a new `CONTRACT_VERSION` | `use-built-deck.ts` | the built page, Home |
+
+A deck saved to the account drops the built one and marks `last-deck` with its code (`markDeckSaved`, from `saveDeck` in
+`lib/api/real.ts`); Clear drops both. A player sent from the Save sheet to sign in keeps the name they typed and their
+choice of Private with both (`SavedDeck.deckName`/`isPublic`, `BuildRequest.savedAs`): the sheet opens on them again, and
+Buy's save honours Private.
+
+The built deck has its own address, `?resume=build`, and Tune deck adds a history entry for the round, so Back and a
+reload show the built deck (`components/deck/build/use-built-deck.ts`). The built page's Upgrades are picks in that same
+round. They open by themselves and are read from the build alone (`useUpgradeRound`); the first pick takes the built deck
+into the deck tool behind the page, and the page reads the picks back (`use-built-upgrades.ts`, `withUpgrades`), so
+Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
+`resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
+(open saving).
+
+The build start sends the `build` request ahead of the press too, when a commander to be bought may not leave enough of
+Max to spend (`use-commander-cost.ts`): a result with open slots, filled once the commander's price is added to the
+limit, is what the warning under the amounts says, and the sum it offers is one a build has filled. Nothing is recorded
+from these.
+
+Home is prerendered and the same for everyone. For a signed-in player with a deck (a session cookie, and saved decks or
+an unsaved one in this browser) its second sheet, How it works, is replaced by "Pick up where you left off". An inline
+script decides that before the first paint (`lib/home-returning.ts`) and shows places in that sheet's stead;
+`components/home/pick-up-view.tsx`, loaded only then, reads the recent decks (`getHomeDecksAction`) and states each as
+its deck page would (`SavedDeckOwnershipProvider`, `useShoppingCart`). No part of the page is rendered per request. It
+never waits for good (`HOME_GIVE_UP_MS`): scripts that don't arrive leave How it works, and reads that don't answer give
+way to a line and a link to My decks.
+
+Self-hosted `next start` (local and CI, not Vercel) has a Next 16.3 fault on `/`: a Server Action posted while the
+prerendered page is stale also starts its background revalidation with the same request, the two read one body, and the
+action can answer 500 ("Unexpected end of JSON input").
 
 ## Search
 
@@ -141,10 +193,17 @@ broken; every caller then reads Postgres instead. Card search, card and commande
 A search holding a code (`t:dragon id:gruul`) is answered by Postgres alone: the index matches whole words and can't
 read codes the same way. `parseSearch` (`@mtg/core/search`) turns the text into a tree, or says it is a name, and
 `lib/server/card-query.ts` sends a tree to `search_cards_query` (a page with its total) or `search_card_ids` (every
-match, which My Collection intersects in the browser). Both functions run as the caller and are stable, and the SQL
+match, which My Collection intersects in the browser). Both take the player's store for `usd:` and the price sorts (`p_store`), joining its list from
+`serving_store_price_map`; the index reads no prices. Both functions run as the caller and are stable, and the SQL
 they build never holds a byte of input (`search_filter_sql`). `printings.rarity` and a double-faced card's
 `cards.colors` are filled by the syncs for it. Routes: `/api/cards/search/page` and `/api/cards/search/ids`.
 `apps/worker/src/checks/search-query-check.ts` runs the searches in `@mtg/core/search-cases` against a real catalog.
+
+On screen: the header's suggestions (`components/search/site-search.tsx`) take names from `searchCards` and codes from
+`searchPage`, `enterTarget` (`@mtg/core/search`) says where Enter goes, and `/search` (`components/search/search-results.tsx`)
+lists the results. It is not indexed, and the page-view counts drop `q` from addresses (`page-view-counts.tsx`).
+The Deckbuilder's add box and the commander picker send codes to `searchPage` and names to `searchCards`; My Collection
+asks `searchCardIds` and narrows the cards it already holds (`use-code-search.ts`).
 
 ## `packages/core`
 
@@ -170,6 +229,42 @@ talks only to `/api/admin/*` (`components/admin/api.ts`), whose handlers call `l
 `admin_*` security-definer functions, each of which refuses anybody but a platform admin. A read of a player's private
 decks or collection writes an audit row in the same function, so the console reads it once per look (`one-look.ts`).
 `pipeline.ts` holds the worker's and the crawls' queries, shared by the Overview, Jobs and Deck sources.
+
+**Our own traffic** is labelled, so it can't pass for an outage. `isOwnTraffic` (`@mtg/core/errors`) decides, and the app
+asks it through `isOwnRequest` (`lib/server/own-traffic.ts`): any request on a preview deployment, or one whose user
+agent starts with `SpellChasm/` and that has no `Authorization` header (the worker and the crawl always send one, so their
+failures stay real). `yarn smoke` puts that name ahead of its browser's. Whatever can't be read is a visitor's. An own
+failure has its own fingerprint and opens a ticket with `error_tickets.origin` `own`, marked Ours: it never alerts and is
+left out of the badge and the digest. Own requests are answered as usual and not written to `rec_latency_hourly`,
+`step_counts`, `buy_counts`, `rec_events` or the journey counts; a new count of what players do skips them the same way, at its route.
+
+**What alerts.** `admin_alerts_collect` decides, from `app_config.admin_alerts`, and `lib/server/admin-alerts.ts` emails.
+A player's error alerts when its ticket opens, and again as `error_surge` (at most once in 24 hours) when an open, unmuted
+ticket past its first hour has `surgePerHour` events in the last one. `error_tickets` keeps 25 events each, so no count goes
+higher.
+Every try of a recommendation request is timed into `rec_latency_hourly`: `failures` counts each that failed and `gave_up`
+only last tries (`x-recs-attempt`), where the player got an error. The panel shows the rest as Retried.
+
+**What stopped.** Three rules in `@mtg/core/worker` judge what `admin_worker_schedule` returns, and the Overview and Jobs
+show it. `admin_alerts_collect` decides the emails by the same rules in SQL; `check-rules.mjs` holds their numbers equal.
+
+| What | Late when | Email |
+| --- | --- | --- |
+| The worker | No check-in (`worker_status`) for `admin_alerts.workerSilentMinutes`. The duties it holds up are named in its row | `worker_silent`, once per silence |
+| A daily crawl | An hour past `worker.crawlHourUtc` with no run that UTC day. A missed day stays late until a run starts. Off, unscheduled, never run or crawling now: never late, and a slot from before a switch-on wasn't missed | `crawl_late`, once per missed day |
+| The daily card sync (GitHub Actions) | None of its jobs started for 42 hours, or its last run left out a job that hasn't. A job that never ran is ignored | `sync_late`, once per missed day, for the whole sync and for a part of it apart |
+
+The worker's own passes send these emails, so a dead worker, and what goes late with it, is emailed by the daily check
+(`/api/cron/admin-alerts`); the Overview shows it at once.
+
+**A source that refused us** is switched off by its own job and only a person switches it back on: Switch on, on the
+Overview and Deck sources, over the reason and when it stopped (`admin_enable_source`; `SWITCHABLE_SOURCES` in
+`@mtg/core/worker` is the list, and Moxfield isn't on it). It clears that source's reason (`crawl.state` for the crawl,
+`app_config.<source>.disabledReason`, or a store's inside `store_prices`) and starts nothing: the worker's schedule does.
+Its `admin.source_enable` audit row is also when the source came back: what fell due before it is due since then, not late.
+
+**Since when.** A figure whose recording began inside its window says so ("since Dec 21"): `recsSince` from
+`admin_daily_trends` and `since` from `admin_step_counts`, the first day either holds.
 
 ## `apps/web`
 

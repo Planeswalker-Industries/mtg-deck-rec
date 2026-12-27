@@ -2,15 +2,13 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cn } from "cn";
 import { TriangleAlert } from "lucide-react";
-import type { ReactNode } from "react";
 import { SourceLinks } from "@/components/cards/deck-sources";
-import { CommanderPlate } from "@/components/cards/commander-plate";
-import { ColorIdentity } from "@/components/deck/color-identity";
+import { TitledPlate } from "@/components/cards/titled-plate";
 import { CommanderMatchItem } from "@/components/discover/commander-match";
 import { ExampleDeck } from "@/components/discover/example-deck";
+import { ExampleFact, FilledValue } from "@/components/discover/example-fact";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tip";
-import { commandersIdentity, displayName } from "@/lib/cards";
 import {
   DISCOVER_EXAMPLE_HREF,
   DISCOVER_IMPORT_HREF,
@@ -25,7 +23,7 @@ import {
 import { EXAMPLE_SETS, exampleContext } from "@/lib/discover-example";
 import { formatDeckCount } from "@/lib/labels";
 import type { DiscoverExample } from "@/lib/server/discover-example";
-import snapshot from "@/lib/server/discover-example.json";
+import { EXAMPLE } from "@/lib/server/discover-example-snapshot";
 import { shareMetadata } from "@/lib/share-metadata";
 
 const TITLE = "Example: Commander decks from one set of cards";
@@ -39,11 +37,6 @@ export const metadata: Metadata = {
   ...shareMetadata({ title: TITLE, description: DESCRIPTION }),
 };
 
-/**
- * A fixed example: the site's own ranking and build, written to the repo by `scripts/build-discover-example.ts`, so the
- * page reads nothing and can't fail or be slow. Typed here because a JSON import's strings aren't literals.
- */
-const EXAMPLE = snapshot as unknown as DiscoverExample;
 /** Why the order isn't the count of cards in the example: opened from the heading over the other matches. */
 const HOW_RANKED = "Commanders ranked by the cards in this collection typically found among their decks.";
 
@@ -104,16 +97,6 @@ function Brackets({ build }: { build: DiscoverExample["build"] }) {
   );
 }
 
-/** One of the lead's two facts, what a collection got for nothing: the number at the page's largest, what it counts under it. */
-function Fact({ value, label }: { value: ReactNode; label: string }) {
-  return (
-    <div className="flex flex-col-reverse justify-end gap-1">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-2xl leading-tight whitespace-nowrap sm:text-3xl">{value}</dd>
-    </div>
-  );
-}
-
 /** The result first: the best-fit commander, what its build came to, and where it falls short. */
 function BestFit({ commanders, build, short, topdeck, deckCount }: Omit<DiscoverExample, "others">) {
   const { slots, filled, filledByValue, open } = build;
@@ -126,12 +109,7 @@ function BestFit({ commanders, build, short, topdeck, deckCount }: Omit<Discover
       {/* The facts beside the plate from `lg`, where the sheet has the width; under it before. */}
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-2">
-          <CommanderPlate as="div" commanders={commanders} bright>
-            <div className="flex min-h-28 flex-col justify-between gap-3 p-4 lg:min-h-36">
-              <h3 className={`${SECTION_TITLE} max-w-[75%] text-(--wood-ink) shade-on-bright-art`}>{commanders.map(displayName).join(" and ")}</h3>
-              <ColorIdentity identity={commandersIdentity(commanders)} />
-            </div>
-          </CommanderPlate>
+          <TitledPlate commanders={commanders} copyClassName="lg:min-h-36" />
           <p className="text-sm text-muted-foreground">
             From {formatDeckCount(deckCount)}
             {" · "}
@@ -140,18 +118,8 @@ function BestFit({ commanders, build, short, topdeck, deckCount }: Omit<Discover
         </div>
         <div className="flex flex-col gap-4">
           <dl className="grid grid-cols-2 gap-3">
-            <Fact
-              value={
-                <>
-                  {filled}
-                  {/* The word and its spaces in the body face: mono spaces would crowd the next fact on a phone. */}
-                  <span className="mx-1 font-sans text-base"> of </span>
-                  {slots}
-                </>
-              }
-              label="slots filled"
-            />
-            {nothingToBuy && <Fact value="$0" label="to buy, basic lands assumed" />}
+            <ExampleFact value={<FilledValue filled={filled} slots={slots} />} label="slots filled" />
+            {nothingToBuy && <ExampleFact value="$0" label="to buy, basic lands assumed" />}
           </dl>
           <Brackets build={build} />
         </div>

@@ -6,7 +6,7 @@ import type { OwnershipInput, RecBudget, RecContext, RecEvent, ScoreComponent, V
 import type { ClientErrorReport } from './client-errors';
 import type { JourneyStartKind } from './transport';
 import { PLAYER_STEPS, type StepCount } from './steps';
-import type { AffiliateStore, BuyPress } from './shop';
+import type { AffiliateStore, BuyPress, PricedStore } from './shop';
 import { BUY_PLACEMENTS } from '../shop/tcgplayer';
 import { CURVE_TOP_MANA_VALUE } from '../journey/deck-stats';
 import { TYPE_FILTERS } from '../scoring/add';
@@ -148,6 +148,9 @@ const usd = (message: string) =>
     .min(0, "A budget can't be negative.")
     .max(MAX_BUDGET_USD, `A budget is at most $${MAX_BUDGET_USD.toLocaleString('en-US')}.`);
 
+/** The stores whose own price lists the worker reads (v55): a request names one to be priced at it (v64). */
+export const PRICED_STORES = ['manapool', 'cardkingdom'] as const satisfies readonly PricedStore[];
+
 const isEmpty = (budget: object) => Object.values(budget).every((value) => value === undefined);
 
 /** A request's budget (v37). An empty one parses to none. */
@@ -180,6 +183,8 @@ export const recContextSchema: InputSchema<RecContext> = z.object(
     ownershipMode: z.enum(['only', 'first'], { error: 'Invalid collection setting.' }).optional(),
     buyFor: z.array(statLineKey).max(MAX_STAT_CHOICES, 'Too many Deck stats lines.').optional(),
     budget: budgetSchema.optional(),
+    /** Absent means TCGplayer (v64). */
+    store: z.enum(PRICED_STORES, { error: 'Invalid store.' }).optional(),
   },
   { error: 'Missing deck.' },
 );
@@ -188,6 +193,18 @@ const limit = z.int().min(1).optional();
 const request = { error: 'Invalid request.' };
 
 export const swapInputSchema = z.object({ context: recContextSchema, targetCardId: cardId('Pick a card to replace.'), limit }, request);
+/** The pairs worth a decision (v63): the deck, what they are for and the round's swaps so far. */
+export const swapPairsInputSchema = z.object(
+  {
+    context: recContextSchema,
+    purpose: z.enum(['swap', 'upgrades'], { error: 'Invalid request.' }),
+    swapped: z
+      .array(z.object({ targetId: cardId('Invalid swap.'), replacementId: cardId('Invalid swap.') }, request))
+      .max(MAX_DECK_ENTRIES, 'Too many cards in one request.')
+      .optional(),
+  },
+  request,
+);
 export const addInputSchema = z.object(
   {
     context: recContextSchema,
@@ -508,6 +525,7 @@ export const searchPageInputSchema = z
         .optional(),
       ownedOnly: ownershipSchema.optional(),
       partnerFor: cardId("That commander isn't valid.").optional(),
+      store: z.enum(PRICED_STORES, { error: 'Invalid store.' }).optional(),
     },
     request,
   )
@@ -523,7 +541,10 @@ export const searchPageInputSchema = z
   );
 
 export const searchCardIdsInputSchema = z.object(
-  { q: codeSearchText.refine((q) => parseSearch(q).kind === 'query', 'That search has no codes.') },
+  {
+    q: codeSearchText.refine((q) => parseSearch(q).kind === 'query', 'That search has no codes.'),
+    store: z.enum(PRICED_STORES, { error: 'Invalid store.' }).optional(),
+  },
   request,
 );
 

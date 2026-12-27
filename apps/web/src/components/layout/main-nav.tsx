@@ -50,7 +50,6 @@ const NAV_ITEMS: readonly NavItem[] = [
   {
     href: DISCOVER_HREF,
     label: "Discover Decks",
-    short: "Discover",
     group: "start",
     accountOnly: false,
   },
@@ -201,7 +200,7 @@ export function MainNav({
           <DrawerContent side="top" showCloseButton={false} className="gap-0 xl:hidden">
             <div className="flex h-14 items-center justify-between border-b border-seam px-4">
               <DrawerTitle>Menu</DrawerTitle>
-              <DrawerDescription className="sr-only">Pages on Spell Chasm</DrawerDescription>
+              <DrawerDescription className="sr-only">Pages on SpellChasm</DrawerDescription>
               <DrawerClose className={ICON_BUTTON} aria-label="Close menu">
                 <X aria-hidden className="size-5" />
               </DrawerClose>

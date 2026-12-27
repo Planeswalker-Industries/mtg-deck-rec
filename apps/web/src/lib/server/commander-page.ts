@@ -61,6 +61,25 @@ export type CommanderPage = CommanderPageData & {
   indexed: boolean;
 };
 
+/**
+ * The card at `slug` when it can be the commander by itself (legal, and not a Background), for a commander with no decks
+ * yet: it has no commander page, but a build can still start from it.
+ */
+export async function loadCommanderCard(db: PublicClient, slug: string): Promise<CardSummary | null> {
+  const { data, error } = await db
+    .from("cards")
+    .select("id, partner_kind")
+    .eq("slug", slug)
+    .eq("can_be_commander", true)
+    .eq("legal_commander", "legal")
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw new Error(`Loading the commander's card failed: ${error.message}`);
+  if (!data || data.partner_kind === "background") return null;
+  const row = (await fetchCardsById(db, [data.id])).get(data.id);
+  return row ? toCardSummary(row) : null;
+}
+
 export async function loadCommanderPage(db: PublicClient, slug: string): Promise<CommanderPage | null> {
   const { data: key, error } = await db
     .from("commander_keys")

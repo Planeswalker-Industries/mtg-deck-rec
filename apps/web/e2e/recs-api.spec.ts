@@ -31,6 +31,11 @@ test("rejects invalid bodies with readable errors", async ({ request }) => {
   expect(oversized.status()).toBe(413);
   expect((await oversized.json()).error.code).toBe("PAYLOAD_TOO_LARGE");
 
+  // TCGplayer is never named: a request names a store only when it is another (v64).
+  const badStore = await post(request, "/api/recs/cut", { context: { ...context, store: "tcgplayer" } }, visitor("store"));
+  expect(badStore.status()).toBe(400);
+  expect((await badStore.json()).error.message).toBe("Invalid store.");
+
   const malformed = await post(request, "/api/recs/cut", "not json", visitor("malformed"));
   expect(malformed.status()).toBe(400);
 

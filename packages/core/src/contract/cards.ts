@@ -1,12 +1,19 @@
 import type { CardCategory, OwnershipInput } from './recs';
 import type { CardId, ColorIdentity, Finish, IsoDateTime, OracleId, TagId } from './ids';
+import type { PricedStore } from './shop';
 
 /** Estimate only: Scryfall prices go stale after 24h. Always render with `asOf`. */
 export interface PriceEstimate {
   usd: number;
   finish: Finish;
   asOf: IsoDateTime;
-  source: 'scryfall';
+  /** Scryfall's is TCGplayer's price; a store's is the lowest on its own list (v64). */
+  source: 'scryfall' | PricedStore;
+  /**
+   * On another store's price only (v64): TCGplayer's price of the same card, null when it has none. It travels with the
+   * price, so nothing that passes a price on can lose it.
+   */
+  tcgplayer?: PriceEstimate | null;
 }
 
 /** Scryfall CDN image URLs for one card face (hotlinked, never mirrored). */
@@ -149,6 +156,8 @@ export interface CardSearchPageInput {
   ownedOnly?: OwnershipInput;
   /** Only commanders that can share the command zone with this one. */
   partnerFor?: CardId;
+  /** The store whose prices `usd:` and the price sorts read (v64); absent is TCGplayer. A name search reads none. */
+  store?: PricedStore;
 }
 
 export interface CardSearchHit {

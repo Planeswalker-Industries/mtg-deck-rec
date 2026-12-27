@@ -15,7 +15,6 @@ import {
   openReview,
   openSwap,
   reviewHeadline,
-  skipCollectionOffer,
   swipe,
   swapOut,
   test,
@@ -83,7 +82,7 @@ async function analyzeSampleDeck(page: Page) {
   return recs;
 }
 
-test("swap in Owned only with nothing to offer says so instead of dealing an empty card", async ({ page }) => {
+test("swap in Owned only with nothing to offer is not a step: Finish deck leads and the Swap tab is off", async ({ page }) => {
   // The only owned card (Sol Ring) is in the deck, so no card has a replacement on any rung of the swap ladder (T088).
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
@@ -98,11 +97,12 @@ test("swap in Owned only with nothing to offer says so instead of dealing an emp
   await page.getByRole("option", { name: "Owned only" }).click();
   await expect(collectionMode).toHaveText("Owned only");
 
-  await openSwap(page);
-  // No card was dealt to keep or swap: Swap moved on to Finish (or, reopened by the stepper, says so with no button).
-  await expect(swapNothingLeft(recs).first()).toBeVisible({ timeout: 60_000 });
-  await expect(recs.getByRole("button", { name: KEEP_CARD }).or(recs.getByRole("button", { name: SWAP_CARDS }))).toHaveCount(0);
-  await expect(recs.getByRole("button", { name: "Next: finish" })).toHaveCount(0);
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  if ((await steps.locator('button[aria-current="step"]').innerText()).trim() === "Add") await openReview(page);
+  // Nothing to swap (owner, 2026-12-26): no Explore swaps, no Swap step, and Finish deck is the way on.
+  await expect(recs.getByRole("button", { name: "Finish deck" })).toBeVisible({ timeout: 60_000 });
+  await expect(recs.getByRole("button", { name: "Explore swaps" })).toHaveCount(0, { timeout: 60_000 });
+  await expect(steps.getByRole("button", { name: "Swap" })).toBeDisabled();
 });
 
 test("walks a short deck through add, review, swap and finish, then starts over", async ({ page }) => {
@@ -214,7 +214,7 @@ test("a deck at 100 opens on Review, and Preview fixes shows its moves before on
   await expect(move.getByRole("button", { name: pair ?? "", exact: true })).toBeHidden({ timeout: 60_000 });
 });
 
-test("Finish names each line still off with its reason, and its Fix opens Review's correction at that line", async ({ page }) => {
+test("Finish names each line still off, and its Fix opens Review's correction at that line", async ({ page }) => {
   // Finish's own Deck stats sheet shows from lg; below it the docked bar stands in.
   await page.setViewportSize(DESKTOP_VIEWPORT);
   const recs = await analyzeDeck(page, deckWith(FORESTS_TO_100));
@@ -229,7 +229,7 @@ test("Finish names each line still off with its reason, and its Fix opens Review
   await steps.getByRole("button", { name: "Finish" }).click();
 
   // Rules and the curve fold into one "N rules to fix" line above the rings, opening the list by name; a stat line
-  // carries its reason under its own ring.
+  // carries what it offers under its own ring.
   const stats = recs.getByRole("region", { name: "Deck stats" });
   const rules = stats.getByRole("button", { name: /\d+ rules? to fix/ });
   await expect(rules).toHaveAttribute("aria-expanded", "false", { timeout: 60_000 });
@@ -870,7 +870,8 @@ test("returning to Swap with the deck unchanged asks for nothing again", async (
   await recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / }).click({ timeout: 60_000 });
   await openSwap(page);
   await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 60_000 });
-  expect(await loadingSeen()).toContain("Looking at the deck again");
+  // Review asked for the new deck's pairs on the way through, so only the dealt card's replacements load here.
+  expect(await loadingSeen()).toContain("Finding replacements");
 });
 
 test("Add's combos: ready and upgrade sections, and Add Combo", async ({ page }) => {
@@ -932,7 +933,6 @@ test("Swap never deals a piece of a combo the deck holds", async ({ page, browse
   // A fresh visitor, so the deck tool doesn't offer the last deck back.
   const fresh = await browser.newContext({ viewport: page.viewportSize() });
   const freshPage = await fresh.newPage();
-  await skipCollectionOffer(freshPage);
   const withCombo = await swapTargets(freshPage, true);
   await fresh.close();
   expect(withCombo.some((t) => t.includes("Counterspell"))).toBe(false);
@@ -1004,10 +1004,10 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   // TCGplayer alone and no list.
   if (!process.env.CI && (await chevron.count()) === 0) test.skip(true, "this build has no Mana Pool or Card Kingdom code");
 
-  // One Buy split by a seam: the cart's link and the chevron that opens the stores.
-  await expect(list.getByRole("link", { name: BUY_ON_A_STORE })).toBeVisible();
-  // The total is on Buy, whichever store it opened on (no pick: the lowest total), with no line above
-  // it: the heading has the count.
+  // One Buy split by a seam: the cart's link and the chevron that opens the stores. Until a store is picked it is
+  // TCGplayer's.
+  await expect(list.getByRole("link", { name: /^Buy on TCGplayer/ })).toBeVisible();
+  // The total is on Buy, with no line above it: the heading has the count.
   const line = list.getByRole("listitem").filter({ hasText: /\$\d/ }).first();
   const totalOnce = async (buying: Locator) => {
     await expect(buying).toContainText(/\$\d/);
@@ -1076,7 +1076,7 @@ async function cartTotals(page: Page): Promise<{ heading: number; bar: number; b
 }
 
 test("Finish's totals follow the shopping list", async ({ page }) => {
-  // A picked store, so removing a line can't move Buy to another one with the lowest total.
+  // A picked store, so the totals are read from another list than the cards' own estimates.
   await page.addInitScript(() => localStorage.setItem("mtg-deck-rec:pref-store", "cardkingdom"));
   const list = await finishAt100(page);
   const before = await cartTotals(page);

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { describeSearch, MAX_CODE_SEARCH_CHARS, MAX_SEARCH_DEPTH, MAX_SEARCH_TERMS, parseSearch, type SearchNode } from './query';
+import {
+  describeSearch,
+  MAX_CODE_SEARCH_CHARS,
+  MAX_SEARCH_DEPTH,
+  MAX_SEARCH_TERMS,
+  parseSearch,
+  priceSearchStore,
+  type SearchNode,
+} from './query';
 import { CODE_CASES, NAME_CASES } from './query-cases';
 
 function query(text: string, options?: Parameters<typeof parseSearch>[1]) {
@@ -169,13 +177,13 @@ describe('codes', () => {
 
 describe('what is ignored', () => {
   it.each([
-    ['art:squirrel', 'Spell Chasm can’t search by what the art shows.'],
+    ['art:squirrel', 'SpellChasm can’t search by what the art shows.'],
     ['o:/draw (a|two)/', 'Patterns between slashes aren’t supported.'],
-    ['f:modern', 'Spell Chasm is Commander only.'],
+    ['f:modern', 'SpellChasm is Commander only.'],
     ['order:name', 'Use the Sort menu.'],
     ['mv:big', 'That needs a number.'],
     ['mv<1000000000', 'That needs a number.'],
-    ['is:shiny', 'Spell Chasm can’t search is:shiny.'],
+    ['is:shiny', 'SpellChasm can’t search is:shiny.'],
     ['t<elf', 'Use : with t.'],
     ['s:m', 'Use the set’s short code, like mh3.'],
     ['id:purple', 'Name colors by letter (wubrg), by name, or as a pair like gruul.'],
@@ -196,7 +204,7 @@ describe('what is ignored', () => {
   it('keeps what it can use', () => {
     const parsed = query('t:elf foo:bar');
     expect(parsed.tree).toEqual({ f: 'type', v: 'elf' });
-    expect(parsed.ignored).toEqual([{ text: 'foo:bar', reason: 'Spell Chasm has no “foo” code.' }]);
+    expect(parsed.ignored).toEqual([{ text: 'foo:bar', reason: 'SpellChasm has no “foo” code.' }]);
   });
 
   it('leaves an ignored term out of its group', () => {
@@ -207,6 +215,32 @@ describe('what is ignored', () => {
     expect(query('t:elf o:', { typing: true }).ignored).toEqual([]);
     expect(query('t:elf o:"', { typing: true }).ignored).toEqual([]);
     expect(query('o: t:elf', { typing: true }).ignored).toHaveLength(1);
+  });
+
+  it('says nothing about half a value still being typed', () => {
+    for (const half of [
+      'is:comm',
+      'not:fetch',
+      'r:myt',
+      'id:azor',
+      'c:multi',
+      's:l',
+      'mv:ev',
+      'usd<$',
+      'pow>tou',
+      'f:comm',
+      'm:{w/',
+      'art:',
+    ]) {
+      expect(query(`t:elf ${half}`, { typing: true }).ignored, half).toEqual([]);
+    }
+  });
+
+  it('complains about a value that can’t become one, or one a space has finished', () => {
+    for (const wrong of ['is:foo', 'r:gold', 'mv<=two', 'art:cat', 'is:comm ', 'is:comm t:elf']) {
+      expect(query(`t:elf ${wrong}`, { typing: true }).ignored, wrong).toHaveLength(1);
+    }
+    expect(query('t:elf is:comm').ignored).toHaveLength(1);
   });
 
   it('reads an unclosed quote to the end', () => {
@@ -299,5 +333,19 @@ describe('the sentence', () => {
     expect(query('banned:commander').sentence).toBe('Is banned in Commander.');
     expect(query('t:elf', { allCards: true }).sentence).toBe('Type has “elf”.');
     expect(describeSearch({ f: 'mana', cmp: '=', v: ['{W}'], generic: 2 }, { allCards: true })).toBe('Cost is exactly {2}{W}.');
+  });
+});
+
+describe('priceSearchStore', () => {
+  it('names the store for a usd code, however deep, and for a price sort', () => {
+    expect(priceSearchStore('usd<5', undefined, 'cardkingdom')).toBe('cardkingdom');
+    expect(priceSearchStore('t:elf -(usd>2 or r:rare)', undefined, 'manapool')).toBe('manapool');
+    expect(priceSearchStore('t:elf', 'price_asc', 'cardkingdom')).toBe('cardkingdom');
+  });
+
+  it('names none for a search that reads no prices, a name, or no pick', () => {
+    expect(priceSearchStore('t:elf', 'mv_asc', 'cardkingdom')).toBeUndefined();
+    expect(priceSearchStore('Sol Ring', 'price_asc', 'cardkingdom')).toBeUndefined();
+    expect(priceSearchStore('usd<5', 'price_asc', undefined)).toBeUndefined();
   });
 });

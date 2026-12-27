@@ -1,6 +1,10 @@
 import { HOME_SHOWCASE_SIZE } from "../src/lib/constants";
 import { FEATURED_DECKS } from "../src/lib/featured-decks";
-import { expect, test } from "./fixtures";
+import { clearBuildBudget, expect, test, type Page } from "./fixtures";
+import { mailpit, signIn } from "./mailpit";
+
+/** A build on a cold server. */
+const BUILD_WAIT_MS = 90_000;
 
 test("Commanders & Decks shows the Popular Commanders and the Highlight's seal", async ({ page }) => {
   await page.goto("/");
@@ -42,6 +46,48 @@ test("the hero leads with a commander, then the collection with its example", as
   await expect(ways.getByRole("link")).toHaveText(["Choose Commander", "Discover Decks", "See an example", "Improve Decklist"]);
   await expect(ways.getByRole("link", { name: "Discover Decks", exact: true })).toHaveAttribute("href", "/discover");
   await expect(page.getByRole("link", { name: "See an example" })).toHaveAttribute("href", "/discover/example");
+});
+
+async function buildChulane(page: Page) {
+  await page.goto("/build");
+  await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
+  await page
+    .getByRole("option", { name: /Chulane/ })
+    .first()
+    .click({ timeout: BUILD_WAIT_MS });
+  await clearBuildBudget(page);
+  await page.getByRole("button", { name: "Build deck" }).click();
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
+}
+
+const howItWorks = (page: Page) => page.getByRole("tablist", { name: "How it works" });
+const pickUp = (page: Page) => page.getByRole("region", { name: "Pick up where you left off" });
+
+test("signed out, an unsaved deck changes nothing on the homepage", async ({ page }) => {
+  await buildChulane(page);
+  await page.goto("/");
+  await expect(howItWorks(page)).toBeVisible();
+  await expect(pickUp(page)).toHaveCount(0);
+});
+
+test("signed in, an unsaved deck takes How it works' place and nothing else's", async ({ page, request }) => {
+  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the signed-in homepage");
+  await signIn(page, request, `home-${Date.now()}@test.invalid`, "/");
+  // A new account with no deck has nothing to pick up.
+  await expect(howItWorks(page)).toBeVisible();
+
+  await buildChulane(page);
+  await page.goto("/");
+  const section = pickUp(page);
+  await expect(section.getByText("Not saved")).toBeVisible();
+  await expect(section.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/build?resume=build");
+  await expect(section.getByRole("link", { name: "Save deck" })).toHaveAttribute("href", "/build?resume=build&start=save");
+  await expect(howItWorks(page)).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1, name: "Build better decks. Spend less." })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Commanders & Decks" })).toBeVisible();
+
+  await section.getByRole("link", { name: "Continue", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
 });
 
 test.describe("on a phone", () => {

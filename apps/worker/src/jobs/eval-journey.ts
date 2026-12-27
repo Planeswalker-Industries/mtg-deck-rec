@@ -1,8 +1,10 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import type { Bracket, SwapMatch } from '@mtg/core/contract';
+import type { Bracket, CorpusEvidence, SwapMatch } from '@mtg/core/contract';
+import { DEFAULT_SWAP_LIMIT, swapDeal } from '@mtg/core/journey';
 import {
   bootstrapMean,
+  commanderPlayRates,
   couldHaveRun,
   rankSwaps,
   sample,
@@ -106,6 +108,8 @@ const RUNG_ORDER: readonly SwapMatch[] = ['tags', 'role', 'slot'];
 const RUNG_OF: Record<number, SwapMatch> = { 1: 'tags', 2: 'role', 3: 'slot' };
 /** Hits counted at these list positions. */
 const HIT_AT = [1, 3] as const;
+/** The arm the app's Swap ranks by, which its lead rule is applied to. */
+const LIVE_SWAP_ARM = 'v4';
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Helpers (pure, tested)
@@ -154,6 +158,46 @@ export interface SwapGrade {
 
 export function swapGrade(position: number): SwapGrade {
   return { hits: HIT_AT.map((k) => (position <= k ? 1 : 0)), position };
+}
+
+/** A replacement in the order Swap lists it, with the play rate shown with it. */
+export interface ShownCard {
+  id: number;
+  corpus: CorpusEvidence | null;
+}
+
+/** A case as the Swap step deals it: its list as ranked, and with the lead rule. */
+export interface LeadGrade {
+  /** Whether the card is dealt a pair at all. */
+  dealt: boolean;
+  /** Whether the rule put another replacement first. */
+  moved: boolean;
+  /** The answer at each HIT_AT with the rule; a card dealt nothing hits none. */
+  hits: number[];
+  /** The same without it. */
+  plainHits: number[];
+  /** Whether the list holds the answer at all, dealt or not. */
+  listed: boolean;
+}
+
+/**
+ * The lead rule (`swapDeal`, the app's own) on the replacements the app shows for the card going out: `shown` in ranked
+ * order, `target` that card's play rate, `answer` the card the player ran.
+ */
+export function leadGrade(shown: readonly ShownCard[], target: CorpusEvidence | null, answer: number): LeadGrade {
+  const hitsIn = (order: readonly number[]) => {
+    const at = positionOf(order, answer);
+    return HIT_AT.map((k) => (at !== null && at <= k ? 1 : 0));
+  };
+  const plain = shown.map((c) => c.id);
+  const dealt = swapDeal(target, shown);
+  return {
+    dealt: dealt !== null,
+    moved: dealt !== null && dealt[0]!.id !== plain[0],
+    hits: hitsIn(dealt?.map((c) => c.id) ?? []),
+    plainHits: hitsIn(plain),
+    listed: plain.includes(answer),
+  };
 }
 
 /** One step's verdict: go when the primary metric's interval is above 0 and no guard's mean moves the wrong way. */
@@ -262,7 +306,7 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
   clock.ms['swap pools'] = performance.now() - poolsFrom;
   const casesByDeck = groupBy(cases, (c) => c.deck.id);
 
-  const swapRows: { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null }[] = [];
+  const swapRows: { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null; lead: LeadGrade | null }[] = [];
   const fixRows: { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[] = [];
   const swapReads = { v4: newEaseCoverage(), pruned: newEaseCoverage() };
   const fixReads = { v4: newEaseCoverage(), pruned: newEaseCoverage() };
@@ -295,7 +339,10 @@ async function journey(input: JourneyInput, pool: EasePool): Promise<string> {
     for (const deck of group) {
       const removed = model ? nearCopies(model.copies, deck.cardIds, input.nearDuplicate) : [];
       nearCopiesRemoved += removed.length;
-      for (const c of casesByDeck.get(deck.id) ?? []) swapRows.push({ key, grades: gradeSwap(c, set, model, removed, input, swapReads) });
+      for (const c of casesByDeck.get(deck.id) ?? []) {
+        const got = gradeSwap(c, set, model, removed, input, swapReads);
+        swapRows.push({ key, grades: got?.grades ?? null, lead: got?.lead ?? null });
+      }
       const fix = gradeFix(deck, set, model, removed, input, fixReads);
       if (fix) fixRows.push({ key, grades: fix });
       if (++done % PROGRESS_EVERY_DECKS === 0) console.log(`eval:ranker --journey: ${done} of ${graded.length} decks graded.`);
@@ -453,7 +500,7 @@ function gradeSwap(
   removed: readonly (readonly number[])[],
   input: JourneyInput,
   coverage: { v4: EaseCoverage; pruned: EaseCoverage },
-): Partial<Record<SwapArm, SwapGrade>> | null {
+): { grades: Partial<Record<SwapArm, SwapGrade>>; lead: LeadGrade } | null {
   const { data, brackets, blendScoring } = input;
   const target = data.cards.get(c.standIn)!;
   const swapped = [...c.deck.cardIds.filter((id) => id !== c.answer), c.standIn];
@@ -510,7 +557,13 @@ function gradeSwap(
     v4: learnedOrder(input.v4Scoring, v4.links),
     ...(input.pruned ? { v4Pruned: learnedOrder(input.pruned.scoring, input.pruned.links) } : {}),
   };
-  return Object.fromEntries(Object.entries(orders).map(([arm, order]) => [arm, swapGrade(positionOf(order, c.answer)!)]));
+  // The stand-in is the card going out: its rate is read as the app reads a cut's, from the commander's own decks.
+  const outgoing = commanderPlayRates(new Map([[c.standIn, set.rates(c.standIn)]]), c.standIn, set.corpus)?.evidence ?? null;
+  const shown = orders[LIVE_SWAP_ARM]!.slice(0, DEFAULT_SWAP_LIMIT).map((id) => ({ id, corpus: set.rates(id).evidence }));
+  return {
+    grades: Object.fromEntries(Object.entries(orders).map(([arm, order]) => [arm, swapGrade(positionOf(order, c.answer)!)])),
+    lead: leadGrade(shown, outgoing, c.answer),
+  };
 }
 
 /** The repair check under each Fix arm; null for a deck it can't damage. */
@@ -587,7 +640,7 @@ function report(
     graded: number;
     eligible: number;
     cases: readonly SwapCase[];
-    swapRows: readonly { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null }[];
+    swapRows: readonly { key: string; grades: Partial<Record<SwapArm, SwapGrade>> | null; lead: LeadGrade | null }[];
     fixRows: readonly { key: string; grades: Partial<Record<FixArm, RepairGrade>> & Record<'blend' | 'v2', RepairGrade> }[];
     easeModels: number;
     nearCopiesRemoved: number;
@@ -612,7 +665,7 @@ function report(
   ];
 
   // Swap
-  const covered = r.swapRows.filter((s): s is { key: string; grades: Partial<Record<SwapArm, SwapGrade>> } => s.grades !== null);
+  const covered = r.swapRows.filter((s): s is typeof s & { grades: Partial<Record<SwapArm, SwapGrade>> } => s.grades !== null);
   lines.push(
     `## Swap${preview}`,
     '',
@@ -681,6 +734,52 @@ function report(
     `**Swap verdict (${half} half): ${swapGo.length > 0 ? `go, ${SWAP_ARMS[swapGo[0]!]} (\`${swapGo[0]}\`)` : 'no-go'}.**`,
     '',
   );
+
+  // Swap's lead rule, on the live arm's list as the app shows it.
+  const led = r.swapRows.filter((s): s is typeof s & { lead: LeadGrade } => s.lead !== null);
+  const share = (of: readonly unknown[], all: number) => `${((of.length / Math.max(1, all)) * 100).toFixed(1)}%`;
+  const dealt = led.filter((s) => s.lead.dealt);
+  const dropped = led.filter((s) => !s.lead.dealt);
+  lines.push(
+    `## Swap's lead rule${preview}`,
+    '',
+    `The app's rule (\`swapDeal\`) on the first ${DEFAULT_SWAP_LIMIT} of ${SWAP_ARMS[LIVE_SWAP_ARM]}'s list, the ${led.length} cases above: ` +
+      `a replacement the commander's decks play clearly less than the card going out (here the stand-in) never leads, and a card ` +
+      `with none to lead is dealt nothing. Dealt: ${share(dealt, led.length)}. Another card leads: ${share(
+        dealt.filter((s) => s.lead.moved),
+        dealt.length,
+      )} of those. Of the cards dealt nothing, Y was on the list for ${share(
+        dropped.filter((s) => s.lead.listed),
+        dropped.length,
+      )} and led it for ${share(
+        dropped.filter((s) => s.lead.plainHits[0] === 1),
+        dropped.length,
+      )}. Report only: the rule orders a list, it ranks nothing.`,
+    '',
+    '| Cases | Arm | Hit@1 | Hit@3 | Hit@1 vs as ranked (points) | Hit@3 vs as ranked |',
+    '|---|---|---|---|---|---|',
+  );
+  for (const [name, rows] of [
+    ['All (dealt nothing is a miss)', led],
+    ['Dealt a pair', dealt],
+  ] as const) {
+    if (rows.length === 0) continue;
+    const rate = (pick: (g: LeadGrade) => number) => `${(mean(rows.map((s) => pick(s.lead))) * 100).toFixed(1)}%`;
+    const diff = (k: number) =>
+      points(
+        pairedOverCommanders(
+          rows,
+          (s) => s.lead.hits[k]!,
+          (s) => s.lead.plainHits[k]!,
+          e,
+        ),
+      );
+    lines.push(
+      `| ${name} | as ranked | ${rate((g) => g.plainHits[0]!)} | ${rate((g) => g.plainHits[1]!)} | | |`,
+      `| ${name} | with the rule | ${rate((g) => g.hits[0]!)} | ${rate((g) => g.hits[1]!)} | ${diff(0)} | ${diff(1)} |`,
+    );
+  }
+  lines.push('');
 
   // Fix
   lines.push(

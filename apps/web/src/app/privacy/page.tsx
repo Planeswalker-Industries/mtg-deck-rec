@@ -8,7 +8,7 @@ import { Sheet } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
-  description: "What Spell Chasm collects, why, who else handles it, and how to delete your account.",
+  description: "What SpellChasm collects, why, who else handles it, and how to delete your account.",
   alternates: { canonical: "/privacy" },
 };
 
@@ -29,7 +29,7 @@ export default function PrivacyPage() {
       </header>
 
       <p>
-        Spell Chasm is a hobby project that suggests cards for Commander decks. This page explains what we collect when you use it, what we
+        SpellChasm is a hobby project that suggests cards for Commander decks. This page explains what we collect when you use it, what we
         do with it, how the site pays for itself, and what you can do about it.
       </p>
 
@@ -57,10 +57,11 @@ export default function PrivacyPage() {
             provider stores with the account. We also keep the display name you choose, and when you signed up and last signed in.
           </Item>
           <Item term="The store you buy from">
-            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and card prices come from it:
-            with your account if you are signed in, otherwise in your browser. Until you pick one, card prices are TCGplayer&apos;s, a
-            single card&apos;s Buy opens on TCGplayer, and a deck&apos;s Buy opens on the store with the lowest total that has every card in
-            stock. Which store you pick never changes which cards we suggest, and budgets are always counted in TCGplayer&apos;s prices.
+            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and every price and budget
+            comes from it: with your account if you are signed in, otherwise in your browser. Until you pick one, every price, budget and
+            Buy is TCGplayer&apos;s. Stores have different prices, so the store you pick can change what your budget builds. If two stores
+            give you different decks, it&apos;s because we&apos;re getting you the most for your money at each one. Our goal is ALWAYS to
+            build you the best deck possible, and what we earn NEVER has a say.
           </Item>
           <Item term="Tutorials you have seen">
             Which tutorials you finished or skipped, and whether you turned them off, so they don&apos;t come back: with your account if you
@@ -93,13 +94,13 @@ export default function PrivacyPage() {
           <Item term="How often you use the deck tool">
             Each time you start a round from a pasted deck or a commander&apos;s build, we add one to a count: a site-wide count per hour,
             and, if you are signed in, a running count on your account. Nothing about the deck goes with it. We also count how far visits
-            get from a collection to a saved deck: opening Discover, starting a collection import, finishing one, seeing commander matches,
-            picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
+            get from a collection to a saved deck: opening Discover Decks, starting a collection import, finishing one, seeing commander
+            matches, picking a commander, finishing a build, saving a deck, and coming back on a later day (UTC, at least 12 hours on) to a
             collection kept in your browser. All each count holds is the day, the step, whether the visitor was signed in, whether it began
-            from Discover, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts once in a
-            browser tab, or twice if you do it both from Discover and on your own, unless your browser blocks storage. For accounts, we also
-            work out from dates we already keep how many came back a week or a month after their first collection import or saved deck, as
-            numbers without names. The site&apos;s admins see these counts.
+            from Discover Decks, and how many visits: no account, no IP address or hash of one, no commander and no cards. A step counts
+            once in a browser tab, or twice if you do it both from Discover Decks and on your own, unless your browser blocks storage. For
+            accounts, we also work out from dates we already keep how many came back a week or a month after their first collection import
+            or saved deck, as numbers without names. The site&apos;s admins see these counts.
           </Item>
           <Item term="Store links you follow">
             When you follow a link to TCGplayer, Mana Pool or Card Kingdom, from a Buy button or a card&apos;s price, we add one to a daily
@@ -146,8 +147,8 @@ export default function PrivacyPage() {
         </p>
         <p>
           So that the steps and store links above are counted once, your browser also notes, until you close the tab, which ones it has
-          reported and which commander you picked from Discover. A collection kept in your browser notes that your return to it has been
-          counted, for as long as the collection is there. The notes themselves are not sent to us, only the counts.
+          reported and which commander you picked from Discover Decks. A collection kept in your browser notes that your return to it has
+          been counted, for as long as the collection is there. The notes themselves are not sent to us, only the counts.
         </p>
         <p>
           The only cookies we set keep you signed in. We use no advertising or analytics cookies, and apart from the analytics below no
@@ -167,8 +168,8 @@ export default function PrivacyPage() {
           day, so it can&apos;t follow you across days or sites.
         </p>
         <p>
-          Honestly, it&apos;s there for one reason. I&apos;m Steve, a software engineer who likes making stuff and things, and Spell Chasm
-          is one of those things. I like opening the dashboard and getting excited when I see people using it. The numbers don&apos;t feed
+          Honestly, it&apos;s there for one reason. I&apos;m Steve, a software engineer who likes making stuff and things, and SpellChasm is
+          one of those things. I like opening the dashboard and getting excited when I see people using it. The numbers don&apos;t feed
           recommendations, aren&apos;t shared with anyone and aren&apos;t used for anything else.
         </p>
         <p>
@@ -189,7 +190,7 @@ export default function PrivacyPage() {
           copy your decklist and shop anywhere you like.
         </p>
         <p>
-          Card prices alone NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate
+          Profits NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate
           high power demand cards from their overpriced collector&apos;s counterparts. We use prices to influence deck power, NEVER profits.
         </p>
       </Section>
@@ -285,8 +286,9 @@ export default function PrivacyPage() {
           </a>
           . Card roles come from the Scryfall Tagger project. TCGplayer prices are Scryfall&apos;s estimates for each card&apos;s
           lowest-priced printing. If you pick Mana Pool or Card Kingdom as your store, prices come from the price lists those stores
-          publish, read every hour; a card your store doesn&apos;t list shows TCGplayer&apos;s estimate, or the other store&apos;s. Every
-          price is as of the date shown with it and may be out of date. The store you buy from shows the final price.
+          publish, read every hour; a card your store doesn&apos;t list shows TCGplayer&apos;s estimate, or the other store&apos;s. A
+          collection&apos;s value is the exception: it counts each printing at TCGplayer&apos;s estimate, whatever your store. Every price
+          is as of the date shown with it and may be out of date. The store you buy from shows the final price.
         </p>
         <p>
           Deck statistics come from decks shared publicly on{" "}
@@ -300,7 +302,7 @@ export default function PrivacyPage() {
           is used for statistics only: no player names are kept, and no tournament list is shown.
         </p>
         <p>
-          Spell Chasm is unofficial Fan Content permitted under the{" "}
+          SpellChasm is unofficial Fan Content permitted under the{" "}
           <a href="https://company.wizards.com/en/legal/fancontentpolicy" className={TEXT_LINK}>
             Fan Content Policy
           </a>

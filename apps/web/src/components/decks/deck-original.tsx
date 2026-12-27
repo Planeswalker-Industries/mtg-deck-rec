@@ -18,6 +18,7 @@ import { TEXT_LINK, SUBSECTION_TITLE, SECTION_TITLE, FOCUS_RING } from "@/lib/co
 import type { DeckBuildInfo, DeckOriginal as DeckOriginalData } from "@/lib/server/deck-page";
 import { ErrorText } from "@/components/ui/error-text";
 import { Sheet } from "@/components/ui/sheet";
+import { usePricedCards } from "@/lib/shown-prices";
 
 /**
  * How the deck differs from the one its owner first brought, and for the owner a way to put that one back.
@@ -55,8 +56,11 @@ export function DeckOriginal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unchanged = original.out.length === 0 && original.in.length === 0;
-  const out = useMemo(() => sortCards(original.out, sort, (entry) => entry.card), [original.out, sort]);
-  const put = useMemo(() => sortCards(original.in, sort, (entry) => entry.card), [original.in, sort]);
+  const listed = useMemo(() => [...original.out, ...original.in].map((entry) => entry.card), [original]);
+  const { priceOf } = usePricedCards(listed);
+  // A price sort goes by the price shown.
+  const out = useMemo(() => sortCards(original.out, sort, (entry) => priceOf(entry.card)), [original.out, sort, priceOf]);
+  const put = useMemo(() => sortCards(original.in, sort, (entry) => priceOf(entry.card)), [original.in, sort, priceOf]);
   const copies = (list: DeckOriginalData["out"]) => list.reduce((n, c) => n + c.quantity, 0);
 
   async function restore(deck: DeckInput) {
@@ -100,7 +104,8 @@ export function DeckOriginal({
             onClick={() => setOpen((o) => !o)}
             className={`flex min-h-11 items-center gap-2 rounded-lg ${SECTION_TITLE} ${FOCUS_RING}`}
           >
-            <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform", !open && "-rotate-90")} />
+            {/* After its name in the book, as on the groups above it. */}
+            <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform lg:order-last", !open && "-rotate-90")} />
             Changelog
           </button>
         </h2>
@@ -123,8 +128,13 @@ export function DeckOriginal({
 
       {open && (
         <div id={bodyId} className="flex flex-col gap-4">
-          {/* Plates sit Out beside In, as on Finish; images need the width, so they stack. */}
-          <div className={view === "plates" ? "grid grid-cols-2 items-start gap-x-3" : "flex flex-col gap-4"}>
+          {/* Plates sit Out beside In, as on Finish. Images need the width, so they do on the book's page only, where half
+              of it holds three across at the decklist's own card size. */}
+          <div
+            className={
+              view === "plates" ? "grid grid-cols-2 items-start gap-x-3" : "flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start"
+            }
+          >
             {original.out.length > 0 && (
               <div className="flex flex-col gap-2">
                 <h3 className={`${SUBSECTION_TITLE} text-cut`}>Out</h3>

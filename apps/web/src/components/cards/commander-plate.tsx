@@ -22,6 +22,9 @@ export function CompanionName({ companion, className }: { companion: CardSummary
 /** The art across the top of a book's page: lower in a short window, so the page's actions stay in view. */
 const ART_ON_PAGE = "lg:relative lg:h-[min(15rem,26dvh)] lg:w-full lg:[mask-image:linear-gradient(to_bottom,black_55%,transparent)]";
 
+/** On a book's left page, no wider than a phone: the art spans the plate, as it does there. */
+const ART_IN_FORM = "lg:w-full lg:[mask-image:linear-gradient(to_right,transparent,black_80%)]";
+
 /** Art that shows sooner and brighter, for a plate with only a name over it (Discover's matches). */
 const BRIGHT_ART = {
   className: "[mask-image:linear-gradient(to_right,transparent,black_40%)] sm:[mask-image:linear-gradient(to_right,transparent,black_30%)]",
@@ -43,6 +46,7 @@ export function CommanderPlate({
   as: Tag = "header",
   priority = false,
   onPage = false,
+  inForm = false,
   bright = false,
   className,
   children,
@@ -55,6 +59,8 @@ export function CommanderPlate({
   priority?: boolean;
   /** From `lg`, art over ink on a book's page. */
   onPage?: boolean;
+  /** From `lg` it stands in a form on a book's left page (the build form's picked commander), no wider than on a phone. */
+  inForm?: boolean;
   /** The art fades in over a shorter stretch and is barely dimmed; copy over it uses `shade-on-bright-art`. */
   bright?: boolean;
   className?: string;
@@ -73,9 +79,11 @@ export function CommanderPlate({
         companion={companion}
         priority={priority}
         {...(bright && BRIGHT_ART)}
+        {...(inForm && { className: ART_IN_FORM })}
         {...(onPage && { className: ART_ON_PAGE, artClassName: "lg:scale-105 lg:object-[center_20%] lg:brightness-100" })}
       />
-      <div className="relative">{children}</div>
+      {/* A word too long for the plate (a name, on a narrow phone) breaks rather than running under its edge. */}
+      <div className="relative wrap-break-word">{children}</div>
     </Tag>
   );
 }

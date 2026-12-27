@@ -2,7 +2,7 @@ import { ILLEGAL_ISSUE, type DeckStatsReport, type ReviewIssue } from "@mtg/core
 import { cn } from "cn";
 import { FOCAL_TITLE } from "@/lib/constants";
 import { LEGAL_LINE } from "./line-meta";
-import { LineTally, OffNote } from "./range-bar";
+import { lineStatus, LineTally, OffNote } from "./range-bar";
 import { issueWords } from "./review-issues";
 
 /**
@@ -45,7 +45,7 @@ export function CorrectionHeading({
         {stat ? (
           <p className="flex flex-wrap items-baseline gap-x-3">
             <span>
-              <LineTally line={stat} />
+              <LineTally line={stat} range={stat.group !== "colours" || lineStatus(stat) !== "below"} />
             </span>
             <OffNote line={stat} />
           </p>

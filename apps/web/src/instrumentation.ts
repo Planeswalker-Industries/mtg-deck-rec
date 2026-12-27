@@ -40,6 +40,7 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
   };
   if (!firstReportInRequest(header("x-vercel-id"), error)) return;
   const { recordFailure } = await import("@/lib/server/error-log");
+  const { isOwnRequest } = await import("@/lib/server/own-traffic");
   const { sitePath } = await import("@mtg/core/errors");
   // An action or an API call happened on the page that sent it; a page render happened on the page itself.
   const pagePath = context.routeType === "render" ? sitePath(request.path) : (sitePath(header("referer")) ?? sitePath(request.path));
@@ -51,6 +52,7 @@ export const onRequestError: Instrumentation.onRequestError = async (error, requ
     userAgent: header("user-agent"),
     requestId: header("x-vercel-id"),
     actionId: header("next-action"),
+    own: isOwnRequest({ get: (name) => header(name) ?? null }),
     cookieHeader: header("cookie"),
   });
 };

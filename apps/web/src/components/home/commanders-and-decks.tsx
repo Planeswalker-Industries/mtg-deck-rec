@@ -13,7 +13,7 @@ import {
 } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, ChartNoAxesColumnIncreasing, ChevronRight, History, Layers } from "lucide-react";
+import { ChartNoAxesColumnIncreasing, ChevronRight, History, Layers } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import type { CardSummary } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -227,7 +227,7 @@ export function CommandersAndDecks({ popular, latest }: { popular: ShowcaseComma
             <PopularRows popular={popular} selected={index} onChoose={choose} headingId={ids[0]!.heading} showArt={showArt} />
             <Link href="/commanders" className={cn(TEXT_LINK, "flex min-h-11 w-fit items-center gap-1.5 text-sm")}>
               All commanders
-              <ArrowRight aria-hidden className="size-4" />
+              <ChevronRight aria-hidden className="size-4" />
             </Link>
           </Column>
 
@@ -311,7 +311,7 @@ function Highlight({ commander, showArt }: { commander: ShowcaseCommander; showA
       <Link href={commander.href} className={cn(SEAL_BUTTON, "w-full")}>
         {/* A fixture entry the catalog didn't supply has its name alone. */}
         {buildCommanderLinkText(card ? [card, ...(commander.partner ? [commander.partner] : [])] : [commander])}
-        <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
+        <ChevronRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
       </Link>
     </div>
   );

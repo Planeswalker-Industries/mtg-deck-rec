@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T167. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T169. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -104,6 +104,19 @@ Testing · Absorbs T015
 Admin · Owner request 2026-12-02
 
 The admin Settings screen (`apps/web/src/lib/admin/settings.ts`) edits `app_config.worker`, validated and audited. Left: `app_config.topdeck`, `app_config.edhrec` and the crawl's pace (`app_config.archidekt`) on the same screen, each with a schema that matches what the worker or the crawl reads.
+
+### T167: SpellChasm in the sign-in emails
+
+Accounts · Owner step, 2026-12-26 · Supabase's hosted templates don't follow the repo, so both emails still say "Spell Chasm"
+
+- [ ] Supabase → Authentication → Emails: paste `supabase/templates/confirm-signup.html` and `sign-in.html` again. After pasting, each must still end in `</html>`
+- [ ] Their two subjects, as in `supabase/config.toml`
+
+### T168: SpellChasm as the email sender's name
+
+Accounts · Owner step, 2026-12-26 · Feedback replies go out under the old name
+
+- [ ] Vercel → `EMAIL_FROM`: `SpellChasm <hello@mail.spellchasm.com>`, then a redeploy for it to take effect
 
 ## Next
 

@@ -2,16 +2,19 @@
 
 import { useInfiniteQuery, useQueryClient, type InfiniteData, type QueryKey } from "@tanstack/react-query";
 
+/** How a page says where its list ends: how many rows match in all or, where counting them takes too long, whether more follow. */
+type Paged = { total: number } | { hasMore: boolean };
+
 /**
  * An offset-paged admin list as one cached query: each "More" asks for the next page from where the loaded rows end.
- * Every list under /api/admin answers a page with its rows and the total that matches, so `rows` names where the rows
- * are and the rest is the same for reports, tickets and crawled decks.
+ * Every list under /api/admin answers a page with its rows and where the list ends, so `rows` names where the rows are
+ * and the rest is the same for reports, tickets and crawled decks. `total` is null for a list that isn't counted.
  *
  * `matches` says whether a loaded row is still in the server's list. A row edited in place out of the filter (a ticket
  * resolved in the Open view stays on screen, marked) has left the server's list, which moved up by one, so the next
  * page starts after the rows that still match, and More shows while those are fewer than the total.
  */
-export function useOffsetPages<Page extends { total: number }, Row>(
+export function useOffsetPages<Page extends Paged, Row>(
   queryKey: QueryKey,
   fetchPage: (offset: number) => Promise<Page>,
   rows: (page: Page) => Row[],
@@ -23,14 +26,15 @@ export function useOffsetPages<Page extends { total: number }, Row>(
     initialPageParam: 0,
     getNextPageParam: (last, pages) => {
       const loaded = pages.reduce((sum, page) => sum + (matches ? rows(page).filter(matches).length : rows(page).length), 0);
-      return loaded < last.total ? loaded : undefined;
+      return ("hasMore" in last ? last.hasMore : loaded < last.total) ? loaded : undefined;
     },
   });
   const pages = query.data?.pages;
+  const last = pages?.at(-1);
   return {
     query,
     rows: pages ? pages.flatMap(rows) : null,
-    total: pages && pages.length > 0 ? pages[pages.length - 1]!.total : null,
+    total: last && "total" in last ? last.total : null,
     first: pages?.[0] ?? null,
   };
 }

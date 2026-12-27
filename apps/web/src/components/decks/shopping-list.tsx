@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
 import { displayName } from "@/lib/cards";
-import { REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
+import { ACTION_STACK, BOOK_BUY, BOOK_PLATE_COLUMNS, REMOVE_ARM_MS, SHOPPING_UNDO_MS, SECTION_TITLE, FOCUS_RING } from "@/lib/constants";
 import { cardCategoryLabel } from "@/lib/labels";
 import type { BuyPlacement } from "@mtg/core/shop";
 import { BuyButtons, CartTotal, type BuySaveState } from "./buy-buttons";
@@ -83,6 +83,9 @@ function RemoveButton({ name, coarse, onRemove }: { name: string; coarse: boolea
   );
 }
 
+/** Up to this many cards, the book's "To buy" shows without its types' headings: two rows of plates. */
+const OPEN_LINES_MAX = 4;
+
 /**
  * The cards a deck still needs, grouped by type, to buy on TCGplayer (T090). Both pages that show it already offer
  * Copy decklist at the top, so the list has no copy button of its own (owner, 2026-11-15). It renders the deck's `cart`
@@ -99,6 +102,7 @@ export function ShoppingList({
   pinActions = false,
   headingLevel = 3,
   folded = false,
+  part,
   note,
   footnote,
   partnerAction,
@@ -117,7 +121,9 @@ export function ShoppingList({
   pinActions?: boolean;
   /** Count, total and Buy first; the lines behind "Show the N cards", closed at first. */
   folded?: boolean;
-  /** Folded: a short line under the count, on what it leaves out. */
+  /** Folded, in the book: `lead` holds what is left to do and Buy (its lines fold under it on a phone only), `lines` the cards alone. */
+  part?: "lead" | "lines";
+  /** Folded: what the count leaves out, in its tip. */
   note?: string | undefined;
   /** Folded: a quiet line after Buy. */
   footnote?: ReactNode;
@@ -140,7 +146,10 @@ export function ShoppingList({
   const coarse = useCoarsePointer();
   const { list, buyLines, scope, setScope, scopeToggle, removed } = cart;
   const [undoShown, setUndoShown] = useState(false);
-  const [linesOpen, setLinesOpen] = useState(false);
+  // On the book's right page the cards show at once.
+  const [linesOpen, setLinesOpen] = useState(part === "lines");
+  /** Decided as the list first shows, so removing a card never regroups the rest. */
+  const [short] = useState((cart.list?.count ?? 0) <= OPEN_LINES_MAX);
   const [showAll, setShowAll] = useState(false);
   const headingId = useId();
   const linesId = useId();
@@ -189,6 +198,42 @@ export function ShoppingList({
   const cut = !folded && !showAll && foldAt !== undefined && list.count >= foldAt && list.groups.length > 1;
   const shownGroups = cut ? list.groups.slice(0, 1) : list.groups;
 
+  const line = ({ card, quantity }: (typeof list.groups)[number]["lines"][number]) => (
+    <CardPlate
+      key={card.id}
+      card={card}
+      quantity={quantity}
+      showCost={false}
+      onSwipeAway={() => remove(card.id)}
+      trailing={
+        <>
+          <PriceTag
+            price={card.price}
+            cardId={card.id}
+            store={cart.store}
+            className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
+          />
+          <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
+        </>
+      }
+    />
+  );
+
+  /** One type's heading and its cards. */
+  const groupLines = (group: (typeof list.groups)[number]) => (
+    <>
+      <GroupTitle className="mb-2 text-sm font-semibold text-muted-foreground">
+        {cardCategoryLabel[group.category]} <span className="font-mono font-normal">{group.lines.reduce((n, l) => n + l.quantity, 0)}</span>
+      </GroupTitle>
+      <ul
+        aria-label={`${cardCategoryLabel[group.category]} to buy`}
+        className={cn("flex flex-col gap-1.5", folded && "lg:max-h-96 lg:overflow-y-auto lg:pr-1 lg:*:shrink-0")}
+      >
+        {group.lines.map(line)}
+      </ul>
+    </>
+  );
+
   /*
    * Folded (the saved deck page): from lg the groups are narrow columns side by side, scrolling sideways, each scrolling
    * down on its own, so the list fills the sheet's width (owner, 2026-11-21). Only with a mouse: on a touch screen a
@@ -208,35 +253,7 @@ export function ShoppingList({
           aria-label={cardCategoryLabel[group.category]}
           className={folded ? "lg:pointer-fine:w-64 lg:pointer-fine:shrink-0" : "mb-4 break-inside-avoid"}
         >
-          <GroupTitle className="mb-2 text-sm font-semibold text-muted-foreground">
-            {cardCategoryLabel[group.category]}{" "}
-            <span className="font-mono font-normal">{group.lines.reduce((n, l) => n + l.quantity, 0)}</span>
-          </GroupTitle>
-          <ul
-            aria-label={`${cardCategoryLabel[group.category]} to buy`}
-            className={cn("flex flex-col gap-1.5", folded && "lg:max-h-96 lg:overflow-y-auto lg:pr-1 lg:*:shrink-0")}
-          >
-            {group.lines.map(({ card, quantity }) => (
-              <CardPlate
-                key={card.id}
-                card={card}
-                quantity={quantity}
-                showCost={false}
-                onSwipeAway={() => remove(card.id)}
-                trailing={
-                  <>
-                    <PriceTag
-                      price={card.price}
-                      cardId={card.id}
-                      store={cart.store}
-                      className="mx-1 text-xs whitespace-nowrap text-muted-foreground"
-                    />
-                    <RemoveButton name={displayName(card)} coarse={coarse} onRemove={() => remove(card.id)} />
-                  </>
-                }
-              />
-            ))}
-          </ul>
+          {groupLines(group)}
         </section>
       ))}
     </div>
@@ -262,40 +279,71 @@ export function ShoppingList({
     </ToastRegion>
   );
 
+  if (part === "lines") {
+    return (
+      <section aria-labelledby={headingId} className="flex flex-col gap-3">
+        <button
+          type="button"
+          aria-expanded={linesOpen}
+          aria-controls={linesId}
+          onClick={() => setLinesOpen((o) => !o)}
+          className={`${FOCUS_RING} flex min-h-11 w-full items-center justify-between gap-3 rounded-md`}
+        >
+          <Title id={headingId} className={SECTION_TITLE}>
+            To buy <span className="font-mono text-base font-normal text-muted-foreground">{list.count}</span>
+          </Title>
+          <ChevronDown aria-hidden className={cn("size-5 text-primary transition-transform", linesOpen && "rotate-180")} />
+        </button>
+        <div id={linesId} className={cn("border-t border-seam pt-4", !linesOpen && "hidden")}>
+          {short ? (
+            <ul aria-label="Cards to buy" className={BOOK_PLATE_COLUMNS}>
+              {list.groups.flatMap((group) => group.lines.map(line))}
+            </ul>
+          ) : (
+            lines
+          )}
+        </div>
+        {toast}
+      </section>
+    );
+  }
+
   if (folded) {
     return (
-      <section aria-labelledby={headingId} className="@container flex flex-col gap-3">
+      <section
+        aria-labelledby={headingId}
+        // On a tablet what is left to do stands beside the ways to do it, as on the built deck.
+        className={cn("flex flex-col gap-3", part === "lead" && list.count > 0 && "sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8")}
+      >
         <div className="flex flex-col gap-1">
           {list.count > 0 ? (
-            // The count is the heading: what is left to do. A total Buy shows isn't said twice; its date stays.
-            <CartTotal
-              as="h2"
-              id={headingId}
-              cart={cart}
-              besideBuy={buy}
-              className={cn(SECTION_TITLE, "[&_.text-xs]:font-sans [&_.text-xs]:font-normal [&_.text-xs]:tracking-normal")}
-            />
+            // The count is the heading: what is left to do. Its prices' date and what it leaves out open from it.
+            <CartTotal as="h2" id={headingId} cart={cart} besideBuy={buy} note={note} className={SECTION_TITLE} />
           ) : (
             <Title id={headingId} className={`${SECTION_TITLE} w-fit`}>
               {title}
             </Title>
           )}
-          <p className="text-sm text-muted-foreground empty:hidden">{list.count === 0 ? emptyText : note}</p>
+          {list.count === 0 && <p className="text-sm text-muted-foreground">{emptyText}</p>}
         </div>
         {/* Nothing to buy: no Buy button at all, so nothing reads as broken; the partner action takes the seal. */}
-        {list.count === 0 && partnerAction && <div className="flex flex-wrap items-start gap-2">{partnerAction(true)}</div>}
+        {list.count === 0 && partnerAction && <div className={ACTION_STACK}>{partnerAction(true)}</div>}
         {list.count > 0 && (
           <>
-            {/* The page's seal, the card's width on a phone. */}
-            <BuyButtons
-              placement={buy}
-              lines={buyLines}
-              seal
-              className="max-sm:items-stretch max-sm:[&_a]:flex-1 max-sm:[&>div>*]:flex-1"
-            />
+            <div className="flex flex-col gap-3 sm:max-lg:col-start-2 sm:max-lg:row-span-2 sm:max-lg:row-start-1">
+              {/* The page's seal, its column's width. */}
+              <BuyButtons
+                placement={buy}
+                lines={buyLines}
+                seal
+                className={cn("max-lg:items-stretch max-lg:[&_a]:flex-1 max-lg:[&>div>*]:flex-1", part === "lead" && BOOK_BUY)}
+              />
+              {partnerAction && (
+                <div className={cn(ACTION_STACK, part === "lead" && "sm:flex-col sm:items-stretch")}>{partnerAction(false)}</div>
+              )}
+            </div>
             {footnote}
-            {partnerAction && <div className="flex flex-wrap items-start gap-2">{partnerAction(false)}</div>}
-            <div>
+            <div className="sm:max-lg:col-span-2">
               <button
                 type="button"
                 aria-expanded={linesOpen}
@@ -307,7 +355,10 @@ export function ShoppingList({
                 <ChevronDown aria-hidden className={cn("size-4 transition-transform", !linesOpen && "-rotate-90")} />
                 {linesOpen ? `Hide the ${list.count} ${cardsWord}` : `Show the ${list.count} ${cardsWord}`}
               </button>
-              <div id={linesId} className={cn("mt-2", !linesOpen && "hidden lg:block")}>
+              <div
+                id={linesId}
+                className={cn("mt-2", !linesOpen && (part === "lead" ? "hidden" : "hidden lg:block"), part === "lead" && "lg:hidden")}
+              >
                 {lines}
               </div>
             </div>

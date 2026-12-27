@@ -15,6 +15,7 @@ import {
 } from "@mtg/core/collection";
 import type { ColorIdentity } from "@mtg/core/contract";
 import { MAX_SEARCH_QUERY_CHARS } from "@mtg/core/schemas";
+import { MAX_CODE_SEARCH_CHARS } from "@mtg/core/search";
 import { cn } from "cn";
 import {
   BUTTON_PIP_PX,
@@ -37,6 +38,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useCloseOnBack } from "@/lib/close-on-back";
 import { Sheet } from "@/components/ui/sheet";
+import { SearchCodesButton } from "@/components/search/search-codes";
 import { FOCUS_RING, FOCUS_RING_ON_DARK } from "@/lib/constants";
 
 /** One pip per mana value from 0 to the curve's top, which also takes everything above it. */
@@ -158,6 +160,7 @@ export function CardFilters({
   pips = ALL_PIPS,
   phoneTourTarget,
   tools,
+  codes = false,
 }: {
   /** The filters' region name, e.g. "Filter your collection". */
   label: string;
@@ -188,6 +191,8 @@ export function CardFilters({
   phoneTourTarget?: string;
   /** From sm up, at the start of the bar (a saved deck's export icons); the page shows them itself on phones. */
   tools?: ReactNode;
+  /** The search box takes search codes (the collection): a (?) in it lists them. */
+  codes?: boolean;
 }) {
   const [overlay, setOverlay] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
@@ -209,11 +214,17 @@ export function CardFilters({
           // The overlay opens for typing: the keyboard comes up with it.
           autoFocus={autoFocus}
           enterKeyHint={onEnter ? "done" : undefined}
-          maxLength={MAX_SEARCH_QUERY_CHARS}
+          maxLength={codes ? MAX_CODE_SEARCH_CHARS : MAX_SEARCH_QUERY_CHARS}
           placeholder={placeholder}
           aria-label={searchLabel}
-          className="pl-9 text-base sm:h-11 sm:text-sm"
+          className={cn("pl-9 text-base sm:h-11 sm:text-sm", codes && "pr-10")}
         />
+        {codes && (
+          <SearchCodesButton
+            onPick={(code) => onChange({ ...value, query: code })}
+            className="absolute top-1/2 right-1.5 -translate-y-1/2"
+          />
+        )}
       </div>
     );
 
@@ -238,14 +249,23 @@ export function CardFilters({
           aria-label={label}
           // The tools and the view controls keep their width; Colors and Cost take the middle, up to 22rem, and give way
           // first on a tablet, so Copy and Export never stack.
-          className="sticky top-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 max-sm:hidden"
+          // In the book it is the built deck's own bar: its name on the left, everything else on the right, Colors and Cost
+          // on a row of their own where the page is narrow.
+          className="sticky top-0 z-20 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 max-sm:hidden lg:stuck-watch lg:first:mt-4 lg:flex lg:flex-wrap lg:gap-2"
         >
-          <div className="flex items-center gap-x-4">
+          <span aria-hidden className="stuck-ground max-lg:hidden" />
+          <div className="flex items-center gap-x-4 lg:flex-1 lg:gap-x-2">
             {tools}
             {leading}
           </div>
-          <FilterWheels value={value} onChange={onChange} pips={pips} className="mx-auto w-full max-w-88" />
+          <FilterWheels
+            value={value}
+            onChange={onChange}
+            pips={pips}
+            className="mx-auto w-full max-w-88 lg:order-last lg:max-w-none xl:order-none xl:w-60"
+          />
           <div className="justify-self-end">{viewControls}</div>
+          <span aria-hidden className="w-full border-b border-seam max-lg:hidden lg:order-last" />
         </Sheet>
       ) : (
         <Sheet as="div" role="search" aria-label={label} className="sticky top-0 z-20 flex flex-col gap-3 max-sm:hidden">
@@ -505,7 +525,8 @@ function PhoneFilters({
 
   // In place in the page, not portalled: keyboard and screen reader users meet the filters where the list starts.
   return (
-    <div className="sm:hidden">
+    // No box of its own: what it holds floats, and an empty one would add a gap to the page's stack.
+    <div className="contents sm:hidden">
       {open ? (
         <Sheet
           as={motion.div}

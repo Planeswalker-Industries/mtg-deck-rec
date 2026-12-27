@@ -594,6 +594,18 @@ export const MIRRORS = [
     ],
   },
   {
+    id: "error-events-kept",
+    what: "the events an error ticket keeps, so the most a surge can count",
+    places: [
+      { file: "apps/web/src/lib/admin/types.ts", pattern: /^export const ADMIN_ERROR_EVENTS_KEPT = (\d+);/m },
+      { migration: /default_events_per_ticket constant integer := (\d+);/, definition: sqlFunction("log_error_event") },
+      {
+        migration: /'eventsPerTicket'\)::integer from public\.app_config c where c\.key = 'error_tickets'\), (\d+)\)/,
+        definition: sqlFunction("admin_alerts_collect"),
+      },
+    ],
+  },
+  {
     id: "add-pool",
     what: "how many widely played candidates a request scores before grouping cards to add",
     places: [
@@ -645,6 +657,96 @@ export const MIRRORS = [
       { file: "packages/core/src/worker/index.ts", pattern: /^\s*crawlHourUtc: (\d+),/m },
       // The seed of app_config.worker.crawlHourUtc: `'crawlHourUtc', 10` (the first seed) or `'{crawlHourUtc}', '8'` (jsonb_set).
       { migration: /'\{?crawlHourUtc\}?',\s*'?(\d+)/ },
+      { migration: /->>'crawlHourUtc'\)::integer, (\d+)\)/, definition: sqlFunction("admin_alerts_collect") },
+    ],
+  },
+  {
+    id: "crawl-sources",
+    what: "the sources the daily crawl runs when app_config.worker names none",
+    places: [
+      { file: "packages/core/src/worker/index.ts", pattern: /^\s*crawlSources: \[('[^\]]*)\],/m, normalize: listOf() },
+      {
+        migration: /v_worker->'crawlSources', 'null'\), '\[([^\]]*)\]'/,
+        definition: sqlFunction("admin_alerts_collect"),
+        normalize: listOf(),
+      },
+    ],
+  },
+  {
+    id: "switchable-sources",
+    what: "the outside sources an admin can switch back on",
+    places: [
+      {
+        file: "packages/core/src/worker/index.ts",
+        pattern: /^export const SWITCHABLE_SOURCES = \[([^\]]*)\] as const;/m,
+        normalize: listOf(),
+      },
+      {
+        migration: /c_sources constant text\[\] := array\[([^\]]*)\];/,
+        definition: sqlFunction("admin_enable_source"),
+        normalize: listOf(),
+      },
+    ],
+  },
+  {
+    id: "late-after",
+    what: "how many hours past its time a duty reads as late",
+    places: [
+      { file: "packages/core/src/worker/index.ts", pattern: /^export const LATE_AFTER_HOURS = (\d+);/m },
+      { migration: /c_late_after constant interval := interval '(\d+) hours?';/, definition: sqlFunction("admin_alerts_collect") },
+    ],
+  },
+  {
+    id: "daily-sync-late",
+    what: "how many hours the daily card sync may go without starting",
+    places: [
+      { file: "packages/core/src/worker/index.ts", pattern: /^export const DAILY_SYNC_LATE_HOURS = (\d+);/m },
+      { migration: /c_sync_late constant interval := interval '(\d+) hours';/, definition: sqlFunction("admin_alerts_collect") },
+    ],
+  },
+  {
+    id: "daily-sync-run",
+    what: "how many hours one daily card sync may take",
+    places: [
+      {
+        file: ".github/workflows/sync.yml",
+        pattern: /^\s*timeout-minutes: (\d+)$/m,
+        normalize: (capture) => String(Number(capture) / MINUTES_PER_HOUR),
+      },
+      { file: "packages/core/src/worker/index.ts", pattern: /^export const DAILY_SYNC_RUN_HOURS = (\d+);/m },
+      { migration: /c_sync_run constant interval := interval '(\d+) hours';/, definition: sqlFunction("admin_alerts_collect") },
+    ],
+  },
+  {
+    id: "daily-sync-jobs",
+    what: "the jobs of the daily card sync",
+    places: [
+      {
+        file: "packages/core/src/worker/index.ts",
+        pattern: /^export const DAILY_SYNC_JOBS = \[([^\]]*)\] as const;/m,
+        normalize: listOf(),
+      },
+      {
+        migration: /c_daily_jobs constant text\[\] := array\[([^\]]*)\];/,
+        definition: sqlFunction("admin_alerts_collect"),
+        normalize: listOf(),
+      },
+      {
+        migration: /c_daily_jobs constant text\[\] := array\[([^\]]*)\];/,
+        definition: sqlFunction("admin_worker_schedule"),
+        normalize: listOf(),
+      },
+    ],
+  },
+  {
+    id: "worker-silent",
+    what: "the minutes without a check-in that count as a silent worker when app_config.admin_alerts names none",
+    places: [
+      { migration: /'workerSilentMinutes'\)::integer, (\d+)\)/, definition: sqlFunction("admin_alerts_collect") },
+      {
+        migration: /'workerSilentMinutes'\)::integer from public\.app_config c\s+where c\.key = 'admin_alerts'\), (\d+)\)/,
+        definition: sqlFunction("admin_worker_schedule"),
+      },
     ],
   },
   {
@@ -671,6 +773,9 @@ export const MIRRORS = [
       },
       // The crawl's own fallback, by which it takes a claim over.
       { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackStaleClaim = (.+)$/m, normalize: goDurationSeconds },
+      // Whether a crawl is running now, for the panel and for the late-crawl email.
+      { migration: /'staleClaimSeconds'\)::integer from [^)]*\), (\d+)\)/, definition: sqlFunction("admin_worker_schedule") },
+      { migration: /'staleClaimSeconds'\)::integer from [^)]*\), (\d+)\)/, definition: sqlFunction("admin_alerts_collect") },
     ],
   },
   {
@@ -935,7 +1040,7 @@ export const MIRRORS = [
         migration:
           /(?<='functional_tag_exclusive_groups',\s*jsonb_build_object\(\s*'penalty',\s*[\d.]+,\s*'groups',\s*jsonb_build_array\(\s*jsonb_build_array\(\s*)'([0-9a-f-]{36})'/,
       },
-      { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^const SWEEPER_TAG_ID = '([0-9a-f-]{36})';/m },
+      { file: "apps/worker/src/jobs/eval-build-checklist.ts", pattern: /^export const SWEEPER_TAG_ID = '([0-9a-f-]{36})';/m },
     ],
   },
   // Colour tokens that code outside CSS writes out: Satori reads no CSS variables (the share plate), and

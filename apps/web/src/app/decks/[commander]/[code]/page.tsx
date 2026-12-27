@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { CircleCheck } from "lucide-react";
+import { cn } from "cn";
 import { BuiltCopyToast } from "@/components/decks/built-copy-toast";
 import { CopyDeckButton, OwnerEditResume } from "@/components/decks/copy-deck-button";
 import { DeckCards } from "@/components/decks/deck-cards";
@@ -10,11 +11,14 @@ import { DeckCountStatus } from "@/components/decks/deck-count-status";
 import { DeckHeaderActions } from "@/components/decks/deck-header-actions";
 import { HEADER_SECONDARY } from "@/components/decks/deck-header-buttons";
 import { DeckExport } from "@/components/decks/deck-export";
+import { AfterOwnershipCheck } from "@/components/decks/after-ownership";
 import { DeckBuilt } from "@/components/decks/deck-built";
+import { DeckSettingsStrip } from "@/components/decks/deck-settings-strip";
 import { DeckVisibility } from "@/components/decks/deck-visibility";
 import { RememberDeckOpen } from "@/components/decks/remember-deck-open";
 import { SavedDeckOwnershipProvider } from "@/components/decks/saved-deck-ownership";
-import { SavedDeckShopping } from "@/components/decks/saved-deck-shopping";
+import { SavedDeckCartProvider, SavedDeckShopping, SavedDeckToBuy } from "@/components/decks/saved-deck-shopping";
+import { BookSpread } from "@/components/ui/book-spread";
 import { ArtBackLink } from "@/components/ui/art-back-link";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
 import { CompanionName, plateCards } from "@/components/cards/commander-plate";
@@ -38,7 +42,7 @@ import {
 } from "@/lib/constants";
 import { FEEDBACK_LINK_REL, feedbackHref } from "@/lib/feedback";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
-import { PageLoading } from "@/components/ui/page-loading";
+import { BookCardsOutline, PageLoading } from "@/components/ui/page-loading";
 
 const WUBRG = "WUBRG";
 
@@ -68,7 +72,7 @@ export async function generateMetadata({ params }: PageProps<"/decks/[commander]
 
 export default function DeckPage({ params, searchParams }: PageProps<"/decks/[commander]/[code]">) {
   return (
-    <Suspense fallback={<PageLoading shape="art" label="Loading deck" view="deck" />}>
+    <Suspense fallback={<PageLoading shape="book" label="Loading deck" view="deck" />}>
       <DeckDetails params={params} searchParams={searchParams} />
     </Suspense>
   );
@@ -98,8 +102,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   // A save just landed here: the heading says so, and buying comes next, before the ways to work on the deck.
   const justSaved = deck.isOwner && query[DECK_SAVED_PARAM] === DECK_SAVED_VALUE;
 
-  /* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Assemble leads them as the
-     seal when the viewer owns every card, otherwise Build/Buy does. */
+  /* Edit for everyone (anyone else's copies the deck); Upgrade is the owner's. Both quiet: Buy or Assemble is the seal. */
   const actions = (
     <DeckHeaderActions assembleHref={assembleHref}>
       {deck.isOwner ? (
@@ -122,59 +125,38 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
       )}
     </DeckHeaderActions>
   );
+  const exportActions = (
+    <DeckExport
+      entries={exportEntries}
+      commanders={deck.commanders.map((c) => c.name)}
+      saved={{ commanderSlug: deck.commanderSlug, code: deck.code }}
+    />
+  );
+  const hasCards = deck.groups.length > 0;
+  const commanderName = deck.commanders.map(displayName).join(" and ");
 
-  return (
-    <article className={SHEET_STACK}>
-      {deck.isOwner && <RememberDeckOpen code={deck.code} />}
-      {/* The viewer's collection, read once: the header's Assemble seal and the shopping list both follow it. */}
-      <SavedDeckOwnershipProvider
-        deckId={deck.id}
-        isOwner={deck.isOwner}
-        commanders={deck.commanders}
-        companion={deck.companion}
-        cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
-      >
-        <ArtPortraitHeader
-          arts={arts}
-          labelledBy="deck-heading"
-          fitCopy
-          corner={deck.isOwner ? <ArtBackLink href="/decks">Decks</ArtBackLink> : undefined}
-        >
-          <header className="flex min-w-0 flex-col gap-4">
-            <div>
-              <div className="flex items-start gap-3">
-                {justSaved && <CircleCheck aria-hidden className="mt-0.5 size-8 shrink-0 text-success" />}
-                <h1 id="deck-heading" className={`${PAGE_TITLE} min-w-0 text-balance`}>
-                  {justSaved ? `Saved ${deck.name}` : deck.name}
-                </h1>
-              </div>
-              {/* Lining figures and a shared baseline: the body face's old-style figures otherwise dip below the line. */}
-              <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
-                <span>{deck.commanders.map(displayName).join(" and ") || "No commander"}</span>
-                {deck.companion && <CompanionName companion={deck.companion} />}
-                <ColorIdentity identity={identity} className="self-center" />
-                <DeckCountStatus count={deck.cardCount} />
-                {deck.bracket !== null && (
-                  <span>
-                    Bracket {deck.bracket}
-                    {deck.competitive && ", Tournament (cEDH)"}
-                  </span>
-                )}
-              </p>
-            </div>
-            {!justSaved && actions}
-          </header>
-        </ArtPortraitHeader>
-
-        {/* Buying sits in the first viewport (owner, 2026-11-16): the lines fold away under it. */}
-        <SavedDeckShopping deckId={deck.id} assembleHref={assembleHref} />
-        {justSaved && (
-          <Sheet as="div" padding="bar">
-            {actions}
-          </Sheet>
-        )}
-      </SavedDeckOwnershipProvider>
-
+  /* Whether there is anything to buy decides what stands above the cards, so they wait for the collection check. A
+     signed-out visitor most often has none: they see the cards at once, the buy sheet's room held. */
+  const strip = (
+    <DeckSettingsStrip
+      lead={justSaved ? actions : undefined}
+      settings={
+        deck.isOwner ? (
+          <>
+            <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
+            <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
+          </>
+        ) : (
+          user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
+        )
+      }
+      exportActions={exportActions}
+      hasCards={hasCards}
+    />
+  );
+  const cards = (
+    <>
+      <SavedDeckToBuy />
       <DeckCards
         deckId={deck.id}
         name={deck.name}
@@ -193,30 +175,71 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
         copiedFrom={deck.build.copiedFrom}
         clonedFromDeleted={deck.build.clonedFromDeleted}
         groups={deck.groups}
-        exportActions={
-          <DeckExport
-            key="export"
-            entries={exportEntries}
-            commanders={deck.commanders.map((c) => c.name)}
-            saved={{ commanderSlug: deck.commanderSlug, code: deck.code }}
-          />
-        }
-        settings={
-          deck.isOwner ? (
-            <>
-              <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock={deck.build.publicLocked ? "owner" : undefined} />
-              <DeckBuilt key="built" deckId={deck.id} isBuilt={deck.isBuilt} />
-            </>
-          ) : (
-            // Signed in: Public is the owner's, shown locked. Building it is Assemble's BUILT!, which makes a copy.
-            user !== null && <DeckVisibility key="public" deckId={deck.id} isPublic={deck.isPublic} lock="other" />
-          )
-        }
+        exportActions={exportActions}
       />
+    </>
+  );
+
+  return (
+    <article className={SHEET_STACK}>
+      {deck.isOwner && <RememberDeckOpen code={deck.code} />}
+      {/* The viewer's collection, read once: the Assemble seal and the shopping list both follow it. */}
+      <SavedDeckOwnershipProvider
+        deckId={deck.id}
+        isOwner={deck.isOwner}
+        commanders={deck.commanders}
+        companion={deck.companion}
+        cards={deck.groups.flatMap((g) => g.cards.map(({ card, quantity }) => ({ card, quantity })))}
+      >
+        <SavedDeckCartProvider deckId={deck.id}>
+          {/* From `lg` an open book, as the built deck is: the deck and what to do on the left, its cards on the right. */}
+          <BookSpread
+            left={
+              <>
+                <ArtPortraitHeader
+                  arts={arts}
+                  labelledBy="deck-heading"
+                  fitCopy
+                  onPage
+                  corner={deck.isOwner ? <ArtBackLink href="/decks">Decks</ArtBackLink> : undefined}
+                >
+                  <header className="flex min-w-0 flex-col gap-4">
+                    <div>
+                      <div className="flex items-start gap-3">
+                        {justSaved && <CircleCheck aria-hidden className="mt-1.5 size-7 shrink-0 text-success" />}
+                        <h1 id="deck-heading" className={cn(PAGE_TITLE, "min-w-0 text-balance break-words lg:text-2xl")}>
+                          {justSaved ? `Saved ${deck.name}` : deck.name}
+                        </h1>
+                      </div>
+                      <p className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground lining-nums">
+                        {/* Named only where the deck isn't called that. */}
+                        {commanderName !== deck.name && <span>{commanderName || "No commander"}</span>}
+                        {deck.companion && <CompanionName companion={deck.companion} />}
+                        <ColorIdentity identity={identity} className="self-center" />
+                        <DeckCountStatus count={deck.cardCount} />
+                        {deck.bracket !== null && (
+                          <span>
+                            Bracket {deck.bracket}
+                            {deck.competitive && ", Tournament (cEDH)"}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    {!justSaved && actions}
+                  </header>
+                </ArtPortraitHeader>
+                <SavedDeckShopping assembleHref={assembleHref} alone={user !== null} />
+                {user ? <AfterOwnershipCheck>{strip}</AfterOwnershipCheck> : strip}
+              </>
+            }
+            right={user ? <AfterOwnershipCheck outline={<BookCardsOutline view="deck" waiting />}>{cards}</AfterOwnershipCheck> : cards}
+          />
+        </SavedDeckCartProvider>
+      </SavedDeckOwnershipProvider>
 
       {!deck.isOwner && (
         <Sheet as="p" padding="note" className="text-sm text-muted-foreground">
-          This deck was shared by someone using Spell Chasm.{" "}
+          This deck was shared by someone using SpellChasm.{" "}
           <Link href={feedbackHref(deckPath)} rel={FEEDBACK_LINK_REL} className={TEXT_LINK}>
             Report it
           </Link>{" "}

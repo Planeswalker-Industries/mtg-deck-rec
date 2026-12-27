@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: PageProps<"/collection/[code]
   const { copies, valueUsd, asOf, arts } = preview;
   const cards = `${copies.toLocaleString("en-US")} card${copies === 1 ? "" : "s"}`;
   // The preview speaks for the owner, who is the one sharing it; the browser's tab names what the visitor is looking at.
-  const shared = "View my Magic: The Gathering collection on Spell Chasm!";
+  const shared = "View my Magic: The Gathering collection on SpellChasm!";
   const description = valueUsd > 0 ? `${cards} worth ${formatUsd(valueUsd)}${asOfSuffix(asOf)}` : cards;
   return {
     title: `A collection of ${cards}`,

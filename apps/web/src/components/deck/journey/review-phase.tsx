@@ -17,7 +17,6 @@ import { PHONE_HIT_AREA, TEXT_LINK, LABEL_TITLE, SECTION_TITLE, FOCUS_RING } fro
 import { formatAsOf } from "@/lib/format";
 import { byCost, groupHeading } from "../deck-group-id";
 import { FinishScore, Mark } from "../deck-stats/level";
-import { blockedWords } from "./blocked-words";
 import { RoundControls } from "./round-bar";
 import { StatRingGroups } from "../deck-stats/stat-ring";
 import { judge, Move } from "./round-moves";
@@ -75,8 +74,8 @@ function leftoverText({ line, label }: Leftover): string {
 }
 
 /**
- * Every Deck stats line the round ends with out of line, each with its reason: the lines Fix still counts (`fix.lines`)
- * and the ones the player chose to ignore.
+ * Every Deck stats line the round ends with out of line, each with what can be done about it: the lines Fix still counts
+ * (`fix.lines`) and the ones the player chose to ignore.
  */
 function leftoversOf(fix: Fix, report: DeckStatsReport | null, choices: StatChoices): Leftover[] {
   // A line Finish counts as met is nothing left to fix, whatever Fix would still trim.
@@ -225,12 +224,13 @@ export function ReviewPhase({
   if (!state || !deck) return null;
 
   const overBy = journey.cutsNeeded;
-  // A finished deck can still be off on what decks like it run: each line is named, with its reason.
+  // A finished deck can still be off on what decks like it run: each line is named, with what it offers.
   const leftovers = leftoversOf(fix, report, choices);
   const linkClass = cn(TEXT_LINK, PHONE_HIT_AREA, "cursor-pointer font-semibold");
   /**
    * What a leftover offers, as the Deck stats rail lays it out: a short word and a link beside the line's name (Fix,
-   * Skipped and Fix, Ignored and Count it), and, where the reason needs buttons of its own, a note under it.
+   * Skipped and Fix, Ignored and Count it), and, for a line with no trade, buttons under it where there is anything to
+   * press. It never says why there is no trade (owner, 2026-12-26).
    */
   const leftoverParts = (leftover: Leftover): { inline: ReactNode; note: ReactNode } => {
     const { line, reason } = leftover;
@@ -268,7 +268,6 @@ export function ReviewPhase({
       </Button>
     );
     const bought = choices[line] === "buy";
-    const why = blockedWords(reason, { collectionOnly, bought });
     const actions: ReactNode =
       reason === "noCardOut" ? null : collectionOnly && !bought ? (
         <>
@@ -282,12 +281,7 @@ export function ReviewPhase({
       );
     return {
       inline: null,
-      note: (
-        <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
-          {why}
-          {actions}
-        </span>
-      ),
+      note: actions ? <span className="flex flex-wrap items-center gap-x-3 gap-y-1.5">{actions}</span> : null,
     };
   };
   // The companion is priced with the deck, never counted in it (T126).
@@ -335,36 +329,38 @@ export function ReviewPhase({
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
     <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
-        {/* The round's controls, first under the tabs as on every other step. */}
-        <div className="border-b border-seam pb-2">
-          <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} />
-        </div>
-        {/*
+        {/* The round's controls, first under the tabs as on every other step; from lg on the heading's row, as on Review. */}
+        <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4">
+          <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
+            <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} />
+          </div>
+          {/*
           Copy and Export sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
           heading rather than the buttons under it.
         */}
-        <div className="flex items-center justify-between gap-1 sm:gap-2">
-          {/*
+          <div className="flex items-center justify-between gap-1 sm:gap-2 lg:contents">
+            {/*
             The card count beside the heading, as the Decklist's: before → after only when the round changed it. Outside
             the <h2>, so the heading (and the section it names) keeps its plain name.
           */}
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-none">
-            <h2 id="review-ready" className={SECTION_TITLE}>
-              {overBy > 0 ? "Almost ready" : "Deck Complete!"}
-            </h2>
-            <span className="text-base font-normal">
-              <Move before={before.cards} after={after.cards} verdict={judge(before.cards, after.cards, COMMANDER_DECK_SIZE)} />
-              <span className="text-sm text-muted-foreground"> cards</span>
-            </span>
-          </div>
-          {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
-          <div className="shrink-0">
-            <DeckExport
-              entries={journey.resultEntries()}
-              text={journey.resultText}
-              commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
-              disabled={blocked}
-            />
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-none lg:col-start-1 lg:row-start-1">
+              <h2 id="review-ready" className={SECTION_TITLE}>
+                {overBy > 0 ? "Almost ready" : "Deck Complete!"}
+              </h2>
+              <span className="text-base font-normal">
+                <Move before={before.cards} after={after.cards} verdict={judge(before.cards, after.cards, COMMANDER_DECK_SIZE)} />
+                <span className="text-sm text-muted-foreground"> cards</span>
+              </span>
+            </div>
+            {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
+            <div className="shrink-0">
+              <DeckExport
+                entries={journey.resultEntries()}
+                text={journey.resultText}
+                commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
+                disabled={blocked}
+              />
+            </div>
           </div>
         </div>
         {overBy > 0 && (
@@ -390,11 +386,7 @@ export function ReviewPhase({
       </Sheet>
       {offersUpgrades && (
         <Upgrades
-          journey={journey}
-          state={state}
-          analysis={analysis}
-          context={context}
-          choices={choices}
+          round={{ journey, state, analysis, context, choices }}
           topdeck={topdeck}
           cart={cart}
           open={upgradesOpen}
@@ -445,11 +437,11 @@ export function ReviewPhase({
           is the deck but its basics, and two near-equal totals read as a mistake. Cards moved to the heading and the
           average mana value went (owner, 2026-11-24: neither told the player anything here).
         */}
-            {cart.fromCollection && (
+            {cart.fromCollection && journey.pricesReady && (
               <dl>
                 <Figure
                   label="Deck value"
-                  note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
+                  note={asOf ? `Prices (${formatAsOf(asOf)})${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
                 >
                   <Move
                     before={Math.round(before.priceUsd)}
@@ -499,7 +491,7 @@ export function ReviewPhase({
                     return leftover && leftoverParts(leftover).inline;
                   }}
                 />
-                {/* A reason that needs buttons of its own goes under the rings, named by its line. */}
+                {/* A line with buttons of its own has them under the rings, named. */}
                 {report.stats.map((line) => {
                   const leftover = fix.ready ? leftoverByLine.get(line.key) : undefined;
                   const note = leftover && leftoverParts(leftover).note;

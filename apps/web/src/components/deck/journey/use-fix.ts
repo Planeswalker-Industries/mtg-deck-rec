@@ -12,9 +12,9 @@ import {
   fixBrowser,
   fixSelectionAllowed,
   fixLines,
+  legalTakeOut,
   MAX_FIX_IN_OPTIONS,
   MAX_FIX_OUT_OPTIONS,
-  planFixes,
   reportWithMoves,
   roundAddedIds,
   targetsAtBracket,
@@ -35,8 +35,8 @@ import { getApis } from "@/lib/api/client";
 import { CARD_IMAGES_AHEAD } from "@/lib/constants";
 import { LEGAL_LINE } from "../review/line-meta";
 import type { Async } from "../use-deck-tool";
-import { blockedWords } from "./blocked-words";
 import type { DeckJourney } from "./use-deck-journey";
+import { useFixPlan } from "./use-fix-plan";
 
 /** A Deck stats score: lines in line of lines counted. */
 export interface StatScore {
@@ -113,7 +113,8 @@ function settingsKey(context: RecContext): string {
       : ownership.kind === "session"
         ? `session:${ownership.catalogEpoch}:${ownership.ownedCardIds.length}`
         : `${ownership.kind}:${ownership.deckId ?? ""}`;
-  // The card cap shapes the pool; the spend left doesn't (the engine reads it on every move, T091).
+  // The card cap shapes the pool; the spend left doesn't (the engine reads it on every move, T091). Under a budget the
+  // pool's prices decide what fits, so another store is another pool.
   return [
     context.bracket,
     context.includeGameChangers,
@@ -121,6 +122,7 @@ function settingsKey(context: RecContext): string {
     context.ownershipMode ?? "",
     (context.buyFor ?? []).join(","),
     context.budget?.cardCapUsd ?? "",
+    context.budget ? (context.store ?? "") : "",
   ].join("|");
 }
 
@@ -258,6 +260,9 @@ export function useFix({
     };
   }, [result, state, tally, targets, bracket, choices, protectedPieceIds, copyLimits, spendLeftUsd]);
 
+  // The overview offers "Preview fixes" only where there is a plan, so it is made, in a worker, once the overview is up.
+  const { plan, makeNow } = useFixPlan(input, phase === "fix" && correction === null);
+
   // The correction's pairs, first nextFixMove's. A new browser (after a move or a skip) starts both lists over.
   const browser = useMemo(
     () => (input && correction !== null ? fixBrowser({ ...input, focusLine: correction }) : null),
@@ -265,9 +270,14 @@ export function useFix({
   );
   // The browser moves on to another line when this one has no pair left (it is in range, or nothing can be traded): the
   // correction is over. It also ends where there can be no pair at all, and the overview says why the cards didn't load.
+  // A correction for illegal cards with no card to take their place offers to take one out on its own.
+  const takeOut = useMemo(
+    () => (input && correction === LEGAL_LINE && browser?.line !== LEGAL_LINE ? legalTakeOut(input) : null),
+    [input, correction, browser],
+  );
   if (correction !== null && phase === "fix" && state) {
     if (noTargets || current?.status === "error") setCorrection(null);
-    else if (input && browser?.line !== correction) {
+    else if (input && browser?.line !== correction && !takeOut) {
       setCorrection(null);
       setEnded({ line: correction, state });
     }
@@ -318,7 +328,9 @@ export function useFix({
     previousIn: () => browseTo(outIndex, inIndex - 1),
   };
 
-  const lines = useMemo((): FixLine[] => (input ? fixLines(input) : []), [input]);
+  // Read by the overview and Finish alone. A correction skips it: every line's trades are looked through for it, which
+  // with the pair's own search would hold up each Skip and Swap.
+  const lines = useMemo((): FixLine[] => (input && correction === null ? fixLines(input) : []), [input, correction]);
 
   const { goTo } = journey;
   /** A bracket change the deck doesn't fit, part way through Swap or Finish, brings the round back to the overview. */
@@ -376,19 +388,19 @@ export function useFix({
     return stat ? { label: stat.label, value: stat.value, target: stat.target } : { label: line };
   }
 
-  /** Why a line has a card to trade or not. */
-  const choiceFor = (line: string) => ({ collectionOnly: journey.add.collectionOnly, bought: choices[line] === "buy" });
-
   /**
-   * Why a line has no card to trade, in Finish's words; null while it has one. Skipped pairs don't count: opening the
-   * line offers them again.
+   * Null while a line has a card to trade; otherwise empty, and the line offers no button (owner, 2026-12-26). Skipped
+   * pairs don't count: opening the line offers them again.
    */
   function blocked(line: string): string | null {
     const reason = lines.find((l) => l.line === line)?.blocked;
-    return reason && reason !== "skipped" ? blockedWords(reason, choiceFor(line)) : null;
+    return reason && reason !== "skipped" ? "" : null;
   }
 
-  /** What the overview says of a correction that ran out of pairs. */
+  /**
+   * What the overview says of a correction that ran out of pairs; empty for a line left with no trade, which says
+   * nothing.
+   */
   function endedWords(line: string): string {
     const stat = report?.stats.find((s) => s.key === line);
     const name =
@@ -398,8 +410,9 @@ export function useFix({
           ? "Not legal here"
           : (stat?.label ?? lineLabel(line).label);
     const reason = lines.find((l) => l.line === line)?.blocked;
-    if (reason) return `${name}: ${blockedWords(reason, choiceFor(line))}.`;
-    if (line === LEGAL_LINE) return "The cards in your 99 are legal now.";
+    if (reason) return reason === "skipped" ? `${name}: Skipped.` : "";
+    // A card taken out with nothing in its place leaves the deck short, which its list says instead.
+    if (line === LEGAL_LINE) return journey.openSlots > 0 && (state?.cuts.length ?? 0) > 0 ? "" : "The cards in your 99 are legal now.";
     if (line === BRACKET_LINE) return `The deck fits bracket ${chosenBracket ?? ""}.`;
     if (line === CURVE_LINE) return "The mana curve is on target.";
     if (stat?.group === "colours") return `${name} now meet what the deck needs.`;
@@ -435,13 +448,28 @@ export function useFix({
     accept: () => {
       if (move) journey.dispatch({ type: "fix", move });
     },
+    /** The illegal card to take out with nothing in its place, when no card can take it; null otherwise. */
+    takeOut,
+    /** Takes that card out of the deck, leaving its slot open for Add. */
+    removeCard: () => {
+      if (takeOut) journey.dispatch({ type: "cut", card: takeOut });
+    },
     skip: () => {
       if (move) journey.dispatch({ type: "declineFix", inId: move.in.id, outId: move.out.id });
     },
-    /** Every move left, each found on the deck as the ones before leave it: what "Preview fixes" shows. */
-    plan: (): FixMove[] => (input ? planFixes(input) : []),
-    /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. Their cards are the app's. */
+    /**
+     * "Preview fixes": the moves that leave the deck passing more checks, each found on the deck as the ones before leave
+     * it. `busy` while they are being worked out; `disabled` where there are none, or they couldn't be.
+     */
+    preview: {
+      busy: !noTargets && current?.status !== "error" && (input === null || plan.status === "making"),
+      disabled: input === null || plan.status === "failed" || (plan.status === "ready" && plan.moves.length === 0),
+      /** The moves to show, worked out now where no worker could; null when they can't be. */
+      moves: () => (plan.status === "ready" ? plan.moves : makeNow()),
+    },
+    /** Whether the moves selected may be applied: never ones that pass fewer checks than the deck does now. */
     canApplyPlan: (moves: readonly FixMove[]) => !!input && fixSelectionAllowed(input, moves),
+    /** Makes the chosen moves as one choice, and reads the pool again for the deck they leave. Their cards are the app's. */
     applyPlan: (moves: readonly FixMove[]) => {
       if (!input || moves.length === 0 || !fixSelectionAllowed(input, moves)) return;
       journey.dispatch(...moves.map((m) => ({ type: "fix" as const, move: { ...m, auto: true as const } })));

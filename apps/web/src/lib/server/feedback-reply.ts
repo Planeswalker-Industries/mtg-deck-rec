@@ -22,11 +22,11 @@ export async function replyToFeedbackReport(db: AuthedClient, reportId: number, 
   }
 
   const recipient = await createAdminClient().rpc("feedback_report_recipient", { p_report_id: reportId });
-  if (recipient.error) throw asAdminError(recipient.error);
+  if (recipient.error) throw asAdminError(recipient.error, "admin.feedbackRecipient");
   if (!recipient.data) throw new AdminError("That report is gone, or its sender's account has no email address.", "NOT_FOUND");
 
   const started = await db.rpc("admin_start_feedback_reply", { p_report_id: reportId, p_message: message });
-  if (started.error) throw asAdminError(started.error);
+  if (started.error) throw asAdminError(started.error, "admin.startFeedbackReply");
   const record = started.data?.[0];
   if (!record) throw new AdminError("That report is gone.", "NOT_FOUND");
 

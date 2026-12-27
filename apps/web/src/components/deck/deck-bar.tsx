@@ -228,7 +228,8 @@ export function DeckBar({
       </div>
       <p className="flex min-w-0 items-center gap-2 text-xs text-(--wood-muted) shade-on-art lg:col-start-2 lg:row-span-2 lg:row-start-1">
         {pips}
-        {coverage}
+        {/* The count lies on the art: its own onyx label, as an art credit has, so it reads over any painting. */}
+        <span className="rounded-md bg-(--wood-bar)/80 px-1.5 py-0.5 empty:hidden">{coverage}</span>
         {onEditDecklist && (
           <Button type="button" size="icon-sm" variant="ghost" aria-label="Edit decklist" title="Edit decklist" onClick={onEditDecklist}>
             <Pencil aria-hidden className="size-3.5" />

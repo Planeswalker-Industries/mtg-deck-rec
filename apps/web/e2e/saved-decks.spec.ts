@@ -230,7 +230,6 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
 
   await page.goto("/upgrade");
   await page.getByRole("button", { name: "Use sample deck" }).click();
-  // By id: the collection offer can open over the page here, and a role locator then can't see the box.
   const decklist = await page.locator("#decklist").inputValue();
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
@@ -421,8 +420,11 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   // the count, the total and Buy; the lines open under "Show the N cards".
   const missing = page.getByRole("region", { name: /^\d+ cards? to buy/ });
   await expect(missing).toBeVisible({ timeout: 30_000 });
-  await expect(missing.getByText("Basic lands not included.")).toBeVisible();
-  // Buy names its store: whichever is on and has the lowest total.
+  // What the count leaves out opens from it, with the prices' date.
+  await missing.getByRole("button", { name: /^\d+ cards? to buy$/ }).click();
+  await expect(page.getByText("Basic lands not included.")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // Buy names its store: the player's, TCGplayer until they pick one.
   await expect(missing.getByRole("link", { name: /^Buy (on )?(TCGplayer|Mana Pool|Card Kingdom)/ })).toHaveAttribute("rel", /sponsored/);
   // Assemble partners Buy; the owner has a collection, so the page offers no import.
   await expect(missing.getByRole("link", { name: "Assemble", exact: true })).toHaveAttribute("href", /\/assemble$/);

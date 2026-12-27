@@ -19,12 +19,20 @@ import { LABEL_TITLE } from "@/lib/constants";
 
 /**
  * The round's money (T091), for the Deck stats footer and the summary's Budget gear. Without a budget its total is the
- * cart's at the store Buy opens on (T102), the number Finish and Buy show. With one it is TCGplayer's estimate, the
- * prices the budget is kept to, and Buy beside it names no total.
+ * cart's at the store Buy opens on (T102), the number Finish and Buy show. With one it is every card at the price it
+ * shows: the same number, unless the store lacks a card, which the budget still counts at its fallback price and Buy
+ * can't, so Buy beside it then names no total.
  */
 export interface RoundBudget {
-  /** The cart total: every line the shopping list holds now. Null while its store's prices are unknown. */
+  /**
+   * The cart total: every line the shopping list holds now, under a budget less the picked upgrades (`upgradesUsd`).
+   * Null while its store's prices are unknown.
+   */
   totalUsd: number | null;
+  /** The copies the store can't supply ("2 not in stock"), or null. */
+  notStocked: string | null;
+  /** Under a budget, what the cart's picked upgrades cost: the player's own choice, named apart and never over it. */
+  upgradesUsd?: number | undefined;
   /** The newest price date among those lines. */
   asOf: IsoDateTime | null;
   /** The store Buy opens on. */
@@ -41,25 +49,38 @@ export interface RoundBudget {
   buy?: RoundBuy | null;
 }
 
-/** Whether the player set either limit: the money is then in TCGplayer's estimates. */
+/** Whether the player set either limit: the money is then judged against it. */
 export const isBudgeted = (budget: DeckBudget | undefined): boolean => budget?.spendUsd !== undefined || budget?.cardCapUsd !== undefined;
 
-/** Whose prices the money's total is in, over its date: "TCGplayer estimate (Dec 20, 2026)" under a budget. */
-export const pricesNote = ({ budget, asOf }: Pick<RoundBudget, "budget" | "asOf">) =>
-  `${isBudgeted(budget) ? "TCGplayer estimate" : "Prices"}${asOfSuffix(asOf)}`;
+/**
+ * The date of the prices in the money's total, and under a budget what of it the store can't supply, on the one line:
+ * "Prices (Dec 20, 2026), 1 not in stock".
+ */
+export const pricesNote = ({ asOf, budget, notStocked }: Pick<RoundBudget, "asOf" | "budget" | "notStocked">) =>
+  `Prices${asOfSuffix(asOf)}${isBudgeted(budget) && notStocked ? `, ${notStocked}` : ""}`;
 
 /** Whether the cart costs more than the budget allows: only after the player lowered it. */
 export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | "budget">) =>
   budget?.spendUsd !== undefined && totalUsd !== null && totalUsd > budget.spendUsd;
+
+/** Picked upgrades, beside the money weighed against the budget, which leaves them out. */
+export function UpgradesApart({ usd }: { usd: number | undefined }) {
+  if (!usd) return null;
+  return (
+    <span className="text-sm">
+      Plus <span className="font-mono">{formatUsd(usd)}</span> in upgrades
+    </span>
+  );
+}
 
 /**
  * The footer's money slot: "$23/$50" with a spend budget, "$23" without one, nothing while the cart is empty. Amber
  * with ⚠ once the cart passes the budget; it moves only when the cart changes, never for the card on screen. The prices'
  * date is in its accessible name only: the docked bar has no room for it, and the Budget dialog shows it.
  */
-export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "asOf" | "budget"> }) {
-  const { totalUsd, asOf, budget } = money;
-  if (totalUsd === null || totalUsd <= 0) return <span />;
+export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "asOf" | "budget" | "upgradesUsd"> }) {
+  const { totalUsd, asOf, budget, upgradesUsd = 0 } = money;
+  if (totalUsd === null || totalUsd + upgradesUsd <= 0) return <span />;
   const over = overBudget(money);
   return (
     <span className={over ? "inline-flex items-center gap-1 font-mono text-sm text-warning" : "font-mono text-sm"}>
@@ -72,6 +93,13 @@ export function MoneySlot({ money }: { money: Pick<RoundBudget, "totalUsd" | "as
           <span aria-hidden>/</span>
           {formatUsd(budget.spendUsd)}
         </>
+      )}
+      {upgradesUsd > 0 && (
+        <span>
+          {" "}
+          +{formatUsd(upgradesUsd)}
+          <span className="sr-only"> in upgrades</span>
+        </span>
       )}
       <span className="sr-only">{asOfSuffix(asOf)}</span>
       {over && <span className="sr-only">, over budget</span>}
@@ -118,7 +146,7 @@ function OverCapMark() {
  * amber, never taken out.
  */
 export function BudgetButton({ money }: { money: RoundBudget }) {
-  const { totalUsd, asOf, store, lines, budget, unpricedSkipped, onBudget, importHref, buy } = money;
+  const { totalUsd, upgradesUsd = 0, asOf, store, lines, budget, unpricedSkipped, notStocked, onBudget, importHref, buy } = money;
   const budgeted = isBudgeted(budget);
   const cardsHeading = useId();
   const spend = budget?.spendUsd;
@@ -127,8 +155,9 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
   const spent = !over && spend !== undefined && spend > 0 && totalUsd !== null && totalUsd >= spend;
   const status = over ? "Over budget" : spent ? "Budget spent" : null;
   const amount = spend !== undefined ? `${formatTotal(totalUsd)} of ${formatUsd(spend)}` : `${formatTotal(totalUsd)}, no limit`;
+  const upgrades = upgradesUsd > 0 ? `, plus ${formatUsd(upgradesUsd)} in upgrades` : "";
   // The gear's name: what it opens and where the money stands, in the order the dialog shows them.
-  const name = `Budget: ${amount} to buy${asOfSuffix(asOf)}${status ? `, ${status.toLowerCase()}` : ""}`;
+  const name = `Budget: ${amount} to buy${upgrades}${asOfSuffix(asOf)}${status ? `, ${status.toLowerCase()}` : ""}`;
   return (
     <Dialog>
       <DialogTrigger asChild>
@@ -161,6 +190,7 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                 <span className="text-muted-foreground"> · no limit</span>
               )}
             </DialogDescription>
+            <UpgradesApart usd={upgradesUsd} />
             {asOf && <span className="text-xs text-muted-foreground">{pricesNote(money)}</span>}
             {status && (
               <span className={cn("inline-flex items-center gap-1.5 text-sm", over ? "text-destructive" : "text-muted-foreground")}>
@@ -170,7 +200,14 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
             )}
           </div>
           {buy && lines.length > 0 && (
-            <BuyButtons placement="deckStats" lines={buy.lines} onBuy={buy.onBuy} saved={buy.saved} showTotal={!budgeted} align="end" />
+            <BuyButtons
+              placement="deckStats"
+              lines={buy.lines}
+              onBuy={buy.onBuy}
+              saved={buy.saved}
+              showTotal={!budgeted || !notStocked}
+              align="end"
+            />
           )}
         </div>
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto border-t border-seam pt-4">
@@ -197,15 +234,10 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
                       overCap(card, budget) ? (
                         <span className="mx-1 inline-flex items-center gap-1.5 text-xs whitespace-nowrap">
                           <OverCapMark />
-                          {/* Under a budget the dialog speaks in TCGplayer's estimates throughout, the prices its cap and total use. */}
-                          <PriceTag price={card.price} className="text-warning" />
+                          <PriceTag price={card.price} cardId={card.id} store={store} className="text-warning" />
                         </span>
                       ) : (
-                        <PriceTag
-                          price={card.price}
-                          {...(budgeted ? {} : { cardId: card.id, store })}
-                          className="mx-1 text-xs whitespace-nowrap"
-                        />
+                        <PriceTag price={card.price} cardId={card.id} store={store} className="mx-1 text-xs whitespace-nowrap" />
                       )
                     }
                   />

@@ -29,12 +29,16 @@ export function rangeLabel(target: number, minimum = false): string {
   return high === null ? `need ${low}` : `Target range ${low}–${high}`;
 }
 
-/** "6 in your deck · Target range 10–13", a colour row's "17 sources · need 20": the count beside what it should be. */
-export function LineTally({ line }: { line: Pick<StatLine, "value" | "target" | "group"> }) {
+/**
+ * "6 in your deck · Target range 10–13", a colour row's "17 sources · need 20": the count beside what it should be.
+ * `range` off where "3 short" stands beside a minimum, which says it already.
+ */
+export function LineTally({ line, range = true }: { line: Pick<StatLine, "value" | "target" | "group">; range?: boolean }) {
   const minimum = line.group === "colours";
   return (
     <>
-      <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"} · {rangeLabel(line.target, minimum)}
+      <span className="font-mono">{line.value}</span> {minimum ? "sources" : "in your deck"}
+      {range && ` · ${rangeLabel(line.target, minimum)}`}
     </>
   );
 }
@@ -113,7 +117,8 @@ const DIAMOND: Record<LineStatus, string> = {
 /**
  * A count against its target on an axis from 0: the shaded, edged part is exactly the pass band (`ringRange`), the tick
  * is the target and the diamond the deck. A minimum line (colour sources) has a mark at its minimum and no band. The
- * drawing is for the eye; the words under it and the count beside it say the same.
+ * drawing is for the eye; the words under it and the count beside it say the same. A minimum that is short has no
+ * words under it: every row that draws one says "6 short" beside its name already (owner, 2026-12-26).
  */
 export function RangeBar({
   value,
@@ -158,7 +163,7 @@ export function RangeBar({
       </span>
       {/* Shifted by the same share of its own width as of the track's, so it sits under what it names and never runs
           past either end, however narrow the band. */}
-      {caption && (
+      {caption && !(minimum && status === "below") && (
         <span className="block px-2">
           <span
             className="relative block w-max max-w-full text-xs text-muted-foreground sm:text-sm lg:text-xs"

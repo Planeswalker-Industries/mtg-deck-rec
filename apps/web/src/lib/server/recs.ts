@@ -1,4 +1,4 @@
-import type { CollectionCopies } from "@mtg/core/collection";
+import type { Availability, CollectionCopies } from "@mtg/core/collection";
 import type {
   AddResult,
   AddSuggestion,
@@ -18,6 +18,7 @@ import type {
 import {
   buildTally,
   buyLines,
+  DEFAULT_SWAP_LIMIT,
   manaLetters,
   openBuyLines,
   targetsAtBracket,
@@ -62,10 +63,11 @@ import { loadBracketBasics } from "./brackets";
 import { fetchCardsById, rankCardOf, toCardSummary, type CardRow } from "./cards";
 import { availabilityFor, loadStandIns } from "./collection-availability";
 import { cachedConfig } from "./config-cache";
-import { changeGuard, companionRule, isTournament, maskToIdentity, underBracket } from "@mtg/core/commander";
+import { changeGuard, companionRule, isTournament, maskToIdentity, underBracket, type ComboFacts } from "@mtg/core/commander";
 import { fetchFrontRulesText } from "./card-rules";
 import { commanderKeyCounts } from "./corpus";
 import { deckStatTargets } from "./deck";
+import { loadPricing } from "./pricing";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { gradedBuild, loadBuildScoringConfig, loadDeckScoringConfig, loadScoringConfig, selectDeckScoring } from "./scoring-config";
 import { gradeInputsForBuild } from "./grade-inputs";
@@ -78,8 +80,8 @@ import type { PublicClient } from "./supabase";
  */
 
 export const MAX_SWAP_LIMIT = 20;
-/** Replacements shown when a request names no limit. */
-export const DEFAULT_SWAP_LIMIT = 10;
+/** Replacements shown when a request names no limit (core, where the Swap lead rule reads the same list). */
+export { DEFAULT_SWAP_LIMIT };
 export const MAX_CUT_LIMIT = 40;
 export const MAX_ADD_PER_CATEGORY = 30;
 /** Fix reads every add the pool scored, then keeps each Deck stats line's best (`fixPool`). */
@@ -276,8 +278,76 @@ export function loadSwapPool(
 }
 
 /** The pool every deck with these commanders shares: what 'only' mode's buy list is drawn from. */
-const openSwapPool = (db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
+export const openSwapPool = (db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
   loadSwapPool(db, { targetCardId, commanderIds, includeGameChangers, excludeIds: [], ownedIds: null, poolSize: SHARED_SWAP_POOL });
+
+/** What a card's replacements read besides its own pool: the same for every card of one deck. */
+export async function loadSwapInputs(db: PublicClient, context: RecContext, available: Availability | null) {
+  const mainIds = mainDeckIds(context);
+  const [standIns, ownedBoost, settings, bracket, deckAffinity, companion, pricing] = await Promise.all([
+    loadStandIns(db, available),
+    loadOwnedBoost(db, context),
+    loadDeckScoringConfig(),
+    loadBracketBasics(db),
+    loadDeckAffinity(db, mainIds, context.deck.commanders),
+    loadCompanion(db, context),
+    loadPricing(db, context.store),
+  ]);
+  return { context, available, mainIds, standIns: pricing.ranks(standIns), ownedBoost, settings, bracket, deckAffinity, companion, pricing };
+}
+
+export type SwapInputs = Awaited<ReturnType<typeof loadSwapInputs>>;
+
+/** One card's replacements ranked for this deck, from its pool and what the deck read once. */
+export async function rankServedSwap(
+  db: PublicClient,
+  { context, available, mainIds, standIns, ownedBoost, settings, bracket, deckAffinity, companion: deckCompanion, pricing }: SwapInputs,
+  {
+    targetCardId,
+    pool,
+    open = null,
+    limit,
+    canSwap,
+  }: {
+    targetCardId: number;
+    pool: SwapPool;
+    /** 'only' mode: the pool everyone gets, for the buy list. */
+    open?: SwapPool | null;
+    limit: number;
+    canSwap: (id: number) => boolean;
+  },
+): Promise<SwapResult> {
+  const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
+  // A shared pool knows no deck, so a companion's condition is applied here, after it.
+  const companion = await withCandidateRulesText(
+    db,
+    deckCompanion,
+    [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
+  );
+  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
+  // The pool may be the cached one, shared by every store: it is priced here, on the way to being ranked.
+  return swapWithRoles(
+    rankSwaps(pricing.pool(pool), {
+      catalog: bracket.catalog,
+      canSwap,
+      context,
+      limit,
+      ownedBoost,
+      scoring,
+      availability: available,
+      standIns,
+      buyPool: open && pricing.pool(open),
+      excluded,
+      affinity: deckAffinity.affinity,
+      learned: scoring.learned,
+      month: monthOf(new Date()),
+      easeFor,
+      companion,
+    }),
+    pool,
+    open,
+  );
+}
 
 /**
  * Replacements for one card, computed for this deck alone. The swap route caches through getCachedSwapSuggestions
@@ -302,8 +372,7 @@ export async function getSwapSuggestions(
 ): Promise<SwapResult> {
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const mainIds = mainDeckIds(context);
-  const [pool, open, standIns, ownedBoost, settings, bracket, deckAffinity, deckCompanion] = await Promise.all([
+  const [pool, open, inputs] = await Promise.all([
     loadSwapPool(db, {
       targetCardId,
       commanderIds: context.deck.commanders,
@@ -313,59 +382,29 @@ export async function getSwapSuggestions(
       poolSize: SWAP_POOL_SIZE,
     }),
     only ? buyPool(db, targetCardId, context.deck.commanders, context.includeGameChangers) : Promise.resolve(null),
-    loadStandIns(db, available),
-    loadOwnedBoost(db, context),
-    loadDeckScoringConfig(),
-    loadBracketBasics(db),
-    loadDeckAffinity(db, mainIds, context.deck.commanders),
-    loadCompanion(db, context),
+    loadSwapInputs(db, context, available),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
-  const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
-  const companion = await withCandidateRulesText(
-    db,
-    deckCompanion,
-    [...pool.candidates, ...(open?.candidates ?? [])].map((c) => c.cardId),
-  );
-  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
-  return swapWithRoles(
-    rankSwaps(pool, {
-      catalog: bracket.catalog,
-      canSwap: await swapGuard(db, context, targetCardId, bracket),
-      context,
-      limit,
-      ownedBoost,
-      scoring,
-      availability: available,
-      standIns,
-      buyPool: open,
-      excluded,
-      affinity: deckAffinity.affinity,
-      learned: scoring.learned,
-      month: monthOf(new Date()),
-      easeFor,
-      companion,
-    }),
-    pool,
-    open,
-  );
+  const canSwap = await swapGuard(db, context, targetCardId, inputs.bracket);
+  return rankServedSwap(db, inputs, { targetCardId, pool, open, limit, canSwap });
 }
 
 export async function getCutSuggestions(
   db: PublicClient,
   { context, collection = null, limit = 20 }: { context: RecContext; collection?: CollectionCopies | null; limit?: number },
 ): Promise<CutResult> {
-  const [served, roleTargets, scoring, available, bracket, companion] = await Promise.all([
+  const [served, roleTargets, scoring, available, bracket, companion, pricing] = await Promise.all([
     loadServedCuts(db, { commanderIds: context.deck.commanders, mainIds: mainDeckIds(context) }),
     loadRoleTargets(db),
     loadScoringConfig(),
     availabilityFor(db, collection),
     loadBracketBasics(db),
     loadCompanion(db, context),
+    loadPricing(db, context.store),
   ]);
   return rankCuts({
     context,
-    cards: rankCards(served.rows),
+    cards: pricing.ranks(rankCards(served.rows)),
     rates: served.rates,
     roles: served.roles,
     corpus: served.corpus,
@@ -416,7 +455,7 @@ export async function getAddSuggestions(
   const buying = only && (context.buyFor?.length ?? 0) > 0;
   const mainIds = mainDeckIds(context);
   const scoringPromise = loadDeckScoringConfig();
-  const [served, standIns, roleTargets, roleTags, ownedBoost, settings, bracket, statInputs, deckCompanion] = await Promise.all([
+  const [served, standIns, roleTargets, roleTags, ownedBoost, settings, bracket, statInputs, deckCompanion, pricing] = await Promise.all([
     scoringPromise.then((settings) =>
       loadServedAdds(db, {
         commanderIds: context.deck.commanders,
@@ -436,6 +475,7 @@ export async function getAddSuggestions(
     loadBracketBasics(db),
     buying ? loadStatInputs(db, context.deck.commanders, []) : Promise.resolve(null),
     loadCompanion(db, context),
+    loadPricing(db, context.store),
   ]);
   const { corpus } = served;
   const commanderKey: AddResult["commanderKey"] = {
@@ -443,7 +483,7 @@ export async function getAddSuggestions(
     slug: corpus.slug,
     commanders: context.deck.commanders.flatMap((id) => {
       const row = served.commanderRows.get(id);
-      return row ? [toCardSummary(row)] : [];
+      return row ? [pricing.card(toCardSummary(row))] : [];
     }),
     ...commanderKeyCounts(corpus),
   };
@@ -470,7 +510,7 @@ export async function getAddSuggestions(
     canAdd: changeGuard(mainCopies(context), context.deck.commanders, context.bracket, { ...bracket, combos: served.combos }),
     context,
     poolIds: served.poolIds,
-    cards: rankCards(served.pool.rows),
+    cards: pricing.ranks(rankCards(served.pool.rows)),
     rates: served.pool.rates,
     deckRates: served.deck?.rates ?? null,
     roles,
@@ -480,9 +520,9 @@ export async function getAddSuggestions(
     ownedBoost,
     scoring,
     availability: available,
-    standIns,
+    standIns: pricing.ranks(standIns),
     bracketFacts: { ...bracket, combos: served.combos },
-    deckCards: served.deckCards,
+    deckCards: pricing.ranks(served.deckCards),
     affinity: served.affinity,
     staples: served.pool.staples,
     buyLines: lines,
@@ -526,7 +566,7 @@ export async function getBuild(
   const mode = available ? "collection" : "allCards";
   // Build's scoring first (cached): whether the mode reads the card grade decides what the round carries (T131).
   const scoringPromise = loadBuildScoringConfig();
-  const [served, standIns, roleTargets, roleTags, scoring, bracket, statInputs] = await Promise.all([
+  const [served, standIns, roleTargets, roleTags, scoring, bracket, statInputs, pricing] = await Promise.all([
     scoringPromise.then((scoring) =>
       loadServedBuild(db, {
         commanderIds: context.deck.commanders,
@@ -545,6 +585,7 @@ export async function getBuild(
     loadBracketBasics(db),
     // Deck stats' inputs, so the build meets the check the build page and the journey grade it with.
     loadStatInputs(db, context.deck.commanders, []),
+    loadPricing(db, context.store),
   ]);
   const { corpus } = served;
   const statTargets = statInputs ? statTargetsOf(corpus, served.commanderRows.values(), statInputs, bracket, context) : null;
@@ -553,7 +594,7 @@ export async function getBuild(
     slug: corpus.slug,
     commanders: context.deck.commanders.flatMap((id) => {
       const row = served.commanderRows.get(id);
-      return row ? [toCardSummary(row)] : [];
+      return row ? [pricing.card(toCardSummary(row))] : [];
     }),
     ...commanderKeyCounts(corpus),
   };
@@ -570,7 +611,7 @@ export async function getBuild(
       context: unrestricted ? withoutBudget(context) : context,
       poolIds: source.poolIds,
       fillIds: source.fillIds,
-      cards: rankCards(source.cards.rows),
+      cards: pricing.ranks(rankCards(source.cards.rows)),
       rates: source.cards.rates,
       roles: source.cards.roles,
       corpus,
@@ -590,10 +631,10 @@ export async function getBuild(
           }
         : scoring,
       availability: unrestricted ? null : available,
-      standIns: unrestricted ? new Map() : standIns,
+      standIns: unrestricted ? new Map() : pricing.ranks(standIns),
       bracketFacts: { ...bracket, combos: source.combos },
       affinity: source.affinity,
-      basics: source.basics,
+      basics: pricing.ranks(source.basics),
       landEntry: source.landEntry,
       fill,
       staples: source.cards.staples,
@@ -680,7 +721,7 @@ export async function getFix(
   const deckIds = [...new Set([...context.deck.commanders, ...context.deck.cards.map((c) => c.cardId)])];
   const available = await availabilityFor(db, collection);
   const only = available !== null && ownedOnly(context);
-  const [adds, basicLands, standIns, roleTargets, roleTags, settings, bracket, ownedBoost, deckCompanion] = await Promise.all([
+  const [adds, basicLands, standIns, roleTargets, roleTags, settings, bracket, ownedBoost, deckCompanion, pricing] = await Promise.all([
     loadServedAdds(db, {
       commanderIds: context.deck.commanders,
       mainIds,
@@ -699,6 +740,7 @@ export async function getFix(
     // In 'first' mode Fix brings an owned card in ahead of an unowned one that scores a little higher, as Add does.
     loadOwnedBoost(db, context),
     loadCompanion(db, context),
+    loadPricing(db, context.store),
   ]);
   const { corpus } = adds;
   const scoring = settings.scoring;
@@ -714,7 +756,7 @@ export async function getFix(
   ]);
   const rejects = companionRejects(companion);
 
-  const deckCards = rankCards(cuts.rows);
+  const deckCards = pricing.ranks(rankCards(cuts.rows));
   const cut = rankCuts({
     context,
     cards: deckCards,
@@ -740,7 +782,7 @@ export async function getFix(
         month: monthOf(new Date()),
         context,
         poolIds: adds.poolIds,
-        cards: rankCards(adds.pool.rows),
+        cards: pricing.ranks(rankCards(adds.pool.rows)),
         rates: adds.pool.rates,
         roles,
         corpus,
@@ -748,9 +790,9 @@ export async function getFix(
         roleTags,
         ownedBoost,
         availability: available,
-        standIns,
+        standIns: pricing.ranks(standIns),
         bracketFacts: { ...bracket, combos: adds.combos },
-        deckCards: adds.deckCards,
+        deckCards: pricing.ranks(adds.deckCards),
         affinity: adds.affinity,
         staples: adds.pool.staples,
         buyLines: lines,
@@ -770,7 +812,8 @@ export async function getFix(
     rolesOf: (add: AddSuggestion) =>
       roles.get(add.card.id) ?? (add.owned?.standsInFor ? roles.get(add.owned.standsInFor.id) : undefined) ?? [],
     basics: basicColours.flatMap((colour) => {
-      const card = basicLands.get(colour);
+      const basic = basicLands.get(colour);
+      const card = basic && pricing.rank(basic);
       return card && !rejects(card.summary) ? [{ card, owned: owned(card) }] : [];
     }),
     deck: mainIds.flatMap((id) => {
@@ -806,7 +849,7 @@ export async function getFix(
     illegalIds: fixIllegalIds(cut.suggestions),
   };
 }
-function mainCopies(context: RecContext) {
+export function mainCopies(context: RecContext) {
   return context.deck.cards.flatMap((c) => (c.section === "main" ? Array<number>(c.quantity).fill(c.cardId) : []));
 }
 export async function swapGuard(
@@ -814,11 +857,16 @@ export async function swapGuard(
   context: RecContext,
   targetCardId: number,
   bracket: Awaited<ReturnType<typeof loadBracketBasics>>,
+  /**
+   * The whole deck's combos, one card short included, when already read for several cards. What is one card short of the
+   * deck without the target is one short of the whole deck or completes one of its combos, so they ban the same cards.
+   */
+  deckCombos?: readonly ComboFacts[],
 ) {
   const main = mainCopies(context);
   const rest = [...main];
   const at = rest.indexOf(targetCardId);
   if (at >= 0) rest.splice(at, 1);
-  const combos = await loadDeckCombos(db, rest, context.deck.commanders, true);
+  const combos = deckCombos ?? (await loadDeckCombos(db, rest, context.deck.commanders, true));
   return changeGuard(main, context.deck.commanders, context.bracket, { ...bracket, combos }, targetCardId);
 }

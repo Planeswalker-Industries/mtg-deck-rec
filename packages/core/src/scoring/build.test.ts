@@ -4,13 +4,24 @@ import type { CardId, CardSummary, IsoDateTime, OracleId, RecContext, StatTarget
 import { buildTally, CURVE_LINE, gradeDeck, STAT_TOLERANCE_SHARE, toTallyCard } from '../journey/deck-tally';
 import { planFixes, type FixCard } from '../journey/fix';
 import { affinityTracker, deckAffinity, gatePairs, pmiIndex } from './affinity';
-import { buildDeck, gatedLifts, landTargets, manaSymbols, pairGateRate, splitBasics, type BasicColour, type BuildInput } from './build';
+import {
+  buildDeck,
+  buildScorerOf,
+  gatedLifts,
+  landTargets,
+  manaSymbols,
+  pairGateRate,
+  splitBasics,
+  type BasicColour,
+  type BuildInput,
+} from './build';
 import { LEARNED_ADD_FEATURES_V2, LEARNED_ADD_FEATURES_V5, type LearnedGradeInput, type LearnedRanker } from './learned-adds';
 import { rankAdds, type CardPlayRates, type RankCard, type RankCorpus } from './rank';
 import type { BracketBandCounts } from './corpus';
 import { scoringConfigSchema, type ScoringConfig } from './config';
 import { askedBandOf, type BracketRules, type WinRole } from '../formats/commander/bracket';
 import { TEST_CORPUS_SETTINGS, TEST_SCORING } from './test-config';
+import { storePricing } from '../shop/store-pricing';
 
 const WU = 3;
 const COMMANDER = 1000;
@@ -77,7 +88,13 @@ const rules = {
   twoCardComboFromBracket: 1,
 };
 
-const commander = card(COMMANDER, 'Hanna', 'Legendary Creature — Human', { manaCost: '{1}{W}{U}', identity: WU, colorIdentity: 'WU' });
+// Unpriced, so it takes nothing from a budget; the tests of the commander's price give it one.
+const commander = card(COMMANDER, 'Hanna', 'Legendary Creature — Human', {
+  manaCost: '{1}{W}{U}',
+  identity: WU,
+  colorIdentity: 'WU',
+  price: null,
+});
 /** 80 spells, white and blue, scoring from high to low by id; every tenth is ramp. */
 const spells = Array.from({ length: 80 }, (_, i) =>
   card(i + 1, `Spell ${String(i + 1).padStart(2, '0')}`, i % 2 === 0 ? 'Creature — Human' : 'Instant', {
@@ -505,6 +522,35 @@ describe('buildDeck', () => {
           buildDeck(input({ scoring: switched({ collection: true, allCards: false }), month, gradeInputs: priced((id) => id) })),
         ).toEqual(today());
         expect(asked).toEqual([]);
+      });
+
+      it('names the scorer each mode builds with (`buildScorerOf`)', () => {
+        const live = {
+          ...TEST_SCORING,
+          learned,
+          buildLearned: learned,
+          build: {
+            ...TEST_SCORING.build,
+            grade: { collection: true, allCards: true },
+            scorer: { collection: 'blend', allCards: 'learned' },
+          },
+        } as ScoringConfig;
+        const scorers = (scoring: ScoringConfig, hasInputs: boolean) => [
+          buildScorerOf(scoring, 'collection', hasInputs),
+          buildScorerOf(scoring, 'allCards', hasInputs),
+        ];
+        expect(scorers(live, true)).toEqual(['grade', 'grade']);
+        // Each mode's fallback: without the inputs, without the row, and with the switch off or absent.
+        expect(scorers(live, false)).toEqual(['blend', 'learned']);
+        expect(scorers({ ...live, buildLearned: null }, true)).toEqual(['blend', 'learned']);
+        expect(scorers({ ...live, build: { ...live.build, grade: { collection: true, allCards: false } } }, true)).toEqual([
+          'grade',
+          'learned',
+        ]);
+        expect(scorers({ ...live, build: { ...live.build, grade: undefined } }, true)).toEqual(['blend', 'learned']);
+        // No scorer named is the learned row, and without one the blend.
+        expect(scorers({ ...live, build: { ...live.build, scorer: undefined } }, false)).toEqual(['learned', 'learned']);
+        expect(scorers({ ...live, learned: null }, false)).toEqual(['blend', 'blend']);
       });
 
       it('reads the switch of the mode the build is in', () => {
@@ -1342,13 +1388,65 @@ describe('buildDeck with a budget (T091)', () => {
     expect(fromCollection.fillCost).toEqual({ usd: 3, cards: 3, asOf: '2026-10-06T00:00:00Z' });
   });
 
+  it("spends the chosen store's prices, scoring every card as at TCGplayer", () => {
+    // A store asking $2 for the odd-numbered cards: the same $10 buys a different deck.
+    const usd = new Map([...cards.keys()].map((id) => [id, id % 2 === 1 ? 2 : 1]));
+    const pricing = storePricing('cardkingdom', { asOf: '2026-10-06T00:00:00Z' as IsoDateTime, usd });
+    const budgeted = context({ budget: { spendLeftUsd: 10 } });
+    const atTcgplayer = buildDeck(input({ context: budgeted }));
+    const atStore = buildDeck(input({ context: budgeted, cards: pricing.ranks(cards) }));
+    expect(spent(atStore)).toBeLessThanOrEqual(10);
+    expect(deckIds(atStore)).not.toEqual(deckIds(atTcgplayer));
+    const scores = (result: ReturnType<typeof buildDeck>) =>
+      new Map(result.groups.flatMap((g) => g.cards).map((c) => [c.card.id as number, c.score.total]));
+    const tcgplayer = scores(atTcgplayer);
+    for (const [id, score] of scores(atStore)) if (tcgplayer.has(id)) expect(score).toBe(tcgplayer.get(id));
+    // Without a budget the store changes no pick at all.
+    expect(deckIds(buildDeck(input({ cards: pricing.ranks(cards) })))).toEqual(deckIds(buildDeck(input())));
+  });
+
+  describe('pays for the commander', () => {
+    const priced = new Map(cards).set(
+      COMMANDER,
+      card(COMMANDER, 'Hanna', 'Legendary Creature — Human', { manaCost: '{1}{W}{U}', identity: WU, colorIdentity: 'WU' }),
+    );
+
+    it('takes its price off the money to spend when the player has to buy it', () => {
+      // $10 less the commander's $1 places nine $1 cards.
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 10 } }), cards: priced }));
+      expect(deckIds(result)).toHaveLength(9);
+      expect(spent(result)).toBe(9);
+    });
+
+    it('takes nothing for a commander the collection holds', () => {
+      const held = availability({ owned: new Map([...owned, [COMMANDER, 1]]), builtDecks: [] }, new Map());
+      const result = buildDeck(
+        input({ context: collection({ spendLeftUsd: 3 }), cards: priced, availability: held, poolIds: ownedPool, fillIds: openPool }),
+      );
+      expect(result.feasibility.filledByValue).toBe(3);
+    });
+
+    it('takes its price from a collection that lacks it', () => {
+      const result = buildDeck(
+        input({ context: collection({ spendLeftUsd: 3 }), cards: priced, availability: available, poolIds: ownedPool, fillIds: openPool }),
+      );
+      expect(result.feasibility.filledByValue).toBe(2);
+    });
+
+    it('never holds the commander to the card cap, and never spends below nothing', () => {
+      const result = buildDeck(input({ context: context({ budget: { spendLeftUsd: 0.5, cardCapUsd: 0.25 } }), cards: priced }));
+      expect(deckIds(result)).toHaveLength(0);
+    });
+  });
+
   describe('is for a whole deck', () => {
     const NONLAND_SLOTS = 63;
     /** The best cards cost $5 and the rest 10 cents, so buying best first runs out of money long before the deck is full. */
     const priced = (usdOf: (id: number) => number | null) =>
       new Map(
         [...cards].map(([id, c]) => {
-          const usd = usdOf(id);
+          // The commander stays unpriced: these are the prices of what the money buys.
+          const usd = id === COMMANDER ? null : usdOf(id);
           return [id, { ...c, summary: { ...c.summary, price: usd === null ? null : { ...c.summary.price!, usd } } }] as const;
         }),
       );

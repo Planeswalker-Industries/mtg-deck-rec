@@ -5,7 +5,7 @@ import { TIP_TEXT } from "@/lib/constants";
 
 /** What store links pay and what they never change: the owner's words (2026-12-26). */
 const AFFILIATE_DISCLOSURE =
-  "Spellchasm receives a 5% kick if you decide to purchase via this link. We solemnly swear that NONE of your card recommendations were influenced based on what we would receive from card vendors. We will ALWAYS provide the best deck possible and use these funds to pay server costs. Fun over profit. Always. ❤️";
+  "SpellChasm receives a 5% kick if you decide to purchase via this link. We solemnly swear that NONE of your card recommendations were influenced based on what we would receive from card vendors. We will ALWAYS provide the best deck possible and use these funds to pay server costs. Fun over profit. Always. ❤️";
 
 /**
  * The disclosure beside store links, opened from "Support the site". Shown only when the deploy has a tracking link or

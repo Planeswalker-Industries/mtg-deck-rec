@@ -367,7 +367,7 @@ function ErrorsAround({ reportId }: { reportId: number }) {
               <span className="flex flex-wrap items-center gap-x-3">
                 <Status tone={t.level === "error" ? "bad" : "warn"}>{t.level === "error" ? "Error" : "Warning"}</Status>
                 <RouterLink
-                  to={`/errors/${t.ticketId}?${new URLSearchParams({ area: t.area, open: "all", muted: "all" })}`}
+                  to={`/errors/${t.ticketId}?${new URLSearchParams({ area: t.area, open: "all", muted: "all", origin: "all" })}`}
                   className={cn(TEXT_LINK, "break-all")}
                 >
                   {t.area}

@@ -1,4 +1,4 @@
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export * from "@playwright/test";
 
@@ -60,6 +60,8 @@ const SWIPE_MOVES = 5;
  * only taps. Needs `hasTouch: true`.
  */
 export async function swipe(target: Locator, dx: number, dy: number) {
+  // Waits for the element to hold still: one still springing back from the last swipe is measured where it won't be.
+  await target.scrollIntoViewIfNeeded();
   const box = await target.boundingBox();
   if (!box) throw new Error("swipe: the target is not on screen");
   const x = box.x + box.width / 2;
@@ -86,6 +88,8 @@ export const SKIP_PAIR = /^Skip swapping /;
 export const swapOut = (name: string) => new RegExp(`^Swap cards: .+ in, ${name} out$`);
 /** Review and Swap wait on a recommendation read, which a cold server takes a while over. */
 const STEP_WAIT_MS = 60_000;
+/** One try at a button that may be about to change. */
+const CLICK_TRY_MS = 2_000;
 
 const journeySteps = (page: Page) =>
   page.getByRole("region", { name: "Recommendations" }).getByRole("navigation", { name: "Deck upgrade steps" });
@@ -145,7 +149,15 @@ export async function openSwap(page: Page) {
   const current = steps.locator('button[aria-current="step"]');
   if ((await current.innerText()).trim() === "Add") await openReview(page);
   const swap = steps.getByRole("button", { name: "Swap" });
-  if ((await swap.getAttribute("aria-current")) !== "step") await swap.click();
+  // With nothing worth swapping, the tab is off and Finish deck is the one way on.
+  const finish = recs.getByRole("button", { name: "Finish deck" }).filter({ visible: true }).first();
+  const explore = recs.getByRole("button", { name: "Explore swaps" });
+  await expect(async () => {
+    if ((await swap.getAttribute("aria-current")) === "step") return;
+    if (await swap.isEnabled()) return swap.click({ timeout: CLICK_TRY_MS });
+    expect(await explore.count()).toBe(0);
+    await finish.click({ timeout: CLICK_TRY_MS });
+  }).toPass({ timeout: STEP_WAIT_MS });
   // A Swap with nothing to deal goes straight on to Finish.
   const onSwap = steps.locator('button[aria-current="step"]', { hasText: /^Swap$/ });
   await expect(onSwap.or(recs.getByRole("heading", { name: FINISHED })).first()).toBeVisible({ timeout: STEP_WAIT_MS });
@@ -186,7 +198,7 @@ export async function keepShortBuild(page: Page) {
 }
 
 /**
- * Answers every "Not in your collection" line of a built deck with Ignore, so Next Steps opens: a collection build
+ * Answers every "Not in your collection" line of a built deck with Ignore, so Tune deck opens: a collection build
  * waits for an answer to each line the collection couldn't fill.
  */
 export async function ignoreBuildGaps(page: Page) {
@@ -196,10 +208,15 @@ export async function ignoreBuildGaps(page: Page) {
 }
 
 /**
- * Clears the build start's budget, for tests about something other than the budget: the picker fills in a default (or
- * the last one typed) once it knows about the collection, so this waits for that before clearing both fields.
+ * Clears the build start's budget, for tests about something other than the budget: the form fills in a default (or
+ * the last one typed) once it knows about the collection, so this waits for that before clearing both fields. Building
+ * from a collection the fields are closed until "Up to an amount".
  */
 export async function clearBuildBudget(page: Page) {
+  // Neither side of Build from is chosen until the collection has been looked for.
+  await expect(page.getByRole("group", { name: "Build from" }).locator('[aria-pressed="true"]')).toBeVisible({ timeout: STEP_WAIT_MS });
+  const upTo = page.getByRole("button", { name: "Up to an amount" });
+  if (await upTo.isVisible()) await upTo.click();
   for (const name of ["Max per card", "Max to spend"]) {
     const field = page.getByRole("textbox", { name });
     await expect(field).not.toHaveValue("", { timeout: STEP_WAIT_MS });
@@ -228,24 +245,6 @@ export async function saveFromRound(page: Page) {
   const sheet = await openSaveSheet(page);
   await sheet.getByRole("button", { name: "Save", exact: true }).click();
 }
-
-/** The deck tool's import offer, made on every visit by a player with no collection. */
-const COLLECTION_OFFER = { name: "Hold up — got cards already?" } as const;
-
-/** Answers the deck tool's collection offer with Continue whenever it covers the page, so a check can go on. */
-export async function skipCollectionOffer(page: Page) {
-  await page.addLocatorHandler(page.getByRole("dialog", COLLECTION_OFFER), async (dialog) => {
-    await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-  });
-}
-
-/** `test` from Playwright, with the collection offer waved away on the default page. */
-export const test = base.extend({
-  page: async ({ page }, provide) => {
-    await skipCollectionOffer(page);
-    await provide(page);
-  },
-});
 
 /** A card list's filters (the collection, Assemble): on a phone they open from the floating button; from sm up they are on the page. */
 export async function openCollectionFilters(page: Page) {
