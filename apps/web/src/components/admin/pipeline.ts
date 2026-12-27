@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { crawlClaim, DEFAULT_CRAWL_STALE_CLAIM_SECONDS } from "@mtg/core/crawl";
 import {
   SWITCHABLE_SOURCES,
   WORKER_DUTIES,
@@ -35,17 +34,15 @@ export const SYNC_RUNS_QUERY = ["admin", "sync-runs"] as const;
 
 /** How often the pipeline is read again while something is in flight: a Run now waiting, a job or crawl running. */
 const LIVE_POLL_MS = 10_000;
-const MS_PER_SECOND = 1000;
 /** The most runs one lane can draw (`admin_list_sync_runs` returns no more). */
 const LANE_RUNS = 200;
 
 /** A crawl whose claim is held by a crawler that died. */
-export const crawlStuck = (source: AdminCrawlSource, now: number) =>
-  crawlClaim(
-    source.runningRunId,
-    source.claimedAt === null ? null : (now - Date.parse(source.claimedAt)) / MS_PER_SECOND,
-    DEFAULT_CRAWL_STALE_CLAIM_SECONDS,
-  ) === "stale";
+export const crawlStuck = (source: AdminCrawlSource) => source.claim === "stale";
+
+/** Since when a stuck crawl has been quiet: its run's last mark, or its claim when it never made one. */
+export const crawlQuietSince = (source: AdminCrawlSource): string | null =>
+  (source.lastRun?.id === source.runningRunId ? source.lastRun?.progressAt : null) ?? source.claimedAt;
 
 /** When the duty's Run now ask was made, while the worker hasn't taken it yet; null when nothing waits. */
 export const askedAt = (schedule: AdminWorkerSchedule | undefined, duty: string): string | null =>
@@ -58,7 +55,7 @@ function inFlight(queries: QueryClient): boolean {
   const latest = queries.getQueryState<AdminSyncRun[]>(LATEST_RUNS_QUERY);
   return (
     (schedule?.waiting.length ?? 0) > 0 ||
-    (sources?.data ?? []).some((s) => s.runningRunId !== null && !crawlStuck(s, sources!.dataUpdatedAt)) ||
+    (sources?.data ?? []).some((s) => s.claim === "held") ||
     (latest?.data ?? []).some((run) => isLive(run, latest!.dataUpdatedAt))
   );
 }
@@ -255,7 +252,7 @@ export function useLanes(days: number, pipeline: Pipeline): { lanes: Lane[] | nu
   });
   for (const source of sources.data) {
     const duty = crawlDuty(source.source);
-    const stuck = crawlStuck(source, now);
+    const stuck = crawlStuck(source);
     const runs = crawls.data
       .filter((run) => run.source === source.source)
       .map((run): LaneRun => {

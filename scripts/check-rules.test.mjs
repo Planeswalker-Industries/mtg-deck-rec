@@ -18,7 +18,6 @@ import {
   mirrorFiles,
   normalizeArgs,
   normalizeCapture,
-  productOf,
   sqlFunction,
   sqlTable,
 } from "./check-rules.mjs";
@@ -503,14 +502,11 @@ describe("checkMirrors", () => {
     assert.equal(normalizeCapture("v1_cards"), "v1_cards");
   });
 
-  it("reads a Go duration and a product of numbers as one number, and leaves any other text to differ", () => {
+  it("reads a Go duration as one number, and leaves any other text to differ", () => {
     assert.equal(goDurationSeconds("6 * time.Hour"), "21600");
     assert.equal(goDurationSeconds(" 90 * time.Minute "), "5400");
     assert.equal(goDurationSeconds("time.Second"), "1");
     assert.equal(goDurationSeconds("6 * hours"), "6 * hours");
-    assert.equal(productOf("8 * 60 * 60"), "28800");
-    assert.equal(productOf("1_000 * 60"), "60000");
-    assert.equal(productOf("8 * HOUR"), "8 * HOUR");
   });
 
   it("reads a sum of named constants from the files it reads, and leaves a name it can't find to differ", () => {

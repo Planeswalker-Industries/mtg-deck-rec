@@ -31,7 +31,7 @@ update crawl.runs set started_at = started_at - interval '1 year' where source =
 insert into crawl.runs (source, state, started_at, error)
 values ('archidekt', 'succeeded', now() - interval '20 hours', null),
        ('archidekt', 'failed', now() - interval '1 hour', 'already running');
-update crawl.state set running_run_id = 1, claimed_at = now() - interval '9 hours' where source = 'archidekt';
+update crawl.state set running_run_id = 1, claimed_at = now() - interval '11 minutes' where source = 'archidekt';
 -- Two switch-ons of one source and one of another; a source that is on keeps no switch-off date, whatever its row says.
 delete from public.audit_log where action = 'admin.source_enable';
 insert into public.audit_log (action, payload, created_at)
@@ -106,7 +106,7 @@ end $$;
 select public.admin_worker_schedule() as schedule \gset
 
 reset role;
-update crawl.state set claimed_at = now() - interval '7 hours' where source = 'archidekt';
+update crawl.state set claimed_at = now() - interval '9 minutes' where source = 'archidekt';
 update public.app_config set value = '{"manapool": {"disabledReason": "403 (2026-12-26)"}, "cardkingdom": {}}' where key = 'store_prices';
 update public.app_config set value = value - 'disabledReason' where key = 'edhrec';
 delete from public.audit_log where action = 'admin.source_enable';

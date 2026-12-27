@@ -33,13 +33,8 @@ export function crawlRunOutcome({ state, error }: { state: CrawlRunState; error:
 }
 
 /**
- * A source's single-flight claim: `free`, `held` by a run that may be crawling, or `stale`, left by a process that died
- * without releasing it. The next run takes a stale claim over, so only a held one keeps a crawl from starting.
+ * A source's single-flight claim, as the database's crawl.claim_state says it: `free`, `held` by a run that marked itself
+ * lately, or `stale`, left by a process that died without releasing it. The next run takes a stale claim over, so only a
+ * held one keeps a crawl from starting.
  */
 export type CrawlClaim = 'free' | 'held' | 'stale';
-
-/** The claim by the rule crawl_claim applies. `ageSeconds`: how long ago it was made; null when that isn't recorded. */
-export function crawlClaim(runningRunId: string | number | null, ageSeconds: number | null, staleAfterSeconds: number): CrawlClaim {
-  if (runningRunId === null) return 'free';
-  return ageSeconds !== null && ageSeconds < staleAfterSeconds ? 'held' : 'stale';
-}

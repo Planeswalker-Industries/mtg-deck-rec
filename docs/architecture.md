@@ -33,7 +33,9 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 ```
 
 - **Raw schemas** (`archidekt`, `topdeck`, `edhrec`, `spellbook`; `moxfield`, empty and written by nothing) hold one source each, written only by that source's
-  sync or crawl. `crawl` holds the Go crawl's runs, queue and state.
+  sync or crawl. `crawl` holds the Go crawl's runs, queue and state. A running crawl marks its run every minute, and
+  `crawl.claim_state(source)` alone says whether a source's claim is free, held or stale (no mark for
+  `app_config.<source>.staleClaimSeconds`, 10 minutes): the claim, the sweep of dead runs, the worker and the admin read it.
 - **`corpus`** is the merged, deduplicated view of the decklists and combos, written only by `cli collate`. It marks
   the commanders whose numbers changed in `corpus.dirty_commanders`.
 - **`public` serving tables** are what requests read, written only by `aggregate:corpus` and the precompute jobs:
@@ -221,7 +223,7 @@ asks `searchCardIds` and narrows the cards it already holds (`use-code-search.ts
 | `collection/` | Ownership, availability, coverage and shortfall against a collection; where each card being edited stands (`card-edits.ts`) |
 | `search/` | The search API client, documents and aliases, and the code-search parser (`query.ts`) |
 | `shop/` | Shopping lists, TCGplayer links, upgrade picks |
-| `crawl/`, `worker/` | The crawl and worker schedules; what a crawl run's row and a source's claim say, as one state each (`crawl/run-state.ts`) |
+| `crawl/`, `worker/` | The crawl and worker schedules; what a crawl run's row says, as one state (`crawl/run-state.ts`) |
 | `errors/`, `tickets/` | Error codes; the parser behind `/admin/tickets` for the two task files |
 
 ## The admin console

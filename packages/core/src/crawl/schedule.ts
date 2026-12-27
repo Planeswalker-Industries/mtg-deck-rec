@@ -8,8 +8,6 @@ import type { CrawlClaim, CrawlRunOutcome } from './run-state';
 
 /** The day's allowance when app_config.<source> has no runMinutes: the crawl's own fallback (policy.go fallbackRunDuration). */
 export const DEFAULT_CRAWL_RUN_MINUTES = 360;
-/** How long a claim stays live without app_config.<source>.staleClaimSeconds: the crawl's own fallback (policy.go fallbackStaleClaim). */
-export const DEFAULT_CRAWL_STALE_CLAIM_SECONDS = 8 * 60 * 60;
 /** A failed run's process may still be closing its rows, or the source may be briefly down: wait before trying again. */
 export const DEFAULT_CRAWL_RESUME_MINUTES = 10;
 /** Three resumes: a source whose run failed four times in one day has a problem another start won't fix today. */

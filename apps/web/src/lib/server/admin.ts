@@ -1,4 +1,5 @@
 import type { ApiError } from "@mtg/core/contract";
+import type { CrawlClaim } from "@mtg/core/crawl";
 import { normalizeName } from "@mtg/core/parse";
 import type { SwitchableSource } from "@mtg/core/worker";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -450,6 +451,8 @@ export async function listAdminCrawlSources(db: AuthedClient): Promise<AdminCraw
     probeOkAt: row.probe_ok_at,
     runningRunId: row.running_run_id === null ? null : Number(row.running_run_id),
     claimedAt: row.claimed_at,
+    // A database a release behind doesn't say; a claim is then taken for a live one.
+    claim: (row.claim as CrawlClaim | undefined) ?? (row.running_run_id === null ? "free" : "held"),
     // A source that has never run has no last run, rather than a run full of nulls.
     lastRun:
       row.last_run_id === null
