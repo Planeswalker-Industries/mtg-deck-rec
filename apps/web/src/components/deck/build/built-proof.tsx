@@ -26,7 +26,10 @@ export interface ProofBudget {
   asOf: string | null;
 }
 
-const DISCLOSE = `flex min-h-11 cursor-pointer items-center gap-1 rounded-md text-sm font-semibold text-primary ${FOCUS_RING}`;
+/** The four counts; the third's name is the longest, and keeps to one line in the book. */
+const COUNTS = "grid grid-cols-4 divide-x divide-seam lg:grid-cols-[1fr_1fr_1.6fr_1.1fr]";
+
+const DISCLOSE = `flex min-h-11 lg:min-h-8 cursor-pointer items-center gap-1 rounded-md text-sm font-semibold text-primary ${FOCUS_RING}`;
 
 /** The verdict's mark: the site's status icon, outlined in the status's colour, by the verdict Review would give. */
 function Mark({ verdict }: { verdict: ReviewVerdict }) {
@@ -182,7 +185,7 @@ export function BuiltProof({
           {budget && <BudgetRow budget={budget} />}
         </ul>
       ) : (
-        <ul aria-label="Counts" className="grid grid-cols-4 divide-x divide-seam">
+        <ul aria-label="Counts" className={COUNTS}>
           {headline.map((line) => (
             <Count key={line.key} line={line} />
           ))}
@@ -232,7 +235,7 @@ export function BuiltProofLoading({ commanderName, bracket }: { commanderName: s
           </div>
         </div>
       </div>
-      <ul aria-hidden className="grid grid-cols-4 divide-x divide-seam">
+      <ul aria-hidden className={COUNTS}>
         {HEADLINE_LINES.map((key) => (
           <li key={key} className="flex flex-col items-center gap-0.5 px-1">
             <div className="text-2xl">
@@ -244,7 +247,7 @@ export function BuiltProofLoading({ commanderName, bracket }: { commanderName: s
           </li>
         ))}
       </ul>
-      <div aria-hidden className="flex min-h-11 items-center">
+      <div aria-hidden className="flex min-h-11 items-center lg:min-h-8">
         <Skeleton className="h-4 w-28" />
       </div>
     </div>

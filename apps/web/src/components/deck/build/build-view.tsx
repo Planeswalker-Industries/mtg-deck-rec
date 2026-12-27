@@ -1224,7 +1224,7 @@ export function BuildView({
                     />
                   )}
                   <div className="@container">
-                    <div className={cn(ACTION_PAIR, "lg:grid-cols-1")}>{fromCollection ? [saveButton, tune] : [tune, saveButton]}</div>
+                    <div className={ACTION_PAIR}>{fromCollection ? [saveButton, tune] : [tune, saveButton]}</div>
                   </div>
                 </div>
                 {offersImport && (

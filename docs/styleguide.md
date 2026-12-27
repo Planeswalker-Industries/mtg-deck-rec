@@ -505,7 +505,8 @@ around it uses the shared language.
   decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
   "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
   line when only their cards keep it under the bracket, pointing at Upgrades. On a tablet the reason and the ways on
-  stand side by side. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck**. Buy
+  stand side by side. Tune deck and Save deck are a pair at every width, so all of the left page's actions are on screen
+  at 1440×900. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck**. Buy
   is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
   included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
 - **The built page's Upgrades** are Finish's, with the same picks. With room, its total and credit share the heading's row,
