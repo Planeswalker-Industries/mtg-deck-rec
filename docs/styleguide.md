@@ -502,7 +502,8 @@ around it uses the shared language.
 
 - **The build form keeps one right edge**: choices, fields, Bracket and the seal all take the form's width (on a phone the
   Bracket select keeps its own).
-- **A picked commander stands in the build form**, where the search box was, on its own art plate with its type and Change
+- **A picked commander stands in the build form**, where the search box was, with its type and Change, in a broad gilded
+  frame like the link previews' (`gilt-frame`) and no taller than a phone's art banner
   ([`SelectedCommander`](../apps/web/src/components/deck/selected-commander.tsx)); the land art and "Build a deck" over
   the form stay as they are (owner, 2026-12-27).
 - **Its popular commanders are large** (`CHOICE_COLUMNS`): four across from a tablet up, three on a phone, so the twelve end

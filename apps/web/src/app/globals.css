@@ -720,6 +720,25 @@ html[data-shuffling] [data-under-shroud] * {
 }
 
 /*
+ * A picture's gilded frame, as the link previews draw it (`lib/server/share-plate.tsx`): a broad brass band lit from the
+ * top left, with a shaded line inside it, over the onyx its art fades into. The element clips its own art.
+ */
+@utility gilt-frame {
+  border: 7px solid var(--brass);
+  border-image: linear-gradient(135deg, var(--brass-light), var(--brass) 35%, var(--brass-deep) 55%, var(--brass) 75%, var(--brass-light)) 7;
+  background-color: var(--wood-bar);
+  box-shadow: 0 4px 10px -2px color-mix(in oklch, var(--wood-bar) 45%, transparent);
+
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    box-shadow: inset 0 0 0 1px var(--brass-deep);
+  }
+}
+
+/*
  * A gilded edge: gold leaf along a window's border, dark brass turning to a bright glint and back. The caller sets the
  * border's width and sides. A border image ignores rounded corners, so only for a square box.
  */

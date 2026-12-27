@@ -23,7 +23,7 @@ export function CompanionName({ companion, className }: { companion: CardSummary
 const ART_ON_PAGE = "lg:relative lg:h-[min(15rem,26dvh)] lg:w-full lg:[mask-image:linear-gradient(to_bottom,black_55%,transparent)]";
 
 /** On a book's left page, no wider than a phone: the art spans the plate, as it does there. */
-const ART_IN_PAGE = "lg:w-full lg:[mask-image:linear-gradient(to_right,transparent,black_80%)]";
+const ART_IN_FORM = "lg:w-full lg:[mask-image:linear-gradient(to_right,transparent,black_80%)]";
 
 /** Art that shows sooner and brighter, for a plate with only a name over it (Discover's matches). */
 const BRIGHT_ART = {
@@ -46,7 +46,7 @@ export function CommanderPlate({
   as: Tag = "header",
   priority = false,
   onPage = false,
-  inPage = false,
+  gilt = false,
   bright = false,
   className,
   children,
@@ -59,8 +59,8 @@ export function CommanderPlate({
   priority?: boolean;
   /** From `lg`, art over ink on a book's page. */
   onPage?: boolean;
-  /** From `lg` it stands on a book's left page (the build form's picked commander), and looks as it does on a phone. */
-  inPage?: boolean;
+  /** A slim picture in a broad gilded frame (`gilt-frame`): the build form's picked commander, in a book from `lg`. */
+  gilt?: boolean;
   /** The art fades in over a shorter stretch and is barely dimmed; copy over it uses `shade-on-bright-art`. */
   bright?: boolean;
   className?: string;
@@ -70,7 +70,9 @@ export function CommanderPlate({
     <Tag
       className={cn(
         "relative isolate overflow-hidden",
-        onPage ? "max-lg:wood max-lg:border-2 max-lg:border-brass max-lg:bg-(--wood-bar)" : "wood border-2 border-brass bg-(--wood-bar)",
+        onPage && "max-lg:wood max-lg:border-2 max-lg:border-brass max-lg:bg-(--wood-bar)",
+        gilt && "wood gilt-frame",
+        !onPage && !gilt && "wood border-2 border-brass bg-(--wood-bar)",
         className,
       )}
     >
@@ -79,7 +81,7 @@ export function CommanderPlate({
         companion={companion}
         priority={priority}
         {...(bright && BRIGHT_ART)}
-        {...(inPage && { className: ART_IN_PAGE })}
+        {...(gilt && { className: ART_IN_FORM })}
         {...(onPage && { className: ART_ON_PAGE, artClassName: "lg:scale-105 lg:object-[center_20%] lg:brightness-100" })}
       />
       {/* A word too long for the plate (a name, on a narrow phone) breaks rather than running under its edge. */}
