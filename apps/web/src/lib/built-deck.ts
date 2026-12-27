@@ -3,8 +3,6 @@ import { deckBudgetSchema, MAX_DECK_NAME_CHARS, recContextSchema, statChoicesSch
 import { z } from "zod";
 import type { BuildState } from "@/components/deck/build/use-deck-build";
 import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
-import { BUILD_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { RESUME_BUILD, RESUME_DECK, RESUME_PARAM } from "@/lib/pending-save";
 import { clearSavedDeck, peekSavedDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { storedCardSchema } from "@/lib/stored-card";
 
@@ -183,10 +181,6 @@ export function discardRememberedDeck(): void {
 export type UnsavedDeck =
   | { kind: "build"; commanders: CardSummary[]; name: string | null; build: ReadyBuild }
   | { kind: "deck"; commanders: CardSummary[]; name: string | null; deck: SavedDeck; build: ReadyBuild | null };
-
-/** Where an unsaved deck is carried on with, as it was left: the built deck's page, or the round it was taken into. */
-export const unsavedDeckHref = (unsaved: UnsavedDeck): string =>
-  unsaved.kind === "build" ? `${BUILD_DECK_HREF}?${RESUME_PARAM}=${RESUME_BUILD}` : `${UPGRADE_DECK_HREF}?${RESUME_PARAM}=${RESUME_DECK}`;
 
 export function readUnsavedDeck(): UnsavedDeck | null {
   const build = loadBuiltDeck();

@@ -231,8 +231,8 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   so for a signed-in player what follows waits as an outline (`AfterOwnershipCheck`, four seconds at most); a signed-out
   visitor sees the cards at once, the buy sheet's room held (`ShoppingPlace`).
 - **The saved deck page's Buy sheet leads with what is left to do:** the count is its heading ("72 cards to buy", the
-  prices' date beside it), then what it leaves out ("Basic lands not included."), Buy, Assemble outlined, and a quiet "Own
-  some of these? Import your collection" for a viewer with none. No invitation or slogan over it, and no second way to
+  prices' date and what it leaves out behind it), then Buy, Assemble outlined, and "Import your collection" for a viewer
+  with none. No invitation or slogan over it, and no second way to
   import in the header. With every card owned the sheet goes and Assemble is the seal, in the header's row on a phone.
 - **A long list in a drawer scrolls between a head and a foot that hold still** (the save sheet's missing cards), so
   the ways on are on screen at any length.
@@ -498,23 +498,19 @@ around it uses the shared language.
   first), and the import opens inside it, keeping the commander and Bracket. A way through another page comes back to
   them and is named for what it does ("Build Krenko from my cards").
 
-- **An unsaved built deck is offered back over the build form** (owner, 2026-12-26): one bordered row, "Continue your Krenko
-  deck", with its art ([`UnsavedDeckOffer`](../apps/web/src/components/deck/unsaved-deck-offer.tsx)), signed in or not. It
-  leads to the deck as it was left, asks nothing, and its place is held before the first paint. Upgrade asks about a pasted
-  deck with its own dialog.
 - **The build form keeps one right edge**: choices, fields, Bracket and the seal all take the form's width, and from `lg` the
   seal stands on the art's foot (on a phone the Bracket select keeps its own width).
 - **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is
   [`BuiltProof`](../apps/web/src/components/deck/build/built-proof.tsx): "15 of 15 checks passed" with the verdict's
-  status icon, whose decks the targets come from, the four counts, and "See the checks", which opens each target range
+  status icon (whose decks the targets come from behind it), the four counts, and "See the checks", which opens each target range
   in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
   decks has none. From a collection it is what the player owns ([`OwnedLead`](../apps/web/src/components/deck/build/owned-lead.tsx)):
-  "You own all 99 cards", "$0 to buy", or what is left to buy at TCGplayer's estimates; no price on owned cards, and one
-  line when only their cards keep it under the bracket, pointing at Upgrades. On a tablet the reason and the ways on
+  "You own all 99 cards", or how many and what is left to buy at TCGplayer's estimates; no price on owned cards, and one
+  line when only their cards keep it under the bracket, with "See upgrades" where they aren't beside it. On a tablet the reason and the ways on
   stand side by side. Tune deck and Save deck are a pair at every width, so all of the left page's actions are on screen
   at 1440×900. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck**. Buy
-  is the seal when there is something to buy, else Save deck. Beside a count of cards to buy, "Basic lands not
-  included." (`BASIC_LANDS_NOTE`, as on a saved deck's page).
+  is the seal when there is something to buy, else Save deck. What a count of cards to buy leaves out opens
+  from it (`BuyCount`), as on a saved deck's page.
 - **The built page's Upgrades** are Finish's, with the same picks. With room, its total and credit share the heading's row,
   title left and tools right as the Decklist's are, so no row stands mostly empty; a seam closes both header rows (owner,
   2026-12-26). The tiles fill the page whatever their number, the strongest first and
@@ -599,6 +595,11 @@ around it uses the shared language.
   shipping and tax, whose estimates), the one that must be seen stays, with a dotted underline (`Tip`, `TIP_TEXT`), and
   opens the others. What a player needs before acting is never behind it: an error, why nothing is recommended, what Buy
   costs.
+- **Small print opens from the words it belongs to** (owner, 2026-12-26: "We don't want to reintroduce redundant micro
+  texts"). The prices' date and whose they are open from a total or a count of cards to buy; what that count leaves out
+  (`BASIC_LANDS_NOTE`) shares its tip (`BuyCount`); whose decks the targets come from opens from the verdict ("15 of 15
+  checks passed"). None of them is a line, on a new page either, whatever an older mockup shows. Prices, limits, warnings,
+  errors, "Support the site", artist credits and one visible credit for a source's data stay in sight.
 - **No sublines.** A line stays only if a player who has never seen the site would do something differently without it.
   Nothing under a heading, a button or a count says again what it, or the layout, already shows, and it doesn't move into
   a tip either. Bad: "Optional upgrades" over "Cards Gonti decks play that you don't own, with how many play each". Good:
@@ -624,7 +625,8 @@ around it uses the shared language.
   can't show that a deck works. Targets are named by the app's own label, its deck count opening "Targets
   calculated from 89 Gwen Stacy decks", with "Blended sample" or "Not
   specific to your commander" said when that is so.
-- **Prices.** Totals and standalone prices show their as-of date. A single card's price beside a suggestion or in a list
+- **Prices.** Totals and standalone prices open their as-of date from a dotted underline, a count of cards to buy
+  with a Buy under it included. A single card's price beside a suggestion or in a list
   is just "$4.29", with a dotted underline that opens its date. The docked Deck stats bar has no room for the date: it
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's

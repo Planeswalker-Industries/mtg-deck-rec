@@ -67,9 +67,8 @@ function ShoppingPlace({ alone }: { alone: boolean }) {
       className={cn("flex flex-col lg:border-t lg:border-seam", alone && "max-lg:min-h-dvh")}
     >
       <div className="flex flex-col gap-3 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8">
-        <div className="flex h-13 flex-col gap-2 pt-1">
-          <Skeleton className="h-5 w-48 max-w-full" />
-          <Skeleton className="h-4 w-36 max-w-full" />
+        <div className="h-7.5 pt-1">
+          <Skeleton className="h-5 w-40 max-w-full" />
         </div>
         <div className="flex flex-col gap-3 sm:max-lg:col-start-2 sm:max-lg:row-span-2 sm:max-lg:row-start-1">
           <div className="flex h-17.5 flex-col gap-2">
@@ -78,7 +77,7 @@ function ShoppingPlace({ alone }: { alone: boolean }) {
           </div>
           <Skeleton className="h-12 w-full" />
         </div>
-        {!alone && <Skeleton className="h-5 w-56 max-w-full" />}
+        {!alone && <Skeleton className="h-5 w-44 max-w-full" />}
         <Skeleton className="my-3 h-5 w-32 lg:hidden" />
       </div>
     </Sheet>
@@ -131,7 +130,6 @@ export function SavedDeckShopping({
         footnote={
           source.kind === "none" && (
             <p className="text-sm">
-              Own some of these?{" "}
               <Link
                 href={`/collection/import?next=${encodeURIComponent(pathname)}` as Route}
                 className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}

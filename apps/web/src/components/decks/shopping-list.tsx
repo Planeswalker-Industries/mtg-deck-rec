@@ -123,7 +123,7 @@ export function ShoppingList({
   folded?: boolean;
   /** Folded, in the book: `lead` holds what is left to do and Buy (its lines fold under it on a phone only), `lines` the cards alone. */
   part?: "lead" | "lines";
-  /** Folded: a short line under the count, on what it leaves out. */
+  /** Folded: what the count leaves out, in its tip. */
   note?: string | undefined;
   /** Folded: a quiet line after Buy. */
   footnote?: ReactNode;
@@ -323,20 +323,14 @@ export function ShoppingList({
       >
         <div className="flex flex-col gap-1">
           {list.count > 0 ? (
-            // The count is the heading: what is left to do. A total Buy shows isn't said twice; its date stays.
-            <CartTotal
-              as="h2"
-              id={headingId}
-              cart={cart}
-              besideBuy={buy}
-              className={cn(SECTION_TITLE, "[&_.text-xs]:font-sans [&_.text-xs]:font-normal [&_.text-xs]:tracking-normal")}
-            />
+            // The count is the heading: what is left to do. Its prices' date and what it leaves out open from it.
+            <CartTotal as="h2" id={headingId} cart={cart} besideBuy={buy} note={note} className={SECTION_TITLE} />
           ) : (
             <Title id={headingId} className={`${SECTION_TITLE} w-fit`}>
               {title}
             </Title>
           )}
-          <p className="text-sm text-muted-foreground empty:hidden">{list.count === 0 ? emptyText : note}</p>
+          {list.count === 0 && <p className="text-sm text-muted-foreground">{emptyText}</p>}
         </div>
         {/* Nothing to buy: no Buy button at all, so nothing reads as broken; the partner action takes the seal. */}
         {list.count === 0 && partnerAction && <div className={ACTION_STACK}>{partnerAction(true)}</div>}

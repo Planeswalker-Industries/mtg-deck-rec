@@ -65,7 +65,6 @@ import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
 import { SaveDeckSheet, deckNameFor, suggestedDeckName, type SavedFromSheet, type SheetDeck } from "@/components/decks/save-deck-sheet";
 import { LeaveGuard } from "@/components/ui/leave-guard";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
-import { UnsavedDeckOffer } from "./unsaved-deck-offer";
 import { ShuffleDeck } from "./shuffle-deck";
 import { PageLoading } from "@/components/ui/page-loading";
 import { PageHero } from "@/components/ui/page-hero";
@@ -132,7 +131,6 @@ import {
 } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
-import { collectionTotals } from "@/lib/collection-store";
 import { bracketOfParam, buildReturnHref } from "@/lib/build-return";
 import { getApis } from "@/lib/api/client";
 import { countCommanderPick } from "@/lib/steps";
@@ -911,11 +909,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   if (focusPicker === null && collectionLoaded) setFocusPicker(buildFrom !== "owned");
   /** The collection as the commander fields search it, while the build draws on it. */
   const ownedSearch = buildFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined;
-  const ownedCount = useMemo(() => {
-    if (buildFrom !== "owned") return null;
-    if (source.kind === "account") return source.totals.uniqueCards;
-    return source.kind === "browser" ? collectionTotals(source.collection).uniqueCards : null;
-  }, [buildFrom, source]);
   /** Picked commanders the collection doesn't hold, said while the build draws on it. */
   const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
   /** The commanders a build would buy, against what may be spent: asked while the amounts are on screen. */
@@ -1629,7 +1622,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
         ) : showPicker ? (
           <PageHero id="deck-build-heading" heading="Build a deck" noBanner action={<TourHelp id="build-start" />}>
             <div className="flex flex-1 flex-col gap-4">
-              <UnsavedDeckOffer />
               {/* All there is to fill in, for the tour. */}
               <div data-tour="build-start.form" className="flex flex-col gap-4">
                 {picked ? (
@@ -1676,7 +1668,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                     onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
                   />
                 )}
-                <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom} ownedCount={ownedCount}>
+                <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom}>
                   {importOpen && <CollectionImportInPlace source={source} setSource={setSource} onImported={importedInPlace} />}
                 </BuildFrom>
                 {buildFrom === "any" ? (

@@ -65,7 +65,7 @@ import { keepUpgradesClosed, upgradesClosed } from "@/lib/upgrades-closed";
 import type { ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ColorIdentity } from "../color-identity";
-import { commandersIdentity, commanderShortName } from "@/lib/cards";
+import { commandersIdentity } from "@/lib/cards";
 import { ScoreExplainer } from "../score-explainer";
 import {
   buildCart,
@@ -1142,7 +1142,7 @@ export function BuildView({
                       disabled={opening || unanswered}
                     />
                   ) : (
-                    <BuiltProofLoading commanderName={commanderShortName(request.commanders)} bracket={request.bracket} />
+                    <BuiltProofLoading />
                   ))
                 )}
                 {budgetShort && (
@@ -1165,12 +1165,7 @@ export function BuildView({
                   />
                 )}
                 {showsBelowLine && (
-                  <BelowBracketLine
-                    bracket={request.bracket}
-                    commanderName={commanderShortName(request.commanders)}
-                    picked={picked}
-                    onUpgrades={noneLeft ? null : showUpgrades}
-                  />
+                  <BelowBracketLine bracket={request.bracket} picked={picked} onUpgrades={noneLeft ? null : showUpgrades} />
                 )}
                 {/* Over the bracket is always said; that it fits where neither the checks nor the lead stand above, or where
                   picked upgrades brought it there. */}
@@ -1195,14 +1190,12 @@ export function BuildView({
               >
                 {/* From a collection the lead has the count, its total and what it leaves out. */}
                 {buysHere && buying && !fromCollection && (
-                  <div className="flex flex-col gap-1">
-                    <CartTotal
-                      cart={cart}
-                      besideBuy="builtPage"
-                      className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
-                    />
-                    {hasBasics && <p className="text-sm">{BASIC_LANDS_NOTE}</p>}
-                  </div>
+                  <CartTotal
+                    cart={cart}
+                    besideBuy="builtPage"
+                    note={hasBasics ? BASIC_LANDS_NOTE : undefined}
+                    className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal"
+                  />
                 )}
                 <div data-tour={buying ? "build-result.actions" : "build-result.actions-owned"} className="flex flex-col gap-3">
                   {buysHere && cart.list === null && (
@@ -1229,7 +1222,6 @@ export function BuildView({
                 </div>
                 {offersImport && (
                   <p className="text-sm">
-                    Own some of these?{" "}
                     <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
                       Import your collection
                     </Link>

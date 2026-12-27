@@ -143,7 +143,7 @@ else the app does (saving decks, collections, feedback, admin) is a Server Actio
 | --- | --- | --- | --- |
 | `last-deck` (`lib/saved-deck.ts`) | The decklist, its settings, and for Home the deck as read and its commanders | the deck tool | the paste screen, Home |
 | `last-journey` (same file) | The round's choices | the journey | a resumed round |
-| `last-build` (`lib/built-deck.ts`) | The built deck as its page shows it, without the collection; validated on read, retired by a new `CONTRACT_VERSION` | `use-built-deck.ts` | the built page, Home, the offer over the build form |
+| `last-build` (`lib/built-deck.ts`) | The built deck as its page shows it, without the collection; validated on read, retired by a new `CONTRACT_VERSION` | `use-built-deck.ts` | the built page, Home |
 
 A deck saved to the account drops the built one and marks `last-deck` with its code (`markDeckSaved`, from `saveDeck` in
 `lib/api/real.ts`); Clear drops both. A player sent from the Save sheet to sign in keeps the name they typed and their

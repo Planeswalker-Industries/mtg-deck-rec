@@ -63,24 +63,11 @@ async function buildChulane(page: Page) {
 const howItWorks = (page: Page) => page.getByRole("tablist", { name: "How it works" });
 const pickUp = (page: Page) => page.getByRole("region", { name: "Pick up where you left off" });
 
-test("signed out, an unsaved deck changes nothing on the homepage, and Build offers it back", async ({ page }) => {
+test("signed out, an unsaved deck changes nothing on the homepage", async ({ page }) => {
   await buildChulane(page);
   await page.goto("/");
   await expect(howItWorks(page)).toBeVisible();
   await expect(pickUp(page)).toHaveCount(0);
-
-  // Left without tuning or saving: one line over the form leads back, and the form is ready for another deck.
-  await page.goto("/build");
-  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Continue your Chulane deck" }).click();
-  await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
-  await expect(page.getByRole("heading", { level: 1, name: "Chulane, Teller of Tales" })).toBeVisible();
-});
-
-test("Build offers nothing back to a player with no unsaved deck", async ({ page }) => {
-  await page.goto("/build");
-  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Continue your/ })).toHaveCount(0);
 });
 
 test("signed in, an unsaved deck takes How it works' place and nothing else's", async ({ page, request }) => {

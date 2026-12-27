@@ -20,8 +20,9 @@ import { ErrorText } from "@/components/ui/error-text";
 import { cardLink, OUTBOUND, STORE_LOGOS, STORE_NAMES, storeCarts, storeProductLink, storesOn } from "@/lib/affiliate";
 import { countBuyPress } from "@/lib/buy-presses";
 import { useCartOffer } from "@/lib/cart-offer";
-import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
-import { asOfSuffix, formatAsOf, formatUsd } from "@/lib/format";
+import { Tip } from "@/components/ui/tip";
+import { FOCUS_RING, PHONE_HIT_AREA, SEAL_BUTTON, TEXT_LINK, TIP_TEXT } from "@/lib/constants";
+import { formatAsOf, formatUsd } from "@/lib/format";
 import { setAffiliatePreferred } from "@/lib/store-preference";
 import { AffiliateNote } from "./affiliate-note";
 import type { ShoppingCart } from "./use-shopping-cart";
@@ -465,17 +466,39 @@ function buyShowsTotal({ store, buyLines, totalUsd }: ShoppingCart, placement: B
 }
 
 /**
+ * What there is to buy, with its small print behind it: one dotted underline that opens every note there is, a line each.
+ * With none it is plain text.
+ */
+export function BuyCount({ notes, children }: { notes: readonly (string | false | null | undefined)[]; children: ReactNode }) {
+  const said = notes.filter((note): note is string => Boolean(note));
+  if (said.length === 0) return children;
+  return (
+    <Tip
+      content={said.map((note) => (
+        <span key={note} className="block">
+          {note}
+        </span>
+      ))}
+      className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm text-left")}
+    >
+      {children}
+    </Tip>
+  );
+}
+
+/**
  * The cart's total in one line, beside or above its Buy (T102): "12 cards to buy, $54.20 (Nov 16, 2026)", the same
  * number every other surface shows, written as they write it (no "~": it reads as a minus in DM Mono). Nothing renders
  * when there is nothing to buy, or while the collection is checked. `besideBuy`: where a default-label Buy for the same
- * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy · Prices from
- * Nov 16, 2026". `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
+ * cart sits under it, a total that button shows isn't said twice (owner, 2026-12-26): "12 cards to buy". The prices' date
+ * and `note` (what the count leaves out) open from the count (`BuyCount`), never as a line. `counted`: the heading over it has the count and the lines carry their prices' dates, so then only what
  * the total leaves out is said ("2 not in stock"). `as` and `id`: where the line is itself the list's heading.
  */
 export function CartTotal({
   cart,
   besideBuy,
   counted = false,
+  note,
   className,
   as: Tag = "p",
   id,
@@ -483,6 +506,8 @@ export function CartTotal({
   cart: ShoppingCart;
   besideBuy?: BuyPlacement;
   counted?: boolean;
+  /** What the count leaves out, in its tip. */
+  note?: string | undefined;
   className?: string;
   as?: "p" | "h2";
   id?: string;
@@ -493,15 +518,14 @@ export function CartTotal({
   if (onButton && counted) return lacking && <p className={cn("text-sm text-muted-foreground", className)}>{lacking}</p>;
   return (
     <Tag id={id} className={cn("text-sm", className)}>
-      {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
-      {cart.totalUsd !== null && !onButton && (
-        <>
-          , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
-        </>
-      )}
-      <span className="text-xs text-muted-foreground">
-        {onButton ? cart.asOf && ` · Prices from ${formatAsOf(cart.asOf)}` : asOfSuffix(cart.asOf)}
-      </span>
+      <BuyCount notes={[cart.asOf && `Prices from ${formatAsOf(cart.asOf)}.`, note]}>
+        {list.count.toLocaleString("en-US")} {list.count === 1 ? "card" : "cards"} to buy
+        {cart.totalUsd !== null && !onButton && (
+          <>
+            , <span className="font-mono">{formatUsd(cart.totalUsd)}</span>
+          </>
+        )}
+      </BuyCount>
       {lacking && <span className="text-muted-foreground"> · {lacking}</span>}
     </Tag>
   );

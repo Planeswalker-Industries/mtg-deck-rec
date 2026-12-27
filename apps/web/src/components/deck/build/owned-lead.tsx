@@ -2,7 +2,8 @@ import { CircleCheck, TriangleAlert } from "lucide-react";
 import { cn } from "cn";
 import { TopDeckLink } from "@/components/cards/deck-sources";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { BuyCount } from "@/components/decks/buy-buttons";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { BASIC_LANDS_NOTE, BOOK_LEAD_TITLE, PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
@@ -29,7 +30,7 @@ export function OwnedLead({
   credit: boolean;
   /** The deck runs basic lands, which the list to buy leaves out. */
   basics: boolean;
-  /** Something in it isn't owned, known before the list is in: room for what the list will say. */
+  /** Something in it isn't owned, known before the list is in: room for the line that says so. */
   buying: boolean;
 }) {
   const { list, budgetTotalUsd, budgetAsOf, lines } = cart;
@@ -46,40 +47,26 @@ export function OwnedLead({
             <div aria-hidden className={BOOK_LEAD_TITLE}>
               <Skeleton className="inline-block h-4 w-44 max-w-full align-middle" />
             </div>
-            <div aria-hidden>
-              <Skeleton className="inline-block h-4 w-24 align-middle" />
-            </div>
-            {buying && (
-              <>
-                <div aria-hidden className="text-sm">
-                  <Skeleton className="inline-block h-3 w-44 max-w-full align-middle" />
-                </div>
-                {basics && (
-                  <div aria-hidden className="text-sm">
-                    <Skeleton className="inline-block h-3 w-36 align-middle" />
-                  </div>
-                )}
-              </>
+            {(buying || credit) && (
+              <div aria-hidden>
+                <Skeleton className="inline-block h-4 w-36 align-middle" />
+              </div>
             )}
           </div>
         ) : (
           <>
             <h2 className={BOOK_LEAD_TITLE}>You own {toBuy === 0 && open === 0 ? `all ${owned}` : `${owned} of ${cards}`} cards</h2>
-            <p className="flex flex-wrap items-baseline gap-x-3">
-              <span>
-                {toBuy > 0 && `${toBuy} ${toBuy === 1 ? "card" : "cards"} to buy, `}
-                <span className="font-mono">{toBuy === 0 ? "$0" : formatUsd(budgetTotalUsd)}</span>
-                {toBuy === 0 && " to buy"}
-              </span>
-              {credit && <TopDeckLink />}
-            </p>
-            {toBuy > 0 && (
-              <p className="text-sm text-muted-foreground">
-                TCGplayer estimate{asOfSuffix(budgetAsOf)}
-                {unpriced > 0 && `, ${unpriced} without a price`}
+            {(toBuy > 0 || credit) && (
+              <p className="flex flex-wrap items-baseline gap-x-3">
+                {toBuy > 0 && (
+                  <BuyCount notes={[`TCGplayer estimate${asOfSuffix(budgetAsOf)}.`, basics && BASIC_LANDS_NOTE]}>
+                    {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatUsd(budgetTotalUsd)}</span>
+                  </BuyCount>
+                )}
+                {unpriced > 0 && <span className="text-sm text-muted-foreground">{unpriced} without a price</span>}
+                {credit && <TopDeckLink />}
               </p>
             )}
-            {toBuy > 0 && basics && <p className="text-sm">{BASIC_LANDS_NOTE}</p>}
           </>
         )}
       </div>
@@ -94,31 +81,28 @@ export function OwnedLead({
  */
 export function BelowBracketLine({
   bracket,
-  commanderName,
   picked,
   onUpgrades,
 }: {
   bracket: number;
-  commanderName: string;
   picked: boolean;
   /** Null once no upgrade is left to point at. */
   onUpgrades: (() => void) | null;
 }) {
   return (
     <Alert variant="warning">
-      <AlertTitle className="font-bold">
-        Below bracket {bracket}
-        {!picked && " with only your cards"}
-      </AlertTitle>
-      {onUpgrades && (
-        <AlertDescription>
-          More {commanderName} decks play these{" "}
-          <button type="button" className={cn(TEXT_LINK, PHONE_HIT_AREA, "cursor-pointer font-semibold")} onClick={onUpgrades}>
-            upgrades
+      <AlertTitle className="flex flex-wrap items-baseline justify-between gap-x-4 font-bold">
+        <span>
+          Below bracket {bracket}
+          {!picked && " with only your cards"}
+        </span>
+        {/* In the book they stand beside it. */}
+        {onUpgrades && (
+          <button type="button" className={cn(TEXT_LINK, PHONE_HIT_AREA, "cursor-pointer text-sm lg:hidden")} onClick={onUpgrades}>
+            See upgrades
           </button>
-          .
-        </AlertDescription>
-      )}
+        )}
+      </AlertTitle>
     </Alert>
   );
 }
