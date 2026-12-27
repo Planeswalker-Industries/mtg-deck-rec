@@ -46,7 +46,7 @@ export function CommanderPlate({
   as: Tag = "header",
   priority = false,
   onPage = false,
-  gilt = false,
+  inForm = false,
   bright = false,
   className,
   children,
@@ -59,8 +59,8 @@ export function CommanderPlate({
   priority?: boolean;
   /** From `lg`, art over ink on a book's page. */
   onPage?: boolean;
-  /** A slim picture in a broad gilded frame (`gilt-frame`): the build form's picked commander, in a book from `lg`. */
-  gilt?: boolean;
+  /** From `lg` it stands in a form on a book's left page (the build form's picked commander), no wider than on a phone. */
+  inForm?: boolean;
   /** The art fades in over a shorter stretch and is barely dimmed; copy over it uses `shade-on-bright-art`. */
   bright?: boolean;
   className?: string;
@@ -70,9 +70,7 @@ export function CommanderPlate({
     <Tag
       className={cn(
         "relative isolate overflow-hidden",
-        onPage && "max-lg:wood max-lg:border-2 max-lg:border-brass max-lg:bg-(--wood-bar)",
-        gilt && "wood gilt-frame",
-        !onPage && !gilt && "wood border-2 border-brass bg-(--wood-bar)",
+        onPage ? "max-lg:wood max-lg:border-2 max-lg:border-brass max-lg:bg-(--wood-bar)" : "wood border-2 border-brass bg-(--wood-bar)",
         className,
       )}
     >
@@ -81,7 +79,7 @@ export function CommanderPlate({
         companion={companion}
         priority={priority}
         {...(bright && BRIGHT_ART)}
-        {...(gilt && { className: ART_IN_FORM })}
+        {...(inForm && { className: ART_IN_FORM })}
         {...(onPage && { className: ART_ON_PAGE, artClassName: "lg:scale-105 lg:object-[center_20%] lg:brightness-100" })}
       />
       {/* A word too long for the plate (a name, on a narrow phone) breaks rather than running under its edge. */}

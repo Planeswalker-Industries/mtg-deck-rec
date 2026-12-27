@@ -12,13 +12,13 @@ import { ColorIdentity } from "./color-identity";
 const FACE_SEPARATOR = " // ";
 
 /**
- * The commander (or partner pair) picked on the build start, in its gilded frame until the player builds: two lines, no
+ * The commander (or partner pair) picked on the build start, on its art plate until the player builds: two lines, no
  * taller than the land art's banner on a phone (owner, 2026-12-27). Change clears the pick and brings the picker back.
  */
 export function SelectedCommander({ commanders, onChange }: { commanders: CardSummary[]; onChange: () => void }) {
   const [single] = commanders;
   return (
-    <CommanderPlate as="div" commanders={commanders} gilt priority>
+    <CommanderPlate as="div" commanders={commanders} inForm priority>
       <div className="flex flex-col gap-0.5 px-3 py-2">
         <div className="flex items-center justify-between gap-2">
           <p className={cn(SECTION_TITLE, "min-w-0 leading-tight text-(--wood-ink) shade-on-art lg:text-lg lg:leading-tight")}>
