@@ -71,7 +71,7 @@ import { loadPricing } from "./pricing";
 import { loadStatInputs, type StatInputs } from "./deck-stats";
 import { gradedBuild, loadBuildScoringConfig, loadDeckScoringConfig, loadScoringConfig, selectDeckScoring } from "./scoring-config";
 import { gradeInputsForBuild } from "./grade-inputs";
-import { loadDeckCombos, loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool } from "./serving";
+import { loadDeckCombos, loadDeckAffinity, loadServedAdds, loadServedBuild, loadServedCuts, loadServedSwapPool, loadServedSwapPools } from "./serving";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -280,6 +280,24 @@ export function loadSwapPool(
 /** The pool every deck with these commanders shares: what 'only' mode's buy list is drawn from. */
 export const openSwapPool = (db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
   loadSwapPool(db, { targetCardId, commanderIds, includeGameChangers, excludeIds: [], ownedIds: null, poolSize: SHARED_SWAP_POOL });
+
+/** `openSwapPool` for several cards, read together; null where the catalog has no such card. */
+export async function openSwapPools(
+  db: PublicClient,
+  targetCardIds: readonly number[],
+  commanderIds: readonly number[],
+  includeGameChangers: boolean,
+): Promise<(SwapPool | null)[]> {
+  const pools = await loadServedSwapPools(db, {
+    targetCardIds,
+    commanderIds,
+    includeGameChangers,
+    excludeIds: [],
+    ownedIds: null,
+    poolSize: SHARED_SWAP_POOL,
+  });
+  return targetCardIds.map((id) => pools.get(id) ?? null);
+}
 
 /** What a card's replacements read besides its own pool: the same for every card of one deck. */
 export async function loadSwapInputs(db: PublicClient, context: RecContext, available: Availability | null) {
