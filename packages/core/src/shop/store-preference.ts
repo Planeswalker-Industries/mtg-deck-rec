@@ -1,3 +1,4 @@
+import type { AccountAnswer } from '../account';
 import type { AffiliatePreference, AffiliateStore } from '../contract';
 
 // Which store a visitor's Buy opens on, once the account's answer arrives (v55). Signed in, the account keeps the
@@ -18,10 +19,11 @@ export interface StorePreferenceMerge {
   store: AffiliateStore | null;
   /** The store to keep on the account, or null to send nothing. */
   save: AffiliateStore | null;
-  /** True when the visitor is signed in, so every later pick is kept on the account. */
-  signedIn: boolean;
-  /** True when the account couldn't be read: every later pick is sent, and a signed-out one is refused harmlessly. */
-  accountUnknown: boolean;
+  /**
+   * Where the account stands from now. Signed in, every later pick is kept on it; unknown, every later pick is sent, and
+   * a signed-out one is refused harmlessly.
+   */
+  account: AccountAnswer;
 }
 
 /**
@@ -30,11 +32,11 @@ export interface StorePreferenceMerge {
  */
 export function mergeStorePreference(local: LocalStorePreference, account: AffiliatePreference | null): StorePreferenceMerge {
   if (account === null) {
-    return { store: local.store, save: local.pickedEarly ? local.store : null, signedIn: false, accountUnknown: true };
+    return { store: local.store, save: local.pickedEarly ? local.store : null, account: 'unknown' };
   }
-  if (!account.signedIn) return { store: local.store, save: null, signedIn: false, accountUnknown: false };
+  if (!account.signedIn) return { store: local.store, save: null, account: 'signedOut' };
   if (local.pickedEarly || account.store === null) {
-    return { store: local.store, save: local.store, signedIn: true, accountUnknown: false };
+    return { store: local.store, save: local.store, account: 'signedIn' };
   }
-  return { store: account.store, save: null, signedIn: true, accountUnknown: false };
+  return { store: account.store, save: null, account: 'signedIn' };
 }

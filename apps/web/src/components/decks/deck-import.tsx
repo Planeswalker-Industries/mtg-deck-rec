@@ -5,7 +5,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import type { CardId } from "@mtg/core/contract";
 import { needsCommanderPick } from "@mtg/core/commander";
-import { deckPrintings, deckSize, listedPrintings } from "@mtg/core/journey";
+import { deckPrintings, deckSize, heldDeck, listedPrintings, type ReadDeck } from "@mtg/core/journey";
 import {
   applyLineFixes,
   decklistOf,
@@ -25,6 +25,7 @@ import { DecklistInput, useDecklistInput } from "@/components/deck/decklist-inpu
 import { LineFixList } from "@/components/deck/line-fix-list";
 import { ResolutionIssues } from "@/components/deck/resolution-issues";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
+import { useDeckReading } from "@/components/deck/use-deck-reading";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
 import { suggestedDeckName } from "@/components/decks/save-deck-sheet";
 import { Button } from "@/components/ui/button";
@@ -38,15 +39,10 @@ import { displayName } from "@/lib/cards";
 import { IMPORT_DECK_HREF, PAGE_TITLE, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, SECTION_TITLE, TEXT_LINK } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { signInToSave, takePendingSave } from "@/lib/pending-save";
-import { readDecklist, type ImportedFrom, type ReadDecklist } from "@/lib/read-decklist";
+import { useSignInReturn } from "@/lib/use-sign-in-return";
 
 const NAME_ID = "import-deck-name";
 const SEAL_OFF = "disabled:pointer-events-none disabled:opacity-50";
-
-/** The deck as last read, with the pasted lines it is read without: left out as headings, or skipped by the player. */
-interface ImportedDeck extends ReadDecklist {
-  skipped: readonly string[];
-}
 
 /**
  * My decks' import: a deck from another site becomes a saved deck, without the upgrade steps. Next keeps this page alive
@@ -66,41 +62,54 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
   const router = useRouter();
   const [text, setText] = useState("");
   const decklist = useDecklistInput(text, setText);
-  const [deck, setDeck] = useState<ImportedDeck | null>(null);
+  const reading = useDeckReading();
+  const deck = heldDeck(reading.state);
+  const isReading = reading.state.status === "reading";
+  const readError = reading.state.status === "failed" ? reading.state.message : null;
   /** Counts readings, so the lines to fix and the commander picker start afresh with each. */
-  const [reading, setReading] = useState(0);
+  const { round } = reading.state;
   const [editing, setEditing] = useState(true);
-  const [busy, setBusy] = useState<"reading" | "saving" | null>(null);
-  const [readError, setReadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const busy = isReading || saving;
   const [saveError, setSaveError] = useState<string | null>(null);
   /** The name as typed; null while the deck goes by its commanders'. Kept, like the visibility, while the list is edited. */
   const [typedName, setTypedName] = useState<string | null>(null);
   const [isPublic, setIsPublic] = useState(true);
+  /** Known on arrival: a player who came back signed out gets the form, and the save stays kept for their next try. */
+  const [cameBack] = useState(resumeSave && signedIn);
   /** Back from signing in: the save the player asked for is finished here, or waits here if it failed. */
-  const [resuming, setResuming] = useState(resumeSave && signedIn);
-  const [resumed, setResumed] = useState<PendingSave | null>(null);
-  const resumeStarted = useRef(false);
+  const { state: comeback, retry } = useSignInReturn({ asked: cameBack, signedIn, take: takePendingSave, run: (kept) => send(kept) });
 
   const analysis = deck?.analysis ?? null;
   const unmatched = deck?.lines.filter((l) => l.resolution.status !== "resolved") ?? [];
   const picking = !editing && analysis !== null && needsCommanderPick(analysis.issues);
   const confirming = !editing && analysis !== null && !picking;
 
-  /** Reads a list. False when it couldn't be read: the box and the deck stay as they were. */
-  async function read(list: string, skipped: readonly string[] = [], importedFrom: ImportedFrom | null = null): Promise<boolean> {
-    setBusy("reading");
-    setReadError(null);
+  /** Reads a list. False when it couldn't be read, or Clear came first: the box and the deck stay as they were. */
+  async function read(list: string, skipped: readonly string[] = [], importedFrom: ReadDeck["importedFrom"] = null): Promise<boolean> {
     setSaveError(null);
-    const r = await readDecklist(list);
-    setBusy(null);
+    const awaited = await reading.read(list);
+    if (!awaited) return false;
+    const { request, result: r } = awaited;
     if (!r.ok || r.data.lines.length === 0) {
-      setReadError(r.ok ? "No cards found. Paste one card per line, like 1 Sol Ring." : r.error.message);
+      const message = r.ok ? "No cards found. Paste one card per line, like 1 Sol Ring." : r.error.message;
+      reading.send({ type: "failed", request, message });
       return false;
     }
-    setText(r.data.text);
-    setDeck({ ...r.data, importedFrom: r.data.importedFrom ?? importedFrom, skipped: [...skipped, ...r.data.leftOut] });
-    setReading((n) => n + 1);
-    setEditing(r.data.analysis === null);
+    const { text: readText, lines, analysis: analyzed, leftOut } = r.data;
+    setText(readText);
+    reading.send({
+      type: "landed",
+      request,
+      deck: {
+        text: readText,
+        lines,
+        analysis: analyzed,
+        importedFrom: r.data.importedFrom ?? importedFrom,
+        skipped: [...skipped, ...leftOut],
+      },
+    });
+    setEditing(analyzed === null);
     return true;
   }
 
@@ -108,8 +117,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
   async function settleLines(fixes: LineFixes): Promise<boolean> {
     if (!deck) return false;
     if (deck.lines.every(({ line }) => fixes.get(line.lineNo) === null)) {
-      setDeck(null);
-      setReadError("No cards left in this list. Paste another one.");
+      reading.send({ type: "emptied", message: "No cards left in this list. Paste another one." });
       return true;
     }
     return read(applyLineFixes(deck.lines, fixes), [...deck.skipped, ...skippedLines(deck.lines, fixes)], deck.importedFrom);
@@ -119,57 +127,50 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
     if (deck) await read(decklistOf(withCommanders(deck.lines, picked)), deck.skipped, deck.importedFrom);
   }
 
-  /** Saves the deck and opens its page, or goes to sign in first with the whole save, visibility included, kept for it. */
-  async function save(pending: PendingSave, slug = "deck") {
-    const signIn = () => router.push(signInToSave(pending, IMPORT_DECK_HREF) as Route);
-    if (!signedIn) return signIn();
-    setBusy("saving");
-    setSaveError(null);
+  /** Goes to sign in with the whole save, visibility included, kept for after it. */
+  const signInFor = (pending: PendingSave) => router.push(signInToSave(pending, IMPORT_DECK_HREF) as Route);
+
+  /** Saves the deck and opens its page. Resolves to why it couldn't, or null. */
+  async function send(pending: PendingSave, slug = "deck"): Promise<string | null> {
     const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
-    // Still busy on success, so a second press can't save the deck again while its page opens.
-    if (r.ok) return router.replace(`/decks/${slug}/${r.data.code}` as Route);
-    setBusy(null);
-    setSaveError(r.error.message);
+    if (r.ok) {
+      router.replace(`/decks/${slug}/${r.data.code}` as Route);
+      return null;
+    }
     // The session ended since the page loaded. The error stays for a player who comes Back without signing in.
-    if (r.error.code === "UNAUTHENTICATED") signIn();
+    if (r.error.code === "UNAUTHENTICATED") signInFor(pending);
+    return r.error.message;
   }
 
-  function saveImported() {
+  async function saveImported() {
     if (!analysis || !deck || busy) return;
     const name = (typedName ?? suggestedDeckName(analysis)).trim();
     if (!name) return;
-    void save(
-      { name, deck: analysis.deck, isPublic, bracket: null, printings: deckPrintings(analysis.deck, listedPrintings(deck.lines)) },
-      analysis.commanderKey.commanders[0]?.slug,
-    );
+    const printings = deckPrintings(analysis.deck, listedPrintings(deck.lines));
+    const pending: PendingSave = { name, deck: analysis.deck, isPublic, bracket: null, printings };
+    if (!signedIn) {
+      signInFor(pending);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    const failure = await send(pending, analysis.commanderKey.commanders[0]?.slug);
+    // Still busy on success, so a second press can't save the deck again while its page opens.
+    if (failure === null) return;
+    setSaving(false);
+    setSaveError(failure);
   }
 
-  useEffect(() => {
-    if (!resuming || resumeStarted.current) return;
-    resumeStarted.current = true;
-    const finish = async () => {
-      const pending = takePendingSave();
-      if (pending) {
-        setResumed(pending);
-        await save(pending);
-      }
-      setResuming(false);
-    };
-    void finish();
-    // Once, on arrival; save is rebuilt with every render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resuming]);
-
-  if (resumed || resuming) {
+  if (cameBack && comeback.status !== "nothing") {
     return (
       <div className={SHEET_STACK}>
-        {saveError && resumed ? (
+        {comeback.status === "failed" ? (
           <Sheet aria-labelledby="deck-import-unsaved" className="flex flex-col items-start gap-4">
             <h1 id="deck-import-unsaved" className={PAGE_TITLE}>
-              {resumed.name} isn&apos;t saved yet
+              {comeback.kept.name} isn&apos;t saved yet
             </h1>
-            <ErrorText>{saveError}</ErrorText>
-            <button type="button" className={cn(SEAL_BUTTON, SEAL_OFF)} disabled={busy !== null} onClick={() => void save(resumed)}>
+            <ErrorText>{comeback.message}</ErrorText>
+            <button type="button" className={cn(SEAL_BUTTON, SEAL_OFF)} onClick={retry}>
               Try again
             </button>
           </Sheet>
@@ -200,10 +201,10 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
               if (text.trim() && !decklist.refusedLink && !busy) void read(text);
             }}
           >
-            <DecklistInput id="import-decklist" input={decklist} busy={busy !== null} />
+            <DecklistInput id="import-decklist" input={decklist} busy={busy} />
             {readError && <ErrorText>{readError}</ErrorText>}
             <div className="flex flex-wrap gap-2">
-              <button type="submit" className={cn(SEAL_BUTTON, SEAL_OFF)} disabled={!text.trim() || decklist.refusedLink || busy !== null}>
+              <button type="submit" className={cn(SEAL_BUTTON, SEAL_OFF)} disabled={!text.trim() || decklist.refusedLink || busy}>
                 Continue
               </button>
               {text && (
@@ -213,8 +214,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
                   variant="ghost"
                   onClick={() => {
                     setText("");
-                    setDeck(null);
-                    setReadError(null);
+                    reading.send({ type: "cleared" });
                   }}
                 >
                   Clear
@@ -224,10 +224,10 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
           </form>
         </PageHero>
       )}
-      {busy === "reading" && <ShuffleDeck label="Reading your decklist" />}
+      {isReading && <ShuffleDeck label="Reading your decklist" />}
       {editing && unmatched.length > 0 && (
         <LineFixList
-          key={reading}
+          key={round}
           lines={unmatched}
           onSettled={settleLines}
           outdated={text !== deck?.text}
@@ -236,7 +236,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       )}
       {picking && (
         <CommanderPick
-          key={reading}
+          key={round}
           candidates={analysis.commanderCandidates ?? []}
           issues={analysis.issues}
           onPick={pickCommanders}
@@ -251,16 +251,16 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       {confirming && deck && (
         <>
           <ConfirmDeck
-            key={reading}
+            key={round}
             deck={{ ...deck, analysis }}
             name={typedName ?? suggestedDeckName(analysis)}
             onName={setTypedName}
             isPublic={isPublic}
             onVisibility={setIsPublic}
             signedIn={signedIn}
-            saving={busy === "saving"}
+            saving={saving}
             error={saveError}
-            onSave={saveImported}
+            onSave={() => void saveImported()}
             onEditList={() => setEditing(true)}
           />
           {/* An existing deck saves as it is: what's off about it is said, and stops nothing. */}
@@ -283,7 +283,7 @@ function ConfirmDeck({
   onSave,
   onEditList,
 }: {
-  deck: ImportedDeck & { analysis: NonNullable<ImportedDeck["analysis"]> };
+  deck: ReadDeck & { analysis: NonNullable<ReadDeck["analysis"]> };
   name: string;
   onName: (name: string) => void;
   isPublic: boolean;

@@ -1,7 +1,7 @@
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import { deckBudgetSchema, MAX_DECK_NAME_CHARS, recContextSchema, statChoicesSchema } from "@mtg/core/schemas";
 import { z } from "zod";
-import type { BuildState } from "@/components/deck/build/use-deck-build";
+import type { ReadyBuild } from "@/components/deck/build/use-deck-build";
 import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
 import { clearSavedDeck, peekSavedDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
 import { storedCardSchema } from "@/lib/stored-card";
@@ -12,7 +12,7 @@ import { storedCardSchema } from "@/lib/stored-card";
  * is read where it lives when the deck comes back.
  */
 
-export type ReadyBuild = Extract<BuildState, { status: "ready" }>;
+export type { ReadyBuild };
 
 /** A build is about 150 KB; one far past that isn't kept rather than crowd the deck and round out of the quota. */
 const MAX_BUILT_CHARS = 500_000;
@@ -115,7 +115,6 @@ export function loadBuiltDeck(): (ReadyBuild & { savedAt: number }) | null {
     const { savedAt, fromCollection, request, context, upgrade, result } = parsed.data;
     const list = request.list;
     return {
-      status: "ready",
       savedAt,
       fromCollection,
       // The schema checked what the screens read; the rest of each contract type rides along as stored.

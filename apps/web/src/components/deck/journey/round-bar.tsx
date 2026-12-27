@@ -4,16 +4,13 @@ import { createContext, useEffect, useState, type ReactElement } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChevronDown, Copy, RotateCcw, Save, Undo2 } from "lucide-react";
+import type { SaveMenu } from "@mtg/core/journey";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { LABELLED_ICON, SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
-
-/** A copy saved from the round, or the attempt to save one. */
-export type CopyState =
-  { status: "idle" } | { status: "saving" } | { status: "saved"; name: string; href: Route } | { status: "error"; message: string };
 
 /** What Save does here: write back to the open saved deck (with a copy as the other choice), or save a new deck. */
 export type RoundSave =
@@ -22,9 +19,10 @@ export type RoundSave =
       deckName: string;
       onSaveChanges: () => void;
       onSaveCopy: () => void;
-      copy: CopyState;
-      /** Why the last Save changes didn't write, or null. */
-      changesError: string | null;
+      /** Which of the two is running, or what became of the last. */
+      menu: SaveMenu;
+      /** Where a saved copy opens. */
+      copyHref: (code: string) => Route;
     }
   | { kind: "new"; onSave: () => void };
 
@@ -40,18 +38,22 @@ export const StepStatusSlot = createContext<HTMLElement | null>(null);
  */
 export function CopySaveStatus({ save }: { save: RoundSave }) {
   if (save.kind !== "open") return null;
-  const { copy, changesError } = save;
-  if (changesError !== null) return <ErrorText>Couldn&apos;t save your changes: {changesError}</ErrorText>;
-  if (copy.status === "saved")
+  const { menu, copyHref } = save;
+  if (menu.status === "copied")
     return (
       <p role="status" className="text-sm text-muted-foreground">
-        Saved as {copy.name}.{" "}
-        <Link href={copy.href} className={cn(TEXT_LINK, "font-semibold")}>
+        Saved as {menu.name}.{" "}
+        <Link href={copyHref(menu.code)} className={cn(TEXT_LINK, "font-semibold")}>
           Open the copy
         </Link>
       </p>
     );
-  return copy.status === "error" ? <ErrorText>Couldn&apos;t save a copy: {copy.message}</ErrorText> : null;
+  if (menu.status !== "failed") return null;
+  return (
+    <ErrorText>
+      Couldn&apos;t save {menu.action === "changes" ? "your changes" : "a copy"}: {menu.message}
+    </ErrorText>
+  );
 }
 
 /** What a Save trigger gets: its click (a new deck), its state, and whether it opens the Save changes / Save as copy menu. */
@@ -76,12 +78,13 @@ export function SaveControl({
   trigger: (props: SaveTriggerProps) => ReactElement;
 }) {
   if (save.kind === "new") return trigger({ onClick: save.onSave, disabled: busy, menu: false });
+  const copying = save.menu.status === "saving" && save.menu.action === "copy";
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         {trigger({
-          disabled: busy || save.copy.status === "saving",
-          "aria-label": save.copy.status === "saving" ? "Saving" : undefined,
+          disabled: busy || copying,
+          "aria-label": copying ? "Saving" : undefined,
           menu: true,
         })}
       </DropdownMenuTrigger>

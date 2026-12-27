@@ -44,6 +44,9 @@ interface Confirm {
   lines: BuyLine[];
 }
 
+/** The sheet's save: under way, or why the last one failed. */
+type Saving = { status: "idle" } | { status: "saving" } | { status: "failed"; message: string };
+
 /** Whether the visitor is signed in, as far as the collection source knows; while it loads, the save finds out. */
 const isSignedIn = (source: CollectionSource) => source.kind === "account" || source.kind === "loading" || source.signedIn;
 
@@ -53,7 +56,8 @@ const isSignedIn = (source: CollectionSource) => source.kind === "account" || so
  * public unless the player says otherwise, so a throwaway paste must never become a page on its own.
  *
  * When the player has a collection, cards the deck uses more copies of than they own are listed before saving (basic
- * lands aside: they are always at hand), with a separate choice to add them to the collection. A signed-out player is sent to sign in
+ * lands aside: they are always at hand), with a separate choice to add them to the collection. A collection that can't be
+ * read lists nothing: what is missing isn't known, so the deck just saves. A signed-out player is sent to sign in
  * with the deck (and any copies they chose to add) kept for them, and the tool finishes the save when they come back.
  */
 export function SaveDeckSheet({
@@ -61,7 +65,7 @@ export function SaveDeckSheet({
   defaultName,
   defaultPrivate = false,
   collection,
-  earlier,
+  save: saveNewDeck,
   onSaved,
   onSignIn,
   onClose,
@@ -74,8 +78,11 @@ export function SaveDeckSheet({
   defaultPrivate?: boolean;
   /** The player's collection, which the deck is checked against. */
   collection: CollectionSource;
-  /** The deck an earlier Buy or Save from this page made: the save goes into it rather than making another. */
-  earlier: (deck: DeckInput) => { deckId: DeckId } | null;
+  /**
+   * Runs `write` once no other save from this page does, with the deck an earlier Buy or Save made for it to go into, or
+   * null to make one.
+   */
+  save: (deck: DeckInput, write: (into: { deckId: DeckId } | null) => Promise<Result<SavedFromSheet>>) => Promise<Result<SavedFromSheet>>;
   onSaved: (saved: SavedFromSheet, deck: SheetDeck) => void;
   /** Runs as a signed-out player is sent to sign in, with what they asked to save. */
   onSignIn?: ((save: PendingSave) => void) | undefined;
@@ -86,14 +93,15 @@ export function SaveDeckSheet({
   const [name, setName] = useState(defaultName);
   /** Null until the player picks: Public shows, and a deck already saved keeps what it has. */
   const [visibility, setVisibility] = useState<boolean | null>(defaultPrivate ? false : null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<Saving>({ status: "idle" });
+  const busy = saving.status === "saving";
+  const error = saving.status === "failed" ? saving.message : null;
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   /** What opened the sheet, which gets the focus back when it closes. */
   const [opener] = useState(() => document.activeElement);
   const signedIn = isSignedIn(collection);
   // Sent to sign in and back: the sheet is still here, and its Save must answer again.
-  useResetWhenHidden(() => setBusy(false));
+  useResetWhenHidden(() => setSaving((now) => (now.status === "saving" ? { status: "idle" } : now)));
 
   /** Keeps the deck for after sign-in and goes there. */
   function signIn(save: PendingSave) {
@@ -101,30 +109,30 @@ export function SaveDeckSheet({
     router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
   }
 
-  /** A new deck, or the one saved from this page before, whose visibility is a call of its own. */
-  async function write(save: PendingSave): Promise<Result<{ deckId: DeckId; code: string }>> {
+  /** A new deck, or the one saved from this page before (`into`), whose visibility is a call of its own. */
+  async function write(save: PendingSave, into: { deckId: DeckId } | null): Promise<Result<SavedFromSheet>> {
     const { actions } = getApis();
-    const into = earlier(save.deck);
-    if (!into) return actions.saveDeck(pendingSaveInput(save));
-    if (visibility !== null) {
+    if (into && visibility !== null) {
       const set = await actions.setDeckVisibility({ deckId: into.deckId, isPublic: visibility });
       if (!set.ok) return set;
     }
-    return actions.saveDeck({ deckId: into.deckId, ...pendingSaveInput(save) });
+    const r = await actions.saveDeck({ ...(into ? { deckId: into.deckId } : {}), ...pendingSaveInput(save) });
+    return r.ok ? { ok: true, data: { deckId: r.data.deckId, code: r.data.code, name: save.name } } : r;
   }
 
   /** Adds the chosen copies to the collection, then saves the deck (or hands it over to sign-in). */
   async function finish(deckName: string, add: CollectionShortfall[], names: Map<CardId, string>) {
     const deck = read();
     if (!deck) return;
-    setBusy(true);
-    setError(null);
+    setSaving({ status: "saving" });
     try {
       await addShortfallToCollection(collection, signedIn, add, names);
     } catch (err) {
       reportClientError("decks.saveShortfall", err, { context: { cards: add.length, signedIn } });
-      setBusy(false);
-      setError(`Couldn't add the cards to your collection: ${err instanceof Error ? err.message : "try again."}`);
+      setSaving({
+        status: "failed",
+        message: `Couldn't add the cards to your collection: ${err instanceof Error ? err.message : "try again."}`,
+      });
       return;
     }
     const save: PendingSave = { ...deck, name: deckName, isPublic: visibility ?? true };
@@ -132,20 +140,23 @@ export function SaveDeckSheet({
       signIn(save);
       return;
     }
-    const result = await write(save);
-    setBusy(false);
-    if (result.ok) onSaved({ ...result.data, name: deckName }, deck);
-    else if (result.error.code === "UNAUTHENTICATED") signIn(save);
-    else setError(result.error.message);
+    const result = await saveNewDeck(save.deck, (into) => write(save, into));
+    if (!result.ok && result.error.code !== "UNAUTHENTICATED") {
+      setSaving({ status: "failed", message: result.error.message });
+      return;
+    }
+    setSaving({ status: "idle" });
+    if (result.ok) onSaved(result.data, deck);
+    else signIn(save);
   }
 
   /** Checks an existing collection for missing cards, or saves straight away. */
   async function submit(deckName: string) {
     const deck: DeckInput | undefined = read()?.deck;
     if (!deck) return;
-    setBusy(true);
-    setError(null);
-    const shortfall = collection.kind === "none" ? [] : collectionShortfall(deck, await collectionCounts(collection));
+    setSaving({ status: "saving" });
+    const owned = collection.kind === "none" ? null : await collectionCounts(collection);
+    const shortfall = owned?.ok ? collectionShortfall(deck, owned.data) : [];
     if (shortfall.length === 0) {
       await finish(deckName, [], new Map());
       return;
@@ -167,7 +178,7 @@ export function SaveDeckSheet({
       const card = byId.get(cardId);
       return card === undefined ? [] : [{ cardId, name: card.name, quantity: missing, usd: tcgplayerPriceOf(card.price)?.usd ?? null }];
     });
-    setBusy(false);
+    setSaving({ status: "idle" });
     setConfirm({ name: deckName, shortfall: lacking, names, lines });
   }
 
@@ -259,7 +270,10 @@ export function SaveDeckSheet({
               <BuyButtons
                 placement="saveDialog"
                 lines={confirm.lines}
-                onBuy={() => void finish(confirm.name, [], confirm.names)}
+                // Its links can't be disabled, and a cart in two parts is two presses: the second is this same save.
+                onBuy={() => {
+                  if (!busy) void finish(confirm.name, [], confirm.names);
+                }}
                 seal
                 className="max-sm:items-stretch max-sm:[&_a]:flex-1 max-sm:[&>div>*]:flex-1"
               />

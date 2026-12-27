@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { crawlClaim, DEFAULT_CRAWL_STALE_CLAIM_SECONDS } from "@mtg/core/crawl";
 import {
   SWITCHABLE_SOURCES,
   WORKER_DUTIES,
@@ -34,17 +35,17 @@ export const SYNC_RUNS_QUERY = ["admin", "sync-runs"] as const;
 
 /** How often the pipeline is read again while something is in flight: a Run now waiting, a job or crawl running. */
 const LIVE_POLL_MS = 10_000;
-/**
- * A crawl claim older than this belongs to a crawler that died: the crawler's own stale-claim rule (fallbackStaleClaim
- * in services/search-api's crawl policy), two hours past a full six-hour run.
- */
-const CRAWL_STALE_CLAIM_MS = 8 * 60 * 60_000;
+const MS_PER_SECOND = 1000;
 /** The most runs one lane can draw (`admin_list_sync_runs` returns no more). */
 const LANE_RUNS = 200;
 
 /** A crawl whose claim is held by a crawler that died. */
 export const crawlStuck = (source: AdminCrawlSource, now: number) =>
-  source.runningRunId !== null && source.claimedAt !== null && now - Date.parse(source.claimedAt) > CRAWL_STALE_CLAIM_MS;
+  crawlClaim(
+    source.runningRunId,
+    source.claimedAt === null ? null : (now - Date.parse(source.claimedAt)) / MS_PER_SECOND,
+    DEFAULT_CRAWL_STALE_CLAIM_SECONDS,
+  ) === "stale";
 
 /** When the duty's Run now ask was made, while the worker hasn't taken it yet; null when nothing waits. */
 export const askedAt = (schedule: AdminWorkerSchedule | undefined, duty: string): string | null =>

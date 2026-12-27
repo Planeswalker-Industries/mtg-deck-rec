@@ -1,4 +1,5 @@
 import { loadCorpusConfig, uncountedSources } from '../lib/corpus';
+import { crawlSourceState } from '../lib/crawl-state';
 import type { Sql } from '../lib/db';
 import { startCrawl } from '../lib/search-api';
 import { collate } from './collate';
@@ -105,11 +106,9 @@ export async function serveLookups(sql: Sql): Promise<void> {
   if (active.length === 0) return;
   await sql`update public.commander_requests set heartbeat_at = now() where status in ('collecting', 'aggregating')`;
 
-  const [state] = await sql<{ disabled: boolean; disabled_reason: string | null; running_run_id: string | null }[]>`
-    select disabled, disabled_reason, running_run_id::text from crawl.state where source = ${LOOKUP_SOURCE}
-  `;
-  if (!state || state.disabled) {
-    const reason = state ? `Archidekt is switched off (${state.disabled_reason ?? 'no reason recorded'}).` : 'The crawl is not set up.';
+  const state = await crawlSourceState(sql, LOOKUP_SOURCE);
+  if (!state || state.disabledReason !== null) {
+    const reason = state ? `Archidekt is switched off (${state.disabledReason || 'no reason recorded'}).` : 'The crawl is not set up.';
     for (const r of active) await finish(sql, r.id, 'failed', { error: reason });
     return;
   }
@@ -121,7 +120,7 @@ export async function serveLookups(sql: Sql): Promise<void> {
     // and the decks it collected are already in raw.
     const visited =
       r.last_visited_at !== null &&
-      (r.last_visited_at >= r.started_at || (state.running_run_id !== null && r.last_run_id === state.running_run_id));
+      (r.last_visited_at >= r.started_at || (state.runningRunId !== null && r.last_run_id === state.runningRunId));
     const nothingFound = r.outcome === NEVER_REVISITED || (visited && NOTHING_FOUND.has(r.outcome ?? ''));
     if (r.status === 'aggregating') ready.push(r);
     else if (nothingFound) await finish(sql, r.id, 'not_enough_decks', { listed: r.listed ?? 0, collected: 0 });
@@ -130,7 +129,8 @@ export async function serveLookups(sql: Sql): Promise<void> {
       await finish(sql, r.id, 'failed', { error: 'The crawl did not reach this commander in time.' });
     } else waiting++;
   }
-  if (waiting > 0 && state.running_run_id === null) await triggerCrawl(LOOKUP_SOURCE, config.crawlTriggerMinutes);
+  // A stale claim is no crawl: its process died, and the run started here takes it over.
+  if (waiting > 0 && state.claim !== 'held') await triggerCrawl(LOOKUP_SOURCE, config.crawlTriggerMinutes);
   if (ready.length === 0) return;
 
   // The crawl has their decks: collate them, rebuild the stats and scores of every commander whose decks changed (theirs

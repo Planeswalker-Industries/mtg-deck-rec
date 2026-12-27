@@ -10,8 +10,7 @@ describe('mergeStorePreference', () => {
     expect(mergeStorePreference(browserKept, { signedIn: false, store: null })).toEqual({
       store: 'manapool',
       save: null,
-      signedIn: false,
-      accountUnknown: false,
+      account: 'signedOut',
     });
   });
 
@@ -23,8 +22,7 @@ describe('mergeStorePreference', () => {
     expect(mergeStorePreference(browserKept, { signedIn: true, store: null })).toEqual({
       store: 'manapool',
       save: 'manapool',
-      signedIn: true,
-      accountUnknown: false,
+      account: 'signedIn',
     });
   });
 
@@ -32,8 +30,7 @@ describe('mergeStorePreference', () => {
     expect(mergeStorePreference(browserKept, { signedIn: true, store: 'tcgplayer' })).toEqual({
       store: 'tcgplayer',
       save: null,
-      signedIn: true,
-      accountUnknown: false,
+      account: 'signedIn',
     });
   });
 
@@ -45,11 +42,11 @@ describe('mergeStorePreference', () => {
   });
 
   it('signed in with no pick anywhere, opens on none and sends nothing', () => {
-    expect(mergeStorePreference(none, { signedIn: true, store: null })).toMatchObject({ store: null, save: null, signedIn: true });
+    expect(mergeStorePreference(none, { signedIn: true, store: null })).toMatchObject({ store: null, save: null, account: 'signedIn' });
   });
 
   it("an account that couldn't be read keeps the browser's pick, sending only one made on the page", () => {
-    expect(mergeStorePreference(browserKept, null)).toEqual({ store: 'manapool', save: null, signedIn: false, accountUnknown: true });
-    expect(mergeStorePreference(pickedNow, null)).toMatchObject({ store: 'cardkingdom', save: 'cardkingdom', accountUnknown: true });
+    expect(mergeStorePreference(browserKept, null)).toEqual({ store: 'manapool', save: null, account: 'unknown' });
+    expect(mergeStorePreference(pickedNow, null)).toMatchObject({ store: 'cardkingdom', save: 'cardkingdom', account: 'unknown' });
   });
 });

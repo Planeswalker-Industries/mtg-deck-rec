@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DELETE_CONFIRMATION, DELETE_CONFIRMATION_MAX_CHARS } from "@/lib/account";
 import { TEXT_LINK, SECTION_TITLE } from "@/lib/constants";
-import { forgetToursAccount } from "@/lib/tour-store";
+import { forgetAccount } from "@/lib/forget-account";
 import { ErrorText } from "@/components/ui/error-text";
 
 /**
@@ -66,7 +66,7 @@ export function DeleteAccount() {
             setError(result.error.message);
             return;
           }
-          forgetToursAccount();
+          forgetAccount();
           router.replace("/");
           router.refresh();
         }}

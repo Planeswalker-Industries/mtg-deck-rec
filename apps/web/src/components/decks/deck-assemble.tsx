@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -48,6 +48,7 @@ import { stashPendingCopy, takePendingCopy } from "@/lib/pending-copy";
 import { useAssembleChecklist } from "./use-assemble-checklist";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
+import { useSignInReturn } from "@/lib/use-sign-in-return";
 import { usePricedCards } from "@/lib/shown-prices";
 
 /** Percent of the progress bar a fully found deck fills. */
@@ -141,35 +142,30 @@ export function DeckAssemble({
 
   /**
    * The owner's BUILT! turns the deck's Built switch on and says so. Anyone else's makes their own copy, already built
-   * and linked to this deck, and opens it: success keeps "Copying…" until the copy's page loads.
+   * and linked to this deck, and opens it: success keeps "Copying…" until the copy's page loads. Resolves to why it
+   * failed, or null.
    */
-  const saveBuilt = (): Promise<void> =>
-    isOwner
-      ? getApis()
-          .actions.setDeckBuilt({ deckId, isBuilt: true })
-          .then((result) => {
-            if (result.ok) {
-              setBuilt(true);
-              setMark({ kind: "done" });
-            } else setMark({ kind: "failed", message: result.error.message });
-          })
-      : getApis()
-          .actions.copyDeck({ deckId, built: true })
-          .then((result) => {
-            if (result.ok) {
-              const copyPath = `/decks/${result.data.commanderSlug}/${result.data.code}`;
-              router.push(`${copyPath}?${DECK_BUILT_COPY_PARAM}=${DECK_BUILT_COPY_VALUE}` as Route);
-            } else setMark({ kind: "failed", message: result.error.message });
-          });
-
-  function markBuilt() {
+  async function markBuilt(): Promise<string | null> {
     setMark({ kind: "saving" });
-    void saveBuilt();
-  }
-
-  function resumeBuild() {
-    setDialogOpen(true);
-    if (!alreadyBuilt) markBuilt();
+    const { actions } = getApis();
+    if (isOwner) {
+      const result = await actions.setDeckBuilt({ deckId, isBuilt: true });
+      if (result.ok) {
+        setBuilt(true);
+        setMark({ kind: "done" });
+        return null;
+      }
+      setMark({ kind: "failed", message: result.error.message });
+      return result.error.message;
+    }
+    const result = await actions.copyDeck({ deckId, built: true });
+    if (result.ok) {
+      const copyPath = `/decks/${result.data.commanderSlug}/${result.data.code}`;
+      router.push(`${copyPath}?${DECK_BUILT_COPY_PARAM}=${DECK_BUILT_COPY_VALUE}` as Route);
+      return null;
+    }
+    setMark({ kind: "failed", message: result.error.message });
+    return result.error.message;
   }
 
   function openDialog() {
@@ -186,18 +182,18 @@ export function DeckAssemble({
 
   // Back from sign-in with ?built=1: clear the param, and only when this browser pressed BUILT! before signing in, open
   // the dialog on the outcome (saving at once unless it's built already). A shared link with the param does nothing.
-  const resumed = useRef(false);
   useEffect(() => {
-    if (!resumeBuilt || resumed.current) return;
-    resumed.current = true;
-    router.replace(assemblePath as Route, { scroll: false });
-    if (!signedIn || !takePendingCopy(deckId, "built")) return;
-    // The request lives in localStorage, readable only after hydration, so the dialog opens from here.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    resumeBuild();
-    // resumeBuild reads only props, the router and state setters; the ref keeps this to one run per return from sign-in.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [resumeBuilt, signedIn, deckId, alreadyBuilt, assemblePath, router]);
+    if (resumeBuilt) router.replace(assemblePath as Route, { scroll: false });
+  }, [resumeBuilt, assemblePath, router]);
+  useSignInReturn({
+    asked: resumeBuilt,
+    signedIn,
+    take: () => (takePendingCopy(deckId, "built") ? "built" : null),
+    run: async () => {
+      setDialogOpen(true);
+      return alreadyBuilt ? null : markBuilt();
+    },
+  });
 
   const [filters, setFilters] = useState<CardFilterValue>(EMPTY_CARD_FILTERS);
   const [hideFound, setHideFound] = useState(false);
@@ -433,7 +429,7 @@ export function DeckAssemble({
                     type="button"
                     className={cn(SEAL_BUTTON, "disabled:pointer-events-none disabled:opacity-50")}
                     disabled={mark.kind === "saving"}
-                    onClick={markBuilt}
+                    onClick={() => void markBuilt()}
                   >
                     {mark.kind === "saving" ? (isOwner ? "Marking…" : "Copying…") : "BUILT!"}
                   </button>
