@@ -19,3 +19,5 @@ export const SAVED_DECK_DAYS = 30;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 /** How long anything remembered is good for. */
 export const SAVED_MAX_AGE_MS = SAVED_DECK_DAYS * MS_PER_DAY;
+/** The built decks whose Upgrades the player closed: it opens by itself on every other. */
+export const UPGRADES_CLOSED_KEY = "mtg-deck-rec:upgrades-closed";

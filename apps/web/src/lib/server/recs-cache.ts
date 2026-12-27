@@ -1,6 +1,6 @@
 import type { CollectionCopies } from "@mtg/core/collection";
 import type { CardSummary, RecContext, SwapResult } from "@mtg/core/contract";
-import { bracketExclusions, mainDeckIds, monthOf, ownedOnly, rankSwaps, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
+import { ownedOnly, SHARED_SWAP_POOL, type SwapPool } from "@mtg/core/scoring";
 import { cacheLife, cacheTag } from "next/cache";
 import { BUILD_POPULAR_TILES } from "../constants";
 import { loadCardAlternatives, loadCardPage, type CardAlternatives, type CardPageData } from "./card-page";
@@ -19,21 +19,8 @@ import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
 import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { loadCollectionPreview, type CollectionPreview } from "./collection-preview";
-import { loadBracketBasics } from "./brackets";
-import { availabilityFor, loadStandIns } from "./collection-availability";
-import {
-  DEFAULT_SWAP_LIMIT,
-  getSwapSuggestions,
-  loadCompanion,
-  loadOwnedBoost,
-  loadSwapPool,
-  NotFoundError,
-  swapGuard,
-  swapWithRoles,
-  withCandidateRulesText,
-} from "./recs";
-import { loadDeckScoringConfig, selectDeckScoring } from "./scoring-config";
-import { loadDeckAffinity } from "./serving";
+import { availabilityFor } from "./collection-availability";
+import { DEFAULT_SWAP_LIMIT, getSwapSuggestions, loadSwapInputs, loadSwapPool, NotFoundError, rankServedSwap, swapGuard } from "./recs";
 import { createPublicClient, type PublicClient } from "./supabase";
 
 /**
@@ -144,7 +131,7 @@ export async function getCommanderPage(slug: string): Promise<CommanderPage | nu
   return loadCommanderPage(createPublicClient(), slug);
 }
 
-const cachedOpenPool = (_db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
+export const cachedOpenPool = (_db: PublicClient, targetCardId: number, commanderIds: readonly number[], includeGameChangers: boolean) =>
   sharedSwapPool(
     targetCardId,
     [...new Set<number>(commanderIds)].sort((a, b) => a - b),
@@ -178,44 +165,13 @@ export async function getCachedSwapSuggestions(
   // The twin groups behind availability are cached per instance, so this rarely costs a read; the stand-ins' rows go out
   // with the rest, as on the uncached path, so an owned twin counts as owned here too.
   const available = await availabilityFor(db, collection);
-  const mainIds = mainDeckIds(context);
-  const [pool, ownedBoost, settings, standIns, bracket, deckAffinity, deckCompanion] = await Promise.all([
+  const [pool, inputs] = await Promise.all([
     cachedOpenPool(db, targetCardId, context.deck.commanders, context.includeGameChangers),
-    loadOwnedBoost(db, context),
-    loadDeckScoringConfig(),
-    loadStandIns(db, available),
-    loadBracketBasics(db),
-    loadDeckAffinity(db, mainIds, context.deck.commanders),
-    loadCompanion(db, context),
+    loadSwapInputs(db, context, available),
   ]);
   if (!pool) throw new NotFoundError(`Card ${targetCardId} is not in the catalog.`);
-  const excluded = bracketExclusions({ ...bracket, combos: [] }, context.bracket);
-  // The shared pool knows no deck, so a companion's condition is applied here, after the cache.
-  const companion = await withCandidateRulesText(
-    db,
-    deckCompanion,
-    pool.candidates.map((c) => c.cardId),
-  );
-  const { scoring, easeFor } = selectDeckScoring(settings, "swap", deckAffinity.ease, mainIds, targetCardId);
-  return swapWithRoles(
-    rankSwaps(pool, {
-      catalog: bracket.catalog,
-      canSwap: await swapGuard(db, context, targetCardId, bracket),
-      context,
-      limit: limit ?? DEFAULT_SWAP_LIMIT,
-      ownedBoost,
-      scoring,
-      availability: available,
-      standIns,
-      excluded,
-      affinity: deckAffinity.affinity,
-      learned: scoring.learned,
-      month: monthOf(new Date()),
-      easeFor,
-      companion,
-    }),
-    pool,
-  );
+  const canSwap = await swapGuard(db, context, targetCardId, inputs.bracket);
+  return rankServedSwap(db, inputs, { targetCardId, pool, limit: limit ?? DEFAULT_SWAP_LIMIT, canSwap });
 }
 
 /**
