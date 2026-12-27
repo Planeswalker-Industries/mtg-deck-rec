@@ -200,9 +200,18 @@ export interface ActionsApi {
   /** Authenticated (v45). Picks the header art: a card they own, optionally a printing of it; null for the default. */
   setCollectionArt(input: { art: CollectionArt | null }): Promise<Result<CollectionArt | null>>;
 
-  /** Returns the deck's code as well as its id, so a deck just saved can be linked to and gone on editing. */
+  /**
+   * Returns the deck's code as well as its id, so a deck just saved can be linked to and gone on editing. Go on with the
+   * id in the answer: it is the one sent, except from a database that can't make a deck with a given id yet.
+   */
   saveDeck(input: {
     deckId?: DeckId;
+    /**
+     * v65: `deckId` is an id the browser made for a new deck. The first save makes that deck and any other saves over it,
+     * so sending one twice can't make two decks. A new deck asked for as private is never public, and a repeat can hide
+     * the deck but not publish it. Without it, a `deckId` that isn't one of the caller's decks is NOT_FOUND.
+     */
+    isNew?: true;
     name: string;
     deck: DeckInput;
     isPublic: boolean;

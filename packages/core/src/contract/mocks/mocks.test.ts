@@ -462,6 +462,24 @@ describe('mock fix and stat choices (v35)', () => {
     expect(result.ok && result.data.pool.ins.every((c) => c.owned !== null || c.card.typeLine.startsWith('Basic Land'))).toBe(true);
   });
 
+  it('makes a new deck once with the id it is given, and never publishes it on a repeat (v65)', async () => {
+    const { apis, analysis } = await setup();
+    const deckId = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b' as import('../ids').DeckId;
+    const save = (isPublic: boolean) =>
+      apis.actions.saveDeck({ deckId, isNew: true, name: isPublic ? 'Shown' : 'Hidden', deck: analysis.deck, isPublic });
+    const mine = async () => {
+      const decks = await apis.data.getMySavedDecks();
+      return decks.filter((d) => d.id === deckId).map((d) => [d.name, d.isPublic]);
+    };
+    const first = await save(true);
+    expect(first.ok && first.data.deckId).toBe(deckId);
+    expect(await mine()).toEqual([['Shown', true]]);
+    expect(await save(false)).toEqual(first);
+    expect(await mine()).toEqual([['Hidden', false]]);
+    await save(true);
+    expect(await mine()).toEqual([['Shown', false]]);
+  });
+
   it("keeps a saved deck's choices until a save replaces them", async () => {
     const { apis, analysis } = await setup();
     const saved = await apis.actions.saveDeck({ name: 'Deck', deck: analysis.deck, isPublic: true, statChoices: { curve: 'ignore' } });

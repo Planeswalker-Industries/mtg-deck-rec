@@ -665,6 +665,8 @@ export const saveDeckInputSchema = z
   .object(
     {
       deckId: deckId('That deck is not valid.').optional(),
+      /** v65: `deckId` is a new deck's, made by the browser. */
+      isNew: z.literal(true, { error: 'That deck is not valid.' }).optional(),
       name: deckName,
       deck: deckInputSchema,
       isPublic: z.boolean({ error: 'Choose whether the deck is public.' }),
@@ -690,7 +692,8 @@ export const saveDeckInputSchema = z
       [...(input.appPlaced ?? []), ...(input.playerChosen ?? [])].every((id) => input.deck.cards.some((c) => c.cardId === id)) &&
       !(input.appPlaced ?? []).some((id) => input.playerChosen?.includes(id)),
     { error: 'Invalid card in the deck.' },
-  );
+  )
+  .refine((input) => !input.isNew || input.deckId !== undefined, { error: 'That deck is not valid.', path: ['deckId'] });
 
 export const setCollectionCardQuantityInputSchema = z.object(
   {

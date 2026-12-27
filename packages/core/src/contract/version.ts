@@ -295,5 +295,10 @@
  * `PriceEstimate.source` gains 'manapool' and 'cardkingdom', and a price from one carries TCGplayer's beside it in
  * `tcgplayer`. `CardSearchPageInput.store` and `searchCardIds`' `store` option give `usd:` and the price sorts the
  * store's prices. A Buy with no store picked now opens on TCGplayer rather than the lowest total. Additive.
+ *
+ * v65 (2026-12-27): a new deck's id comes from the browser (owner approved 2026-12-27). `saveDeck` gains optional `isNew`,
+ * sent with `deckId`: the deck is made with that id, or saved over when an earlier try already made it, and is private
+ * from its first moment when asked. Without it a `deckId` that isn't there is still NOT_FOUND. New function create_deck
+ * beside an unchanged save_deck; a database without it makes the id itself, and the answer names it. Additive.
  */
-export const CONTRACT_VERSION = 64;
+export const CONTRACT_VERSION = 65;
