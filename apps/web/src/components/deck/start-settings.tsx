@@ -119,11 +119,14 @@ export function BudgetFields({
   budget,
   onBudget,
   importHref,
+  fill = false,
 }: {
   budget: DeckBudget | undefined;
   onBudget: (budget: DeckBudget | undefined) => void;
   /** The collection import, offered beside a $0 spend; null when the player has a collection. */
   importHref: Route | null;
+  /** Half the form's width each, in line with the choices above them (the build start). */
+  fill?: boolean;
 }) {
   const id = useId();
   const [text, setText] = useState<Record<Field, string>>({ cardCapUsd: textOf(budget?.cardCapUsd), spendUsd: textOf(budget?.spendUsd) });
@@ -160,7 +163,7 @@ export function BudgetFields({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-3 sm:max-w-md">
+      <div className={cn("grid grid-cols-2 gap-3", !fill && "sm:max-w-md")}>
         {FIELDS.map(({ key, label, help }) => (
           <div key={key} className="flex flex-col">
             <HintLabel title={label} describes={`${id}-${key}`} explanation={`${help} Leave it blank for no limit.`}>
@@ -207,9 +210,12 @@ export function BracketRow({
   onBracket,
   competitive,
   bracketRef,
+  fill = false,
 }: {
   bracket: Bracket;
   onBracket: (bracket: Bracket) => void;
+  /** From `sm` the select takes the rest of the row, so the form keeps one right edge (the build start). */
+  fill?: boolean;
   /** Bracket 5's Tournament (cEDH) switch; shown only at bracket 5. */
   competitive?: { on: boolean; onChange: (on: boolean) => void } | undefined;
   /** The Bracket select, for the above-bracket warning's Cancel to bring the player back to it. */
@@ -222,7 +228,7 @@ export function BracketRow({
         Bracket
       </HintLabel>
       <Select value={String(bracket)} onValueChange={(value) => onBracket(Number(value) as Bracket)}>
-        <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className="h-11 min-w-40">
+        <SelectTrigger ref={bracketRef} id={`${id}-bracket`} aria-label="Bracket" className={cn("h-11 min-w-40", fill && "sm:flex-1")}>
           <SelectValue>{bracketLabel[bracket]}</SelectValue>
         </SelectTrigger>
         <SelectContent position="popper" align="start">
@@ -250,6 +256,7 @@ export function BudgetGroup({
   collection,
   tour,
   note,
+  fill = false,
 }: {
   budget: DeckBudget | undefined;
   onBudget: (budget: DeckBudget | undefined) => void;
@@ -264,6 +271,8 @@ export function BudgetGroup({
   tour?: string | undefined;
   /** What is wrong with the amounts, said under their fields (the build start's commander cost). */
   note?: ReactNode;
+  /** The fields take the form's width (the build start). */
+  fill?: boolean;
 }) {
   const id = useId();
   return (
@@ -291,7 +300,7 @@ export function BudgetGroup({
           </div>
         )}
       </div>
-      <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} />
+      <BudgetFields budget={budget} onBudget={onBudget} importHref={importHref} fill={fill} />
       {note}
     </div>
   );

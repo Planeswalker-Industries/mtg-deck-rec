@@ -498,6 +498,12 @@ around it uses the shared language.
   first), and the import opens inside it, keeping the commander and Bracket. A way through another page comes back to
   them and is named for what it does ("Build Krenko from my cards").
 
+- **An unsaved built deck is offered back over the build form** (owner, 2026-12-26): one bordered row, "Continue your Krenko
+  deck", with its art ([`UnsavedDeckOffer`](../apps/web/src/components/deck/unsaved-deck-offer.tsx)), signed in or not. It
+  leads to the deck as it was left, asks nothing, and its place is held before the first paint. Upgrade asks about a pasted
+  deck with its own dialog.
+- **The build form keeps one right edge**: choices, fields, Bracket and the seal all take the form's width, and from `lg` the
+  seal stands on the art's foot (on a phone the Bracket select keeps its own width).
 - **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is
   [`BuiltProof`](../apps/web/src/components/deck/build/built-proof.tsx): "15 of 15 checks passed" with the verdict's
   status icon, whose decks the targets come from, the four counts, and "See the checks", which opens each target range

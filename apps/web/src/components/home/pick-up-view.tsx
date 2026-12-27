@@ -37,12 +37,11 @@ import {
 } from "./pick-up-places";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
-import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
+import { readUnsavedDeck, unsavedDeckHref, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
 import { displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
 import {
   ACTION_PAIR,
-  BUILD_DECK_HREF,
   FOCUS_RING,
   PHONE_HIT_AREA,
   SEAL_BUTTON,
@@ -51,11 +50,9 @@ import {
   START_PARAM,
   START_SAVE,
   TEXT_LINK,
-  UPGRADE_DECK_HREF,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { HOME_GIVE_UP_MS, hasSessionCookie, writeHomeDeckCount } from "@/lib/home-returning";
-import { RESUME_BUILD, RESUME_DECK, RESUME_PARAM } from "@/lib/pending-save";
 import { readRecentDeckCodes } from "@/lib/recent-decks";
 import { useGaveUp } from "@/lib/use-gave-up";
 import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
@@ -108,8 +105,7 @@ function useToBuy(unsaved: UnsavedDeck): number | null {
 function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boolean }) {
   const toBuy = useToBuy(unsaved);
   const name = unsaved.name ?? unsaved.commanders.map(displayName).join(" and ");
-  const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
-  const href = `${page}?${RESUME_PARAM}=${resume}`;
+  const href = unsavedDeckHref(unsaved);
   return (
     <div className={alone ? UNSAVED_ALONE : UNSAVED_LAYOUT}>
       <TitledPlate commanders={unsaved.commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />

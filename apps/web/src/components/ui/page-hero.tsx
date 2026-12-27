@@ -48,7 +48,8 @@ export function PageHero({
   landscapeArt?: boolean;
   /**
    * No banner below `lg`, for a form that needs the phone's first screen (the build start), and no rule between its
-   * heading and that form. The plate from `lg` stays.
+   * heading and that form. The plate from `lg` stays, and the form may stand as tall as it (`flex-1`), its button on the
+   * plate's foot.
    */
   noBanner?: boolean;
   /** A small control on the heading's line, at its right (the build start's tutorial). */
@@ -95,7 +96,9 @@ export function PageHero({
             <div className="flex flex-col gap-3 text-muted-foreground max-sm:has-[>[data-wide-only]:only-child]:hidden">{intro}</div>
           )}
         </div>
-        <div className={cn("border-t border-seam pt-6", noBanner && "max-lg:border-t-0 max-lg:pt-0")}>{children}</div>
+        <div className={cn("border-t border-seam pt-6", noBanner && "max-lg:border-t-0 max-lg:pt-0 lg:flex lg:flex-1 lg:flex-col")}>
+          {children}
+        </div>
       </div>
     </Sheet>
   );

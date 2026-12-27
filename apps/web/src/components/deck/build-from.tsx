@@ -104,7 +104,7 @@ export function Spending({
       {amount && (
         <div data-tour={`${tour}.budget-any`} className="flex flex-col gap-2 pt-2">
           <BudgetTitle />
-          <BudgetFields budget={budget} onBudget={onBudget} importHref={null} />
+          <BudgetFields budget={budget} onBudget={onBudget} importHref={null} fill />
           {note}
         </div>
       )}

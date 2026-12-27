@@ -65,6 +65,7 @@ import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
 import { SaveDeckSheet, deckNameFor, suggestedDeckName, type SavedFromSheet, type SheetDeck } from "@/components/decks/save-deck-sheet";
 import { LeaveGuard } from "@/components/ui/leave-guard";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
+import { UnsavedDeckOffer } from "./unsaved-deck-offer";
 import { ShuffleDeck } from "./shuffle-deck";
 import { PageLoading } from "@/components/ui/page-loading";
 import { PageHero } from "@/components/ui/page-hero";
@@ -1627,7 +1628,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
           <PageLoading shape="book" label="Building your deck" view="build" />
         ) : showPicker ? (
           <PageHero id="deck-build-heading" heading="Build a deck" noBanner action={<TourHelp id="build-start" />}>
-            <div className="flex flex-col gap-4">
+            <div className="flex flex-1 flex-col gap-4">
+              <UnsavedDeckOffer />
               {/* All there is to fill in, for the tour. */}
               <div data-tour="build-start.form" className="flex flex-col gap-4">
                 {picked ? (
@@ -1682,6 +1684,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                     budget={tool.budget}
                     onBudget={chooseBuildBudget}
                     importHref={tool.ownedOnly ? null : buildImportHref}
+                    fill
                     tour="build-start"
                     note={costWarning}
                   />
@@ -1698,6 +1701,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                   )
                 )}
                 <BracketRow
+                  fill
                   bracket={tool.startBracket}
                   onBracket={tool.setStartBracket}
                   competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
@@ -1707,7 +1711,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               <button
                 type="button"
                 ref={buildButton}
-                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 sm:w-auto sm:self-end")}
+                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50 lg:mt-auto")}
                 disabled={
                   picked === null ||
                   !collectionLoaded ||
