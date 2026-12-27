@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { safeNextPath } from "@/lib/safe-path";
+import { finishesSave } from "@/lib/save-return";
 import { SEAL_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { forgetToursAccount } from "@/lib/tour-store";
 
@@ -83,8 +84,9 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
         }}
       >
         <p>
-          We sent a 6-digit code to <span className="font-semibold">{email}</span>. Enter it below, or open the link in that email on any
-          device.
+          We sent a 6-digit code to <span className="font-semibold">{email}</span>.{" "}
+          {/* A deck to save waits in this browser, so the link, which may open in another, isn't offered. */}
+          {finishesSave(next) ? "Enter it here to save your deck." : "Enter it below, or open the link in that email on any device."}
         </p>
         <Label htmlFor="sign-in-code" className="font-semibold">
           Code
@@ -127,6 +129,12 @@ export function SignInForm({ googleEnabled }: { googleEnabled: boolean }) {
   // Google first when it's on, then the emailed code (sent through Resend's SMTP since T033).
   return (
     <div className="flex flex-col gap-4">
+      {/* A save's link opened in another browser (`/auth/confirm`): nothing went wrong, the way on is over there. */}
+      {params.get("error") === "elsewhere" && (
+        <Alert variant="warning">
+          <AlertDescription>Your deck is waiting in the browser you built it in. Enter the code from the email there.</AlertDescription>
+        </Alert>
+      )}
       {googleEnabled && (
         <>
           <button
