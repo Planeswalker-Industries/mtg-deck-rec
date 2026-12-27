@@ -132,9 +132,20 @@ export async function startRun(sql: Sql, job: SyncJob, source: RunSource, force:
 }
 
 export async function heartbeat(sql: Sql, runId: number, rowsRead: number): Promise<void> {
-  await sql`update public.sync_runs set heartbeat_at = now(), rows_read = ${rowsRead} where id = ${runId}`;
+  await sql`update public.sync_runs set heartbeat_at = now(), rows_read = ${rowsRead} where id = ${runId} and status = 'running'`;
 }
 
+/** The run a job finished too late to close, after logging it. */
+async function closedBefore(sql: Sql, runId: number, status: string): Promise<{ job: SyncJob } | undefined> {
+  const [run] = await sql<{ job: SyncJob; status: string }[]>`select job, status from public.sync_runs where id = ${runId}`;
+  if (run) console.warn(`${run.job}: run ${runId} ended as ${status}, but was already closed as ${run.status} and stays so`);
+  return run;
+}
+
+/**
+ * Closes a run, once: one already closed (abandoned while its process was still working) keeps its end, and the log says
+ * how the job really ended. What the job wrote is live either way, so a success refreshes the index and the page caches.
+ */
 export async function finishRun(
   sql: Sql,
   runId: number,
@@ -150,7 +161,7 @@ export async function finishRun(
   },
 ): Promise<void> {
   untrackRun(runId);
-  const [run] = await sql<{ job: SyncJob }[]>`
+  const [ended] = await sql<{ job: SyncJob }[]>`
     update public.sync_runs
     set status = ${status},
         finished_at = now(),
@@ -159,9 +170,10 @@ export async function finishRun(
         rows_changed = ${result.rowsChanged ?? 0},
         metrics = ${result.metrics ? sql.json(result.metrics) : null},
         error = ${result.error ?? null}
-    where id = ${runId}
+    where id = ${runId} and status = 'running'
     returning job
   `;
+  const run = ended ?? (await closedBefore(sql, runId, status));
   // The job's own line comes first: the index update and the cache refresh below can take minutes.
   if (result.summary) console.log(result.summary);
   // Jobs report success only after their transaction commits, so the index and the web app both see the new data.

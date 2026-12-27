@@ -8,8 +8,6 @@ import type { CrawlClaim, CrawlRunOutcome } from './run-state';
 
 /** The day's allowance when app_config.<source> has no runMinutes: the crawl's own fallback (policy.go fallbackRunDuration). */
 export const DEFAULT_CRAWL_RUN_MINUTES = 360;
-/** How long a claim stays live without app_config.<source>.staleClaimSeconds: the crawl's own fallback (policy.go fallbackStaleClaim). */
-export const DEFAULT_CRAWL_STALE_CLAIM_SECONDS = 8 * 60 * 60;
 /** A failed run's process may still be closing its rows, or the source may be briefly down: wait before trying again. */
 export const DEFAULT_CRAWL_RESUME_MINUTES = 10;
 /** Three resumes: a source whose run failed four times in one day has a problem another start won't fix today. */
@@ -60,17 +58,20 @@ export interface CrawlSchedule {
  * first run, or a resume after today's newest run failed (not throttled), when time is left, it ended at least `resumeAfterMinutes`
  * ago, and fewer than `resumesPerDay` resumes happened (each failed run before the newest was followed by one).
  *
- * A run whose process was killed outright (no SIGTERM) never closes its row, so the newest run stays open and nothing
- * resumes it the same day; the next day's first run takes its stale claim over. A stop or redeploy closes the row.
+ * A run whose process was killed outright (no SIGTERM) never closes its row, so the newest run stays open. Once its claim
+ * is stale it counts as one more failed run and is resumed too; the resume closes it. It has been quiet for the stale
+ * limit by then, so it waits for nothing more.
  */
 export function shouldStartCrawl(day: CrawlDay, schedule: CrawlSchedule, now: Date): boolean {
   if (now.getUTCHours() < schedule.crawlHourUtc) return false;
   if (day.disabled || day.claim === 'held') return false;
   if (day.newest === null) return true;
+  const died = day.newest.outcome === 'open' && day.claim === 'stale';
   // Throttled: the source asked us to slow down, and a new run would start at the base pace. Tomorrow's starts fresh.
-  if (day.newest.outcome !== 'failed' && day.newest.outcome !== 'abandoned') return false;
-  if (day.newest.finishedAt === null) return false;
+  if (!died && day.newest.outcome !== 'failed' && day.newest.outcome !== 'abandoned') return false;
   if (day.usedSeconds >= schedule.budgetSeconds) return false;
+  if (died) return day.failedToday + 1 <= schedule.resumesPerDay;
+  if (day.newest.finishedAt === null) return false;
   if (now.getTime() - day.newest.finishedAt.getTime() < schedule.resumeAfterMinutes * MS_PER_MINUTE) return false;
   return day.failedToday <= schedule.resumesPerDay;
 }

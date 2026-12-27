@@ -134,7 +134,7 @@ const Num = ({ children }: { children: ReactNode }) => <span className="font-mon
 /**
  * How Build makes a deck from a commander and a collection, step by step, with the numbers production runs on read live:
  * what scores each mode's spells and its weights, the build's counts and floors, the corpus thresholds and the role
- * targets. Written for the owner, from `@mtg/core/scoring` `buildDeck` and the `serving_build_pool` read; when the code changes, this text
+ * targets. Written for the owner, from `@mtg/core/scoring` `buildDeck` and `loadServedBuild`; when the code changes, this text
  * changes with it. The numbers can't drift: they're the stored settings.
  */
 export function BuildExplainerView() {
@@ -726,7 +726,7 @@ function WeightBars({ name, features, weights }: { name: string; features: reado
         ))}
       </ul>
       <figcaption className="text-xs text-muted-foreground">
-        Weights per standard deviation, so sizes compare. Grey bars are negative: they push a card down.
+        Weights per standard deviation, so sizes compare. Gray bars are negative: they push a card down.
       </figcaption>
     </figure>
   );

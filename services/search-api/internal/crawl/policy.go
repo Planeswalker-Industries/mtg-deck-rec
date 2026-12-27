@@ -19,10 +19,6 @@ type Policy struct {
 	RequestJitter time.Duration
 	BackoffStart  time.Duration
 	BackoffMax    time.Duration
-	// StaleClaim is how long a crawl's claim may sit untouched before another run may take it over. It has to be
-	// longer than RunDuration, or a second cron could seize a live claim, and short enough that a container killed
-	// mid-run does not wedge the source until someone notices.
-	StaleClaim time.Duration
 	// RunDuration is the daily allowance: how long the source may crawl in a day (UTC), shared by every run that day
 	// (crawl_used_today), so a run after a failed one gets only what is left. The commander being visited when it runs
 	// out is left partial and comes back first next time. Past it, only commanders a deck lookup asked for are visited.
@@ -58,7 +54,6 @@ type Defaults struct {
 	RequestJitter            time.Duration
 	BackoffStart             time.Duration
 	BackoffMax               time.Duration
-	StaleClaim               time.Duration
 	RunDuration              time.Duration
 	FirstVisitPages          int
 	RevisitNewDecks          int
@@ -75,9 +70,6 @@ const (
 	fallbackBackoffMax      = 5 * time.Minute
 	// Six hours a day: the owner's allowance for the crawl (2026-10-01).
 	fallbackRunDuration = 6 * time.Hour
-	// Two hours past a full run: long enough that a live claim is never taken for stale, and far shorter than
-	// "until someone reads the logs".
-	fallbackStaleClaim = 8 * time.Hour
 	// One page (up to 60 decks on Archidekt) gives every commander a small base before any gets more (owner decision
 	// 2026-10-01); later visits grow it.
 	fallbackFirstVisitPages = 1
@@ -108,7 +100,6 @@ func (d Defaults) Policy() Policy {
 		RequestJitter:            d.RequestJitter,
 		BackoffStart:             orDuration(d.BackoffStart, fallbackBackoffStart),
 		BackoffMax:               orDuration(d.BackoffMax, fallbackBackoffMax),
-		StaleClaim:               orDuration(d.StaleClaim, fallbackStaleClaim),
 		RunDuration:              orDuration(d.RunDuration, fallbackRunDuration),
 		FirstVisitPages:          orInt(d.FirstVisitPages, fallbackFirstVisitPages),
 		RevisitNewDecks:          orInt(d.RevisitNewDecks, fallbackRevisitNewDecks),
@@ -146,7 +137,6 @@ func ParsePolicy(raw json.RawMessage, d Defaults) (Policy, error) {
 		RequestJitterMs          int `json:"requestJitterMs"`
 		BackoffStartMs           int `json:"backoffStartMs"`
 		BackoffMaxMs             int `json:"backoffMaxMs"`
-		StaleClaimSeconds        int `json:"staleClaimSeconds"`
 		RunMinutes               int `json:"runMinutes"`
 		FirstVisitPages          int `json:"firstVisitPages"`
 		RevisitNewDecks          int `json:"revisitNewDecks"`
@@ -163,7 +153,6 @@ func ParsePolicy(raw json.RawMessage, d Defaults) (Policy, error) {
 	p.RequestJitter = orDuration(time.Duration(fields.RequestJitterMs)*time.Millisecond, p.RequestJitter)
 	p.BackoffStart = orDuration(time.Duration(fields.BackoffStartMs)*time.Millisecond, p.BackoffStart)
 	p.BackoffMax = orDuration(time.Duration(fields.BackoffMaxMs)*time.Millisecond, p.BackoffMax)
-	p.StaleClaim = orDuration(time.Duration(fields.StaleClaimSeconds)*time.Second, p.StaleClaim)
 	p.RunDuration = orDuration(time.Duration(fields.RunMinutes)*time.Minute, p.RunDuration)
 	p.FirstVisitPages = orInt(fields.FirstVisitPages, p.FirstVisitPages)
 	p.RevisitNewDecks = orInt(fields.RevisitNewDecks, p.RevisitNewDecks)

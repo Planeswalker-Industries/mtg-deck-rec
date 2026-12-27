@@ -30,6 +30,8 @@ language sql as $$
   select e from jsonb_array_elements(public.crawl_next_commanders('moxfield', p_run, 50)) e
    where (e ->> 'cardId')::int = p_card
 $$;
+create or replace function place(p_card int) returns text
+language sql as $$ select state from crawl.commander_state('moxfield') where commander_card_id = p_card $$;
 
 -- === a streak begins ===
 insert into crawl.runs (source, state) values ('moxfield', 'running') returning id as run1 \gset
@@ -41,11 +43,21 @@ select chk('a not_found visit starts the streak',
 
 insert into crawl.runs (source, state) values ('moxfield', 'running') returning id as run2 \gset
 select chk('a commander missed today is not retried yet', (select queued(:run2, :c1) is null));
+select chk('its place is not_found', place(:c1) = 'not_found', place(:c1));
+insert into public.commander_requests (commander_card_id, decks_target) values (:c1, 60);
+select chk('a lookup doesn''t bring it back early', (select queued(:run2, :c1) is null));
+delete from public.commander_requests;
+select chk('the counts call it not found, not queued',
+  (select (s ->> 'commandersNotFound')::int = 1 and (s ->> 'commandersQueued')::int = 1
+     from public.crawl_state('moxfield') s));
 
 -- === the retry is due ===
 update crawl.queue set last_visited_at = now() - interval '31 days', not_found_since = now() - interval '31 days'
  where source = 'moxfield' and commander_card_id = :c1;
 select chk('a month on, it is retried', (select queued(:run2, :c1) is not null));
+select chk('its retry due, it stands in line by the decks we hold', place(:c1) = 'under_target', place(:c1));
+select chk('and still counts as not found',
+  (select (s ->> 'commandersNotFound')::int = 1 from public.crawl_state('moxfield') s));
 select chk('the retry carries when the streak began',
   (select (queued(:run2, :c1) ->> 'notFoundSince')::timestamptz < now() - interval '30 days'));
 select chk('an early retry is not the last', (select (queued(:run2, :c1) ->> 'notFoundLastTry')::boolean = false));
@@ -72,6 +84,7 @@ select chk('280 days in, the retry is the last one (the next would fall past 300
   (select (queued(:run4, :c1) ->> 'notFoundLastTry')::boolean = true));
 update crawl.queue set not_found_since = now() - interval '301 days' where source = 'moxfield' and commander_card_id = :c1;
 select chk('past 300 days it is given up', (select queued(:run4, :c1) is null));
+select chk('and its place says so', place(:c1) = 'given_up', place(:c1));
 select chk('the rest of the queue is untouched', (select queued(:run4, :c2) is not null));
 
 update public.app_config set value = value || '{"notFoundGiveUpDays": 400}'::jsonb where key = 'moxfield';
@@ -97,6 +110,9 @@ select chk('the hosted knobs are in app_config',
      from public.app_config where key = 'archidekt'));
 
 -- === API roles ===
+select chk('no player''s role can ask where a commander stands',
+  not has_function_privilege('anon', 'crawl.commander_state(text)', 'execute')
+    and not has_function_privilege('authenticated', 'crawl.commander_state(text)', 'execute'));
 select chk('anon cannot read the queue',
   not has_function_privilege('anon', 'public.crawl_next_commanders(text, bigint, int)', 'execute'));
 select chk('a signed-in user cannot finish a commander',

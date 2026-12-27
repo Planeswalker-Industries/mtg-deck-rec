@@ -230,9 +230,10 @@ select chk('a revisit''s share of new decks replaced its page count (T056)',
 select must_fail('a source without a raw table is refused',
   $q$select public.crawl_upsert_decks('nope', '[]'::jsonb)$q$, 'no raw deck table');
 
-select public.crawl_finish_run(:run4, '{"state": "succeeded", "skipped_unresolved": 2}'::jsonb);
+insert into crawl.runs (source, state) values ('moxfield', 'running') returning id as run5 \gset
+select public.crawl_finish_run(:run5, '{"state": "succeeded", "skipped_unresolved": 2}'::jsonb);
 select chk('a run records how many decks it could not resolve',
-  (select skipped_unresolved = 2 from crawl.runs where id = :run4));
+  (select skipped_unresolved = 2 from crawl.runs where id = :run5));
 
 -- === API roles ===
 set local role anon;

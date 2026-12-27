@@ -1,4 +1,4 @@
-import type { CardSummary, RecContext } from '../contract';
+import type { RecContext } from '../contract';
 import {
   companionBreaks,
   companionRule,
@@ -7,7 +7,7 @@ import {
   type CompanionDeck,
   type CompanionRule,
 } from '../formats/commander/companion';
-import type { RankCard } from './rank';
+import type { RankCard, SwapCardFacts } from './rank';
 
 /**
  * A deck's companion as ranking reads it (T126). Add, Swap, Fix and combo completion drop the candidates that break its
@@ -22,7 +22,7 @@ export interface RankCompanion {
 }
 
 /** A card's companion facts from its summary; the rules text where it was loaded. */
-export function companionFactsOf(card: CardSummary, rulesText?: ReadonlyMap<number, string>): CompanionCardFacts {
+export function companionFactsOf(card: SwapCardFacts, rulesText?: ReadonlyMap<number, string>): CompanionCardFacts {
   const oracleText = rulesText?.get(card.id);
   return {
     id: card.id,
@@ -66,7 +66,7 @@ export function rankCompanionOf(
 }
 
 /** A test that a candidate (one copy) breaks the companion's condition; never true without a companion. */
-export function companionRejects(companion: RankCompanion | null | undefined): (card: CardSummary) => boolean {
+export function companionRejects(companion: RankCompanion | null | undefined): (card: SwapCardFacts) => boolean {
   if (!companion) return () => false;
   const breaks = companionTest(companion.rule, companion.deck);
   return (card) => breaks(companionFactsOf(card, companion.rulesText));

@@ -99,6 +99,26 @@ export function workerSchedule(stored: StoredWorkerSchedule | null | undefined):
 export const WORKER_DUTIES = ['collate', 'baseline', 'scores', 'global_pairs', 'edhrec', 'topdeck'] as const;
 export type WorkerDuty = (typeof WORKER_DUTIES)[number];
 
+/** The jobs the worker runs beside its loop, true while one can't be started: a pass can find them still going. */
+export interface BackgroundJobs {
+  edhrec: boolean;
+  topdeck: boolean;
+  globalPairs: boolean;
+  ease: boolean;
+}
+
+/**
+ * The duties whose Run now stays waiting this pass, because the worker couldn't start them: an ask taken while its job
+ * runs would be lost. The corpus's card pairs share one slot with the EASE models, so they wait for either.
+ */
+export function dutiesThatWait(busy: BackgroundJobs): WorkerDuty[] {
+  const waits: WorkerDuty[] = [];
+  if (busy.edhrec) waits.push('edhrec');
+  if (busy.topdeck) waits.push('topdeck');
+  if (busy.globalPairs || busy.ease) waits.push('global_pairs');
+  return waits;
+}
+
 const CRAWL_DUTY_PREFIX = 'crawl:';
 /** Matching worker_requests.duty's check. */
 export const WORKER_REQUEST_DUTY = /^(collate|baseline|scores|global_pairs|edhrec|topdeck|crawl:[a-z]+)$/;
@@ -156,6 +176,28 @@ export interface WorkerScheduleFacts {
 const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
+
+/**
+ * How long a duty the worker's loop waits on may run before the worker counts it stuck and restarts. On hosted, the
+ * longest that finished in the 30 days to 2026-11-20 was a card pairs pass at 11 min (commander stats 8 min 40 s, scores
+ * 7 min 15 s), while a stuck card pairs pass held the loop for 7 h 38 min. Nearly three times the longest leaves room for
+ * a bigger corpus. EDHREC and the corpus's card pairs run beside the loop and are not held to it.
+ */
+export const STUCK_DUTY_MINUTES = 30;
+
+/** How long a deck lookup may take, counted from its start (`app_config.commander_requests`). */
+export interface LookupLimits {
+  /** For the crawl to reach its commander. */
+  visitTimeoutMinutes: number;
+  /** After that, for the stats to be rebuilt from its decks; a rebuild that fails is tried again until then. */
+  rebuildTimeoutMinutes: number;
+}
+
+/** Whether a deck lookup has waited too long for what it waits on: the crawl's visit, or the rebuild after it. */
+export function lookupTimedOut(status: 'collecting' | 'aggregating', startedAt: Date, limits: LookupLimits, now: number): boolean {
+  const minutes = limits.visitTimeoutMinutes + (status === 'aggregating' ? limits.rebuildTimeoutMinutes : 0);
+  return now - startedAt.getTime() > minutes * MS_PER_MINUTE;
+}
 
 function at(ms: number, now: number): NextRun {
   const iso = new Date(ms).toISOString();

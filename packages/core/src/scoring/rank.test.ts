@@ -1,19 +1,21 @@
 import type { BracketRules } from '../formats/commander/bracket';
 import { describe, expect, it } from 'vitest';
 import { availability, type BuiltDeck } from '../collection/availability';
-import type { CardId, CardSummary, DeckId, IsoDateTime, OracleId, RecContext } from '../contract';
+import type { CardId, CardSummary, DeckId, IsoDateTime, OracleId, RecContext, SwapSuggestion } from '../contract';
 import { buyLines, type BuyLines } from '../journey/buy-for';
 import {
   learnedScorer,
   learnedV2Input,
   rankAdds,
   rankCuts,
+  rankSwapPool,
   rankSwaps,
   type CardPlayRates,
   type RankCard,
   type RankCorpus,
   type SwapPool,
   type SwapPoolCandidate,
+  type SwapRankPool,
 } from './rank';
 import { pmiIndex } from './affinity';
 import { comboResultWeight } from './combos';
@@ -760,6 +762,43 @@ describe('rankSwaps with a collection (T059)', () => {
     expect(result.suggestions[0]?.costDelta.basis).toBe('owned_replacement');
     expect(result.buyList?.map((s) => s.card.name)).toEqual(['Sol Ring']);
     expect(result.buyList?.[0]?.gain).toBeGreaterThanOrEqual(TEST_SCORING.collection.buyMargin);
+  });
+
+  it('ranks a pool read without what only a screen shows the same way', () => {
+    const lean = ({ summary: s, colorIdentity, isBasicLand }: RankCard) => ({
+      summary: {
+        id: s.id,
+        name: s.name,
+        typeLine: s.typeLine,
+        manaValue: s.manaValue,
+        manaCost: s.manaCost,
+        keywords: s.keywords,
+        gameChanger: s.gameChanger,
+        price: s.price,
+      },
+      colorIdentity,
+      isBasicLand,
+    });
+    const leanPool = ({ target: t, corpus: c, candidates }: SwapPool): SwapRankPool => ({
+      target: lean(t),
+      corpus: c,
+      candidates: candidates.map(({ matchedTags: _, roles: __, ...rest }) => ({ ...rest, card: lean(rest.card) })),
+    });
+    const everyone = pool([ring, signet, vessel]);
+    const options = {
+      context: context('only', [30]),
+      limit: 5,
+      ownedBoost: 0,
+      scoring: TEST_SCORING,
+      availability: availability({ owned: new Map([[3, 1]]), builtDecks: [] }, twins),
+    };
+    const whole = rankSwaps(pool([vessel]), { ...options, buyPool: everyone });
+    const ranked = rankSwapPool(leanPool(pool([vessel])), { ...options, buyPool: leanPool(everyone) });
+    const read = (s: Pick<SwapSuggestion, 'score' | 'costDelta' | 'owned' | 'match'> & { card: { id: number } }) =>
+      [s.card.id, s.score, s.costDelta, s.owned, s.match] as const;
+    expect(ranked.suggestions.map(read)).toEqual(whole.suggestions.map(read));
+    expect(ranked.buyList?.map(read)).toEqual(whole.buyList?.map(read));
+    expect(ranked.suggestions.map((s) => s.candidate.cardId)).toEqual([vessel.summary.id]);
   });
 
   it('says nothing owned fits when the collection supplies no replacement', () => {

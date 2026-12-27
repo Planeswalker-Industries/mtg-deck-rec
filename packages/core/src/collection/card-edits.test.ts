@@ -263,6 +263,36 @@ describe('the first card of a collection', () => {
     expect(p.edits.start).toBe('none');
   });
 
+  it('writes nothing for a card taken out before its write, which Undo could still bring back', () => {
+    const p = page([], true);
+    p.set(SOL, 1);
+    p.set(SOL, 0);
+    expect(p.state(SOL)).toBe('removed');
+    expect(p.undo(SOL)).toMatchObject({ waits: true });
+    p.set(SOL, 0);
+    expect(p.write(SOL)).toBeNull();
+    expect(editsSettled(p.edits)).toBe(true);
+    expect(p.edits.start).toBe('none');
+  });
+
+  it('still announces another card saved after one was taken out unwritten', () => {
+    const p = page([], true);
+    p.set(SOL, 1);
+    p.set(RING, 1);
+    p.write(RING);
+    p.set(SOL, 0);
+    expect(p.write(SOL)).toBeNull();
+    expect(p.finish(RING, true).announce).toBe(true);
+  });
+
+  it('writes the removal of a first card already on its way', () => {
+    const p = page([], true);
+    p.set(SOL, 1);
+    p.write(SOL);
+    p.set(SOL, 0);
+    expect(p.write(SOL)).toMatchObject({ quantity: 0 });
+  });
+
   it('is announced again when a card saves after the first time', () => {
     const p = page([], true);
     for (const id of [SOL, RING]) {

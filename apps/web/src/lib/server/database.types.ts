@@ -2881,6 +2881,7 @@ export type Database = {
       admin_crawl_overview: {
         Args: never
         Returns: {
+          claim: string
           claimed_at: string
           decks: number
           disabled: boolean
@@ -3701,6 +3702,19 @@ export type Database = {
           position: number
         }[]
       }
+      serving_build_part: {
+        Args: {
+          p_allow_game_changers?: boolean
+          p_basic_names?: string[]
+          p_card_ids?: number[]
+          p_commander_ids: number[]
+          p_exclude?: number[]
+          p_limit?: number
+          p_owned?: number[]
+          p_part: string
+        }
+        Returns: Json
+      }
       serving_build_pool: {
         Args: {
           p_allow_game_changers: boolean
@@ -3840,7 +3854,22 @@ export type Database = {
           tag_similarity: number
         }[]
       }
+      serving_swap_matches: {
+        Args: { p_cards: number[]; p_rungs: number[]; p_targets: number[] }
+        Returns: Json
+      }
       serving_swap_pools: {
+        Args: {
+          p_allow_game_changers: boolean
+          p_commander_ids: number[]
+          p_exclude: number[]
+          p_limit?: number
+          p_owned?: number[]
+          p_targets: number[]
+        }
+        Returns: Json
+      }
+      serving_swap_ranks: {
         Args: {
           p_allow_game_changers: boolean
           p_commander_ids: number[]

@@ -53,6 +53,15 @@ const COMMENT_LINE = /^\s*(\/\/|\/\*|\*|--)/;
 const SHELL_COMMENT_LINE = /^\s*#/;
 const isShell = (path) => path.endsWith(".sh");
 
+// Sites this project never requests: they block apps, block our servers or disallow the path in robots.txt. The one file
+// that may name them sends the player there with their own list.
+const NEVER_FETCHED = /https?:\/\/[^"'`\s]*(moxfield\.com|mtggoldfish\.com|tappedout\.net|deckstats\.net|aetherhub\.com|\/deckpreview\b)/;
+const OUTBOUND_LINK_FILES = new Set(["packages/core/src/parse/export-targets.ts"]);
+
+const CORE_NETWORK_CLIENT = "packages/core/src/search/client.ts";
+const isCore = (path) => path.startsWith("packages/core/src/") && !isTest(path);
+const WORKER_DB = "apps/worker/src/lib/db.ts";
+
 /** Banned strings: `applies` picks the files, `pattern` the text, `message` says what to do instead. */
 export const BANNED_STRINGS = [
   {
@@ -79,6 +88,31 @@ export const BANNED_STRINGS = [
     pattern: /\btoken_printings\b|\bcollection_tokens\b/,
     message:
       "Tokens are for the collection only: decks, search and recommendations must not read them. Go through my_collection_tokens in apps/web/src/lib/server/account-collection.ts",
+  },
+  {
+    id: "never-fetched-site",
+    applies: (path) => isSource(path) && !isTest(path) && !OUTBOUND_LINK_FILES.has(path),
+    pattern: NEVER_FETCHED,
+    message:
+      "The app never requests this site (Moxfield, MTGGoldfish, TappedOut, Deckstats, AetherHub, EDHREC /deckpreview/): show the paste-text fallback. Sites that may be fetched are DECK_SITES in packages/core/src/parse/deck-links.ts",
+  },
+  {
+    id: "core-network",
+    applies: (path) => isCore(path) && path !== CORE_NETWORK_CLIENT,
+    pattern: /(^|[^.\w]|globalThis\.)fetch\(|from ['"](undici|axios|got|node:https?)['"]/,
+    message: `packages/core is pure logic: its one network client is ${CORE_NETWORK_CLIENT}. Fetch in the app or the worker and pass the data in`,
+  },
+  {
+    id: "core-database",
+    applies: isCore,
+    pattern: /from ['"](postgres|pg|@supabase\/[\w-]+)['"]/,
+    message: "packages/core has no database access: read in the app or the worker and pass the rows in",
+  },
+  {
+    id: "worker-reserve",
+    applies: (path) => path.startsWith("apps/worker/src/") && path !== WORKER_DB,
+    pattern: /\.reserve\(/,
+    message: `Reserve a connection through reserve() in ${WORKER_DB}: it raises the statement timeout, which hosted sets to 2 minutes`,
   },
 ];
 
@@ -265,6 +299,10 @@ const SETS_NESTLOOP = /\bset enable_nestloop\b/;
 const RESETS_NESTLOOP = /\breset enable_nestloop\b|\breset all\b/;
 const GRANT_OR_REVOKE = /^(grant|revoke) .* on (.*)$/;
 // A `do` block that grants in a loop of `execute format(...)`: its literals name the objects.
+const MATERIALIZED_VIEW = /^create materialized view\b/;
+/** A fitted row, matched in a statement whose literals are kept. */
+const FITTED_ROW =
+  /^(with\b.*\b)?(insert into|update)\b.*((\(|\bselect)\s*'learned_ranker\w*'\s*,|\bkey ?(=|in|like) ?\(?\s*'learned_ranker)/;
 const DO_BLOCK = /^do\b/;
 const GRANTS_DYNAMICALLY = /\b(grant|revoke)\b/;
 
@@ -277,6 +315,7 @@ const isPublic = (schema) => schema === undefined || schema === "public";
  * - A new public table, or a new public function signature (first creation, or after a drop), is named by a `grant`
  *   or `revoke` in the same file, or in a `do` block that grants in a loop: a replace with the same signature keeps
  *   its ACL, a new one starts with Postgres' defaults (execute for everyone). Trigger functions are exempt.
+ * - No materialized view, and no fitted ranker row written.
  * - A function whose name set `enable_nestloop` in an earlier migration sets it again on every later create, in its
  *   own clauses or by an `alter function … set enable_nestloop` in the same file, because a replace resets its
  *   settings. `alter function … reset enable_nestloop` ends that.
@@ -355,6 +394,23 @@ export function checkMigrations(files, after = MIGRATION_CHECK_AFTER) {
     }
 
     if (!checked) continue;
+    for (const { text: statement, literal, line } of fileStatements) {
+      if (MATERIALIZED_VIEW.test(statement))
+        findings.push({
+          path,
+          line,
+          rule: "migration-materialized-view",
+          message: "no materialized views: a refresh rewrites every row. Use a table whose job writes only the rows that changed",
+        });
+      if (FITTED_ROW.test(literal))
+        findings.push({
+          path,
+          line,
+          rule: "migration-fitted-row",
+          message:
+            "a fitted row (learned_ranker…) never goes in a migration: hosted's row is the live value, written by the eval's SQL file",
+        });
+    }
     for (const { name, kind, line } of newObjects) {
       const named = new RegExp(`(^|[^\\w.])(public\\.)?${name}\\b`);
       const bulk = kind === "table" ? "all tables in schema public" : "all functions in schema public";
@@ -394,14 +450,6 @@ export function goDurationSeconds(capture) {
   const match = /^(?:([\d_]+) \* )?time\.(Hour|Minute|Second)$/.exec(capture.trim());
   if (!match) return capture.trim();
   return String(Number((match[1] ?? "1").replaceAll("_", "")) * GO_UNIT_SECONDS[match[2]]);
-}
-
-/** A product of whole numbers (`8 * 60 * 60`) as its value in text; anything else as it is, so it differs. */
-export function productOf(capture) {
-  const factors = capture.split("*").map((factor) => factor.trim().replaceAll("_", ""));
-  return factors.every((factor) => /^\d+$/.test(factor))
-    ? String(factors.reduce((total, factor) => total * Number(factor), 1))
-    : capture.trim();
 }
 
 /**
@@ -612,8 +660,9 @@ export const MIRRORS = [
       { file: "packages/core/src/scoring/rank.ts", pattern: /^export const ADD_POOL_SIZE = ([\d_]+);/m },
       // The seed of app_config.serving_limits.poolCards, the most pool cards a serving read returns.
       { migration: /"poolCards":\s*(\d+)/ },
-      // The p_limit defaults of serving_build_pool and serving_add_pool.
+      // The p_limit defaults of serving_build_pool, serving_build_part and serving_add_pool.
       { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_build_pool") },
+      { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_build_part") },
       { migration: /\bp_limit integer default (\d+)/, definition: sqlFunction("serving_add_pool") },
     ],
   },
@@ -760,22 +809,6 @@ export const MIRRORS = [
       },
       // The crawl's own fallback, which it runs to when the row has none.
       { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackRunDuration = (.+)$/m, normalize: goDurationSeconds },
-    ],
-  },
-  {
-    id: "crawl-stale-claim",
-    what: "how long a crawl's claim stays live when app_config.<source> has no staleClaimSeconds, in seconds",
-    places: [
-      {
-        file: "packages/core/src/crawl/schedule.ts",
-        pattern: /^export const DEFAULT_CRAWL_STALE_CLAIM_SECONDS = ([\d_ *]+);/m,
-        normalize: productOf,
-      },
-      // The crawl's own fallback, by which it takes a claim over.
-      { file: "services/search-api/internal/crawl/policy.go", pattern: /^\s*fallbackStaleClaim = (.+)$/m, normalize: goDurationSeconds },
-      // Whether a crawl is running now, for the panel and for the late-crawl email.
-      { migration: /'staleClaimSeconds'\)::integer from [^)]*\), (\d+)\)/, definition: sqlFunction("admin_worker_schedule") },
-      { migration: /'staleClaimSeconds'\)::integer from [^)]*\), (\d+)\)/, definition: sqlFunction("admin_alerts_collect") },
     ],
   },
   {
@@ -1007,7 +1040,7 @@ export const MIRRORS = [
     id: "land-entry-tapped-tag",
     what: "Tagger's tapland tag: lands that always enter tapped",
     places: [
-      // The seed of app_config.land_entry.tappedTagId, which serving_build_pool reads.
+      // The seed of app_config.land_entry.tappedTagId, which serving_build_part reads.
       { migration: /'tappedTagId',\s*'([0-9a-f-]{36})'/ },
       { file: "apps/worker/src/jobs/eval-holdout.ts", pattern: /^export const TAPLAND_TAG_ID = '([0-9a-f-]{36})';/m },
     ],
@@ -1016,7 +1049,7 @@ export const MIRRORS = [
     id: "land-entry-conditional-tag",
     what: "Tagger's conditional-tapland tag: lands that may enter untapped",
     places: [
-      // The seed of app_config.land_entry.conditionalTagId, which serving_build_pool reads.
+      // The seed of app_config.land_entry.conditionalTagId, which serving_build_part reads.
       { migration: /'conditionalTagId',\s*'([0-9a-f-]{36})'/ },
       { file: "apps/worker/src/jobs/eval-holdout.ts", pattern: /^export const CONDITIONAL_TAPLAND_TAG_ID = '([0-9a-f-]{36})';/m },
     ],

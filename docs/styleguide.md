@@ -135,7 +135,7 @@ layer inside it. `globals.css` holds every value, with its palette step named in
 - **A sheet never scrolls itself**: its paper is a `::before` layer that would scroll away. A scrolling sheet is a
   `padding="none"` sheet holding a scroll `div`.
 - An icon, a badge or an ornament does a job for the player; nothing is there only to decorate.
-- Resting surfaces have no shadow (a sheet's own shadow on the wood excepted). Two card shadows: `shadow-card-rest`,
+- Resting surfaces have no shadow (a sheet's own shadow on the wood and a framed plate's thin one excepted). Two card shadows: `shadow-card-rest`,
   a tight contact line under a soft fall-off, for a large card lying on the paper (the compared pair); `shadow-lift`
   for what is held above the page and for cards in hand.
 
@@ -163,7 +163,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | Thing | Radius |
 | --- | --- |
 | A sheet | none (square) |
-| A button, a field, a select, an icon button, a segmented track, a tip, a toast, a bordered box | `rounded-lg` |
+| A button, a field, a select, an icon button (`icon-xs` and `icon-sm` are `rounded-md`), a tip, a toast, a bordered box | `rounded-lg` |
 | A part inside a control (a segment, a menu item), a small thumbnail | `rounded-md` |
 | A window: a dialog, a drawer, a phone tray | square (built in), like a sheet |
 | A pill, a chip, a ring, an avatar | `rounded-full` |
@@ -185,7 +185,7 @@ Space siblings with `gap` on a flex or grid parent. Margins are for optical nudg
 | A framed plate beside a saved deck's copy | [`ArtPortraitHeader`](../apps/web/src/components/ui/art-portrait-header.tsx) | |
 | A page's parents above its title ("Commanders / A") | [`Breadcrumbs`](../apps/web/src/components/ui/breadcrumbs.tsx) (parents only; the title says where you are) | a hand-built row of links |
 | Site chrome | [`SiteHeader`](../apps/web/src/components/layout/site-header.tsx), [`SiteFooter`](../apps/web/src/components/layout/site-footer.tsx), [`SiteAlert`](../apps/web/src/components/layout/site-alert.tsx) | a second bar |
-| A thing on the left, its contents on the right, from `lg` (the build form and the popular commanders; the built page and the saved deck's: the commander, its status and actions; the decklist) | [`BookSpread`](../apps/web/src/components/ui/book-spread.tsx), an open book: its sheets lose their own paper and lie on the page's, separated by `border-seam` rules. The left page stays in view, and one taller than the window scrolls by itself and stops at its ends (`BookLeft`; owner, 2026-12-27). `CommanderPlate` or `ArtPortraitHeader` opens it with `onPage`. Below `lg` it is the plain stack: each part is one instance that lies in both, never a copy for each. On the right page lists run in `BOOK_PLATE_COLUMNS`, groups are `leaf` sheets (`CollapsibleGroup` with `inBook`), and a bar that sticks is `stuck-watch` over a `stuck-ground` layer, so it shows no band until something scrolls under it; Buy on the left page takes `BOOK_BUY` | two sheets side by side, a page inside another sheet |
+| A thing on the left, its contents on the right, from `lg` (the build form and the popular commanders; the built page and the saved deck's: the commander, its status and actions; the decklist) | [`BookSpread`](../apps/web/src/components/ui/book-spread.tsx), an open book: its sheets lose their own paper and lie on the page's, separated by `border-seam` rules. The left page stays in view, and one taller than the window scrolls by itself and stops at its ends (`BookLeft`). `CommanderPlate` or `ArtPortraitHeader` opens it with `onPage`. Below `lg` it is the plain stack: each part is one instance that lies in both, never a copy for each. On the right page lists run in `BOOK_PLATE_COLUMNS`, groups are `leaf` sheets (`CollapsibleGroup` with `inBook`), and a bar that sticks is `stuck-watch` over a `stuck-ground` layer, so it shows no band until something scrolls under it; Buy on the left page takes `BOOK_BUY` | two sheets side by side, a page inside another sheet |
 | Something only the browser can render (a portal, a window read) | [`useIsClient()`](../apps/web/src/lib/use-is-client.ts) | a `useSyncExternalStore` copy |
 
 In the deck workspace (a round on screen, `DeckWorkspaceMark`) the site alert's News is hidden, and Heads up and
@@ -220,7 +220,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
   from the bottom over the page the player is on (the round's Save, the built page's Save deck): the name, filled
   in, `VisibilityChoice`, one Save, and signed out "You will be asked to sign in to save." under it. It never opens an
   editor or leaves the page; closing it changes nothing. The name takes no focus, so a phone's keyboard stays down.
-- **The saved deck page is the built deck's book** (owner, 2026-12-26), so a deck looks the same before and after saving.
+- **The saved deck page is the built deck's book**, so a deck looks the same before and after saving.
   Left page: the art, the name, its colors and bracket, Edit and Upgrade; past a seam what is left to do and Buy, or
   Assemble alone with every card owned; past another the switches. Right page: "To buy" with its lines (in
   their types' columns past four cards), then the Decklist under the built deck's own bar. On a phone the same parts are sheets in the same order, the
@@ -241,7 +241,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 - **A busy label is put back when the page is hidden** ([`useResetWhenHidden`](../apps/web/src/lib/use-reset-when-hidden.ts)).
   Next keeps a left page mounted, so "Saving…" or "Copying…" set just before leaving is still there on Back.
 - **A press is felt at once.** The seal stands on a 3 px lip and sinks onto it (2 px, foot still); a `Button` and
-  `seal-outline` give 1 px. No easing on the way down or up, no movement with reduced motion, and none on a menu's trigger.
+  `seal-outline` give 1 px. No easing on the way down or up, none on a menu's trigger, and the seal stays still with reduced motion.
 - **Buttons.** Variants: `default` (solid espresso, for primary actions named as such), `outline` (every other text
   button, the Colors/Cost wheel triggers included; `size="lg"` wherever a phone can press it), `ghost` (quiet and icon actions),
   `destructive` (Delete and Remove), `link`. Sizes with 44 px on phones: `lg`, `icon-lg` (the default size is 32 px,
@@ -283,7 +283,7 @@ layer such as the tour's bubble or the phone filter panel, sets its own edges.
 | A one-line error under a control | [`ErrorText`](../apps/web/src/components/ui/error-text.tsx) | red text without an icon |
 | A page loading | [`PageLoading`](../apps/web/src/components/ui/page-loading.tsx): a faint outline (`grid`, `art`, `book` or `form`; `inSheet` inside a sheet that holds the heading; `view` so its cards follow the page's Images or List choice) under the loading shuffle, held a quarter second so a quick load shows only the outline | "Loading…" text, a spinner |
 | A short row that answers a wait (Discover's signature cards) | `DealtCard` with `turnAfterMs`: face down until the row is on screen, then turned over left to right, 60 ms apart, once. The text and buttons around it are there from the start | a fade or slide on the whole result, a row that deals again |
-| A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in (at once with Card animations off) | a shuffle, a grey block |
+| A card still loading | the card back (`DealtCard`, `CardBack`), turning over once its image is in (at once with Card animations off). Swap's card going in, while its replacements are looked up, floats (`animate-card-float`) | a shuffle, a grey block |
 | A tool thinking (Build, the deck tool's steps) | [`ShuffleDeck`](../apps/web/src/components/deck/shuffle-deck.tsx): the loading shuffle | `PageLoading`, which draws a page's outline |
 | Any loading shuffle | `ShuffleDeck`, the one look: the stack centred over a dimmed, blurred window (`bg-background/80 backdrop-blur-sm`), the label as plain muted text under it, nothing over it. It covers the whole window, header included; the page and footer take no taps or swipes (`data-under-shroud`), the header's links still do; focus and the keyboard carry on. Once shown it stays at least half a second (a still copy after the wait ends, which takes no input) | a box or panel behind the label, a shade of its own, a shuffle drawn inside a sheet |
 | A loading block inside a loaded page | [`Skeleton`](../apps/web/src/components/ui/skeleton.tsx), shaped like what comes | a grey `div` |
@@ -299,7 +299,7 @@ changes is that ⚠ everywhere (`UNSAVED_ICON`: the deck bar's status, the leave
 Without a collection nothing is claimed. Counts and totals come from the deck page's own shopping list
 (`SavedDeckOwnershipProvider`, `useShoppingCart`), never a second count.
 
-**The homepage is one page for everyone, with one section that knows the player** (owner, 2026-12-26). For a signed-in
+**The homepage is one page for everyone, with one section that knows the player**. For a signed-in
 player with a deck, "Pick up where you left off" takes How it works' place as the second sheet
 ([`PickUp`](../apps/web/src/components/home/pick-up.tsx)); the hero, Commanders & Decks and the closing are the same for
 all, and a signed-out visitor sees How it works, an unsaved deck or not. It is one sheet under one `SECTION_TITLE`, with
@@ -399,7 +399,7 @@ around it uses the shared language.
 - **Range bar.** The axis starts at 0. The shaded part is exactly the pass band (`ringRange`: within 20% of the target or
   1 card), drawn as a solid band of the passing check's green and captioned "Target range 8–12"; a tick marks the target (the average) and a diamond the deck. A minimum (colour
   sources) has a mark at the minimum, no band, and reads "need 19". Under To review and on a correction, a
-  short minimum doesn't name its need: "6 short" beside its count says it (owner, 2026-12-26). The diamond is brass in an ink edge in range, red
+  short minimum doesn't name its need: "6 short" beside its count says it. The diamond is brass in an ink edge in range, red
   below, amber above and muted when the line is ignored. The drawing is hidden from screen readers: the count, the caption and the status
   words beside the line's name say the same.
 - **Deck impact** reads as a preview, never as done: "Now" beside "If you swap", and it changes nothing. It is one
@@ -495,7 +495,7 @@ around it uses the shared language.
 
 ## 5. The journey, swipes and tours
 
-- **Nothing stands between a new visitor and the form** (owner, 2026-12-26): no dialog and no tour before a first deck.
+- **Nothing stands between a new visitor and the form**: no dialog and no tour before a first deck.
   A choice a player needs is a control in the form (Build from: Any card or Cards I own; Spending, with "Only my cards"
   first), and the import opens inside it, keeping the commander and Bracket. A way through another page comes back to
   them and is named for what it does ("Build Krenko from my cards").
@@ -505,10 +505,10 @@ around it uses the shared language.
 - **A picked commander stands in the build form**, where the search box was, with its type and Change, on an art plate
   no taller than a phone's art banner
   ([`SelectedCommander`](../apps/web/src/components/deck/selected-commander.tsx)); the land art and "Build a deck" over
-  the form stay as they are (owner, 2026-12-27).
+  the form stay as they are.
 - **Its popular commanders are large** (`CHOICE_COLUMNS`): four across from a tablet up, three on a phone, so the twelve end
   on a full row at every width and fill the book's right page. A deck's own cards stay six across (`GRID_COLUMNS`).
-- **The built page gives the reason before the price** (owner, 2026-12-26). Without a collection that is
+- **The built page gives the reason before the price**. Without a collection that is
   [`BuiltProof`](../apps/web/src/components/deck/build/built-proof.tsx): "15 of 15 checks passed" with the verdict's
   status icon (whose decks the targets come from behind it), the four counts, and "See the checks", which opens each target range
   in place; it is Deck stats' own report, its room is held while the deck is analyzed, and a commander with too few
@@ -517,21 +517,20 @@ around it uses the shared language.
   bracket asked, every build says why and offers Fix Now (the Sub Bracket alert); with upgrades picked, one line says where
   the deck stands, since a fix would build it again without them. On a tablet the reason and the ways on
   stand side by side. Tune deck and Save deck are a pair at every width, so all of the left page's actions are on screen
-  at 1440×900. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck**. Buy
+  at 1440×900. The page's (?) closes the commander's own row of controls. Then **Tune deck** and **Save deck** (Save deck first on a build from a collection). Buy
   is the seal when there is something to buy, else Save deck. What a count of cards to buy leaves out opens
   from it (`BuyCount`), as on a saved deck's page.
 - **The built page's Upgrades** are Finish's, with the same picks. With room, its total and credit share the heading's row,
-  title left and tools right as the Decklist's are, so no row stands mostly empty; a seam closes both header rows (owner,
-  2026-12-26). The tiles fill the page whatever their number, the strongest first and
+  title left and tools right as the Decklist's are, so no row stands mostly empty; a seam closes both header rows. The tiles fill the page whatever their number, the strongest first and
   largest (`tilePlace`): one is a spread, two are halves, three are thirds, four a spread over thirds, five halves over
   thirds; on a small desktop an odd number opens with a spread. Never a column left blank beside them. They start
-  closed and are read at once behind the heading (owner, 2026-12-25): `SummaryMark` in
+  closed and are read at once behind the heading: `SummaryMark` in
   [`upgrades.tsx`](../apps/web/src/components/deck/journey/upgrades.tsx) shows a dimmed wheel where the chevron goes, then
   the score ring closing into its check, then the chevron, and only then can they open. Once something is picked,
   [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
   what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above. In the
   book it is one row between two seams, on paper of its own only while it is stuck (`stuck-watch`).
-- **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the
+- **A picked upgrade is never over the budget**: Upgrades has its own total. Under a budget, the
   money weighed against Max to spend leaves picks out and names them apart ("Plus $1.88 in upgrades", "+$1.88" in the
   docked bar).
 - **Finish is a checkout**: the deck done, with its ways out (Copy, Export); Upgrades, the one thing left to decide,
@@ -565,8 +564,8 @@ around it uses the shared language.
   never blames the card going out.
 - **A pair's heading** (Swap's shared job, a correction's problem) takes the left of the round's controls row from `lg`,
   with the controls on its right and first in the DOM, to keep the height; a correction's reason and numbers run under
-  both. The large cards narrow on a short desktop window, never on phones.
-- **Review's fundamentals** (lands, ramp, card advantage, removal, protection) are its largest rows from `lg`: a 32 px
+  both. The large cards narrow on a short desktop window and on a short phone.
+- **Review's fundamentals** (lands, ramp, card advantage, removal, protection) are its largest rows from `lg`: a 24 px
   icon, the name at `text-lg` and the count at `text-2xl`, with nothing on what a land or a job is for: players know. A
   line that is off says how far beside its name ("5 short", "2 over"). Every fundamental's icon stands on the same round
   champagne ground with a brass ring: warmth, never a verdict. From `lg` the mana curve's legend ("Your deck",
@@ -576,7 +575,7 @@ around it uses the shared language.
   is all there is. An empty group doesn't show, and one of the first two on its own has no heading. From `lg` a row for
   a counted line (short or over, colour sources included) draws its range bar between the words and Find.
 - **Tours** ([`lib/tours.ts`](../apps/web/src/lib/tours.ts), which also sets the capitals for key words):
-  - **One shape: what, why, how** (owner, 2026-12-23). Step 1 is always a welcome in the middle of the screen, lighting
+  - **One shape: what, why, how**. Step 1 is always a welcome in the middle of the screen, lighting
     nothing: what this section is and why ("Welcome to ADD! Your DECK is under 100 cards, so let's fill the gaps."). Steps 2
     and 3 light a general area and say how.
   - **Three steps at most on every path** (`MAX_TOUR_STEPS`), fewer where fewer do. `yarn workspace @mtg/web test` fails on a
@@ -604,8 +603,7 @@ around it uses the shared language.
   shipping and tax, whose estimates), the one that must be seen stays, with a dotted underline (`Tip`, `TIP_TEXT`), and
   opens the others. What a player needs before acting is never behind it: an error, why nothing is recommended, what Buy
   costs.
-- **Small print opens from the words it belongs to** (owner, 2026-12-26: "We don't want to reintroduce redundant micro
-  texts"). The prices' date and whose they are open from a total or a count of cards to buy; what that count leaves out
+- **Small print opens from the words it belongs to**, never as redundant micro text. The prices' date and whose they are open from a total or a count of cards to buy; what that count leaves out
   (`BASIC_LANDS_NOTE`) shares its tip (`BuyCount`); whose decks the targets come from opens from the verdict ("15 of 15
   checks passed"). None of them is a line, on a new page either, whatever an older mockup shows. Prices, limits, warnings,
   errors, "Support the site", artist credits and one visible credit for a source's data stay in sight.
@@ -640,14 +638,14 @@ around it uses the shared language.
   goes in its accessible name, and the sheet's Budget line shows it. A store's total in Buy's list carries its price
   list's date in the row's note; TCGplayer's date is the cart's, beside Buy. A card's price is the visitor's store's
   (`PriceTag` with `cardId`), and its tip names the store when it isn't TCGplayer.
-- **Every price is the player's store's** (owner, 2026-12-26): shown, summed, sorted by, filtered by or counted against
+- **Every price is the player's store's**: shown, summed, sorted by, filtered by or counted against
   a budget; TCGplayer's until they pick one, and for a card the store doesn't list. A collection's value is the one
   exception: each printing at TCGplayer's estimate. What adds up, sorts or judges cards the screen already holds reads
   them through `usePricedCards` (`priceAt` in `@mtg/core/shop`), never `card.price` as it arrived. While a store's
   prices are on their way there is no total and no budget verdict. A budget field and its heading name no store.
 - **One total per cart.** A total shown with a Buy is the one Buy shows, at the store Buy opens on, and so are the lines'
   prices (`useListOffer`; `PriceTag` with `store`): never one store's total over another store's Buy. A total on the
-  button isn't said again above it (`CartTotal` with `besideBuy`): that line keeps the count and the date, or on
+  button isn't said again above it (`CartTotal` with `besideBuy`): that line keeps the count, which opens the date, or on
   Finish, whose heading has the count, only what the total leaves out ("2 not in stock"). The money weighed against a
   budget (`budgetTotalUsd`) is every card at its shown price; where the store lacks one it counts the fallback price,
   says "N not in stock", and the Buy beside it names no total (`showTotal={false}`), since a store's cart can't hold

@@ -69,7 +69,7 @@ func TestLiveStoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("creating a run: %v", err)
 	}
-	claim, err := store.Claim(ctx, runID, "live-test", time.Hour)
+	claim, err := store.Claim(ctx, runID, "live-test")
 	if err != nil {
 		t.Fatalf("claiming: %v", err)
 	}
@@ -82,33 +82,18 @@ func TestLiveStoreRoundTrip(t *testing.T) {
 		}
 	})
 
-	// A second run cannot claim while the first holds it.
+	// A second run cannot claim while the first holds it. (Taking over a stale claim: supabase/tests/crawl-claim-state.sql.)
 	otherID, err := store.CreateRun(ctx)
 	if err != nil {
 		t.Fatalf("creating the second run: %v", err)
 	}
-	second, err := store.Claim(ctx, otherID, "live-test-2", time.Hour)
+	second, err := store.Claim(ctx, otherID, "live-test-2")
 	if err != nil {
 		t.Fatalf("second claim: %v", err)
 	}
 	if second.Claimed {
 		t.Fatal("two runs must not hold the same source")
 	}
-
-	// A claim older than the window is taken over, which is what stops a container that died mid-crawl from wedging
-	// the source until someone clears the row by hand.
-	tookOver, err := store.Claim(ctx, otherID, "live-test-2", 0)
-	if err != nil {
-		t.Fatalf("stale claim: %v", err)
-	}
-	if !tookOver.Claimed || !tookOver.TookOver {
-		t.Fatalf("a stale claim should be taken over: %+v", tookOver)
-	}
-	t.Cleanup(func() {
-		if err := store.ReleaseClaim(context.Background(), otherID); err != nil {
-			t.Errorf("releasing the second: %v", err)
-		}
-	})
 
 	// Real oracle ids from the local catalog, so the queue half below has commanders to work with.
 	commander, card := liveOracleID(t, store, "atraxa-praetors-voice"), liveOracleID(t, store, "sol-ring")

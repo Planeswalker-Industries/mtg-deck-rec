@@ -1,3 +1,4 @@
+import type { CrawlClaim } from "@mtg/core/crawl";
 import type { BuildMode, BuildScorer } from "@mtg/core/scoring";
 import type { WorkerScheduleFacts } from "@mtg/core/worker";
 import type { TicketBoard } from "@mtg/core/tickets";
@@ -332,6 +333,8 @@ export interface AdminCrawlSource {
   /** Non-null while a run holds the claim. */
   runningRunId: number | null;
   claimedAt: string | null;
+  /** Whether that run is alive (`held`) or its crawler died (`stale`). */
+  claim: CrawlClaim;
   lastRun: {
     id: number;
     state: string;
@@ -339,7 +342,7 @@ export interface AdminCrawlSource {
     finishedAt: string | null;
     decksWritten: number;
     error: string | null;
-    /** When the run last reported progress (after its claim and after every commander); null before the first. */
+    /** When the run last reported progress (after its claim, every minute and after every commander); null before the first. */
     progressAt: string | null;
     commandersVisited: number;
     /** How many times the source answered 429 during the run. */

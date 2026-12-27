@@ -32,7 +32,7 @@ import { StatusIcon, type Tone } from "./console/status";
 import { Timeline, TimelineKey } from "./console/timeline";
 import { ago, capital, dailyWait, elapsed, inUnits, lastHourCount, percent, plural, sinceWithin, utcDay, when } from "./format";
 import { DUTY_JOB, dutyLabel, dutyOfJob, JOB_LABEL, runTrouble, SOURCE_NAME } from "./jobs";
-import { askedAt, crawlStuck, refusedJobs, useLanes, usePipeline, type Pipeline } from "./pipeline";
+import { askedAt, crawlQuietSince, crawlStuck, refusedJobs, useLanes, usePipeline, type Pipeline } from "./pipeline";
 import { notALook } from "./one-look";
 import { RunNow } from "./run-now";
 import { SiteAlertControl } from "./site-alert-control";
@@ -250,7 +250,7 @@ function useNeeds(pipeline: Pipeline, stats: AdminSiteStats | undefined): Need[]
     const duty = crawlDuty(source.source);
     const asked = askedAt(schedule.data, duty) !== null;
     const late = quietSince === null && source.runningRunId === null ? alarms?.crawls[source.source] : undefined;
-    if (crawlStuck(source, sources.dataUpdatedAt)) {
+    if (crawlStuck(source)) {
       needs.push({
         key: `stuck-${source.source}`,
         tone: "warn",
@@ -366,7 +366,7 @@ function Systems({ pipeline, health, error }: { pipeline: Pipeline; health: Admi
     });
   }
   for (const source of sources.data ?? []) {
-    const stuck = crawlStuck(source, sources.dataUpdatedAt);
+    const stuck = crawlStuck(source);
     const running = source.runningRunId !== null && !stuck;
     const late = running ? undefined : alarms?.crawls[source.source];
     rows.push({
@@ -376,7 +376,7 @@ function Systems({ pipeline, health, error }: { pipeline: Pipeline; health: Admi
       reading: source.disabled
         ? "Switched off"
         : stuck
-          ? `Stuck for ${elapsed(source.claimedAt!)}`
+          ? `Stuck for ${elapsed(crawlQuietSince(source)!)}`
           : late
             ? `${elapsed(late)} late`
             : running

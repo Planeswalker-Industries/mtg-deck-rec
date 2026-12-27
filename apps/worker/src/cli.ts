@@ -63,7 +63,7 @@ Commands:
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
   precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
                             between models; the next run takes the rest.
-  eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file]
+  eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file [--start-over]]
                             The offline evaluation (T058): grades adds, cuts and collection mode on held-out decks;
                             with a candidate ({"scoring": ..., "corpus": ...} over today's settings), runs both and
                             applies the gate (its corpus.countTopdeckDecks trains it on the sources it counts);
@@ -78,6 +78,11 @@ Commands:
                             instead of "recall rises"; buckets and non-staple recall are checked the same.
                             A candidate that sets only Build-only keys (scoring.build's scorer, qualityFloor and pair
                             gate) in a run without the builds section stops after reading it: nothing graded reads them.
+                            With --from, each arm's finished commanders are saved under MTG_DATA_DIR/eval-cache/progress:
+                            after a stop, the same command continues when the snapshot, the candidate file and the
+                            evaluation code are unchanged, and otherwise starts over and says what changed. The report
+                            says when it was resumed; --start-over ignores what was saved. A run on the database saves
+                            nothing, since the database can change before the run is continued.
                             Exits 1 when the gate fails. Report in MTG_DATA_DIR/reports; reads only
   eval:ranker --snapshot file | --from file [--held-after YYYY-MM] [--fit-decks N] [--eval-decks N] [--guard J]
               [--final] [--bracket-test] [--count-topdeck] [--rebuild [--rebuild-decks N] [--collections file] [--extra-combos N] [--pair-gate | --live [--health score.json [--grade-rows h.json,hu.json --grade-data file
@@ -322,6 +327,8 @@ async function main(): Promise<void> {
         ...(only ? { only: only.split(',') } : {}),
         timeSplit: args.includes('--time-split'),
         full: args.includes('--full'),
+        command: [command, ...args.filter((arg) => arg !== '--start-over')],
+        startOver: args.includes('--start-over'),
       });
       return;
     }

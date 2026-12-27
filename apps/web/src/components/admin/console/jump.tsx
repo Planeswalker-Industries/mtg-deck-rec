@@ -3,6 +3,7 @@
 import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
+// eslint-disable-next-line no-restricted-imports -- the palette stands at the top of the window, which Dialog doesn't do
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { CornerDownLeft, Keyboard, Layers, Library, Megaphone, Search, User, type LucideIcon } from "lucide-react";
 import { cn } from "cn";

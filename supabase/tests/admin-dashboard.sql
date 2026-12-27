@@ -179,9 +179,9 @@ select chk('before today''s hour, a missed yesterday is still late, as yesterday
     = array['archidekt:' || to_char(:'today'::date - 1, 'YYYY-MM-DD')]);
 select chk('a run refused as already running is no run',
   crawl_alerts(0, now(), 'already running') = array['archidekt:' || :'slot']);
-update crawl.state set running_run_id = 1, claimed_at = now() - interval '7 hours' where source = 'archidekt';
+update crawl.state set running_run_id = 1, claimed_at = now() - interval '9 minutes' where source = 'archidekt';
 select chk('a crawl under way is not late', crawl_alerts(0, now() - interval '3 days') = '{}');
-update crawl.state set claimed_at = now() - interval '9 hours' where source = 'archidekt';
+update crawl.state set claimed_at = now() - interval '11 minutes' where source = 'archidekt';
 select chk('a dead crawler''s claim hides nothing', crawl_alerts(0, now() - interval '3 days') = array['archidekt:' || :'slot']);
 update crawl.state set running_run_id = null, claimed_at = null where source = 'archidekt';
 -- Switched back on after three days off: only a slot since then can be missed. Without the switch-on both are late (above).
