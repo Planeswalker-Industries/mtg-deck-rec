@@ -142,6 +142,7 @@ const CHEVRON_HIT_AREA =
  *   chevron is a fixed 44 px (a width taken from the height is unknown when the button sizes itself to its words, and
  *   cut the label 2 px short); a brass seam.
  * - compact (a card's price in a grid): the outline button's own height, a narrow chevron, an ink seam.
+ * - outline (where another seal is the page's main action): the grid's outline look at the seal's touch size.
  */
 const FULL_LOOK = {
   shell: "hover:bg-primary max-sm:min-h-12 max-sm:flex-auto",
@@ -167,6 +168,13 @@ const COMPACT_LOOK = {
   icon: "size-3.5",
 };
 
+const OUTLINE_LOOK = {
+  ...FULL_LOOK,
+  shell: "bg-background/70 hover:bg-background/70 max-sm:min-h-12 max-sm:flex-auto",
+  half: "transition-colors hover:bg-primary/10",
+  seam: "my-2 bg-primary/30",
+};
+
 /**
  * What a store row says under its name: that its prices are on their way, or the copies it can't supply and the date
  * of its price list ("2 cards not in stock · Dec 20, 2026"). TCGplayer's date is on the cart beside Buy.
@@ -188,7 +196,8 @@ function storeNote(total: StoreTotal, loading: boolean): string | null {
  * there is nothing to buy (no greyed Buy), and under it what became of the save a signed-in press makes and the
  * affiliate disclosure, so every Buy carries it (a page that says it once in its footer turns it off). Every button
  * is at least 44 px tall on phones. `seal` makes it the page's main action; `compact` is a card's price under it in a
- * grid (an outline button reading the total); otherwise it is the solid primary button. A single card goes to its
+ * grid (an outline button reading the total); `outline` is that look at full size, beside another seal; otherwise it is
+ * the solid primary button. A single card goes to its
  * product page instead of a cart: TCGplayer's when the page passes `tcgplayerPage`, and Mana Pool's or Card Kingdom's
  * when the store's price list gave one (T156), else that store's deck importer with the one card. Following any of these
  * links is counted here, by placement and store (`countBuyPress`), so no page counts its own.
@@ -200,6 +209,7 @@ export function BuyButtons({
   saved = { status: "idle" },
   seal = false,
   compact = false,
+  outline = false,
   single = false,
   showTotal = true,
   label,
@@ -218,6 +228,8 @@ export function BuyButtons({
   seal?: boolean;
   /** A card's price under it in a grid: a small outline button whose words are the total alone. */
   compact?: boolean;
+  /** Outlined at full touch size, where something else is the page's main action. */
+  outline?: boolean;
   /**
    * One card, priced as every card on the site is (owner, 2026-12-20): Buy opens on the visitor's store, TCGplayer by
    * default, or the next store that lists the card. A cart instead opens on the visitor's store or the lowest total.
@@ -258,8 +270,10 @@ export function BuyButtons({
     ? SEAL_BUTTON
     : compact
       ? cn(buttonVariants({ variant: "outline", size: "sm" }), "font-mono")
-      : cn(buttonVariants({ size: "lg" }), "lit");
-  const look = compact ? COMPACT_LOOK : FULL_LOOK;
+      : outline
+        ? cn(buttonVariants({ variant: "outline", size: "lg" }), "bg-background/70")
+        : cn(buttonVariants({ size: "lg" }), "lit");
+  const look = compact ? COMPACT_LOOK : outline ? OUTLINE_LOOK : FULL_LOOK;
   const words = (i: number) =>
     // Split carts can't each carry the whole list.
     carts.length > 1

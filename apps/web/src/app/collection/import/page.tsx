@@ -6,7 +6,7 @@ import { buildReturnSlug } from "@/lib/build-return";
 import { commanderShortName } from "@/lib/cards";
 import { safeNextPath } from "@/lib/safe-path";
 import { logError } from "@/lib/server/error-log";
-import { getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
+import { getCommanderCard, getCommanderPage, getCorpusCredits } from "@/lib/server/recs-cache";
 
 export const metadata: Metadata = {
   title: "Import your collection",
@@ -30,13 +30,16 @@ export default function CollectionImportPage({ searchParams }: PageProps<"/colle
 async function buildBackLabel(next: string | string[] | undefined): Promise<string | undefined> {
   const slug = typeof next === "string" ? buildReturnSlug(safeNextPath(next, "")) : null;
   if (slug === null) return undefined;
-  const page = slug
-    ? await getCommanderPage(slug).catch((error: unknown) => {
-        logError({ area: "collection.import.commander", error, level: "warning", context: { commander: slug } });
-        return null;
-      })
-    : null;
-  return page ? `Build ${commanderShortName(page.key.commanders)} from my cards` : "Build from my cards";
+  if (!slug) return "Build from my cards";
+  const failed = (error: unknown) => {
+    logError({ area: "collection.import.commander", error, level: "warning", context: { commander: slug } });
+    return null;
+  };
+  const page = await getCommanderPage(slug).catch(failed);
+  // As on Build: a commander with no decks yet has no page, so its card alone names it.
+  const card = page ? null : await getCommanderCard(slug).catch(failed);
+  const commanders = page?.key.commanders ?? (card ? [card] : null);
+  return commanders ? `Build ${commanderShortName(commanders)} from my cards` : "Build from my cards";
 }
 
 async function CollectionEntry({ searchParams }: Pick<PageProps<"/collection/import">, "searchParams">) {

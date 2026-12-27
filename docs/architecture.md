@@ -188,6 +188,12 @@ they build never holds a byte of input (`search_filter_sql`). `printings.rarity`
 `cards.colors` are filled by the syncs for it. Routes: `/api/cards/search/page` and `/api/cards/search/ids`.
 `apps/worker/src/checks/search-query-check.ts` runs the searches in `@mtg/core/search-cases` against a real catalog.
 
+On screen: the header's suggestions (`components/search/site-search.tsx`) take names from `searchCards` and codes from
+`searchPage`, `enterTarget` (`@mtg/core/search`) says where Enter goes, and `/search` (`components/search/search-results.tsx`)
+lists the results. It is not indexed, and the page-view counts drop `q` from addresses (`page-view-counts.tsx`).
+The Deckbuilder's add box and the commander picker send codes to `searchPage` and names to `searchCards`; My Collection
+asks `searchCardIds` and narrows the cards it already holds (`use-code-search.ts`).
+
 ## `packages/core`
 
 | Folder | Holds |

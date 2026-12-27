@@ -117,6 +117,7 @@ import {
   BUILD_CEDH_ON,
   BUILD_CEDH_PARAM,
   BUILD_COLLECTION_ON,
+  BUILD_COMMANDER_PARAM,
   BUILD_COLLECTION_PARAM,
   BUILD_DECK_HREF,
   DECK_SAVED_PARAM,
@@ -248,14 +249,22 @@ type DeckToolProps = {
  */
 export function DeckTool({ prefill, popular, topdeck, about }: DeckToolProps) {
   const { bfcacheId } = useRouter();
-  const resumeRound = useSearchParams().get(RESUME_PARAM) === RESUME_ROUND;
-  const [session, setSession] = useState(bfcacheId);
-  const [seenNavigation, setSeenNavigation] = useState(bfcacheId);
-  if (seenNavigation !== bfcacheId) {
-    setSeenNavigation(bfcacheId);
-    if (!resumeRound) setSession(bfcacheId);
+  const searchParams = useSearchParams();
+  const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
+  // A link naming another commander is fresh too: between two /build addresses the id above stays the same.
+  const commander = searchParams.get(BUILD_COMMANDER_PARAM);
+  const [session, setSession] = useState({ bfcacheId, links: 0 });
+  const [seen, setSeen] = useState({ bfcacheId, commander });
+  if (seen.bfcacheId !== bfcacheId || seen.commander !== commander) {
+    setSeen({ bfcacheId, commander });
+    // The address losing its commander (a finished build, a pick changed) is not a new link.
+    const linked = seen.bfcacheId !== bfcacheId || commander !== null;
+    // Counted while the id stands still, so the same commander linked twice starts twice.
+    const again = seen.bfcacheId === bfcacheId;
+    if (linked && !resumeRound) setSession(({ links }) => ({ bfcacheId, links: again ? links + 1 : links }));
   }
-  return <DeckToolSession key={session} prefill={prefill} popular={popular} topdeck={topdeck} about={about} />;
+  const key = `${session.bfcacheId} ${session.links}`;
+  return <DeckToolSession key={key} prefill={prefill} popular={popular} topdeck={topdeck} about={about} />;
 }
 
 /**
@@ -270,7 +279,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   // not the page, so leaving the picker's address after a build (`openBuilt`) leaves the picker too.
   const searchParams = useSearchParams();
   const openCode = searchParams.get("deck");
-  const commanderSlug = searchParams.get("commander");
+  const commanderSlug = searchParams.get(BUILD_COMMANDER_PARAM);
   const buildStart = usePathname() === BUILD_DECK_HREF;
   // ?collection=on is a Discover result's Build link: the build is from the collection, whatever the switch was left at.
   const collectionAsked = buildStart && searchParams.get(BUILD_COLLECTION_PARAM) === BUILD_COLLECTION_ON;
@@ -308,6 +317,17 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   useEffect(() => {
     if (picked) countCommanderPick(picked.map((card) => card.id));
   }, [picked]);
+  /**
+   * A pick changed by hand is no longer the link's: the address drops its commander, so following that link again
+   * counts as a new one and starts it (see `DeckTool`).
+   */
+  function dropLinkedCommander() {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has(BUILD_COMMANDER_PARAM)) return;
+    params.delete(BUILD_COMMANDER_PARAM);
+    const rest = params.toString();
+    window.history.replaceState(null, "", rest ? `${window.location.pathname}?${rest}` : window.location.pathname);
+  }
   /** The next thing to press is Build deck: focus goes there once it takes a press. */
   const focusBuildAfterPick = useRef(false);
   function focusBuildNext() {
@@ -1615,6 +1635,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                       onChange={() => {
                         setPicked(null);
                         setFocusPicker(true);
+                        dropLinkedCommander();
                       }}
                     />
                     {notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />}
