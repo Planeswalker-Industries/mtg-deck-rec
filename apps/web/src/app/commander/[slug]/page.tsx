@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { ArrowRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import { ArtHeader } from "@/components/ui/art-header";
 import { Breadcrumbs } from "@/components/ui/breadcrumbs";
@@ -106,7 +106,7 @@ async function CommanderDetails({ params }: Pick<PageProps<"/commander/[slug]">,
             {/* The commander page's main action, the wax seal: build this commander (or pair) a deck. */}
             <Link href={buildCommanderHref(slug)} className={cn(SEAL_BUTTON, "w-fit")}>
               {buildCommanderLinkText(key.commanders)}
-              <ArrowRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </Link>
           </header>
 

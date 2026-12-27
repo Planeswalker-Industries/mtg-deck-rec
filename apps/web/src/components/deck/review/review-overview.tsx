@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import type { CoverageCounts, DeckStatsReport, ReviewIssue } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
-import { ArrowRight, LoaderCircle } from "lucide-react";
+import { ChevronRight, LoaderCircle } from "lucide-react";
 import { cn } from "cn";
 import { bringClear } from "@/lib/bring-clear";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
@@ -142,7 +142,7 @@ function ReviewActions({ onExploreSwaps, onFinish, swaps, row = false, className
           {swaps === "busy" ? (
             <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
           ) : (
-            <ArrowRight aria-hidden className="size-4" />
+            <ChevronRight aria-hidden className="size-4" />
           )}
         </button>
       )}

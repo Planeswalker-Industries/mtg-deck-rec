@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ChevronLeft, ChevronRight, RotateCcw, Smartphone, X, ZoomIn } from "lucide-react";
+import { ChevronLeft, ChevronRight, RotateCcw, Smartphone, X, ZoomIn } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import type { CardSummary, Finish } from "@mtg/core/contract";
 import { cn } from "cn";
@@ -557,7 +557,7 @@ export function CardZoomLayer({
               {pageHref !== undefined && (
                 <Link href={pageHref as Route} onClick={openPage} className={LAYER_BUTTON}>
                   Card page
-                  <ArrowRight aria-hidden className="size-4" />
+                  <ChevronRight aria-hidden className="size-4" />
                 </Link>
               )}
               {/* Last, so on a phone it is the one that wraps and the usual three keep their line. */}

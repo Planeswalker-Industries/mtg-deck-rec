@@ -23,7 +23,7 @@ export interface PortraitArt {
  * 2026-12-10).
  * The saved deck page and its editor open on it (owner, 2026-11-21). No copy sits on the art.
  *
- * `corner` lies over the plate's top right (`ArtBackLink`); with no plate it leads the copy.
+ * `corner` lies over the plate's top left (`ArtBackLink`); with no plate it leads the copy.
  *
  * Several arts (partners, a companion: T126) split the plate evenly, each in its own frame with its own credit in its
  * bottom right corner. An art crop carries no artist line of its own, so an art without `credit` is left out: uncredited
@@ -46,7 +46,7 @@ export function ArtPortraitHeader({
   position?: string;
   /** From `md`, the plate takes the copy column's height instead of its own 4:3. */
   fitCopy?: boolean;
-  /** A link laid over the plate's top right corner, positioned by itself. */
+  /** A link laid over the plate's top left corner, positioned by itself. */
   corner?: ReactNode;
   /** Layout of the copy column. */
   className?: string;
