@@ -329,36 +329,38 @@ export function ReviewPhase({
     // Without the shopping list there is no aside, so the page keeps one column rather than an empty right one.
     <div className={cn("flex flex-col gap-4", listed && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:items-start")}>
       <Sheet padding="compact" inset aria-labelledby="review-ready" className="flex flex-col gap-3 xl:col-start-1">
-        {/* The round's controls, first under the tabs as on every other step. */}
-        <div className="border-b border-seam pb-2">
-          <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} />
-        </div>
-        {/*
+        {/* The round's controls, first under the tabs as on every other step; from lg on the heading's row, as on Review. */}
+        <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_auto] lg:items-center lg:gap-4">
+          <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
+            <RoundControls canUndo={journey.canUndo} onUndo={journey.undo} onStartOver={journey.restart} />
+          </div>
+          {/*
           Copy and Export sit on the heading's line (owner, 2026-12-10). One line at 390 px: the count drops under the
           heading rather than the buttons under it.
         */}
-        <div className="flex items-center justify-between gap-1 sm:gap-2">
-          {/*
+          <div className="flex items-center justify-between gap-1 sm:gap-2 lg:contents">
+            {/*
             The card count beside the heading, as the Decklist's: before → after only when the round changed it. Outside
             the <h2>, so the heading (and the section it names) keeps its plain name.
           */}
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-none">
-            <h2 id="review-ready" className={SECTION_TITLE}>
-              {overBy > 0 ? "Almost ready" : "Deck Complete!"}
-            </h2>
-            <span className="text-base font-normal">
-              <Move before={before.cards} after={after.cards} verdict={judge(before.cards, after.cards, COMMANDER_DECK_SIZE)} />
-              <span className="text-sm text-muted-foreground"> cards</span>
-            </span>
-          </div>
-          {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
-          <div className="shrink-0">
-            <DeckExport
-              entries={journey.resultEntries()}
-              text={journey.resultText}
-              commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
-              disabled={blocked}
-            />
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1 leading-none lg:col-start-1 lg:row-start-1">
+              <h2 id="review-ready" className={SECTION_TITLE}>
+                {overBy > 0 ? "Almost ready" : "Deck Complete!"}
+              </h2>
+              <span className="text-base font-normal">
+                <Move before={before.cards} after={after.cards} verdict={judge(before.cards, after.cards, COMMANDER_DECK_SIZE)} />
+                <span className="text-sm text-muted-foreground"> cards</span>
+              </span>
+            </div>
+            {/* Icon over word, as Undo and Start over (owner, 2026-12-10). */}
+            <div className="shrink-0">
+              <DeckExport
+                entries={journey.resultEntries()}
+                text={journey.resultText}
+                commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
+                disabled={blocked}
+              />
+            </div>
           </div>
         </div>
         {overBy > 0 && (
