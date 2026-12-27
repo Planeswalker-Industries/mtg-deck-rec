@@ -86,6 +86,8 @@ export const SKIP_PAIR = /^Skip swapping /;
 export const swapOut = (name: string) => new RegExp(`^Swap cards: .+ in, ${name} out$`);
 /** Review and Swap wait on a recommendation read, which a cold server takes a while over. */
 const STEP_WAIT_MS = 60_000;
+/** One try at a button that may be about to change. */
+const CLICK_TRY_MS = 2_000;
 
 const journeySteps = (page: Page) =>
   page.getByRole("region", { name: "Recommendations" }).getByRole("navigation", { name: "Deck upgrade steps" });
@@ -145,7 +147,15 @@ export async function openSwap(page: Page) {
   const current = steps.locator('button[aria-current="step"]');
   if ((await current.innerText()).trim() === "Add") await openReview(page);
   const swap = steps.getByRole("button", { name: "Swap" });
-  if ((await swap.getAttribute("aria-current")) !== "step") await swap.click();
+  // With nothing worth swapping, the tab is off and Finish deck is the one way on.
+  const finish = recs.getByRole("button", { name: "Finish deck" }).filter({ visible: true }).first();
+  const explore = recs.getByRole("button", { name: "Explore swaps" });
+  await expect(async () => {
+    if ((await swap.getAttribute("aria-current")) === "step") return;
+    if (await swap.isEnabled()) return swap.click({ timeout: CLICK_TRY_MS });
+    expect(await explore.count()).toBe(0);
+    await finish.click({ timeout: CLICK_TRY_MS });
+  }).toPass({ timeout: STEP_WAIT_MS });
   // A Swap with nothing to deal goes straight on to Finish.
   const onSwap = steps.locator('button[aria-current="step"]', { hasText: /^Swap$/ });
   await expect(onSwap.or(recs.getByRole("heading", { name: FINISHED })).first()).toBeVisible({ timeout: STEP_WAIT_MS });
