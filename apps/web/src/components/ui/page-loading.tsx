@@ -4,9 +4,10 @@ import type { ReactNode } from "react";
 import { cn } from "cn";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { useDeckView, type DeckViewPage } from "@/components/decks/deck-view";
+import { BookSpread } from "@/components/ui/book-spread";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
-import { CARD_SHAPE, GRID_COLUMNS, PLATE_COLUMNS } from "@/lib/constants";
+import { BOOK_PLATE_COLUMNS, CARD_SHAPE, GRID_COLUMNS, PLATE_COLUMNS } from "@/lib/constants";
 
 /** The grid outline's pockets: two rows at six across, enough to fill a phone's screen at three. */
 const GRID_POCKETS = 18;
@@ -19,9 +20,10 @@ const FORM_FIELDS = 3;
  * The kind of page coming, so the outline under the shuffle lies where its parts will land:
  * - `grid`: a heading sheet, a filter bar and a grid of cards (the collection, My decks).
  * - `art`: art beside a heading, then a grid of cards (a saved deck, a card, a commander).
+ * - `book`: `art` on a phone, an open book from `lg` (a saved deck).
  * - `form`: a heading and a few fields (account, the deck tool, an import).
  */
-export type PageLoadingShape = "grid" | "art" | "form";
+export type PageLoadingShape = "grid" | "art" | "book" | "form";
 
 /** A faint block of the outline. */
 function Block({ className }: { className?: string }) {
@@ -29,12 +31,12 @@ function Block({ className }: { className?: string }) {
 }
 
 /** The cards as the page will show them: whole images in pockets, or one plate a card (the player's List view). */
-function Cards({ plates }: { plates: boolean }) {
+function Cards({ plates, inBook = false, piece: Piece = Block }: { plates: boolean; inBook?: boolean; piece?: typeof Block }) {
   if (plates) {
     return (
-      <div className={PLATE_COLUMNS}>
+      <div className={inBook ? BOOK_PLATE_COLUMNS : PLATE_COLUMNS}>
         {Array.from({ length: LIST_PLATES }, (_, i) => (
-          <Block key={i} className="h-12 w-full" />
+          <Piece key={i} className="h-12 w-full" />
         ))}
       </div>
     );
@@ -43,10 +45,34 @@ function Cards({ plates }: { plates: boolean }) {
     <div className="@container">
       <div className={GRID_COLUMNS}>
         {Array.from({ length: GRID_POCKETS }, (_, i) => (
-          <Block key={i} className={`${CARD_SHAPE} w-full`} />
+          <Piece key={i} className={`${CARD_SHAPE} w-full`} />
         ))}
       </div>
     </div>
+  );
+}
+
+/** A deck's cards on a book's right page while they, or what stands above them, are looked up: its bar and one group. */
+export function BookCardsOutline({
+  view,
+  waiting = false,
+}: {
+  view: DeckViewPage;
+  /** In a page already shown, with no shuffle over it: the tone of its other places, and in the book alone. */
+  waiting?: boolean;
+}) {
+  const [remembered] = useDeckView(view);
+  const Piece = waiting ? Skeleton : Block;
+  return (
+    <>
+      <Sheet as="div" padding="bar" aria-hidden className={cn("lg:first:mt-4", waiting && "max-lg:hidden")}>
+        <Piece className="h-11 w-full" />
+      </Sheet>
+      <Sheet as="div" padding="leaf" aria-hidden className={cn("flex flex-col gap-4", waiting && "max-lg:hidden")}>
+        <Piece className="mt-2 h-7 w-40" />
+        <Cards plates={remembered === "plates"} inBook piece={Piece} />
+      </Sheet>
+    </>
   );
 }
 
@@ -65,7 +91,32 @@ function FormBody({ box }: { box: boolean }) {
 }
 
 /** The outline as the page's own sheets: an opening sheet with its title, then the body's sheets. */
-function Outline({ shape, plates }: { shape: PageLoadingShape; plates: boolean }) {
+function Outline({ shape, plates, view }: { shape: PageLoadingShape; plates: boolean; view: DeckViewPage | undefined }) {
+  if (shape === "book") {
+    return (
+      <BookSpread
+        left={
+          <>
+            <Sheet as="div" padding="none">
+              <div className="flex flex-col gap-6 p-4 sm:p-6 md:flex-row-reverse md:items-center lg:flex-col lg:items-stretch lg:p-0">
+                <Block className="aspect-[16/7] md:aspect-auto md:h-40 md:flex-1 lg:h-[min(15rem,26dvh)] lg:flex-none lg:rounded-none" />
+                <div className="flex flex-1 flex-col gap-3 lg:-mt-2 lg:px-6 lg:pb-5">
+                  <Block className="h-8 w-3/4" />
+                  <Block className="h-5 w-1/2" />
+                  <Block className="mt-2 h-12 w-full max-w-xs" />
+                </div>
+              </div>
+            </Sheet>
+            <Sheet as="div" className="flex flex-col gap-4 lg:border-t lg:border-seam">
+              <Block className="h-6 w-1/2" />
+              <Block className="h-13 w-full" />
+            </Sheet>
+          </>
+        }
+        right={<BookCardsOutline view={view ?? "deck"} />}
+      />
+    );
+  }
   if (shape === "grid") {
     return (
       <>
@@ -139,7 +190,7 @@ export function PageLoading({
   return (
     <>
       <div aria-hidden className={cn("pointer-events-none select-none", !inSheet && SHEET_STACK)}>
-        {inSheet ? body : <Outline shape={shape} plates={plates} />}
+        {inSheet ? body : <Outline shape={shape} plates={plates} view={view} />}
       </div>
       <ShuffleDeck label={label} hold>
         {children}

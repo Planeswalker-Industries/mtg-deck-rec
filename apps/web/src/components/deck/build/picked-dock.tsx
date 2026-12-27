@@ -11,7 +11,8 @@ import { cn } from "cn";
 /**
  * Under the built page's Upgrades once something is picked, held at the foot of the window while they scroll: what went
  * in, what the picks cost against their total (TCGplayer's estimates, which the total is kept in), and the ways on. Buy
- * is here only where the deck had nothing to buy before the picks, so the page has one Buy.
+ * is here only where the deck had nothing to buy before the picks, so the page has one Buy. In the book it is one row, and
+ * Save deck is the left page's, which stays in view.
  */
 export function PickedDock({
   picked,
@@ -38,7 +39,7 @@ export function PickedDock({
   const unpriced = cards.filter((card) => !card.price).length;
   const buying = buy !== null && cart.buyLines.length > 0;
   return (
-    <div className="paper-ground sticky bottom-0 z-20 -mx-4 mt-4 -mb-4 flex flex-col gap-2 border-t border-seam px-4 py-3">
+    <div className="paper-ground sticky bottom-0 z-20 -mx-4 mt-4 -mb-4 flex flex-col gap-2 border-t border-seam px-4 py-3 sm:-mx-6 sm:-mb-6 sm:px-6 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between lg:gap-x-6">
       <p role="status" className="flex items-center gap-1.5 text-sm font-semibold">
         <CircleCheck aria-hidden className="size-4 shrink-0 text-success" />
         {cards.length === 1 ? `${displayName(cards[0]!)} is in your deck` : `${cards.length} upgrades are in your deck`}
@@ -50,30 +51,36 @@ export function PickedDock({
           {unpriced > 0 && `, ${unpriced} without a price`}
         </span>
       </p>
-      <div className="flex flex-wrap items-stretch gap-2">
-        {buying && (
-          <BuyButtons
-            placement="builtPage"
-            lines={cart.buyLines}
-            onBuy={buy.onBuy}
-            saved={buy.saved}
-            seal
-            showTotal={false}
-            disclose={false}
-            className="flex-1 items-stretch [&>div>*]:flex-1 [&_a]:flex-1"
-          />
-        )}
-        <button
-          type="button"
-          // Something is picked, so there is something to buy: Buy is the seal, here or above, and Save its partner.
-          className={cn(SEAL_OUTLINE_BUTTON, "self-start px-4 disabled:pointer-events-none disabled:opacity-50", !buying && "flex-1")}
-          disabled={disabled}
-          onClick={onSave}
-        >
-          Save deck
-        </button>
+      <div className={cn("flex flex-col gap-1", !buying && "lg:hidden")}>
+        <div className="flex flex-wrap items-stretch gap-2">
+          {buying && (
+            <BuyButtons
+              placement="builtPage"
+              lines={cart.buyLines}
+              onBuy={buy.onBuy}
+              saved={buy.saved}
+              seal
+              showTotal={false}
+              disclose={false}
+              className="flex-1 items-stretch [&>div>*]:flex-1 [&_a]:flex-1"
+            />
+          )}
+          <button
+            type="button"
+            // Something is picked, so there is something to buy: Buy is the seal, here or above, and Save its partner.
+            className={cn(
+              SEAL_OUTLINE_BUTTON,
+              "self-start px-4 disabled:pointer-events-none disabled:opacity-50 lg:hidden",
+              !buying && "flex-1",
+            )}
+            disabled={disabled}
+            onClick={onSave}
+          >
+            Save deck
+          </button>
+        </div>
+        {buying && <AffiliateNote />}
       </div>
-      {buying && <AffiliateNote />}
     </div>
   );
 }

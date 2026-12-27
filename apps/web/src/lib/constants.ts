@@ -147,6 +147,10 @@ export const SCORE_WORD = "font-heading text-2xl leading-tight font-semibold";
  */
 export const VERDICT_TITLE = "font-heading text-2xl leading-tight font-bold tracking-tight xl:text-3xl";
 export const FOCAL_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight lg:text-2xl";
+/** The line a book's left page leads with ("You own all 99 cards", "15 of 15 checks passed", "72 cards to buy"): one size, so it keeps to one line there. */
+export const BOOK_LEAD_TITLE = "font-heading text-xl leading-tight font-bold tracking-tight";
+/** Buy on a book's left page: the page's width, its label's sides close, so a three-figure total keeps to one line. */
+export const BOOK_BUY = "lg:items-stretch lg:[&>div>*]:flex-1 lg:[&_a]:flex-1 lg:[&_a]:px-2";
 export const REGION_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl";
 /** The deck bar's name: 18 px on a phone, then 24 and 32 as the bar widens, within the bar's two rows. */
 export const DECK_NAME_TITLE = "font-heading text-lg leading-tight font-bold lg:text-xl xl:text-2xl";
@@ -238,6 +242,8 @@ export const CARD_SHAPE = `aspect-[488/680] ${CARD_CORNERS}`;
 export const GRID_COLUMNS = "grid grid-cols-3 gap-x-2 gap-y-4 @md:grid-cols-4 @xl:grid-cols-5 @3xl:grid-cols-6";
 /** A card list's columns, one plate a card (the List view of a deck, a collection, a build and Assemble; `PageLoading`). */
 export const PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3";
+/** The same on a book's right page, narrower than the window (a built deck's list and a saved one's). */
+export const BOOK_PLATE_COLUMNS = "grid gap-1.5 sm:grid-cols-2 2xl:grid-cols-3";
 
 /** A native <select> (the admin's filters): espresso like a toggle, 44 px on phones, compact from sm. */
 export const NATIVE_SELECT = `${FOCUS_RING} min-h-11 rounded-lg border border-primary bg-sleeve px-3 text-sm text-primary sm:min-h-9`;

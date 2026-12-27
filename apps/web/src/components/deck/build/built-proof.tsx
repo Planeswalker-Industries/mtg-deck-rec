@@ -13,7 +13,7 @@ import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronUp, Circle
 import { cn } from "cn";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
-import { FOCAL_TITLE, FOCUS_RING, PHONE_HIT_AREA, TIP_TEXT } from "@/lib/constants";
+import { BOOK_LEAD_TITLE, FOCUS_RING, PHONE_HIT_AREA, TIP_TEXT } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { HEADLINE_LINES, LineIcon, lineName } from "../review/line-meta";
 import { lineStatus, offWords, RangeBar, StatusNote } from "../review/range-bar";
@@ -30,7 +30,7 @@ const DISCLOSE = `flex min-h-11 cursor-pointer items-center gap-1 rounded-md tex
 
 /** The verdict's mark: the site's status icon, outlined in the status's colour, by the verdict Review would give. */
 function Mark({ verdict }: { verdict: ReviewVerdict }) {
-  const size = "size-9 shrink-0";
+  const size = "size-9 shrink-0 lg:size-8";
   if (verdict.kind === "over-bracket") return <CircleAlert aria-hidden className={cn(size, "text-destructive")} />;
   if (verdict.kind === "balanced" || (verdict.kind === "unassessed" && verdict.areas === 0))
     return <CircleCheck aria-hidden className={cn(size, "text-success")} />;
@@ -163,7 +163,7 @@ export function BuiltProof({
       <div className="flex items-start gap-3">
         <Mark verdict={verdict} />
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className={FOCAL_TITLE}>{checksLine(verdict)}</h2>
+          <h2 className={BOOK_LEAD_TITLE}>{checksLine(verdict)}</h2>
           <TargetsLine label={report.label} />
         </div>
       </div>
@@ -219,9 +219,9 @@ export function BuiltProofLoading({ commanderName, bracket }: { commanderName: s
   return (
     <div role="status" aria-label="Checking the deck" className="flex flex-col gap-3">
       <div aria-hidden className="flex items-start gap-3">
-        <Skeleton className="size-9 shrink-0 rounded-full" />
+        <Skeleton className="size-9 shrink-0 lg:size-8 rounded-full" />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className={FOCAL_TITLE}>
+          <div className={BOOK_LEAD_TITLE}>
             <Skeleton className="inline-block h-4 w-48 max-w-full align-middle" />
           </div>
           <div className="relative text-sm">

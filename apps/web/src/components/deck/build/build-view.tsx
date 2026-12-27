@@ -52,12 +52,13 @@ import {
   SEAL_OUTLINE_BUTTON,
   TEXT_LINK,
   BASIC_LANDS_NOTE,
+  BOOK_BUY,
   BOOK_COUNT_TITLE,
+  BOOK_PLATE_COLUMNS,
   PAGE_TITLE,
   FOCAL_TITLE,
   SECTION_TITLE,
   FOCUS_RING,
-  PLATE_COLUMNS,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { keepUpgradesClosed, upgradesClosed } from "@/lib/upgrades-closed";
@@ -78,6 +79,7 @@ import {
 } from "./use-deck-build";
 import { useBuildStats } from "./use-build-stats";
 import { BookSpread } from "@/components/ui/book-spread";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet } from "@/components/ui/sheet";
 
 /** What the open slots panel says, behind its (?). */
@@ -88,8 +90,7 @@ const BUDGET_SHORT_TITLE = "Insufficient budget";
 const BUDGET_SHORT_HELP =
   "A competitive deck cannot be assembled at this budget. Increase the budget or upload your collection to build from.";
 /** The same, for a player with a collection who built from any card. */
-const BUDGET_SHORT_SET_ASIDE_HELP =
-  "A competitive deck cannot be assembled at this budget. Increase the budget or build from Cards I own.";
+const BUDGET_SHORT_SET_ASIDE_HELP = "A competitive deck cannot be assembled at this budget. Increase the budget or build from Cards I own.";
 
 /**
  * What a collection build says when the collection couldn't fill the deck (T144: slots left open): a popup once per
@@ -668,7 +669,7 @@ function BuildCards({
   if (view === "plates") {
     return (
       <PlateScope>
-        <ul aria-label={label} className={cn(PLATE_COLUMNS, "lg:grid-cols-2 2xl:grid-cols-3")}>
+        <ul aria-label={label} className={BOOK_PLATE_COLUMNS}>
           {entries.map(({ card, quantity, note, owned }) => (
             <CardPlate
               key={card.id}
@@ -882,10 +883,12 @@ export function BuildView({
   );
   const cart = useShoppingCart({ ...cartInput, roundIds: NO_ROUND, scopeToggle: false });
   // Whether the build itself has cards to buy, picks aside: then its Buy is up with the lead, and stays there.
-  const buildMisses = useMemo(
-    () => (ready?.fromCollection ? (buildCart(ready.result, ownedCopies).missing?.size ?? 0) > 0 : true),
-    [ready, ownedCopies],
-  );
+  const buildMisses = useMemo(() => {
+    if (!ready?.fromCollection) return true;
+    // Until the copies are counted, the build's own marks say it, so Buy's room is held from the start.
+    if (ownedCopies === undefined) return ready.result.groups.some((group) => group.cards.some((c) => c.owned === null));
+    return (buildCart(ready.result, ownedCopies).missing?.size ?? 0) > 0;
+  }, [ready, ownedCopies]);
   // The built cards' prices where Buy opens, for the "Not owned · $1.10" notes.
   const builtForPrices = useMemo(() => (shown ? shown.groups.flatMap((g) => g.cards.map((c) => c.card)) : []), [shown]);
   const shownPriceOf = useShownPrices(builtForPrices, cart.store);
@@ -983,6 +986,7 @@ export function BuildView({
           >
             {fitting ? "Back to the list" : "Change commander"}
           </Button>
+          {state.status === "ready" && <TourHelp id="build-result" className="ml-auto max-lg:border-input max-lg:bg-background/70" />}
         </div>
       </div>
     </CommanderPlate>
@@ -1106,95 +1110,108 @@ export function BuildView({
         left={
           <>
             {header}
-            <Sheet as="div" className="flex flex-col gap-4">
-              {fromCollection ? (
-                copiesUnread ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <ErrorText>Couldn&apos;t check your collection.</ErrorText>
-                    <Button type="button" variant="outline" size="lg" onClick={onRetryOwnedCopies ?? undefined}>
-                      Try again
-                    </Button>
-                  </div>
+            {/* On a tablet what the deck is and what to do with it stand side by side. */}
+            <Sheet as="div" className="flex flex-col gap-4 sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:gap-x-8">
+              <div className="flex min-w-0 flex-col gap-4">
+                {fromCollection ? (
+                  copiesUnread ? (
+                    <div className="flex flex-wrap items-center gap-3">
+                      <ErrorText>Couldn&apos;t check your collection.</ErrorText>
+                      <Button type="button" variant="outline" size="lg" onClick={onRetryOwnedCopies ?? undefined}>
+                        Try again
+                      </Button>
+                    </div>
+                  ) : (
+                    <OwnedLead
+                      cart={cart}
+                      cards={slots + commandersToBuy}
+                      open={open}
+                      credit={credit}
+                      basics={hasBasics}
+                      buying={buildMisses}
+                    />
+                  )
                 ) : (
-                  <OwnedLead cart={cart} cards={slots + commandersToBuy} open={open} credit={credit} />
-                )
-              ) : (
-                showsProof &&
-                (stats && !pending ? (
-                  <BuiltProof
-                    report={stats}
-                    missingCards={open}
-                    budget={proofBudget}
-                    onAll={() => void openDeck()}
-                    disabled={opening || unanswered}
-                  />
-                ) : (
-                  <BuiltProofLoading commanderName={commanderShortName(request.commanders)} bracket={request.bracket} />
-                ))
-              )}
-              {budgetShort && (
-                <p className={cn("flex items-center gap-2", BOOK_COUNT_TITLE)}>
-                  <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
-                  {filled} of {slots} cards
-                </p>
-              )}
-              {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
-              {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. A collection build
+                  showsProof &&
+                  (stats && !pending ? (
+                    <BuiltProof
+                      report={stats}
+                      missingCards={open}
+                      budget={proofBudget}
+                      onAll={() => void openDeck()}
+                      disabled={opening || unanswered}
+                    />
+                  ) : (
+                    <BuiltProofLoading commanderName={commanderShortName(request.commanders)} bracket={request.bracket} />
+                  ))
+                )}
+                {budgetShort && (
+                  <p className={cn("flex items-center gap-2", BOOK_COUNT_TITLE)}>
+                    <TriangleAlert aria-hidden className="size-5 shrink-0 text-warning" />
+                    {filled} of {slots} cards
+                  </p>
+                )}
+                {request.list && fit && <p>{fitSummary(copies(request.list.entries), copies(fit.removed), copies(fit.added))}</p>}
+                {/* Under the bracket, or just approved: the alert then turns green and leaves by itself. A collection build
                   says it in its own line below, but for bracket 5's notice. */}
-              {(under || state.upgrade) && (!fromCollection || tournament) && (
-                <BracketWarning
-                  state={state}
-                  analysisIds={liftIds}
-                  limits={bracketLimits}
-                  onInclude={onInclude}
-                  onGone={() => tuneButton.current?.focus()}
-                  disabled={opening}
-                />
-              )}
-              {showsBelowLine && (
-                <BelowBracketLine
-                  bracket={request.bracket}
-                  commanderName={commanderShortName(request.commanders)}
-                  picked={picked}
-                  onUpgrades={noneLeft ? null : showUpgrades}
-                />
-              )}
-              {/* Over the bracket is always said; that it fits where neither the checks nor the lead stand above, or where
+                {(under || state.upgrade) && (!fromCollection || tournament) && (
+                  <BracketWarning
+                    state={state}
+                    analysisIds={liftIds}
+                    limits={bracketLimits}
+                    onInclude={onInclude}
+                    onGone={() => tuneButton.current?.focus()}
+                    disabled={opening}
+                  />
+                )}
+                {showsBelowLine && (
+                  <BelowBracketLine
+                    bracket={request.bracket}
+                    commanderName={commanderShortName(request.commanders)}
+                    picked={picked}
+                    onUpgrades={noneLeft ? null : showUpgrades}
+                  />
+                )}
+                {/* Over the bracket is always said; that it fits where neither the checks nor the lead stand above, or where
                   picked upgrades brought it there. */}
-              {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || (!fromCollection && !showsProof)))) && (
-                <BracketEstimate
-                  asked={request.bracket}
-                  estimated={reachedByPicks ? request.bracket : built.estimatedBracket}
-                  broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
-                />
-              )}
-              {!fromCollection && credit && <TopDeckLink />}
-              {!showsProof && shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
-              {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening} />}
-              {unanswered && (
-                <p role="status" className="text-sm text-muted-foreground">
-                  Choose Ignore or Allow buying for each to go on.
-                </p>
-              )}
-              <div className={cn("flex min-w-0 flex-col gap-3", showsProof && "border-t border-seam pt-4")}>
-                {buysHere && buying && (
+                {(reachedByPicks || (!under && (built.estimatedBracket > request.bracket || (!fromCollection && !showsProof)))) && (
+                  <BracketEstimate
+                    asked={request.bracket}
+                    estimated={reachedByPicks ? request.bracket : built.estimatedBracket}
+                    broken={(stats?.bracket.limits ?? []).filter(limitOver).map(limitUseText)}
+                  />
+                )}
+                {!fromCollection && credit && <TopDeckLink />}
+                {!showsProof && shortRoles.length > 0 && <RoleShortfalls lines={shortRoles} />}
+                {collectionGaps.length > 0 && <CollectionGaps gaps={collectionGaps} onChoice={onChoice} disabled={opening} />}
+                {unanswered && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Choose Ignore or Allow buying for each to go on.
+                  </p>
+                )}
+              </div>
+              <div
+                className={cn("flex min-w-0 flex-col gap-3", showsProof && "max-sm:border-t max-sm:pt-4 lg:border-t lg:pt-4 border-seam")}
+              >
+                {/* From a collection the lead has the count, its total and what it leaves out. */}
+                {buysHere && buying && !fromCollection && (
                   <div className="flex flex-col gap-1">
-                    {/* From a collection the lead has the count and its total. */}
-                    {!fromCollection && (
-                      <CartTotal
-                        cart={cart}
-                        besideBuy="builtPage"
-                        className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
-                      />
-                    )}
+                    <CartTotal
+                      cart={cart}
+                      besideBuy="builtPage"
+                      className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
+                    />
                     {hasBasics && <p className="text-sm">{BASIC_LANDS_NOTE}</p>}
                   </div>
                 )}
-                <div
-                  data-tour={buying ? "build-result.actions" : "build-result.actions-owned"}
-                  className="flex flex-col gap-3 sm:max-lg:flex-row sm:max-lg:flex-wrap sm:max-lg:items-start"
-                >
-                  {buysHere && (
+                <div data-tour={buying ? "build-result.actions" : "build-result.actions-owned"} className="flex flex-col gap-3">
+                  {buysHere && cart.list === null && (
+                    <div aria-hidden className="flex flex-col gap-1">
+                      <Skeleton className="h-13 w-full" />
+                      <Skeleton className="h-3 w-24" />
+                    </div>
+                  )}
+                  {buysHere && cart.list !== null && (
                     <BuyButtons
                       placement="builtPage"
                       lines={cart.buyLines}
@@ -1203,25 +1220,21 @@ export function BuildView({
                       seal
                       // Beside the lead's TCGplayer total the store is named alone: never one store's total over another's.
                       showTotal={!fromCollection}
-                      className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
+                      className={cn("max-lg:items-stretch max-lg:[&>div>*]:flex-1 max-lg:[&_a]:flex-1", BOOK_BUY)}
                     />
                   )}
-                  {/* A container takes no width from what it holds, so beside Buy (tablets) it states its own. */}
-                  <div className="@container sm:max-lg:w-md">
+                  <div className="@container">
                     <div className={cn(ACTION_PAIR, "lg:grid-cols-1")}>{fromCollection ? [saveButton, tune] : [tune, saveButton]}</div>
                   </div>
                 </div>
-                <div className="flex items-center justify-between gap-3">
-                  {offersImport && (
-                    <p className="text-sm">
-                      Own some of these?{" "}
-                      <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
-                        Import your collection
-                      </Link>
-                    </p>
-                  )}
-                  <TourHelp id="build-result" className="ml-auto" />
-                </div>
+                {offersImport && (
+                  <p className="text-sm">
+                    Own some of these?{" "}
+                    <Link href={collectionImportHref} className={cn(TEXT_LINK, PHONE_HIT_AREA, "font-semibold")}>
+                      Import your collection
+                    </Link>
+                  </p>
+                )}
               </div>
             </Sheet>
           </>

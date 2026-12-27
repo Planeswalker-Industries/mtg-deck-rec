@@ -7,6 +7,7 @@ import { cn } from "cn";
  * - `wide`: a page's opening sheet and the long sections of the card and commander pages, roomier on desktops.
  * - `feature`: the homepage's sheets, the one place with display spacing.
  * - `compact`: a panel inside a tool's column (the deck tool's round, its review), where width is short at every size.
+ * - `leaf`: one of the parts a book's right page lists (a group of cards): a sheet on a phone, closer set in the book.
  * - `note`: one line of text (a source credit, a note under a list).
  * - `bar`: one row of controls (a filter row, a view switch), whose own 44 px targets set its height.
  * - `none`: the content lays out its own edges (art across the top, a scroll box inside, a floating layer).
@@ -18,6 +19,7 @@ export const SHEET_PADDING = {
   compact: "p-4",
   page: "p-4 sm:p-6",
   wide: "p-4 sm:p-6 lg:p-8",
+  leaf: "p-4 sm:p-6 lg:py-1.5",
   feature: "px-4 py-8 sm:px-8 md:py-10",
 } as const;
 

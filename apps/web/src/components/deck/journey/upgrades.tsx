@@ -170,25 +170,23 @@ export function Upgrades({
         {open && (
           // With room, the heading's own row holds these, laid over it: a summary can't hold controls of its own. The row
           // lets a press through to the heading everywhere but on them, and keeps clear of its chevron.
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 @xl:pointer-events-none @xl:relative @xl:-mt-11 @xl:min-h-11 @xl:flex-nowrap @xl:items-center @xl:justify-end @xl:pr-11 @xl:*:pointer-events-auto">
-            <div className="flex w-full flex-col gap-1 sm:w-fit @xl:flex-row @xl:items-center @xl:gap-3">
-              <p className="text-sm font-semibold">
-                <Tip
-                  content={budgetNote(capUsd !== undefined, round?.context.budget?.cardCapUsd)}
-                  className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
-                >
-                  Total budget
-                </Tip>
-              </p>
-              <SegmentedControl
-                label="Total budget"
-                options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
-                value={budget}
-                onChange={setBudget}
-                className="w-full [&>button]:flex-1 sm:w-fit"
-              />
-            </div>
-            <p className="text-sm text-muted-foreground">
+          <div className="mt-4 grid grid-cols-[1fr_auto] items-center gap-x-6 gap-y-1 @xl:pointer-events-none @xl:relative @xl:-mt-11 @xl:flex @xl:min-h-11 @xl:justify-end @xl:gap-x-3 @xl:pr-11 @xl:*:pointer-events-auto">
+            <p className="text-sm font-semibold">
+              <Tip
+                content={budgetNote(capUsd !== undefined, round?.context.budget?.cardCapUsd)}
+                className={cn(TIP_TEXT, PHONE_HIT_AREA, "rounded-sm")}
+              >
+                Total budget
+              </Tip>
+            </p>
+            <SegmentedControl
+              label="Total budget"
+              options={UPGRADE_BUDGETS.map((value) => ({ value, label: value === "any" ? "Any" : `$${value}` }))}
+              value={budget}
+              onChange={setBudget}
+              className="col-span-2 row-start-2 w-full [&>button]:flex-1 @xl:w-fit"
+            />
+            <p className="col-start-2 row-start-1 text-sm text-muted-foreground @xl:ml-3">
               Decks: <SourceLinks topdeck={topdeck} />
             </p>
           </div>
@@ -355,10 +353,28 @@ type Read =
   | { status: "done"; targets: UpgradeTarget[]; tooFewDecks: boolean; deck: NonNullable<ReadDeck> };
 
 /**
- * As many across as the sheet has room for, each pair's cards large enough to know by their art. A control reached by
- * keyboard scrolls clear of the docked Deck stats bar.
+ * The offers fill the sheet whatever their number, the strongest first and largest. A control reached by keyboard scrolls
+ * clear of the docked Deck stats bar.
  */
-const TILES = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))] gap-3 sm:gap-4 max-lg:[&_:is(input,button)]:scroll-mb-24";
+const TILES = "grid gap-3 sm:gap-4 @min-[35rem]:grid-cols-6 max-lg:[&_:is(input,button)]:scroll-mb-24";
+/** Offer `index` of `count`: in two columns an odd number opens with one across both; in three, see `WIDE_ROWS`. */
+const tilePlace = (index: number, count: number) =>
+  cn(
+    "@container/swap flex",
+    count % 2 === 1 && index === 0 ? "@min-[35rem]:col-span-6" : "@min-[35rem]:col-span-3",
+    WIDE_ROWS[Math.min(count, WIDE_ROWS.length) - 1]?.[index] ?? THIRD,
+  );
+const WHOLE = "@min-[53rem]:col-span-6";
+const HALF = "@min-[53rem]:col-span-3";
+const THIRD = "@min-[53rem]:col-span-2";
+/** With room for three across: one is a spread, two are halves, and four and five put the strongest over a row of three. */
+const WIDE_ROWS: readonly (readonly string[])[] = [
+  [WHOLE],
+  [HALF, HALF],
+  [THIRD, THIRD, THIRD],
+  [WHOLE, THIRD, THIRD, THIRD],
+  [HALF, HALF, THIRD, THIRD, THIRD],
+];
 /** A swap's tile: a bordered box with no fill, all of it its checkbox's label. */
 const TILE = "flex w-full flex-col gap-3 rounded-lg border border-primary/45 p-3 sm:p-4";
 const TILE_PICK = cn(
@@ -551,11 +567,11 @@ function UpgradeOffers({
   return (
     <section aria-label="Swaps" className="flex flex-col gap-3">
       <ul aria-label="Upgrades" className={TILES}>
-        {offers.map((u) => {
+        {offers.map((u, index) => {
           const isPicked = pickedKeys.has(pairKey(u));
           const boxId = `upgrade-${u.card.id}`;
           return (
-            <li key={u.card.id} className="flex">
+            <li key={u.card.id} className={tilePlace(index, offers.length)}>
               {/* Named by id: a label's first control is otherwise its own, and that is the first card's magnifier. */}
               <label htmlFor={boxId} className={cn(TILE, TILE_PICK)}>
                 <SwapPair outgoing={{ card: u.target, evidence: u.targetEvidence }} incoming={{ card: u.card, evidence: u.evidence }} />
@@ -591,7 +607,9 @@ function UpgradeOffers({
 }
 
 /** One row of tiles while loading, whatever the width: the second and third show where `TILES` has a column for them. */
-const LOADING_TILES = ["flex", "hidden @min-[35rem]:flex", "hidden @min-[53rem]:flex"];
+const LOADING_TILES = ["flex", "hidden @min-[35rem]:flex", "hidden @min-[53rem]:flex"].map((shown) =>
+  cn(shown, "@min-[35rem]:col-span-3 @min-[53rem]:col-span-2"),
+);
 
 /**
  * The upgrades while they are looked for: one row of tiles, the cards face down until they are known. Only one, so an

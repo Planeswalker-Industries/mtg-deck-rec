@@ -66,6 +66,7 @@ import { SaveDeckSheet, deckNameFor, suggestedDeckName, type SavedFromSheet, typ
 import { LeaveGuard } from "@/components/ui/leave-guard";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ShuffleDeck } from "./shuffle-deck";
+import { PageLoading } from "@/components/ui/page-loading";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageTour } from "@/components/tour/page-tour";
 import { TourHelp } from "@/components/tour/tour-help";
@@ -1622,7 +1623,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             }}
           />
         ) : builtDeck.preparing ? (
-          <ShuffleDeck label="Building your deck" />
+          // The book it opens as, so the footer stays off the screen until the deck is back.
+          <PageLoading shape="book" label="Building your deck" view="build" />
         ) : showPicker ? (
           <PageHero id="deck-build-heading" heading="Build a deck" noBanner action={<TourHelp id="build-start" />}>
             <div className="flex flex-col gap-4">

@@ -4,7 +4,7 @@ import { TopDeckLink } from "@/components/cards/deck-sources";
 import type { ShoppingCart } from "@/components/decks/use-shopping-cart";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FOCAL_TITLE, PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
+import { BASIC_LANDS_NOTE, BOOK_LEAD_TITLE, PHONE_HIT_AREA, TEXT_LINK } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 
 /**
@@ -16,6 +16,8 @@ export function OwnedLead({
   cards,
   open,
   credit,
+  basics,
+  buying,
 }: {
   /** Counting until its list is in. */
   cart: ShoppingCart;
@@ -25,6 +27,10 @@ export function OwnedLead({
   open: number;
   /** TopDeck.gg's data is behind what the page says. */
   credit: boolean;
+  /** The deck runs basic lands, which the list to buy leaves out. */
+  basics: boolean;
+  /** Something in it isn't owned, known before the list is in: room for what the list will say. */
+  buying: boolean;
 }) {
   const { list, budgetTotalUsd, budgetAsOf, lines } = cart;
   const toBuy = list?.count ?? 0;
@@ -33,41 +39,48 @@ export function OwnedLead({
   const Icon = open > 0 ? TriangleAlert : CircleCheck;
   return (
     <div className="flex items-start gap-3">
-      <Icon aria-hidden className={cn("size-9 shrink-0", open > 0 ? "text-warning" : "text-success")} />
+      <Icon aria-hidden className={cn("size-9 shrink-0 lg:size-8", open > 0 ? "text-warning" : "text-success")} />
       <div className="flex min-w-0 flex-col gap-1">
         {list === null ? (
           <div role="status" aria-label="Checking your collection" className="flex flex-col gap-1">
-            <div aria-hidden className={FOCAL_TITLE}>
+            <div aria-hidden className={BOOK_LEAD_TITLE}>
               <Skeleton className="inline-block h-4 w-44 max-w-full align-middle" />
             </div>
             <div aria-hidden>
               <Skeleton className="inline-block h-4 w-24 align-middle" />
             </div>
+            {buying && (
+              <>
+                <div aria-hidden className="text-sm">
+                  <Skeleton className="inline-block h-3 w-44 max-w-full align-middle" />
+                </div>
+                {basics && (
+                  <div aria-hidden className="text-sm">
+                    <Skeleton className="inline-block h-3 w-36 align-middle" />
+                  </div>
+                )}
+              </>
+            )}
           </div>
         ) : (
           <>
-            <h2 className={FOCAL_TITLE}>You own {toBuy === 0 && open === 0 ? `all ${owned}` : `${owned} of ${cards}`} cards</h2>
-            <p>
-              {toBuy === 0 ? (
-                <>
-                  <span className="font-mono">$0</span> to buy
-                </>
-              ) : (
-                <>
-                  {toBuy} {toBuy === 1 ? "card" : "cards"} to buy, <span className="font-mono">{formatUsd(budgetTotalUsd)}</span>{" "}
-                  <span className="text-sm text-muted-foreground">
-                    TCGplayer estimate{asOfSuffix(budgetAsOf)}
-                    {unpriced > 0 && `, ${unpriced} without a price`}
-                  </span>
-                </>
-              )}
+            <h2 className={BOOK_LEAD_TITLE}>You own {toBuy === 0 && open === 0 ? `all ${owned}` : `${owned} of ${cards}`} cards</h2>
+            <p className="flex flex-wrap items-baseline gap-x-3">
+              <span>
+                {toBuy > 0 && `${toBuy} ${toBuy === 1 ? "card" : "cards"} to buy, `}
+                <span className="font-mono">{toBuy === 0 ? "$0" : formatUsd(budgetTotalUsd)}</span>
+                {toBuy === 0 && " to buy"}
+              </span>
+              {credit && <TopDeckLink />}
             </p>
+            {toBuy > 0 && (
+              <p className="text-sm text-muted-foreground">
+                TCGplayer estimate{asOfSuffix(budgetAsOf)}
+                {unpriced > 0 && `, ${unpriced} without a price`}
+              </p>
+            )}
+            {toBuy > 0 && basics && <p className="text-sm">{BASIC_LANDS_NOTE}</p>}
           </>
-        )}
-        {credit && (
-          <p>
-            <TopDeckLink />
-          </p>
         )}
       </div>
     </div>
@@ -99,11 +112,11 @@ export function BelowBracketLine({
       </AlertTitle>
       {onUpgrades && (
         <AlertDescription>
-          More {commanderName} decks play the{" "}
+          More {commanderName} decks play these{" "}
           <button type="button" className={cn(TEXT_LINK, PHONE_HIT_AREA, "cursor-pointer font-semibold")} onClick={onUpgrades}>
             upgrades
-          </button>{" "}
-          below.
+          </button>
+          .
         </AlertDescription>
       )}
     </Alert>
