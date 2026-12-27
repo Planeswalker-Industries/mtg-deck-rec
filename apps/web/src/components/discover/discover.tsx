@@ -10,6 +10,7 @@ import { useCollectionSource, type CollectionSource } from "@/components/collect
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ErrorText } from "@/components/ui/error-text";
+import { PageHero } from "@/components/ui/page-hero";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
@@ -27,6 +28,7 @@ import {
   TEXT_LINK,
   TIP_TEXT,
 } from "@/lib/constants";
+import { COLLECTION_VISTA } from "@/lib/landing-art";
 import { countStep } from "@/lib/steps";
 import { useIsClient } from "@/lib/use-is-client";
 import { CommanderMatchItem } from "./commander-match";
@@ -124,56 +126,60 @@ function Opening({
   const waiting = state.status === "loading" || state.status === "moving";
   return (
     <div className={SHEET_STACK}>
-      <Sheet padding="wide" aria-labelledby="discover-heading" className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <h1 id="discover-heading" ref={heading} tabIndex={-1} className={cn(PAGE_TITLE, "outline-none")}>
-            {HEADING}
-          </h1>
-          <p>{WHAT_IT_DOES}</p>
-        </div>
-        {waiting && (
-          <>
-            <Skeleton className="h-11 w-full sm:w-56" />
-            {/* Browser only: in the server's HTML it would cover the page's own words for a visitor without script. */}
-            {client && (
-              <ShuffleDeck
-                label={state.status === "moving" ? "Saving your collection to your account" : "Looking through your collection"}
-                hold
-              />
-            )}
-          </>
-        )}
-        {state.status === "none" && (
-          <>
-            <div className={ACTION_STACK}>
-              <button type="button" className={SEAL_BUTTON} onClick={() => startOpening(onImport)}>
-                Import your collection
-              </button>
-              <Link href={BUILD_DECK_HREF} className={SEAL_OUTLINE_BUTTON}>
-                No collection? Choose a commander
-              </Link>
-            </div>
-            {!state.signedIn && (
-              <p className="text-sm text-muted-foreground">
-                Saved one to your account?{" "}
-                <Link href={SIGN_IN_HREF} className={TEXT_LINK}>
-                  Sign in
+      <PageHero
+        id="discover-heading"
+        headingRef={heading}
+        heading={HEADING}
+        intro={<p className="text-foreground">{WHAT_IT_DOES}</p>}
+        vista={COLLECTION_VISTA}
+        landscapeArt
+        noBanner
+      >
+        <div className="flex flex-col gap-4">
+          {waiting && (
+            <>
+              <Skeleton className="h-11 w-full sm:w-56" />
+              {/* Browser only: in the server's HTML it would cover the page's own words for a visitor without script. */}
+              {client && (
+                <ShuffleDeck
+                  label={state.status === "moving" ? "Saving your collection to your account" : "Looking through your collection"}
+                  hold
+                />
+              )}
+            </>
+          )}
+          {state.status === "none" && (
+            <>
+              <div className={ACTION_STACK}>
+                <button type="button" className={SEAL_BUTTON} onClick={() => startOpening(onImport)}>
+                  Import your collection
+                </button>
+                <Link href={BUILD_DECK_HREF} className={SEAL_OUTLINE_BUTTON}>
+                  No collection? Choose a commander
                 </Link>
-                .
-              </p>
-            )}
-          </>
-        )}
-        {state.status === "error" && (
-          <div className="flex flex-col items-start gap-3">
-            <ErrorText>{state.message}</ErrorText>
-            <Button type="button" size="lg" variant="outline" onClick={retry}>
-              Try again
-            </Button>
-          </div>
-        )}
-        {state.status === "ready" && <NothingToShow />}
-      </Sheet>
+              </div>
+              {!state.signedIn && (
+                <p className="text-sm text-muted-foreground">
+                  Saved one to your account?{" "}
+                  <Link href={SIGN_IN_HREF} className={TEXT_LINK}>
+                    Sign in
+                  </Link>
+                  .
+                </p>
+              )}
+            </>
+          )}
+          {state.status === "error" && (
+            <div className="flex flex-col items-start gap-3">
+              <ErrorText>{state.message}</ErrorText>
+              <Button type="button" size="lg" variant="outline" onClick={retry}>
+                Try again
+              </Button>
+            </div>
+          )}
+          {state.status === "ready" && <NothingToShow />}
+        </div>
+      </PageHero>
       {state.status === "none" && example}
     </div>
   );

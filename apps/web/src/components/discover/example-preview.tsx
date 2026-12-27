@@ -36,7 +36,8 @@ export function ExamplePreview() {
       </div>
       <div className="grid gap-4 lg:grid-cols-2 lg:gap-8">
         <div className="flex flex-col gap-4">
-          <TitledPlate commanders={commanders} />
+          {/* Side by side, its plate takes the height the match beside it has, so both end together. */}
+          <TitledPlate commanders={commanders} className="lg:flex-1 lg:[&>*]:h-full" copyClassName="h-full" />
           <dl className="grid grid-cols-3 gap-3">
             <ExampleFact value={<FilledValue filled={build.filled} slots={build.slots} />} label="slots filled" />
             {nothingToBuy && <ExampleFact value="$0" label="to buy" />}
