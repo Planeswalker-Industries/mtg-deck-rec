@@ -39,8 +39,8 @@ function Picked({ commanders, onChange }: { commanders: CardSummary[]; onChange:
 
 /**
  * The start of a build. From `lg` an open book, the one the built deck opens in: on the left page the form, under the
- * land art or the picked commander's; on the right the popular commanders, and once one is picked the land art as a full
- * plate. Below `lg` it is the form's sheet, then the popular commanders.
+ * land art or the picked commander's; on the right the popular commanders, the same before and after a pick (owner,
+ * 2026-12-26). Below `lg` it is the form's sheet, then the popular commanders until one is picked.
  */
 export function BuildStart({
   commanders,
@@ -50,7 +50,7 @@ export function BuildStart({
 }: {
   commanders: CardSummary[] | null;
   onChange: () => void;
-  /** The popular commanders' sheet; null once a commander is picked. */
+  /** The popular commanders' sheet. */
   popular: ReactNode;
   /** The form. */
   children: ReactNode;
@@ -87,19 +87,7 @@ export function BuildStart({
           </div>
         </Sheet>
       }
-      right={
-        popular || (
-          <div className="flex flex-1 p-6 max-lg:hidden">
-            <ArtPlate
-              src={TOOL_VISTA.src}
-              credit={TOOL_VISTA}
-              sizes="(min-width: 1024px) 60vw, 1px"
-              position={TOOL_VISTA.position}
-              className="min-h-[32rem] flex-1"
-            />
-          </div>
-        )
-      }
+      right={popular}
     />
   );
 }

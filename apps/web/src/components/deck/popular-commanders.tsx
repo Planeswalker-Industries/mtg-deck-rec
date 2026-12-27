@@ -104,10 +104,12 @@ export function PopularCommanders({
   popular,
   ownedTiles,
   onPick,
+  className,
 }: {
   popular: BuildPopular;
   ownedTiles: Tile[] | null;
   onPick: (commanders: CardSummary[]) => void;
+  className?: string;
 }) {
   const headingId = useId();
   const tiles = ownedTiles ?? popular.commanders.map(tileOf);
@@ -125,7 +127,7 @@ export function PopularCommanders({
   }));
 
   return (
-    <Sheet aria-labelledby={headingId} className="flex flex-col gap-2">
+    <Sheet aria-labelledby={headingId} className={cn("flex flex-col gap-2", className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id={headingId} className={SECTION_TITLE}>
           {ownedTiles ? "Popular in your collection" : "Popular commanders"}

@@ -1634,7 +1634,16 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
               setFocusPicker(true);
               dropLinkedCommander();
             }}
-            popular={popular && !picked && <PopularCommanders popular={popular} ownedTiles={ownedPopular} onPick={pickLinked} />}
+            popular={
+              popular && (
+                <PopularCommanders
+                  popular={popular}
+                  ownedTiles={ownedPopular}
+                  onPick={pickLinked}
+                  className={picked ? "max-lg:hidden" : ""}
+                />
+              )
+            }
           >
             <div className="flex flex-col gap-4">
               {/* All there is to fill in, for the tour. */}
