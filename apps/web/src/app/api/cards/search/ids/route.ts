@@ -1,5 +1,6 @@
 import type { CardId, Result } from "@mtg/core/contract";
 import { parseInput, searchCardIdsInputSchema } from "@mtg/core/schemas";
+import { STORE_PRICED_CACHE } from "@/lib/constants";
 import { searchCardIds, SearchTimeoutError } from "@/lib/server/card-query";
 import { logError } from "@/lib/server/error-log";
 import { checkRateLimit } from "@/lib/server/rate-limit";
@@ -27,7 +28,10 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const ids = await searchCardIds(db, input.data.q, input.data.store);
     if (ids === null) return errorResponse({ code: "VALIDATION", message: "That search has no codes." });
-    return Response.json({ ok: true, data: ids } satisfies Result<CardId[]>, { headers: { "Cache-Control": PUBLIC_CACHE } });
+    return Response.json({ ok: true, data: ids } satisfies Result<CardId[]>, {
+      // A search read at a store's prices is kept no longer than those prices are.
+      headers: { "Cache-Control": input.data.store ? STORE_PRICED_CACHE : PUBLIC_CACHE },
+    });
   } catch (err) {
     const slow = err instanceof SearchTimeoutError;
     logError({

@@ -11,9 +11,9 @@ import { usePricedCards } from "@/lib/shown-prices";
 import { cn } from "cn";
 
 /**
- * Under the built page's Upgrades once something is picked, held at the foot of the window while they scroll: what went
- * in, what the picks cost against their total, and the ways on. Buy
- * is here only where the deck had nothing to buy before the picks, so the page has one Buy.
+ * Under the built page's Upgrades once something is picked, held at the foot of the window while they scroll:
+ * what went in, what the picks cost against their total, and the ways on. Buy is here only where the deck had
+ * nothing to buy before the picks, so the page has one Buy.
  */
 export function PickedDock({
   picked,

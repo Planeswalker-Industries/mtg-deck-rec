@@ -1063,8 +1063,10 @@ export function BuildView({
     spendUsd === undefined || cart.list === null || cart.budgetTotalUsd === null
       ? null
       : { totalUsd: cart.budgetTotalUsd, spendUsd, asOf: cart.budgetAsOf, notStocked: cart.notStocked };
-  // The store lacks a card the budget counts: the budget line has the deck's total, and Buy beside it names none.
-  const budgetHasTotal = showsProof && proofBudget !== null && proofBudget.notStocked !== null;
+  // The store lacks a card the budget counts: Buy, whose cart can't hold it, names no total, and the line over it says
+  // the budget's, the card at its fallback price. (A collection build's lead says it already.)
+  const overBuy =
+    !fromCollection && proofBudget?.notStocked ? { ...cart, totalUsd: proofBudget.totalUsd, asOf: proofBudget.asOf } : null;
   const commandersToBuy = ownedCopies ? request.commanders.filter((c) => (ownedCopies.get(c.id) ?? 0) === 0).length : 0;
   // TopDeck.gg's tournament decks are behind the power reading, tournament play's cards and its targets: its credit.
   const credit = under || tournament || stats?.tournamentTargets === true;
@@ -1202,9 +1204,8 @@ export function BuildView({
                     {/* From a collection the lead has the count and its total. */}
                     {!fromCollection && (
                       <CartTotal
-                        cart={cart}
-                        besideBuy="builtPage"
-                        totalSaid={budgetHasTotal}
+                        cart={overBuy ?? cart}
+                        {...(overBuy ? {} : { besideBuy: "builtPage" as const })}
                         className="text-base font-semibold [&_.font-mono]:text-lg [&_.font-mono]:font-normal [&_.text-xs]:font-normal"
                       />
                     )}
@@ -1223,7 +1224,7 @@ export function BuildView({
                       saved={buySaved}
                       seal
                       // Beside the lead's total the store is named alone: it is said once.
-                      showTotal={!fromCollection && !budgetHasTotal}
+                      showTotal={!fromCollection && !overBuy}
                       className="max-sm:items-stretch lg:items-stretch lg:[&>div>*]:flex-1 max-sm:[&_a]:flex-1 lg:[&_a]:flex-1"
                     />
                   )}

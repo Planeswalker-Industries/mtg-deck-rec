@@ -8,6 +8,8 @@
  * than dropped in silence.
  */
 
+import type { CardPageSort } from '../contract/cards';
+import type { PricedStore } from '../contract/shop';
 import { normalizeName } from '../parse/normalize';
 
 /** Longest code search read; the rest is listed as ignored. Longer than a name box, since codes add up quickly. */
@@ -929,4 +931,21 @@ export function parseSearch(input: string, { typing = false, allCards = false }:
   // A space after the last word says it is finished.
   const tree = buildTree(read, typing && !/\s$/.test(input), ignored);
   return { kind: 'query', tree, ignored, sentence: tree ? describeSearch(tree, { allCards }) : '' };
+}
+
+// --- Prices -------------------------------------------------------------------------------------------------------
+
+/** Whether a tree asks about price. */
+const asksAboutPrice = (node: SearchNode): boolean =>
+  'op' in node ? (node.op === 'not' ? asksAboutPrice(node.of) : node.of.some(asksAboutPrice)) : node.f === 'usd';
+
+/**
+ * The store a search has to be sent with (v64): the player's, when the search reads prices (a `usd:` code, or a code
+ * search sorted by price), else none, so every other search is the same request at any store. A name reads none.
+ */
+export function priceSearchStore(q: string, sort: CardPageSort | undefined, store: PricedStore | undefined): PricedStore | undefined {
+  if (!store) return undefined;
+  const parsed = parseSearch(q, { typing: true, allCards: true });
+  if (parsed.kind !== 'query' || !parsed.tree) return undefined;
+  return sort === 'price_asc' || sort === 'price_desc' || asksAboutPrice(parsed.tree) ? store : undefined;
 }

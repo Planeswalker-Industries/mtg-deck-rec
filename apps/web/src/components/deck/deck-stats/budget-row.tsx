@@ -52,8 +52,12 @@ export interface RoundBudget {
 /** Whether the player set either limit: the money is then judged against it. */
 export const isBudgeted = (budget: DeckBudget | undefined): boolean => budget?.spendUsd !== undefined || budget?.cardCapUsd !== undefined;
 
-/** The date of the prices in the money's total: "Prices (Dec 20, 2026)". */
-export const pricesNote = ({ asOf }: Pick<RoundBudget, "asOf">) => `Prices${asOfSuffix(asOf)}`;
+/**
+ * The date of the prices in the money's total, and under a budget what of it the store can't supply, on the one line:
+ * "Prices (Dec 20, 2026), 1 not in stock".
+ */
+export const pricesNote = ({ asOf, budget, notStocked }: Pick<RoundBudget, "asOf" | "budget" | "notStocked">) =>
+  `Prices${asOfSuffix(asOf)}${isBudgeted(budget) && notStocked ? `, ${notStocked}` : ""}`;
 
 /** Whether the cart costs more than the budget allows: only after the player lowered it. */
 export const overBudget = ({ totalUsd, budget }: Pick<RoundBudget, "totalUsd" | "budget">) =>
@@ -188,7 +192,6 @@ export function BudgetButton({ money }: { money: RoundBudget }) {
             </DialogDescription>
             <UpgradesApart usd={upgradesUsd} />
             {asOf && <span className="text-xs text-muted-foreground">{pricesNote(money)}</span>}
-            {budgeted && notStocked && <span className="text-xs text-muted-foreground">{notStocked}</span>}
             {status && (
               <span className={cn("inline-flex items-center gap-1.5 text-sm", over ? "text-destructive" : "text-muted-foreground")}>
                 <Mark state={over ? "off" : "ok"} />

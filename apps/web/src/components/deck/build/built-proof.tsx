@@ -135,9 +135,9 @@ function BudgetRow({ budget }: { budget: ProofBudget }) {
 }
 
 /**
- * Why the deck is good, above the price (the built page without a collection): the checks Review and Deck stats run on
- * this deck, from the same report, with the four counts every deck needs and each target range on asking. A failing deck
- * is said by the same line with its status icon; Tune deck, below, is the way on.
+ * Why the deck is good, above the price (the built page without a collection): the checks Review and Deck stats
+ * run on this deck, from the same report, with the four counts every deck needs and each target range on asking.
+ * A failing deck is said by the same line with its status icon; Tune deck, below, is the way on.
  */
 export function BuiltProof({
   report,
@@ -215,8 +215,8 @@ export function BuiltProof({
 }
 
 /**
- * The block's room while the deck is analyzed: the same lines at the same sizes, the target line's words in place but
- * unseen so it wraps as it will, so nothing below moves when the checks arrive.
+ * The block's room while the deck is analyzed: the same lines at the same sizes, the target line's words in
+ * place but unseen so it wraps as it will, so nothing below moves when the checks arrive.
  */
 export function BuiltProofLoading({ commanderName, bracket }: { commanderName: string; bracket: number }) {
   return (

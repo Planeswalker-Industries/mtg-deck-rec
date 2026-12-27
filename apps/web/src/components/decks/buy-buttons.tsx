@@ -471,7 +471,6 @@ export function CartTotal({
   cart,
   besideBuy,
   counted = false,
-  totalSaid = false,
   className,
   as: Tag = "p",
   id,
@@ -479,15 +478,13 @@ export function CartTotal({
   cart: ShoppingCart;
   besideBuy?: BuyPlacement;
   counted?: boolean;
-  /** The total is already said nearby (a budget line), so this line keeps to the count. */
-  totalSaid?: boolean;
   className?: string;
   as?: "p" | "h2";
   id?: string;
 }) {
   const { list, lacking } = cart;
   if (!list || list.count === 0) return null;
-  const onButton = totalSaid || (besideBuy !== undefined && buyShowsTotal(cart, besideBuy));
+  const onButton = besideBuy !== undefined && buyShowsTotal(cart, besideBuy);
   if (onButton && counted) return lacking && <p className={cn("text-sm text-muted-foreground", className)}>{lacking}</p>;
   return (
     <Tag id={id} className={cn("text-sm", className)}>

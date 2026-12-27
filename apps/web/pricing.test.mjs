@@ -3,7 +3,7 @@
 // types, and the hooks below find the files and stand in for the error log, which needs Next and a database.
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { beforeEach, test } from "node:test";
+import { beforeEach, mock, test } from "node:test";
 
 /** What the stubbed error log records. */
 const logged = (globalThis.pricingLogged = []);
@@ -69,13 +69,20 @@ test("a store's list is read once, and prices the cards it lists", async () => {
   assert.deepEqual(db.calls, [["serving_store_price_map", { p_store: "cardkingdom" }]]);
 });
 
-test("a list that can't be read leaves TCGplayer's prices, with one warning, and is read again next time", async () => {
+test("a list that can't be read leaves TCGplayer's prices, with one warning, and is read again a minute later", async () => {
+  mock.timers.enable({ apis: ["Date"], now: Date.parse(AS_OF) });
   const db = database(missing, list);
   const read = card(1, 2);
-  assert.equal((await loadPricing(db, "cardkingdom")).card(read), read);
+  const [first, second] = await Promise.all([loadPricing(db, "manapool"), loadPricing(db, "manapool")]);
+  assert.equal(first.card(read), read);
+  assert.equal(second.card(read), read);
+  assert.equal((await loadPricing(db, "manapool")).card(read), read);
+  assert.equal(db.calls.length, 1);
   assert.deepEqual(
     logged.map((entry) => [entry.area, entry.level]),
     [["recs.storePrices", "warning"]],
   );
-  assert.equal((await loadPricing(db, "cardkingdom")).card(read).price.usd, 4.5);
+  mock.timers.tick(61_000);
+  assert.equal((await loadPricing(db, "manapool")).card(read).price.usd, 4.5);
+  mock.timers.reset();
 });

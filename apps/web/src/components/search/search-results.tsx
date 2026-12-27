@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CircleHelp, Funnel, Search } from "lucide-react";
 import type { CardPageSort, CardSearchHit, CardSearchPageInput } from "@mtg/core/contract";
 import { MAX_SEARCH_OFFSET, SEARCH_PAGE_SIZE } from "@mtg/core/schemas";
-import { MAX_CODE_SEARCH_CHARS, parseSearch } from "@mtg/core/search";
+import { MAX_CODE_SEARCH_CHARS, parseSearch, priceSearchStore } from "@mtg/core/search";
 import { cn } from "cn";
 import { PriceTag } from "@/components/cards/buy-price";
 import { CardPlate } from "@/components/cards/card-plate";
@@ -38,6 +38,7 @@ import {
   searchHref,
   SECTION_TITLE,
 } from "@/lib/constants";
+import { useRequestStore } from "@/lib/shown-prices";
 import { SearchCodesDialog, SearchExamples, SearchNotes } from "./search-codes";
 
 /** A name shorter than this isn't searched. */
@@ -100,7 +101,9 @@ export function SearchResults() {
   const [codesOpen, setCodesOpen] = useState(false);
   const [view, setView] = useDeckView("search");
   const box = useRef<HTMLInputElement>(null);
-  const key = JSON.stringify([q, sort, forCommander, attempt]);
+  // Only a search that reads prices is another search at another store.
+  const store = priceSearchStore(q, sort || undefined, useRequestStore());
+  const key = JSON.stringify([q, sort, forCommander, attempt, store]);
   /** The search on screen, so a later page of an earlier one is dropped. */
   const onScreen = useRef(key);
   /** The search whose results are held. */
@@ -112,6 +115,7 @@ export function SearchResults() {
     limit: SEARCH_PAGE_SIZE,
     ...(sort ? { sort } : {}),
     ...(forCommander ? { commanderEligible: true } : {}),
+    ...(store ? { store } : {}),
   });
 
   useEffect(() => {

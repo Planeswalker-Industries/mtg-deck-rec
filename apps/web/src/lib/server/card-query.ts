@@ -6,7 +6,9 @@ import { cardRowFromDocument, colorsToMask, parseSearch, type SearchNode } from 
 import { fetchCardsById, toCardSummary } from "./cards";
 import { searchCards, searchPartners, type SearchSource } from "./card-search";
 import type { Json } from "./database.types";
+import { logError } from "./error-log";
 import { fromIndex, getSearchIndex } from "./search-index";
+import { MISSING_FUNCTION } from "./steps";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -47,9 +49,23 @@ export async function searchCardIds(db: PublicClient, q: string, store?: PricedS
   return parsed.tree ? idsMatching(db, parsed.tree, store) : [];
 }
 
+/**
+ * Sends a search with its store, and once more without it where the database has no function that takes one (a preview
+ * ahead of the migration): the search answers at TCGplayer's prices, with a warning, rather than not at all.
+ */
+async function atStore<R extends { error: { code?: string; message: string } | null }>(
+  store: PricedStore | undefined,
+  send: (priced: { p_store?: PricedStore }) => PromiseLike<R>,
+): Promise<R> {
+  if (!store) return send({});
+  const answer = await send({ p_store: store });
+  if (answer.error?.code !== MISSING_FUNCTION) return answer;
+  logError({ area: "api.cards.searchPrices", error: answer.error, level: "warning", context: { store } });
+  return send({});
+}
+
 async function idsMatching(db: PublicClient, tree: SearchNode, store: PricedStore | undefined): Promise<CardId[]> {
-  // Sent only with a store, so a preview reads `main`'s older function too.
-  const { data, error } = await db.rpc("search_card_ids", { p_tree: tree as unknown as Json, ...(store ? { p_store: store } : {}) });
+  const { data, error } = await atStore(store, (priced) => db.rpc("search_card_ids", { p_tree: tree as unknown as Json, ...priced }));
   if (error) throw failed("Card search by code", error);
   return (data ?? []) as CardId[];
 }
@@ -79,7 +95,7 @@ async function codePage(db: PublicClient, input: CardPageQuery, tree: SearchNode
     input.colorIdentity !== undefined ||
     (input.cardTypes?.length ?? 0) > 0 ||
     (input.manaValues?.length ?? 0) > 0;
-  const query = db.rpc("search_cards_query", {
+  const args = {
     p_tree: tree as unknown as Json,
     p_limit: limit,
     p_offset: offset,
@@ -91,8 +107,8 @@ async function codePage(db: PublicClient, input: CardPageQuery, tree: SearchNode
     ...(input.commanderEligible ? { p_commander_only: true } : {}),
     ...(forADeck ? { p_legal_only: true } : {}),
     ...(input.ownedCardIds !== undefined ? { p_owned_ids: [...input.ownedCardIds] } : {}),
-    ...(input.store !== undefined ? { p_store: input.store } : {}),
-  });
+  };
+  const query = atStore(input.store, (priced) => db.rpc("search_cards_query", { ...args, ...priced }));
   const [notes, { data, error }] = await Promise.all([unknownValues(db, tree), query]);
   if (error) throw failed("Card search by code", error);
 

@@ -1,5 +1,6 @@
 import type { CardSearchPage, CardSearchPageInput, Result } from "@mtg/core/contract";
 import { parseInput, searchPageInputSchema } from "@mtg/core/schemas";
+import { STORE_PRICED_CACHE } from "@/lib/constants";
 import { searchPage, SearchTimeoutError, type CardPageQuery } from "@/lib/server/card-query";
 import { logError } from "@/lib/server/error-log";
 import { checkRateLimit } from "@/lib/server/rate-limit";
@@ -44,7 +45,8 @@ export async function GET(request: Request): Promise<Response> {
       ...(partner !== undefined ? { partnerFor: partner } : {}),
       ...(store ? { store } : {}),
     },
-    params.get("fresh") === "1" ? "no-store" : PUBLIC_CACHE,
+    // A search read at a store's prices is kept no longer than those prices are.
+    params.get("fresh") === "1" ? "no-store" : store ? STORE_PRICED_CACHE : PUBLIC_CACHE,
   );
 }
 

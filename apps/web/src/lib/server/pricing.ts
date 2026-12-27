@@ -12,6 +12,9 @@ import type { PublicClient } from "./supabase";
 
 /** How long one instance reuses a store's list: as long as the edge keeps a cart's prices (api/cards/store-prices). */
 const PRICE_MAP_TTL_MS = 10 * 60 * 1000;
+/** How long after a failed read before the list is asked for again, so an outage is one warning a minute, not one a request. */
+const FAILED_READ_WAIT_MS = 60 * 1000;
+const failedAt = new Map<PricedStore, number>();
 
 async function readStorePriceMap(db: PublicClient, store: PricedStore): Promise<StorePriceMap | null> {
   // One row holding the whole list, so the API's row cap can't cut it.
@@ -21,16 +24,18 @@ async function readStorePriceMap(db: PublicClient, store: PricedStore): Promise<
 }
 
 /**
- * The store's price per card; null when it has never synced, or the read failed, which opens a warning and isn't kept,
- * so the next request reads again.
+ * The store's price per card; null when it has never synced, or the read failed. A failed read opens one warning,
+ * however many requests shared it, and the list is left alone for a minute.
  */
 export async function loadStorePriceMap(db: PublicClient, store: PricedStore): Promise<StorePriceMap | null> {
-  try {
-    return await cachedConfig(`store_price_map:${store}`, () => readStorePriceMap(db, store), PRICE_MAP_TTL_MS);
-  } catch (error) {
-    logError({ area: "recs.storePrices", error, level: "warning", context: { store } });
-    return null;
-  }
+  if (Date.now() - (failedAt.get(store) ?? Number.NEGATIVE_INFINITY) < FAILED_READ_WAIT_MS) return null;
+  const read = () =>
+    readStorePriceMap(db, store).catch((error: unknown) => {
+      failedAt.set(store, Date.now());
+      logError({ area: "recs.storePrices", error, level: "warning", context: { store } });
+      throw error;
+    });
+  return cachedConfig(`store_price_map:${store}`, read, PRICE_MAP_TTL_MS).catch(() => null);
 }
 
 /** A request's pricing. Without a store it reads nothing; without the store's list it answers at TCGplayer's prices. */

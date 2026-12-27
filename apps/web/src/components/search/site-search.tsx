@@ -6,13 +6,14 @@ import Image from "next/image";
 import type { Route } from "next";
 import { CircleHelp, Hammer, Search, TriangleAlert, X } from "lucide-react";
 import type { CardId, CardSummary } from "@mtg/core/contract";
-import { enterTarget, isCommanderName, MAX_CODE_SEARCH_CHARS, parseSearch } from "@mtg/core/search";
+import { enterTarget, isCommanderName, MAX_CODE_SEARCH_CHARS, parseSearch, priceSearchStore } from "@mtg/core/search";
 import { cn } from "cn";
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { getApis } from "@/lib/api/client";
 import { commanderShortName } from "@/lib/cards";
 import { buildCommanderHref, FOCUS_RING, PHONE_HIT_AREA, searchHref } from "@/lib/constants";
 import { buttonVariants } from "@/components/ui/button";
+import { requestStore } from "@/lib/shown-prices";
 import { SearchCodesDialog, SearchExampleText, SEARCH_STARTERS, type SearchExample } from "./search-codes";
 
 /** Wait this long after the last keystroke before searching. */
@@ -96,7 +97,8 @@ async function lookUp(q: string, signal: AbortSignal): Promise<Answer> {
   const parsed = parseSearch(q, { typing: true });
   if (parsed.kind === "query") {
     if (!parsed.tree) return answer([]);
-    const found = await catalog.searchPage({ q, limit: LIMIT }, { signal });
+    const store = priceSearchStore(q, undefined, requestStore());
+    const found = await catalog.searchPage({ q, limit: LIMIT, ...(store ? { store } : {}) }, { signal });
     return found.ok ? answer(found.data.cards.map((hit) => hit.card)) : failed(found.error.message);
   }
 

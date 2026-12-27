@@ -439,7 +439,7 @@ export function ReviewPhase({
               <dl>
                 <Figure
                   label="Deck value"
-                  note={asOf ? `Scryfall, ${formatAsOf(asOf)}${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
+                  note={asOf ? `Prices (${formatAsOf(asOf)})${after.unpriced > 0 ? `, ${after.unpriced} unpriced` : ""}` : undefined}
                 >
                   <Move
                     before={Math.round(before.priceUsd)}
