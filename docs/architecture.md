@@ -88,8 +88,8 @@ serving rows.
 The browser calls `getApis()` (`apps/web/src/lib/api/client.ts`), which posts to a route handler. Every recs route goes
 through `handleRecsRequest` (`lib/server/recs-route.ts`): zod validation (`@mtg/core/schemas`), the rate limit, the
 visitor's collection, then the step's function in `lib/server/recs.ts` (swap through `recs-cache.ts`, upgrades in
-`upgrades.ts`, swaps in `swap-pairs.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls), then
-ranks in TypeScript with `@mtg/core/scoring`.
+`upgrades.ts`, swaps in `swap-pairs.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls; a
+second only for what the first names), then ranks in TypeScript with `@mtg/core/scoring`.
 
 | Step (`POST /api/recs/…`) | Reads | Ranks with | Scoring rows |
 | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
 | `swaps` | the `cut` step and what every `swap` shares (affinity, settings, stand-ins, the deck's combos) once, then every weak card's pool as ranking reads it, `serving_swap_ranks` (the cached shared pools, with the collection's beside them in 'only' mode), then `serving_cards` and `serving_swap_matches` for the replacements that won: three rounds. On a database without them, `serving_swap_pools` reads it all in the second | `pairTargets` and `pairUp` (`@mtg/core/journey`) over `rankCuts` and `rankSwapPool` (what `rankSwaps` ranks with); `swapDeal` leads for `purpose: swap`, `couldUpgrade` keeps for `upgrades` | as `cut` and `swap` |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
-| `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | per mode (collection, all cards), `buildScorerOf`: `learned_ranker_build` (the card grade) while `scoring.build.grade` is on and its inputs came; else `scoring.build.scorer`, `learned_ranker` or the blend in `scoring` |
+| `build` | the pools (`serving_build_part` `pool`, the collection's and everyone's side by side) and `serving_cards`, then at the same moment the parts about the pools' cards (`pairs`, `combos`, `cards`) and `serving_grade_inputs`, with the combos' missing pieces graded once the combos name them. On a database without `serving_build_part`, `serving_build_pool` reads it all in one | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | per mode (collection, all cards), `buildScorerOf`: `learned_ranker_build` (the card grade) while `scoring.build.grade` is on and its inputs came; else `scoring.build.scorer`, `learned_ranker` or the blend in `scoring` |
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
 | `upgrades` | the `cut` step, then each weak card's cached `swap` (two rounds) | `pickUpgrades` (`@mtg/core/shop`) | as `cut` and `swap` |
 

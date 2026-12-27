@@ -602,7 +602,7 @@ function withoutBudget(context: RecContext): RecContext {
 /**
  * A deck built for the context's commanders and bracket (T063): from the collection's cards with one (owned only, and
  * with `fill: 'value'` unowned cards by value for what it can't fill), from every card without one. The context's main
- * cards are kept. Read in one round (`serving_build_pool`), built by `@mtg/core/scoring` `buildDeck`.
+ * cards are kept. Read by `loadServedBuild` (the pools, then all about their cards), built by `@mtg/core/scoring` `buildDeck`.
  */
 export async function getBuild(
   db: PublicClient,

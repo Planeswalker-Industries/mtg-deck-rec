@@ -15,7 +15,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 
 Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
 
-- [ ] **Build's one long query is split**, so a first build for a commander stays clear of the 3 s limit
 - [ ] Speed: review, end-to-end tests, pull request
 - [ ] **Jobs end once:** an abandoned one can't turn into a success, Run now waits for a running job, a lookup whose rebuild keeps failing ends, and undoing a first collection card at once says nothing
 - [ ] **A dead crawl is noticed in 10 minutes**, by one rule that everything reads

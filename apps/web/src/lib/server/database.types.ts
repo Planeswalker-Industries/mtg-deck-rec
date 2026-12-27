@@ -3701,6 +3701,19 @@ export type Database = {
           position: number
         }[]
       }
+      serving_build_part: {
+        Args: {
+          p_allow_game_changers?: boolean
+          p_basic_names?: string[]
+          p_card_ids?: number[]
+          p_commander_ids: number[]
+          p_exclude?: number[]
+          p_limit?: number
+          p_owned?: number[]
+          p_part: string
+        }
+        Returns: Json
+      }
       serving_build_pool: {
         Args: {
           p_allow_game_changers: boolean
