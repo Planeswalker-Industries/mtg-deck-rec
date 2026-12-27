@@ -145,6 +145,26 @@
   /* The shuffling stack (`ShuffleStack`): one split and settle about every 1.1 s, quick enough to read as busy, slow
      enough not to look frantic. */
   --animate-shuffle-split: shuffle-split 1.1s ease-in-out infinite;
+  /* A card face down while what it will show is looked up: one slow rise and fall every 2 s, about a resting breath. */
+  --animate-card-float: card-float 2s ease-in-out infinite;
+}
+
+/* A waiting card rises off the paper and settles: it grows a little as it nears the eye, while its shadow falls further
+   below it and softens. It starts at rest, so a short wait shows only the start of the lift. Both shadows have
+   `--card-rest`'s three layers, so the browser moves between them smoothly. */
+@keyframes card-float {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: var(--card-rest);
+  }
+  50% {
+    transform: translateY(-4px) scale(1.035);
+    box-shadow:
+      0 3px 6px rgb(19 17 17 / 0.22),
+      0 14px 18px -4px rgb(19 17 17 / 0.3),
+      0 34px 40px -12px rgb(19 17 17 / 0.45);
+  }
 }
 
 /* A shuffling card: out to its split pose a little under halfway through the loop, then back to rest, easing both
