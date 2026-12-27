@@ -65,7 +65,8 @@ const STARTS: { label: string; href: Route; icon: typeof Compass; seal: boolean 
  */
 function StartButtons({ compact = false, className }: { compact?: boolean; className?: string }) {
   return (
-    <ul className={cn("grid items-start gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
+    // A column is never wider than its sheet, so at very large text a long word breaks rather than running off it.
+    <ul className={cn("grid grid-cols-1 items-start gap-3", compact ? "xl:grid-cols-2" : "md:grid-cols-2", className)}>
       {STARTS.map((start) => (
         <li key={start.label} className={cn("flex flex-col", start.seal && (compact ? "xl:col-span-2" : "md:col-span-2"))}>
           <Link
@@ -76,7 +77,7 @@ function StartButtons({ compact = false, className }: { compact?: boolean; class
             )}
           >
             <start.icon aria-hidden className="size-6 shrink-0" strokeWidth={1.5} />
-            <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight")}>{start.label}</span>
+            <span className={cn(SEAL_LABEL, "min-w-0 flex-1 leading-tight wrap-break-word")}>{start.label}</span>
             <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-hover:translate-x-0.5" />
           </Link>
           {/* Close under the way in it belongs to. */}
