@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { cn } from "cn";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import type { CardId, CardSummary, CorpusEvidence, DeckAnalysis, DeckInput, RecContext, Result, StatChoices } from "@mtg/core/contract";
 import {
   deckBeforeUpgrades,
@@ -45,8 +46,9 @@ import { Tip } from "@/components/ui/tip";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
-import { FOCUS_RING, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
+import { FOCUS_RING, MS_PER_S, PHONE_HIT_AREA, SECTION_TITLE, TIP_TEXT } from "@/lib/constants";
 import { formatUsd } from "@/lib/format";
+import { CLOSED_AT_S, ScoreRing } from "../deck-stats/score-ring";
 import { deckStatsReport } from "../deck-stats/use-deck-stats";
 import { upgradeContext } from "./upgrade-context";
 import type { DeckJourney } from "./use-deck-journey";
@@ -118,9 +120,9 @@ const NO_PICKS: readonly JourneySwap[] = [];
  * picking one changes neither the rest nor their order.
  *
  * A pick is a swap of the round, so both places show one list: the card goes in for the one beside it, onto the cart and
- * its total, and Review, Swap, Finish, Save and Buy all have it, Undo included. Unticking takes it back. Nothing is read
- * while it is closed: Finish's is closed until the player asks, the built page's open until they close it, and face down
- * while its round (`round` null) is on the way (`useUpgradeRound`).
+ * its total, and Review, Swap, Finish, Save and Buy all have it, Undo included. Unticking takes it back. Both start
+ * closed: Finish's reads nothing until the player opens it, the built page's reads at once behind its heading and opens
+ * only when the answer is in (`readAhead`, `useUpgradeRound`).
  */
 export function Upgrades({
   round,
@@ -130,6 +132,7 @@ export function Upgrades({
   onOpenChange,
   id,
   inset = true,
+  readAhead = false,
   onRetryRound = null,
   onLeft,
   foot,
@@ -145,6 +148,11 @@ export function Upgrades({
   id?: string;
   /** Finish's column keeps the wood beside its sheets on a phone; the built page's run edge to edge, this one with them. */
   inset?: boolean;
+  /**
+   * The built page's (owner, 2026-12-25): the section is read at once behind its closed heading. A wheel turns in the
+   * chevron's place and it can't open until the answer is in and the mark has played (`SummaryMark`).
+   */
+  readAhead?: boolean;
   /** Set when the round couldn't be taken: the panel says so, with another try. */
   onRetryRound?: (() => void) | null;
   /** Whether an upgrade is still on offer: one not picked, at this total or a higher one. */
@@ -157,15 +165,33 @@ export function Upgrades({
   const capUsd = budget === "any" ? undefined : budget;
   const state = round?.state;
   const picked = useMemo(() => (state ? upgradeSwaps(state) : NO_PICKS), [state]);
+  const reduceMotion = useReducedMotion() ?? false;
+  /** Set once, by the first answer: another budget is read inside the open section, under its own placeholders. */
+  const [phase, setPhase] = useState<MarkPhase>(readAhead ? "loading" : "ready");
+  const ready = phase === "ready";
+  const settle = (outcome: "read" | "failed") =>
+    setPhase((now) => (now !== "loading" ? now : reduceMotion ? "ready" : outcome === "read" ? "closing" : "chevron"));
+  // A round that couldn't be taken has nothing to wait for: the section opens on the message and another try.
+  if (phase === "loading" && round === null && onRetryRound !== null) settle("failed");
 
   return (
     <Sheet as="div" id={id} padding={inset ? "compact" : "page"} inset={inset} className="scroll-mt-4 xl:col-start-1">
       <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades @container">
         <summary
-          className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
+          // Not openable yet: a press (Enter and Space included) does nothing, and it keeps its place in the Tab order.
+          aria-disabled={!ready || undefined}
+          aria-busy={!ready || undefined}
+          onClick={(e) => {
+            if (!ready) e.preventDefault();
+          }}
+          className={cn(
+            FOCUS_RING,
+            "flex min-h-11 list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden",
+            ready ? "cursor-pointer" : "cursor-default",
+          )}
         >
           <h3 className={SECTION_TITLE}>Upgrades</h3>
-          <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
+          <SummaryMark phase={phase} onPhase={setPhase} />
         </summary>
         {open && (
           // With room, the heading's own row holds these, laid over it: a summary can't hold controls of its own. The row
@@ -191,11 +217,12 @@ export function Upgrades({
             </p>
           </div>
         )}
-        {open && (
+        {/* Read while closed, so it is there when the section opens. */}
+        {(open || readAhead) && (
           <div className="mt-3 border-t border-seam pt-4">
             <div className="@container flex flex-col gap-4">
               {round ? (
-                <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onLeft={onLeft} />
+                <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onLeft={onLeft} onSettled={settle} />
               ) : onRetryRound ? (
                 <Unread message={DECK_UNREAD} onRetry={onRetryRound} />
               ) : (
@@ -207,6 +234,55 @@ export function Upgrades({
       </details>
       {foot && picked.length > 0 && foot(picked, capUsd)}
     </Sheet>
+  );
+}
+
+/**
+ * What stands at the end of the heading: the wheel while the upgrades are read, the ring closing into its check once they
+ * are in, then the chevron fading in, and "ready" when it has.
+ */
+type MarkPhase = "loading" | "closing" | "chevron" | "ready";
+/** The ring's segments: enough to be seen filling one after another at 24 px. */
+const RING_SEGMENTS = 8;
+/** The closed ring's check stays this long, so it is seen before it fades. */
+const CHECK_HOLD_S = 0.35;
+/** The check fades out, then the chevron in, over this long each. */
+const MARK_FADE_S = 0.2;
+
+function SummaryMark({ phase, onPhase }: { phase: MarkPhase; onPhase: (phase: MarkPhase) => void }) {
+  const next = useEffectEvent(onPhase);
+  useEffect(() => {
+    if (phase !== "closing") return;
+    const timer = setTimeout(() => next("chevron"), (CLOSED_AT_S + CHECK_HOLD_S) * MS_PER_S);
+    return () => clearTimeout(timer);
+  }, [phase]);
+  return (
+    // One size for all three, so nothing beside them moves.
+    <span className="grid size-6 shrink-0 place-items-center">
+      {phase !== "ready" && <span className="sr-only">Looking for upgrades</span>}
+      {phase === "loading" ? (
+        <LoaderCircle aria-hidden className="size-5 animate-spin text-primary opacity-50 motion-reduce:animate-none" />
+      ) : (
+        <AnimatePresence mode="wait" initial={false}>
+          {phase === "closing" ? (
+            <motion.span key="ring" className="inline-flex" exit={{ opacity: 0 }} transition={{ duration: MARK_FADE_S }}>
+              <ScoreRing level="ok" okCount={RING_SEGMENTS} total={RING_SEGMENTS} size="dock" closing="play" />
+            </motion.span>
+          ) : (
+            <motion.span
+              key="chevron"
+              className="inline-flex"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: MARK_FADE_S }}
+              onAnimationComplete={() => phase === "chevron" && onPhase("ready")}
+            >
+              <ChevronDown aria-hidden className="size-5 text-primary transition-transform group-open/upgrades:rotate-180" />
+            </motion.span>
+          )}
+        </AnimatePresence>
+      )}
+    </span>
   );
 }
 
@@ -233,7 +309,15 @@ function UpgradePicks({
   budget,
   cart,
   onLeft,
-}: UpgradeRound & { reads: Reads; budget: UpgradeBudget; cart: ShoppingCart; onLeft: ((left: boolean) => void) | undefined }) {
+  onSettled,
+}: UpgradeRound & {
+  reads: Reads;
+  budget: UpgradeBudget;
+  cart: ShoppingCart;
+  onLeft: ((left: boolean) => void) | undefined;
+  /** The first answer is in, or couldn't be had. */
+  onSettled: (outcome: "read" | "failed") => void;
+}) {
   const [attempt, setAttempt] = useState(0);
   const base = useMemo(() => deckBeforeUpgrades(state), [state]);
   const baseKey = deckKey(base);
@@ -328,6 +412,7 @@ function UpgradePicks({
       holds={(pair) => everyPickHolds([pair], offWith)}
       onRetry={() => setAttempt((n) => n + 1)}
       onLeft={onLeft}
+      onSettled={onSettled}
       totalCapUsd={capUsd}
       store={cart.store}
       onPick={({ target, card }, on) => {
@@ -430,6 +515,7 @@ function UpgradeOffers({
   holds,
   onRetry,
   onLeft,
+  onSettled,
   totalCapUsd,
   store,
   onPick,
@@ -444,6 +530,7 @@ function UpgradeOffers({
   /** Remounts the panel, which reads again whatever failed. */
   onRetry: () => void;
   onLeft: ((left: boolean) => void) | undefined;
+  onSettled: (outcome: "read" | "failed") => void;
   totalCapUsd: number | undefined;
   /** The store the cart's Buy opens on. */
   store: ShoppingCart["store"];
@@ -552,6 +639,11 @@ function UpgradeOffers({
 
   // A deck that couldn't be read, its sweepers included, is never one with nothing to keep.
   const unread = read.status === "done" && (tagsError !== null || holding === null);
+  const outcome = read.status === "error" || unread ? "failed" : read.status === "done" && chosen && holding !== undefined ? "read" : null;
+  const settled = useEffectEvent(onSettled);
+  useEffect(() => {
+    if (outcome) settled(outcome);
+  }, [outcome]);
   if (read.status === "error" || unread) {
     return <Unread message={read.status === "error" ? read.message : DECK_UNREAD} onRetry={onRetry} />;
   }

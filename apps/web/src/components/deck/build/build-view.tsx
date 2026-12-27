@@ -61,7 +61,6 @@ import {
   FOCUS_RING,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import { keepUpgradesClosed, upgradesClosed } from "@/lib/upgrades-closed";
 import type { ShownPrice } from "@mtg/core/shop";
 import { ShuffleDeck } from "../shuffle-deck";
 import { ColorIdentity } from "../color-identity";
@@ -904,20 +903,9 @@ export function BuildView({
   // Upgrades trade a card the player doesn't own into a whole deck from their collection, as on Finish.
   const offersUpgrades = ready !== null && ready.fromCollection && ready.result.feasibility.open === 0;
   const upgradeRound = useUpgradeRound({ upgrades, state, analysis });
-  /*
-   * Upgrades is open from the moment a collection's deck is on screen, so nothing moves for it later: it looks them up
-   * once the page has its analysis. Closed by the player, it stays closed for that deck.
-   */
+  /** Upgrades starts closed for every deck, read at once behind its heading (owner, 2026-12-25). */
   const builtKey = useMemo(() => (ready ? deckKey(builtDeckOf(ready.result)) : null), [ready]);
-  const [upgradesToggled, setUpgradesToggled] = useState<{ deck: string; open: boolean } | null>(null);
-  const closedBefore = useMemo(() => (builtKey === null ? false : upgradesClosed(builtKey)), [builtKey]);
-  // Closed stays closed with picks in it too: what went in shows under the closed panel (`PickedDock`).
-  const upgradesOpen = upgradesToggled?.deck === builtKey ? upgradesToggled.open : !closedBefore;
-  function setUpgradesOpen(open: boolean) {
-    if (builtKey === null) return;
-    setUpgradesToggled({ deck: builtKey, open });
-    keepUpgradesClosed(builtKey, !open);
-  }
+  const [upgradesOpenFor, setUpgradesOpenFor] = useState<string | null>(null);
   /** The build whose look left no upgrade to point at: none at any total, or every one picked. */
   const [noneLeftFor, setNoneLeftFor] = useState<BuildResult | null>(null);
   // A line the collection had nothing more for is a fact about the collection, not an adjustment to make. The lines
@@ -1246,13 +1234,15 @@ export function BuildView({
             )}
             {offersUpgrades && (
               <Upgrades
+                key={builtKey}
                 id={UPGRADES_ID}
                 inset={false}
+                readAhead
                 round={upgradeRound}
                 topdeck={topdeck}
                 cart={cart}
-                open={upgradesOpen}
-                onOpenChange={setUpgradesOpen}
+                open={builtKey !== null && upgradesOpenFor === builtKey}
+                onOpenChange={(open) => setUpgradesOpenFor(open ? builtKey : null)}
                 // The round couldn't be taken, or the page's analysis failed: taking the deck reads both again.
                 onRetryRound={upgrades.failed || (!pending && analysis === null) ? upgrades.take : null}
                 onLeft={(left) => setNoneLeftFor(left ? null : built)}

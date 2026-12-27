@@ -515,13 +515,13 @@ around it uses the shared language.
   title left and tools right as the Decklist's are, so no row stands mostly empty; a seam closes both header rows (owner,
   2026-12-26). The tiles fill the page whatever their number, the strongest first and
   largest (`tilePlace`): one is a spread, two are halves, three are thirds, four a spread over thirds, five halves over
-  thirds; on a small desktop an odd number opens with a spread. Never a column left blank beside them. They are open from
-  the moment the page shows, with one row of face-down tiles until the look-up is in:
-  never more, since an answer with fewer would leave blank paper. Closed by the player, they stay closed for that deck.
-  Once something is picked,
+  thirds; on a small desktop an odd number opens with a spread. Never a column left blank beside them. They start
+  closed and are read at once behind the heading (owner, 2026-12-25): `SummaryMark` in
+  [`upgrades.tsx`](../apps/web/src/components/deck/journey/upgrades.tsx) shows a dimmed wheel where the chevron goes, then
+  the score ring closing into its check, then the chevron, and only then can they open. Once something is picked,
   [`PickedDock`](../apps/web/src/components/deck/build/picked-dock.tsx) is held at the foot of the window under them:
   what went in, the picks' total against the total chosen, Save deck, and Buy only when the page has none above. In the
-  book it is one row without Save deck, which stays in view on the left page.
+  book it is one row.
 - **A picked upgrade is never over the budget** (owner, 2026-12-26): Upgrades has its own total. Under a budget, the
   money weighed against Max to spend leaves picks out and names them apart ("Plus $1.88 in upgrades", "+$1.88" in the
   docked bar).
