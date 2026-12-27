@@ -3,17 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "cn";
 import { ChevronDown } from "lucide-react";
-import type {
-  CardId,
-  CardSummary,
-  CorpusEvidence,
-  CutSuggestion,
-  DeckAnalysis,
-  DeckInput,
-  RecContext,
-  Result,
-  StatChoices,
-} from "@mtg/core/contract";
+import type { CardId, CardSummary, CorpusEvidence, DeckAnalysis, DeckInput, RecContext, Result, StatChoices } from "@mtg/core/contract";
 import {
   deckBeforeUpgrades,
   isSweeper,
@@ -23,6 +13,7 @@ import {
   tallyCache,
   upgradeSwaps,
   type DeckStatsReport,
+  type JourneyAction,
   type JourneyState,
   type JourneySwap,
 } from "@mtg/core/journey";
@@ -51,7 +42,6 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Sheet } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tip } from "@/components/ui/tip";
-import { isFrontLand } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { displayName } from "@/lib/cards";
@@ -66,13 +56,6 @@ const UPGRADE_BUDGETS = [5, 10, 25, "any"] as const;
 type UpgradeBudget = (typeof UPGRADE_BUDGETS)[number];
 /** A first guess at the total a player with a finished deck would spend, to be tested. */
 const DEFAULT_UPGRADE_BUDGET_USD: UpgradeBudget = 10;
-
-/** The deck's weakest cards looked up for a better one: as many requests at once, well inside the visitor's rate limit. */
-const TARGETS_READ = 20;
-/** Cuts asked for: the lands among them are left out, and that many are still wanted. */
-const CUTS_READ = 40;
-/** Replacements asked for each: the player's own cards lead the list, and what is wanted here comes after them. */
-const REPLACEMENTS_READ = 20;
 
 /** The weaker cards with their replacements, and whether there are decks enough with this commander to go by. */
 type Answer = { ok: true; targets: UpgradeTarget[]; tooFewDecks: boolean } | { ok: false; message: string };
@@ -103,7 +86,8 @@ const turnedDown = (state: JourneyState): CardId[] => [
 
 /** The round Upgrades picks into: Finish's own, or the one taken from the built deck behind its page. */
 export interface UpgradeRound {
-  journey: DeckJourney;
+  /** What Upgrades reads of the round's journey, and where its picks go. */
+  journey: Pick<DeckJourney, "cards" | "overBracketAdds"> & { dispatch: (...actions: JourneyAction[]) => void };
   state: JourneyState;
   /** The analysis of the deck the round started from: read again only once the round changed the deck. */
   analysis: DeckAnalysis;
@@ -134,9 +118,9 @@ const NO_PICKS: readonly JourneySwap[] = [];
  * picking one changes neither the rest nor their order.
  *
  * A pick is a swap of the round, so both places show one list: the card goes in for the one beside it, onto the cart and
- * its total, and Review, Swap, Finish, Save and Buy all have it, Undo included. Unticking takes it back. Closed until the
- * player asks, and nothing is read before then: without a round yet (`round` null) the built page takes one when this
- * opens.
+ * its total, and Review, Swap, Finish, Save and Buy all have it, Undo included. Unticking takes it back. Nothing is read
+ * while it is closed: Finish's is closed until the player asks, the built page's open until they close it, and face down
+ * while its round (`round` null) is on the way (`useUpgradeRound`).
  */
 export function Upgrades({
   round,
@@ -173,7 +157,7 @@ export function Upgrades({
 
   return (
     <Sheet as="div" id={id} padding="compact" inset className="scroll-mt-4 xl:col-start-1">
-      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades">
+      <details open={open} onToggle={(e) => onOpenChange(e.currentTarget.open)} className="group/upgrades @container">
         <summary
           className={`${FOCUS_RING} flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 marker:content-none [&::-webkit-details-marker]:hidden`}
         >
@@ -181,8 +165,10 @@ export function Upgrades({
           <ChevronDown aria-hidden className="size-5 shrink-0 text-primary transition-transform group-open/upgrades:rotate-180" />
         </summary>
         {open && (
-          <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-            <div className="flex w-full flex-col gap-1 sm:w-fit">
+          // With room, the heading's own row holds these, laid over it: a summary can't hold controls of its own. The row
+          // lets a press through to the heading everywhere but on them, and keeps clear of its chevron.
+          <div className="mt-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 @xl:pointer-events-none @xl:relative @xl:-mt-11 @xl:min-h-11 @xl:flex-nowrap @xl:items-center @xl:justify-end @xl:pr-11 @xl:*:pointer-events-auto">
+            <div className="flex w-full flex-col gap-1 sm:w-fit @xl:flex-row @xl:items-center @xl:gap-3">
               <p className="text-sm font-semibold">
                 <Tip
                   content={budgetNote(capUsd !== undefined, round?.context.budget?.cardCapUsd)}
@@ -205,14 +191,16 @@ export function Upgrades({
           </div>
         )}
         {open && (
-          <div className="@container mt-4 flex flex-col gap-4">
-            {round ? (
-              <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onLeft={onLeft} />
-            ) : onRetryRound ? (
-              <Unread message={DECK_UNREAD} onRetry={onRetryRound} />
-            ) : (
-              <UpgradesLoading />
-            )}
+          <div className="mt-3 border-t border-seam pt-4">
+            <div className="@container flex flex-col gap-4">
+              {round ? (
+                <UpgradePicks {...round} reads={reads} budget={budget} cart={cart} onLeft={onLeft} />
+              ) : onRetryRound ? (
+                <Unread message={DECK_UNREAD} onRetry={onRetryRound} />
+              ) : (
+                <UpgradesLoading />
+              )}
+            </div>
           </div>
         )}
       </details>
@@ -351,21 +339,11 @@ function UpgradePicks({
   );
 }
 
-/** The deck's weakest nonland cards, each with what Swap would put in its place. */
+/** The deck's weakest nonland cards, each with the cards that would do its job in more decks: one request for them all. */
 async function readTargets(context: RecContext): Promise<Answer> {
-  const { recs } = getApis();
-  const cut = await recs.cut({ context, limit: CUTS_READ });
-  if (!cut.ok) return { ok: false, message: cut.error.message };
-  const cuts: CutSuggestion[] = cut.data.suggestions.filter((s) => !isFrontLand(s.card.typeLine)).slice(0, TARGETS_READ);
-  const swaps = await Promise.all(cuts.map((c) => recs.swap({ context, targetCardId: c.card.id, limit: REPLACEMENTS_READ })));
-  // One card's list that failed only leaves that card out; none in at all is a failure to say.
-  const failed = swaps.find((r) => !r.ok);
-  if (failed && !failed.ok && swaps.every((r) => !r.ok)) return { ok: false, message: failed.error.message };
-  const targets = cuts.flatMap((c, i): UpgradeTarget[] => {
-    const r = swaps[i];
-    return r?.ok ? [{ cut: c, replacements: r.data.suggestions }] : [];
-  });
-  return { ok: true, targets, tooFewDecks: cut.data.confidence === "none" };
+  const answer = await getApis().recs.swaps({ context, purpose: "upgrades" });
+  if (!answer.ok) return { ok: false, message: answer.error.message };
+  return { ok: true, targets: answer.data.pairs, tooFewDecks: answer.data.confidence === "none" };
 }
 
 type Read =
@@ -609,13 +587,19 @@ function UpgradeOffers({
   );
 }
 
-/** The upgrades while they are looked for: their tiles, the cards face down until they are known. */
+/** One row of tiles while loading, whatever the width: the second and third show where `TILES` has a column for them. */
+const LOADING_TILES = ["flex", "hidden @min-[35rem]:flex", "hidden @min-[53rem]:flex"];
+
+/**
+ * The upgrades while they are looked for: one row of tiles, the cards face down until they are known. Only one, so an
+ * answer never leaves blank paper where more were promised.
+ */
 function UpgradesLoading() {
   return (
     <div role="status" aria-label="Looking for upgrades">
       <ul aria-hidden className={TILES}>
-        {Array.from({ length: DEFAULT_UPGRADES_LIMIT }, (_, i) => (
-          <li key={i} className="flex">
+        {LOADING_TILES.map((shown) => (
+          <li key={shown} className={shown}>
             <div className={TILE}>
               <SwapPairLoading />
               <span className={TILE_FOOT}>

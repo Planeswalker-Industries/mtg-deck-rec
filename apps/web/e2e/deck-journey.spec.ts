@@ -82,7 +82,7 @@ async function analyzeSampleDeck(page: Page) {
   return recs;
 }
 
-test("swap in Owned only with nothing to offer says so instead of dealing an empty card", async ({ page }) => {
+test("swap in Owned only with nothing to offer is not a step: Finish deck leads and the Swap tab is off", async ({ page }) => {
   // The only owned card (Sol Ring) is in the deck, so no card has a replacement on any rung of the swap ladder (T088).
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
@@ -97,11 +97,12 @@ test("swap in Owned only with nothing to offer says so instead of dealing an emp
   await page.getByRole("option", { name: "Owned only" }).click();
   await expect(collectionMode).toHaveText("Owned only");
 
-  await openSwap(page);
-  // No card was dealt to keep or swap: Swap moved on to Finish (or, reopened by the stepper, says so with no button).
-  await expect(swapNothingLeft(recs).first()).toBeVisible({ timeout: 60_000 });
-  await expect(recs.getByRole("button", { name: KEEP_CARD }).or(recs.getByRole("button", { name: SWAP_CARDS }))).toHaveCount(0);
-  await expect(recs.getByRole("button", { name: "Next: finish" })).toHaveCount(0);
+  const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
+  if ((await steps.locator('button[aria-current="step"]').innerText()).trim() === "Add") await openReview(page);
+  // Nothing to swap (owner, 2026-12-26): no Explore swaps, no Swap step, and Finish deck is the way on.
+  await expect(recs.getByRole("button", { name: "Finish deck" })).toBeVisible({ timeout: 60_000 });
+  await expect(recs.getByRole("button", { name: "Explore swaps" })).toHaveCount(0, { timeout: 60_000 });
+  await expect(steps.getByRole("button", { name: "Swap" })).toBeDisabled();
 });
 
 test("walks a short deck through add, review, swap and finish, then starts over", async ({ page }) => {
@@ -869,7 +870,8 @@ test("returning to Swap with the deck unchanged asks for nothing again", async (
   await recs.getByRole("region", { name: "Cards to add" }).getByRole("button", { name: /^Add / }).click({ timeout: 60_000 });
   await openSwap(page);
   await expect(swapIn.or(nothingLeft)).toBeVisible({ timeout: 60_000 });
-  expect(await loadingSeen()).toContain("Looking at the deck again");
+  // Review asked for the new deck's pairs on the way through, so only the dealt card's replacements load here.
+  expect(await loadingSeen()).toContain("Finding replacements");
 });
 
 test("Add's combos: ready and upgrade sections, and Add Combo", async ({ page }) => {

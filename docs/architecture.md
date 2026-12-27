@@ -88,7 +88,7 @@ serving rows.
 The browser calls `getApis()` (`apps/web/src/lib/api/client.ts`), which posts to a route handler. Every recs route goes
 through `handleRecsRequest` (`lib/server/recs-route.ts`): zod validation (`@mtg/core/schemas`), the rate limit, the
 visitor's collection, then the step's function in `lib/server/recs.ts` (swap through `recs-cache.ts`, upgrades in
-`upgrades.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls), then
+`upgrades.ts`, swaps in `swap-pairs.ts`). That function sends every read at once (`lib/server/serving.ts`, one round of `serving_*` calls), then
 ranks in TypeScript with `@mtg/core/scoring`.
 
 | Step (`POST /api/recs/…`) | Reads | Ranks with | Scoring rows |
@@ -96,6 +96,7 @@ ranks in TypeScript with `@mtg/core/scoring`.
 | `add` | `serving_add_pool`, `serving_deck_affinity` (pairs and the deck's EASE rows), `serving_deck_combos`, `serving_cards` | `rankAdds` | `scoring` + `learned_ranker`; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `cut` | `serving_cards` | `rankCuts` | `scoring` |
 | `swap` | `serving_swap_candidates`, `serving_deck_affinity`, `serving_cards` | `rankSwaps`, with `swapGuard` (which reads `serving_deck_combos`) as its bracket check | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE, scored without the outgoing card |
+| `swaps` | the `cut` step and what every `swap` shares (affinity, settings, stand-ins, the deck's combos) once, then each weak card's pool (two rounds; the cached shared pool, or the collection's in one batch) | `pairTargets` and `pairUp` (`@mtg/core/journey`) over `rankCuts` and `rankSwaps`; `swapDeal` leads for `purpose: swap`, `couldUpgrade` keeps for `upgrades` | as `cut` and `swap` |
 | `fix` | as `add` | `rankCuts`, `rankAdds`, `fixPool` | `scoring` alone; with `ease.enabled`, `learned_ranker_deck` + EASE |
 | `build` | `serving_build_pool`, `serving_cards` | `buildDeck` (`scoring/build.ts`), and `reachBracket` (`scoring/reach.ts`) when the spells land under the bracket asked | per mode (collection, all cards), `buildScorerOf`: `learned_ranker_build` (the card grade) while `scoring.build.grade` is on and its inputs came; else `scoring.build.scorer`, `learned_ranker` or the blend in `scoring` |
 | `discover` | `serving_collection_commanders` (in parts at once), `serving_commander_matches`, the cards' rows | `rankCommanderFits` (`scoring/discover.ts`) | `scoring.discover` |
@@ -107,7 +108,9 @@ built once per limit on a card's price (`FAIR_SHARE_TRIES`, fair shares of the m
 The cards every deck runs (`app_config.brackets.everyDeck`: Sol Ring, Command Tower, Arcane Signet) are never offered to come out:
 Build takes them first when it may, Add, Swap and Fix offer a missing one like any other card, and the power score counts them as 0.
 
-Finish's Upgrades and the built page's (`components/deck/journey/upgrades.tsx`, one component) don't use `upgrades`: once opened, for a deck of 100 with a collection, they send `cut`, then `swap` for each of its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
+The Swap step and both Upgrades ask `swaps` once for every weak card's replacements. Swap's answer (`purpose: swap`) holds only cards with a replacement the commander's decks don't play clearly less (`swapDeal`); Review asks for it on arriving, so "Explore swaps" knows whether there is anything to explore, and a swap or a changed budget asks again (`use-deck-journey.ts`).
+
+Finish's Upgrades and the built page's (`components/deck/journey/upgrades.tsx`, one component) don't use `upgrades`: once open, for a deck of 100 with a collection, they ask `swaps` (`purpose: upgrades`) about its 20 weakest nonland cards, and pair them in the browser (`straightUpgrades`, `@mtg/core/shop`): an unowned card comes in only for a card whose job it does (two specific tags in common, a mana value within 1, mass removal for mass removal), when the commander's decks play it at least `PLAY_MARK_MIN_SHARE` more often and it fills every role the outgoing card filled (unless the deck has that role to spare). Combo pieces are never taken out. The set is then analyzed with all its swaps made (`analyzeDeck`, one request a check) and pairs are dropped, lowest score first, until it stays in the bracket and leaves no role newly short (`upgradesThatHold`). On Finish no pair or mix of them may lower the score shown there either (`everyPickHolds` over `finishedReport`, graded in the browser). A pick is a swap of the round marked `upgrade`, and the offer is found for the deck without those (`deckBeforeUpgrades`), so picking one changes nothing else on offer; the cart counts it at once (`expectedMissing`), before deck coverage confirms it.
 
 The collection import's check of a saved deck (`components/collection/new-card-decks.tsx`, `lib/new-card-check.ts`,
 after cards are added to an account collection) pairs by play rate and roles alone (`playedUpgrades`: combo pieces and any removal stay, `keptCards`), one deck at a time when asked: `add` over a session
@@ -149,8 +152,9 @@ Buy's save honours Private.
 
 The built deck has its own address, `?resume=build`, and Tune deck adds a history entry for the round, so Back and a
 reload show the built deck (`components/deck/build/use-built-deck.ts`). The built page's Upgrades are picks in that same
-round: opening them takes the built deck into the deck tool behind the page, and the page reads the picks back
-(`use-built-upgrades.ts`, `withUpgrades`), so Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
+round. They open by themselves and are read from the build alone (`useUpgradeRound`); the first pick takes the built deck
+into the deck tool behind the page, and the page reads the picks back (`use-built-upgrades.ts`, `withUpgrades`), so
+Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
 `resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
 (open saving).
 

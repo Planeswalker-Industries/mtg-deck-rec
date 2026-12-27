@@ -65,6 +65,7 @@ import { COMMANDER_DECK_SIZE, needsCommanderPick } from '../../formats/commander
 import { companionBreaks, companionRule, companionTest, type CompanionCardFacts } from '../../formats/commander/companion';
 import { CURVE_TOP_MANA_VALUE } from '../../journey/deck-stats';
 import { deckSaveRows } from '../../journey/builder';
+import { deckBeforeSwapped, PAIR_LIMITS, pairTargets, pairUp } from '../../journey/swap-pairs';
 import { SHARE_SITE_NAMES, shareLink } from '../../parse/deck-links';
 import { decklistText } from '../../parse/decklist-export';
 import { isOrdinaryHeading } from '../../parse/headings';
@@ -737,6 +738,20 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       } catch (e) {
         return delay(fail('VALIDATION', (e as Error).message));
       }
+    },
+
+    async swaps({ context, purpose, swapped = [] }) {
+      const limits = PAIR_LIMITS[purpose];
+      const cuts = await recs.cut({ context: { ...context, deck: deckBeforeSwapped(context.deck, swapped) }, limit: limits.cuts });
+      if (!cuts.ok) return cuts;
+      const targets = pairTargets(purpose, cuts.data.suggestions, swapped);
+      const lists = await Promise.all(targets.map((t) => recs.swap({ context, targetCardId: t.card.id, limit: limits.replacements })));
+      const pairs = targets.flatMap((cut, i) => {
+        const r = lists[i];
+        const pair = r?.ok ? pairUp(purpose, cut, r.data.suggestions, swapped) : null;
+        return pair ? [pair] : [];
+      });
+      return ok({ mode: cuts.data.mode, confidence: cuts.data.confidence, pairs });
     },
 
     async add({ context, limitPerCategory = 5, excludeCardIds = [] }) {

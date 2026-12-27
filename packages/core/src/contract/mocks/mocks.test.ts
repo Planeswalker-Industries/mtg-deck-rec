@@ -1,3 +1,4 @@
+import { swapDeal } from '../../journey/swap-lead';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DeckAnalysis } from '../decks';
 import type { CardId } from '../ids';
@@ -278,6 +279,21 @@ describe('mock swap', () => {
     // The tags rung always leads.
     const order = served.data.suggestions.map((s) => ['tags', 'role', 'slot'].indexOf(s.match));
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+});
+
+describe('mock pairs (v63)', () => {
+  it('gives each weaker card the replacements the card-by-card swap gives it, one that can lead first', async () => {
+    const { apis, context } = await setup();
+    const pairs = await apis.recs.swaps({ context: context(), purpose: 'swap' });
+    if (!pairs.ok) throw new Error(pairs.error.message);
+    expect(pairs.data.pairs.length).toBeGreaterThan(0);
+    for (const { cut, replacements } of pairs.data.pairs) {
+      expect(cut.severity).toBe('suggested');
+      const one = await apis.recs.swap({ context: context(), targetCardId: cut.card.id });
+      if (!one.ok) throw new Error(one.error.message);
+      expect(replacements).toEqual(swapDeal(cut.corpus, one.data.suggestions));
+    }
   });
 });
 

@@ -217,16 +217,16 @@ export function roleSurplus(stats: readonly Pick<StatLine, 'group' | 'key' | 'va
 const SHARE_EPSILON = 1e-9;
 
 /**
- * Whether the commander's decks play `incoming` meaningfully more often than `outgoing` (`PLAY_MARK_MIN_SHARE`, the gap
- * that reads "Played more"). A card's decks are only those that could have run it, so both are read over the larger of
- * the two counts, with the outgoing card at its own, higher share: a new card a handful of decks run never passes a card
- * hundreds run.
+ * Whether the commander's decks play `incoming` meaningfully more often than `outgoing`, by `minShare` or more
+ * (`PLAY_MARK_MIN_SHARE`, the gap that reads "Played more"). A card's decks are only those that could have run it, so
+ * both are read over the larger of the two counts, with the outgoing card at its own, higher share: a new card a handful
+ * of decks run never passes a card hundreds run.
  */
-function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence): boolean {
+export function playedMore(incoming: CorpusEvidence, outgoing: CorpusEvidence, minShare: number = PLAY_MARK_MIN_SHARE): boolean {
   if (!comparablePlayRates(incoming, outgoing) || outgoing.commanderDeckCount <= 0) return false;
   const decks = Math.max(incoming.commanderDeckCount, outgoing.commanderDeckCount);
   const gap = incoming.decksWith / decks - outgoing.decksWith / outgoing.commanderDeckCount;
-  return gap >= PLAY_MARK_MIN_SHARE - SHARE_EPSILON;
+  return gap >= minShare - SHARE_EPSILON;
 }
 
 /**
@@ -383,6 +383,18 @@ export function doesSameJob(target: CardSummary, by: Pick<SwapSuggestion, 'card'
 }
 
 /**
+ * Whether a replacement passes every gate of an upgrade that reads the two cards alone: unowned, no twin, no land, and
+ * in more of the commander's decks for the same job (`doesSameJob`). `targetSweeps` false reads it loosely, for a
+ * reader without the deck card's tags: nothing `straightUpgrades` would take is left out.
+ */
+export function couldUpgrade(cut: CutSuggestion, by: SwapSuggestion, targetSweeps: boolean): boolean {
+  const from = cut.corpus;
+  const to = by.corpus;
+  if (isFrontLand(cut.card.typeLine) || isFrontLand(by.card.typeLine) || by.owned !== null || by.functionalTwin) return false;
+  return commanderEvidence(from) && commanderEvidence(to) && playedMore(to, from) && doesSameJob(cut.card, by, targetSweeps);
+}
+
+/**
  * Finish's upgrades (owner, 2026-12-26): a card the player doesn't own that does the job of one in the deck and does it
  * in more of this commander's decks ("a better removal card for this one", never a card for an unrelated one). No land
  * goes either way and no twin comes in; the incoming card keeps every tracked role the deck can't spare. The pairs with
@@ -393,13 +405,13 @@ export function straightUpgrades(input: StraightUpgradesInput): StraightUpgrades
   const share = (e: CorpusEvidence) => e.decksWith / e.commanderDeckCount;
   const candidates = input.targets
     .flatMap(({ cut, replacements }) => {
-      const from = cut.corpus;
-      if (isFrontLand(cut.card.typeLine) || input.keep.has(cut.card.id) || !commanderEvidence(from)) return [];
+      if (input.keep.has(cut.card.id)) return [];
       const sweeps = input.sweeper(cut.card.id);
       return replacements.flatMap((by): PlayedUpgrade[] => {
-        const to = by.corpus;
-        if (by.owned !== null || by.functionalTwin || input.leaveOut.has(by.card.id) || isFrontLand(by.card.typeLine)) return [];
-        if (!commanderEvidence(to) || !playedMore(to, from) || !doesSameJob(cut.card, by, sweeps)) return [];
+        if (input.leaveOut.has(by.card.id) || !couldUpgrade(cut, by, sweeps)) return [];
+        // Both rates are there: `couldUpgrade` reads them.
+        const from = cut.corpus!;
+        const to = by.corpus!;
         return [{ card: by.card, target: cut.card, evidence: to, targetEvidence: from, score: share(to) - share(from) }];
       });
     })

@@ -188,6 +188,18 @@ const limit = z.int().min(1).optional();
 const request = { error: 'Invalid request.' };
 
 export const swapInputSchema = z.object({ context: recContextSchema, targetCardId: cardId('Pick a card to replace.'), limit }, request);
+/** The pairs worth a decision (v63): the deck, what they are for and the round's swaps so far. */
+export const swapPairsInputSchema = z.object(
+  {
+    context: recContextSchema,
+    purpose: z.enum(['swap', 'upgrades'], { error: 'Invalid request.' }),
+    swapped: z
+      .array(z.object({ targetId: cardId('Invalid swap.'), replacementId: cardId('Invalid swap.') }, request))
+      .max(MAX_DECK_ENTRIES, 'Too many cards in one request.')
+      .optional(),
+  },
+  request,
+);
 export const addInputSchema = z.object(
   {
     context: recContextSchema,

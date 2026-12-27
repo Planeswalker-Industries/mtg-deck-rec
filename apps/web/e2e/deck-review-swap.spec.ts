@@ -253,6 +253,9 @@ test("To review comes in groups, with card types and optional differences closed
   ).toBeVisible();
 });
 
+// A script still on its way through `rewriteMocks` when a test ends would fail that test.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 /** Targets a deck of basic lands meets: none of each job, type and curve step, and its 99 lands. */
 const NO_SPELL_TARGETS: Parameters<typeof rewriteMocks>[1] = [
   [/(label:"[^"]+",target:)\d+/g, (_, before) => `${before}0`],

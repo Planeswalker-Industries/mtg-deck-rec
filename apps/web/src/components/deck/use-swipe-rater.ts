@@ -8,10 +8,11 @@ import type {
   CorpusEvidence,
   CutReason,
   RecContext,
+  Result,
   SwapResult,
   SwapSuggestion,
 } from "@mtg/core/contract";
-import { isBasicLand } from "@mtg/core/journey";
+import { isBasicLand, swapDeal } from "@mtg/core/journey";
 import { effectiveCapUsd, withinBudget } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { recordDecision, recordShown, type RecBatch } from "@/lib/rec-events";
@@ -88,6 +89,7 @@ export function useSwipeRater({
   skipEmpty = mode === "rater",
   onFinish,
   onNothingDealt,
+  load,
 }: {
   targets: readonly RaterTarget[];
   context: RecContext;
@@ -129,6 +131,8 @@ export function useSwipeRater({
    * `onFinish` when given, so the host can say so rather than move on.
    */
   onNothingDealt?: (() => void) | undefined;
+  /** Deck tool: where a card's replacements come from, when not asked for card by card (Swap's pairs). */
+  load?: ((targetCardId: CardId) => Promise<Result<Pick<SwapResult, "suggestions" | "emptyReason">>>) | undefined;
 }) {
   const [targetIndex, setTargetIndex] = useState(() =>
     startAt === undefined
@@ -218,25 +222,23 @@ export function useSwipeRater({
       if (requested.current.get(id) === deckKey || (requested.current.has(id) && picked.some((p) => p.target.id === id))) continue;
       const askedFor = deckKey;
       requested.current.set(id, askedFor);
-      void getApis()
-        .recs.swap({ context, targetCardId: id })
-        .then((r) => {
-          const next: Candidates = r.ok
-            ? {
-                status: "ready",
-                suggestions: mode === "rater" ? shuffled(r.data.suggestions.slice(0, RATER_CANDIDATES)) : r.data.suggestions,
-                emptyReason: r.data.emptyReason,
-                deckKey: askedFor,
-              }
-            : { status: "error", message: r.error.message };
-          // An answer for a deck since changed was asked again, and the newer answer wins.
-          if (requested.current.get(id) !== askedFor) return;
-          // A failure isn't kept: the next sitting asks again.
-          if (next.status === "ready") cache?.set(id, next);
-          setResults((prev) => new Map(prev).set(id, next));
-        });
+      void (load ? load(id) : getApis().recs.swap({ context, targetCardId: id })).then((r) => {
+        const next: Candidates = r.ok
+          ? {
+              status: "ready",
+              suggestions: mode === "rater" ? shuffled(r.data.suggestions.slice(0, RATER_CANDIDATES)) : r.data.suggestions,
+              emptyReason: r.data.emptyReason,
+              deckKey: askedFor,
+            }
+          : { status: "error", message: r.error.message };
+        // An answer for a deck since changed was asked again, and the newer answer wins.
+        if (requested.current.get(id) !== askedFor) return;
+        // A failure isn't kept: the next sitting asks again.
+        if (next.status === "ready") cache?.set(id, next);
+        setResults((prev) => new Map(prev).set(id, next));
+      });
     }
-  }, [aheadKey, context, deckKey, picked, mode, cache]);
+  }, [aheadKey, context, deckKey, picked, mode, cache, load]);
 
   const target = targets[index] ?? null;
   const loaded = target ? current(target.card.id) : undefined;
@@ -253,8 +255,11 @@ export function useSwipeRater({
             withinBudget(s.card, s.owned !== null, isBasicLand(s.card), cap),
         )
       : [];
-  const first = target?.card.id === startAt ? offered.find((s) => s.card.id === preferred) : undefined;
-  const candidates = first ? [first, ...offered.filter((s) => s !== first)] : offered;
+  // In the deck tool the lead is never a card the decks play clearly less than the one going out (`swapDeal`), however
+  // much of the list was filtered off here; a card with nothing else (one the player picked) keeps its list as ranked.
+  const dealtOrder = mode === "deck" && target ? (swapDeal(target.corpus ?? null, offered) ?? offered) : offered;
+  const first = target?.card.id === startAt ? dealtOrder.find((s) => s.card.id === preferred) : undefined;
+  const candidates = first ? [first, ...dealtOrder.filter((s) => s !== first)] : dealtOrder;
   const candidate = candidates[candidateIndex] ?? null;
   const dealing = candidate !== null;
   useEffect(() => {
