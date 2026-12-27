@@ -3,6 +3,7 @@ package crawl
 import (
 	"context"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -49,11 +50,22 @@ func startLiveRun(ctx context.Context, store Store, log *slog.Logger, runID int6
 			case <-marks.Done():
 				return
 			case <-ticker.C:
-				l.mark(marks)
+				l.markSafely(marks)
 			}
 		}
 	}()
 	return l
+}
+
+// markSafely is a mark from the ticker's goroutine, outside the reach of the run's own recover: a panic there would end
+// the whole service, search included, so it is logged and the next mark tries again.
+func (l *liveRun) markSafely(ctx context.Context) {
+	defer func() {
+		if p := recover(); p != nil {
+			l.log.Error("marking a crawl run crashed", "run", l.runID, "panic", p, "stack", string(debug.Stack()))
+		}
+	}()
+	l.mark(ctx)
 }
 
 // share hands the counters as they stand to the marks.

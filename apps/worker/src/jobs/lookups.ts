@@ -1,4 +1,4 @@
-import { lookupTimedOut, type LookupLimits } from '@mtg/core/worker';
+import { lookupTimedOut, STUCK_DUTY_MINUTES, type LookupLimits } from '@mtg/core/worker';
 import { loadCorpusConfig, uncountedSources } from '../lib/corpus';
 import { crawlSourceState } from '../lib/crawl-state';
 import type { Sql } from '../lib/db';
@@ -35,11 +35,8 @@ interface LookupConfig extends LookupLimits {
   crawlTriggerMinutes: number;
 }
 
-/**
- * Defaults for settings the database doesn't name. The rebuild gets as long as one duty may hold the
- * loop (STUCK_AFTER_MS in serve.ts).
- */
-const DEFAULT_CONFIG: LookupConfig = { visitTimeoutMinutes: 90, rebuildTimeoutMinutes: 30, crawlTriggerMinutes: 10 };
+/** Defaults for settings the database doesn't name. The rebuild gets as long as one duty may hold the worker's loop. */
+const DEFAULT_CONFIG: LookupConfig = { visitTimeoutMinutes: 90, rebuildTimeoutMinutes: STUCK_DUTY_MINUTES, crawlTriggerMinutes: 10 };
 
 type Final = 'done' | 'not_enough_decks' | 'failed';
 

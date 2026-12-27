@@ -10,6 +10,7 @@ import {
 import {
   crawlDutySource,
   dutiesThatWait,
+  STUCK_DUTY_MINUTES,
   WORKER_DUTIES,
   workerSchedule,
   type StoredWorkerSchedule,
@@ -56,13 +57,8 @@ const SHUTDOWN_DEADLINE_MS = 45_000;
 const SHUTDOWN_REASON = 'stopped when the worker shut down';
 /** Exit code when the deadline ends a duty early, or a duty is stuck, so the stop shows as unclean. */
 const EXIT_INTERRUPTED = 1;
-/**
- * How long a duty the loop waits on may run before the worker counts it stuck and restarts. On hosted, the longest that
- * finished in the 30 days to 2026-11-20 was a card pairs pass at 11 min (commander stats 8 min 40 s, scores 7 min 15 s),
- * while a stuck card pairs pass held the loop for 7 h 38 min. Nearly three times the longest leaves room for a bigger
- * corpus. EDHREC and the corpus's card pairs run beside the loop and are not held to it.
- */
-const STUCK_AFTER_MS = 30 * MS_PER_MINUTE;
+/** How long the duty in hand may run before the worker restarts. */
+const STUCK_AFTER_MS = STUCK_DUTY_MINUTES * MS_PER_MINUTE;
 /**
  * How long closing the open runs may take before the process exits anyway, so a database that stopped answering can't
  * keep it alive. Added to SHUTDOWN_DEADLINE_MS it stays inside Docker's 60 s stop grace period.

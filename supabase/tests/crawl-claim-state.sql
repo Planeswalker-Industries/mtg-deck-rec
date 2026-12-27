@@ -67,6 +67,9 @@ select chk('a source without a row has no claim', crawl.claim_state('nowhere') i
 select stage(:run, '9 hours', '9 minutes');
 update public.app_config set value = value || '{"staleClaimSeconds": 300}' where key = 'archidekt';
 select chk('the source''s setting moves the limit', crawl.claim_state('archidekt') = 'stale');
+select stage(:run, '9 hours', '2 minutes');
+update public.app_config set value = value || '{"staleClaimSeconds": 30}' where key = 'archidekt';
+select chk('a setting under three marks doesn''t make a live run look dead', crawl.claim_state('archidekt') = 'held');
 update public.app_config set value = value - 'staleClaimSeconds' where key = 'archidekt';
 
 -- === a mark ===

@@ -177,6 +177,14 @@ const MS_PER_MINUTE = 60_000;
 const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
+/**
+ * How long a duty the worker's loop waits on may run before the worker counts it stuck and restarts. On hosted, the
+ * longest that finished in the 30 days to 2026-11-20 was a card pairs pass at 11 min (commander stats 8 min 40 s, scores
+ * 7 min 15 s), while a stuck card pairs pass held the loop for 7 h 38 min. Nearly three times the longest leaves room for
+ * a bigger corpus. EDHREC and the corpus's card pairs run beside the loop and are not held to it.
+ */
+export const STUCK_DUTY_MINUTES = 30;
+
 /** How long a deck lookup may take, counted from its start (`app_config.commander_requests`). */
 export interface LookupLimits {
   /** For the crawl to reach its commander. */

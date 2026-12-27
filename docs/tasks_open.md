@@ -16,7 +16,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
 
 - [ ] The old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them), a release after hosted has the new ones
-- [ ] Jobs: review, tests, pull request
 - [ ] **The database makes a deck with the id it is given**, private from its first moment
 - [ ] **Every new deck's save carries its own id**, so saving twice can't make two decks
 - [ ] Deck ids: review, end-to-end tests, pull request

@@ -12,15 +12,16 @@ update public.app_config c
    and c.value->'staleClaimSeconds' is distinct from '600';
 
 -- How long a source's run may go without a mark before its process counts as dead (app_config.<source>.staleClaimSeconds).
--- Ten missed marks: a restart of the database or a slow minute never looks like a death.
+-- Ten missed marks: a restart of the database or a slow minute never looks like a death. Never under three, whatever the
+-- setting says, or a healthy run would look dead between two marks.
 create function crawl.stale_after(p_source text)
 returns interval
 language sql
 stable
 set search_path = ''
 as $$
-  select make_interval(secs => coalesce(
-    (select (c.value->>'staleClaimSeconds')::integer from public.app_config c where c.key = p_source), 600));
+  select make_interval(secs => greatest(180, coalesce(
+    (select (c.value->>'staleClaimSeconds')::integer from public.app_config c where c.key = p_source), 600)));
 $$;
 
 -- A source's claim: `free`; `held` by a run that marked itself (or claimed) within crawl.stale_after; or `stale`, left

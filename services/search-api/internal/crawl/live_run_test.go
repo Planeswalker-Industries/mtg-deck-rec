@@ -2,6 +2,7 @@ package crawl
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -125,6 +126,33 @@ func TestRunEndsWhileAMarkHangs(t *testing.T) {
 		res, err := newFakeRunner(stuckStore{store}, slowGetter{twoDecks(), 25 * time.Second}, src).Run(t.Context())
 		if err != nil || res.Summary.State != "succeeded" || len(store.finished) != 1 || store.claimed != 0 {
 			t.Fatalf("run: %+v, %v, finished %+v", res, err, store.finished)
+		}
+	})
+}
+
+// panickyStore's marks crash, all but the first, which the crawl's own goroutine makes.
+type panickyStore struct {
+	*fakeStore
+	marks atomic.Int32
+}
+
+func (s *panickyStore) RunProgress(ctx context.Context, runID int64, summary RunSummary) error {
+	if n := s.marks.Add(1); n > 1 && n <= 5 {
+		panic("mark")
+	}
+	return s.fakeStore.RunProgress(ctx, runID, summary)
+}
+
+// A mark that crashes costs that mark alone: the service stays up, the next mark is made and the run ends as it would.
+func TestRunSurvivesAMarkThatPanics(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &panickyStore{fakeStore: newStore(liesa)}
+		res, err := newFakeRunner(store, slowGetter{twoDecks(), 5 * time.Minute}, src).Run(t.Context())
+		if err != nil || res.Summary.State != "succeeded" || len(store.finished) != 1 || store.claimed != 0 {
+			t.Fatalf("run: %+v, %v, finished %+v", res, err, store.finished)
+		}
+		if len(store.progress) < 10 {
+			t.Fatalf("%d marks landed after the crashes", len(store.progress))
 		}
 	})
 }
