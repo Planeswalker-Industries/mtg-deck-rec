@@ -184,7 +184,7 @@ export function SearchResults() {
           <h2 id="codes-heading" className={SECTION_TITLE}>
             Search codes
           </h2>
-          <SearchExamples onPick={search} />
+          <SearchExamples page onPick={search} />
         </Sheet>
       ) : (
         <Sheet as="div" className="flex flex-col gap-4">
