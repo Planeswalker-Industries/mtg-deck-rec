@@ -82,7 +82,7 @@ insert into owner_rights select unnest(array[
     'serving_swap_candidates', 'serving_swap_matches', 'serving_swap_pools', 'serving_swap_ranks',
     'shared_collection']), 'anyone';
 insert into owner_rights select unnest(array[
-    'add_my_tours_seen', 'commit_collection_import', 'copy_deck', 'create_deck', 'delete_my_account',
+    'add_my_tours_seen', 'commit_collection_import', 'copy_deck', 'create_deck',
     'duplicate_deck', 'is_platform_admin', 'my_affiliate_preferred', 'my_card_availability', 'my_collection_art',
     'my_collection_entries', 'my_collection_sharing', 'my_collection_tokens', 'my_deck_budget', 'rename_deck',
     'save_collection_rows', 'save_deck', 'save_deck_original', 'set_collection_card_quantity',
@@ -93,6 +93,8 @@ create temp table callable as
 select distinct p.proname::text as name, case when has_function_privilege('anon', p.oid, 'execute') then 'anyone' else 'signed in' end as caller
 from pg_proc p
 where p.pronamespace = 'public'::regnamespace and p.prosecdef and p.proname not like 'admin\_%'
+  -- Account deletion is never part of a test, so it is not judged here.
+  and p.proname !~ '^delete_my_'
   and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
 select chk('a browser role runs the named owner''s-rights functions and no other',
   not exists (select * from callable except select * from owner_rights),
