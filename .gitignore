@@ -17,6 +17,7 @@ out/
 coverage/
 test-results/
 playwright-report/
+e2e-report/
 
 # env
 .env

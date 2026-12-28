@@ -1,0 +1,6 @@
+{
+  "suiteSeconds": { "warn": 900, "fail": 1100 },
+  "testSeconds": { "warn": 20, "fail": 40 },
+  "compareFromMs": 1000,
+  "paceWarn": 1.5
+}

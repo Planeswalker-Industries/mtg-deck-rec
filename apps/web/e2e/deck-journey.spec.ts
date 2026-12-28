@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   CUT_CARD,
   FIX_MOVE,
   FORESTS_OVER_100,
@@ -60,11 +61,7 @@ async function analyzeDeck(page: Page, deck = DECK) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the commander may have too few decks, which offers a deck lookup. Not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   return recs;
 }
 
@@ -75,11 +72,7 @@ async function analyzeSampleDeck(page: Page) {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   return recs;
 }
 

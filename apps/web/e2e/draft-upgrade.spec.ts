@@ -1,6 +1,6 @@
 import stored from "../../../packages/core/src/journey/stored-by-browsers.fixture.json" with { type: "json" };
 import { BUILT_DECK_KEY, DRAFTS_KEY, JOURNEY_KEY, SAVED_DECK_KEY } from "../src/lib/deck-storage-keys";
-import { expect, openSaveSheet, test, type Page } from "./fixtures";
+import { dismissLookup, expect, openSaveSheet, test, type Page } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /*
@@ -73,11 +73,7 @@ async function expectTakenOver(page: Page, slots: readonly ("built" | "pasted")[
 /** The round is on the page, with any question over it waved away. */
 async function expectRound(page: Page) {
   await expect(recs(page)).toBeVisible({ timeout: WAIT_MS });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   await expect(steps(page)).toBeVisible();
 }
 

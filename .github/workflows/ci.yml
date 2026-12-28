@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, develop, "phase*/**"]
   pull_request:
+  merge_group:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -11,14 +12,39 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read # the ghcr.io sign-in before Start Supabase
+  packages: read # the ghcr.io sign-in before Supabase starts
+  actions: read # earlier runs and their records, for the plan
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  SHARDS: 3
 
 jobs:
-  checks:
+  # A release carries code develop has already validated in full. When the merge candidate's git tree and the runner
+  # image are the ones a passed run on record had, that result stands (`reuseProblems` in scripts/ci-run.mjs) and nothing
+  # runs twice. Only releases ask: every pull request into develop and every push to it runs in full.
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      NEXT_TELEMETRY_DISABLED: "1"
+    timeout-minutes: 5
+    outputs:
+      reuse: ${{ steps.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: node scripts/ci-run.mjs plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAY_REUSE: >-
+            ${{ github.event_name == 'merge_group' || github.ref == 'refs/heads/main' ||
+            (github.event_name == 'pull_request' && github.base_ref == 'main') }}
+
+  static:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      image: ${{ steps.image.outputs.image }}
     steps:
       - uses: actions/checkout@v4
 
@@ -39,6 +65,9 @@ jobs:
         with:
           node-version: 24
 
+      - id: image
+        run: node scripts/ci-run.mjs image
+
       - name: Install
         run: |
           corepack enable
@@ -53,6 +82,23 @@ jobs:
       - name: Unit tests
         run: yarn test
 
+  # Each shard is a whole copy of the app on its own empty database. `checks` proves that together they ran every test.
+  e2e:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
       - uses: supabase/setup-cli@v1
         with:
           version: 2.110.0
@@ -65,23 +111,37 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # Applies every migration to an empty database, so a migration that only works on top of local data fails here.
+      # Side by side: neither waits on the other.
+      #
+      # Supabase applies every migration to an empty database, so one that only works on top of local data fails here.
+      # Storage and realtime hold nothing of ours: off, their images aren't pulled to set up an empty schema.
       #
       # Image registries refuse pulls now and then: ghcr.io with `toomanyrequests` on 2026-09-23, ECR Public with
       # `toomanyrequests: Data limit exceeded` on 2026-09-27. With SUPABASE_INTERNAL_IMAGE_REGISTRY unset, the CLI
       # (2.110.0, `GetRegistryImageUrls`) tries each image on ECR Public, then ghcr.io, then Docker Hub, so one registry
       # refusing no longer fails the run. Any value pins it to that one registry, and setup-cli exports ghcr.io, so the
       # step clears it. A start that still fails is retried after a pause, since these limits are per time window.
-      - name: Start Supabase
+      - name: Start Supabase, install packages and the browser
         run: |
-          unset SUPABASE_INTERNAL_IMAGE_REGISTRY
-          for attempt in 1 2 3; do
-            supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,mailpit && exit 0
-            echo "supabase start failed (attempt $attempt), retrying in 30 s"
-            supabase stop --no-backup || true
-            sleep 30
-          done
-          exit 1
+          node scripts/ci-run.mjs image apps/web/e2e-report/image.txt
+          start_supabase() {
+            unset SUPABASE_INTERNAL_IMAGE_REGISTRY
+            sed -i -E '/^\[(storage|realtime)\]$/,/^\[/ s/^enabled = true$/enabled = false/' supabase/config.toml
+            for attempt in 1 2 3; do
+              supabase start -x studio,imgproxy,realtime,storage-api,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit && return 0
+              echo "supabase start failed (attempt $attempt), retrying in 30 s"
+              supabase stop --no-backup || true
+              sleep 30
+            done
+            return 1
+          }
+          start_supabase > supabase-start.log 2>&1 &
+          supabase=$!
+          corepack enable
+          yarn install --immutable
+          yarn workspace @mtg/web exec playwright install --with-deps chromium
+          wait $supabase || { cat supabase-start.log; exit 1; }
+          grep -vE 'Pulling fs layer|Pull complete' supabase-start.log | tail -n 20
 
       - name: App environment
         run: |
@@ -95,32 +155,46 @@ jobs:
           echo "NEXT_PUBLIC_MANAPOOL_REF=ci-ref" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_CARDKINGDOM_PARTNER=ci-partner" >> "$GITHUB_ENV"
 
+      # Needs the database: pages read their settings while they are built.
       - name: Build
         run: yarn workspace @mtg/web build
 
-      - name: Install Playwright browser
-        run: yarn workspace @mtg/web exec playwright install --with-deps chromium
-
       - name: End-to-end tests
-        run: yarn workspace @mtg/web e2e
+        run: |
+          yarn workspace @mtg/web exec playwright test --list --reporter=json > apps/web/e2e-report/list.json
+          yarn workspace @mtg/web e2e --shard=${{ matrix.shard }}/${{ env.SHARDS }}
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: apps/web/e2e-report
+          retention-days: 14
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: playwright-traces
+          name: playwright-traces-${{ matrix.shard }}
           path: apps/web/test-results
           retention-days: 7
 
   # The search API is Go and shares nothing with the yarn workspaces, so it gets its own job rather than making the
   # main one install a Go toolchain it otherwise has no use for. It needs no services: its tests fake Typesense.
   search-api:
+    needs: plan
+    if: needs.plan.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      image: ${{ steps.image.outputs.image }}
     defaults:
       run:
         working-directory: services/search-api
     steps:
       - uses: actions/checkout@v4
+
+      - id: image
+        run: node ../../scripts/ci-run.mjs image
 
       - uses: actions/setup-go@v5
         with:
@@ -142,3 +216,48 @@ jobs:
 
       - name: Build the image
         run: docker build -t mtg-search-api:ci .
+
+  # The one verdict on a run, and the check `main` requires. It always runs: a skipped required check counts as passed.
+  checks:
+    needs: [plan, static, e2e, search-api]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NEEDS: ${{ toJSON(needs) }}
+      REUSED: ${{ needs.plan.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: What the run cost
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node scripts/ci-run.mjs cost
+
+      - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse != 'true' && needs.e2e.result != 'skipped'
+        with:
+          pattern: e2e-report-*
+          path: e2e-reports
+
+      - name: Every end-to-end test accounted for
+        if: needs.plan.outputs.reuse != 'true' && needs.e2e.result != 'skipped'
+        run: node scripts/e2e-report.mjs e2e-reports
+
+      - name: Every job passed
+        if: always()
+        run: node scripts/ci-run.mjs verdict
+
+      - name: Record what passed
+        id: record
+        if: needs.plan.outputs.reuse != 'true'
+        run: node scripts/ci-run.mjs record ci-record e2e-reports
+
+      - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.reuse != 'true'
+        with:
+          name: ${{ steps.record.outputs.name }}
+          path: ci-record
+          retention-days: 7
+          overwrite: true

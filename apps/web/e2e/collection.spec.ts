@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
+  dismissLookup,
   clearCollectionFromPage,
   closeCollectionFilters,
   expect,
@@ -133,11 +134,7 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may prompt for a deck lookup; not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   // With a collection, suggestions put owned cards first until the player asks for owned cards only.
   const collectionMode = page.getByRole("combobox", { name: "My collection" });

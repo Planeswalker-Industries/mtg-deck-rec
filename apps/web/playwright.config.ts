@@ -26,9 +26,12 @@ const SMOKE_USER_AGENT = `${USER_AGENT} ${devices["Desktop Chrome"].userAgent}`;
 export default defineConfig({
   testDir: smoke ? "./e2e/smoke" : "./e2e",
   testIgnore: smoke ? undefined : "smoke/**",
-  workers: 1,
+  // CI splits the tests, not the files, over its shards, two at a time on each: a runner's four threads carry no more.
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["github"]] : "list",
+  // `scripts/e2e-report.mjs` reads the JSON of every shard.
+  reporter: process.env.CI ? [["list"], ["github"], ["json", { outputFile: "e2e-report/report.json" }]] : "list",
   use: {
     baseURL,
     // Tours off, so no test meets one; tours.spec.ts turns them on with its own storage state.
