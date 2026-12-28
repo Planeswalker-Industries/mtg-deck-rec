@@ -27,17 +27,16 @@ type Policy struct {
 	FirstVisitPages int
 	// RevisitNewDecks is how a revisit grows a commander's sample (owner rule 2026-12-28). A revisit reads page 1 whole,
 	// then reads on, page by page, until it has stored this many decks the corpus did not hold that the commander
-	// leads, or the list ends. A held deck that changed is refreshed on the way and does not count;
-	// MaxFetchesPerCommander bounds the requests.
+	// leads, or the list ends. A held deck that changed is refreshed on the way and does not count here;
+	// MaxFetchesPerCommander bounds the two together.
 	RevisitNewDecks int
 	// MinDeckViews is the fewest views a deck needs to be fetched. The list runs most viewed first, so the first deck
 	// under it ends the commander's list. 0 takes every deck.
 	MinDeckViews int
 	// MaxPagesPerCommander is the absolute ceiling on one visit's pages, whatever the two settings above ask for.
 	MaxPagesPerCommander int
-	// MaxFetchesPerCommander caps the deck fetches one visit may make, decks that do not qualify included. The page cap alone does not bound the work: at
-	// 60 decks a page, forty pages is 2,400 fetches, which at the polite pace is hours - one commander could take a
-	// whole run.
+	// MaxFetchesPerCommander caps the decks one visit may store, new and changed. A deck that is unchanged, does not
+	// qualify or cannot be read does not count.
 	MaxFetchesPerCommander int
 	// RequestIntervalMax is the slowest the pace may become while the source is pushing back. The interval doubles on
 	// a 429 up to this, and returns to RequestInterval after PaceRecoverRequests clean responses.
@@ -80,8 +79,7 @@ const (
 	// 50 new decks a revisit (owner, 2026-12-28). The 25 before it counted changed decks too, and those were a third of
 	// what a run stored.
 	fallbackRevisitNewDecks = 50
-	// 120 fetches is two pages' worth: enough for a visit that wants to grow a commander's sample, far short of the
-	// hours a 40-page walk costs.
+	// 120 stored decks is two pages' worth: room for a visit's 50 new decks and the changed ones it passes on the way.
 	fallbackMaxFetchesPerCommander = 120
 	// Eight seconds is where the pace stops doubling. Past it the crawl is barely moving, and a source still saying no
 	// at eight seconds a request is saying something a slower pace will not fix.

@@ -701,19 +701,31 @@ func TestTheViewFloorEndsTheList(t *testing.T) {
 	}
 }
 
-// Decks that do not qualify are requests too: a list full of them must not run past the cap.
-func TestUnqualifiedDecksCountTowardTheFetchCap(t *testing.T) {
+// Only stored decks count toward the cap: not one that does not qualify, is gone, or was edited with the same cards.
+func TestSkippedDecksDoNotCountTowardTheFetchCap(t *testing.T) {
 	store := newStore(revisit(liesa))
 	store.policy.MaxFetchesPerCommander = 2
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.held = map[string]HeldDeck{
+		"111": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"aaa": 1}), ListedUpdatedAt: sept1},
+		"222": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"bbb": 1}), ListedUpdatedAt: sept1},
+	}
 	getter := &fakeGetter{pages: map[string][]byte{
-		src.ListURL(liesa.Name, 1): []byte("bad-1\nbad-2\nbad-3\n" + moreMarker + "\n"),
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-01T00:00:00Z\n222@2026-09-10T00:00:00Z\nbad-1\nbad-2\nbad-3\n333\n444\n555\n"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
 		src.DeckURL("bad-1"):       []byte("{}"),
 		src.DeckURL("bad-2"):       []byte("{}"),
 		src.DeckURL("bad-3"):       []byte("{}"),
+		src.DeckURL("333"):         ledBy(liesa.OracleID, "ccc"),
+		src.DeckURL("444"):         ledBy(liesa.OracleID, "ddd"),
 	}}
-	run(t, store, getter)
-	if visit := store.visits[liesa.CardID]; visit.Outcome != OutcomeFetchCap || getter.requests[src.DeckURL("bad-3")] != 0 {
-		t.Fatalf("visit: %+v", visit)
+	res := run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeFetchCap || visit.Counted != 2 || res.Summary.SkippedUnqualified != 3 {
+		t.Fatalf("the cap is two stored decks, past every skipped one: %+v %+v", visit, res.Summary)
+	}
+	if getter.requests[src.DeckURL("111")] != 0 || getter.requests[src.DeckURL("555")] != 0 {
+		t.Fatal("an unchanged deck, or one past the cap, was fetched")
 	}
 }
 

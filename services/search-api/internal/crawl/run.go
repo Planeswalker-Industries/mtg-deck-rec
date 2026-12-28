@@ -502,8 +502,6 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 	ceilingBound := policy.MaxPagesPerCommander < policy.FirstVisitPages
 	// New decks this commander leads that this visit stored: a revisit reads on until it has its share.
 	newDecks := 0
-	// Deck pages this visit asked for, whatever came back.
-	requested := 0
 
 	for pageNo := 1; ; pageNo++ {
 		if pageNo > 1 {
@@ -551,14 +549,13 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 				return result, nil
 			}
 
-			// The page cap does not bound the work on its own: at sixty decks a page, a page cap of forty is 2,400
-			// fetches, which at the polite pace is hours. One commander must not be able to take a whole run, so every
-			// deck asked for counts here, one that turns out not to qualify included.
-			if requested >= policy.MaxFetchesPerCommander {
+			// One commander must not be able to take a whole run. Only decks stored count, new or changed (owner,
+			// 2026-12-28): a deck that does not qualify is never held, so every visit asks for it again, and counting
+			// those would leave a deep list no room for new decks. MaxPagesPerCommander bounds the requests.
+			if result.Written >= policy.MaxFetchesPerCommander {
 				result.Outcome = OutcomeFetchCap
 				return result, nil
 			}
-			requested++
 			row, err := r.fetchDeck(ctx, entry.ID, summary)
 			r.notePushback(summary, commander, pageNo)
 			if err != nil {
