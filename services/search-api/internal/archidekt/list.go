@@ -25,6 +25,8 @@ type listResponse struct {
 		ID        int64  `json:"id"`
 		Name      string `json:"name"`
 		UpdatedAt string `json:"updatedAt"`
+		// A pointer, so a list that stopped saying how often a deck was viewed is told apart from a deck nobody viewed.
+		ViewCount *int `json:"viewCount"`
 	} `json:"results"`
 }
 
@@ -76,7 +78,11 @@ func ParseList(body []byte) (crawl.ListPage, error) {
 		if r.ID == 0 {
 			return crawl.ListPage{}, &crawl.ShapeError{What: "deck list", Detail: "a result without an id"}
 		}
-		entries[i] = crawl.Entry{ID: strconv.FormatInt(r.ID, 10)}
+		// Read as 0, a missing count would end every commander's list at its first deck without an error.
+		if r.ViewCount == nil {
+			return crawl.ListPage{}, &crawl.ShapeError{What: "deck list", Detail: "a result without a view count"}
+		}
+		entries[i] = crawl.Entry{ID: strconv.FormatInt(r.ID, 10), Views: *r.ViewCount}
 		// A listed time that does not parse is left zero: the deck is then fetched and compared by its cards, which
 		// costs a request but never skips a deck that changed.
 		if t, err := time.Parse(time.RFC3339Nano, r.UpdatedAt); err == nil {

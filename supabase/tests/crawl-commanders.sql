@@ -227,6 +227,9 @@ select chk('a deck the source sends no bracket for stores none',
 select chk('a revisit''s share of new decks replaced its page count (T056)',
   (select bool_and((value ->> 'revisitNewDecks')::int > 0 and not value ? 'revisitPages')
      from public.app_config where key in ('archidekt', 'moxfield')));
+select chk('Archidekt''s revisits gather 50 new decks of 100 views or more',
+  (select value -> 'revisitNewDecks' = '50'::jsonb and value -> 'minDeckViews' = '100'::jsonb
+     from public.app_config where key = 'archidekt'));
 select must_fail('a source without a raw table is refused',
   $q$select public.crawl_upsert_decks('nope', '[]'::jsonb)$q$, 'no raw deck table');
 

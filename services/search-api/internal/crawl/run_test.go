@@ -49,8 +49,16 @@ func (s fakeSource) ParseList(body []byte) (ListPage, error) {
 		case strings.HasPrefix(line, "<"):
 			return ListPage{}, &ShapeError{What: "deck list", Detail: "not a list"}
 		}
+		line, views, _ := strings.Cut(line, "#")
 		id, listed, _ := strings.Cut(line, "@")
 		entry := Entry{ID: id}
+		if views != "" {
+			n, err := strconv.Atoi(views)
+			if err != nil {
+				return ListPage{}, err
+			}
+			entry.Views = n
+		}
 		if listed != "" {
 			t, err := time.Parse(time.RFC3339, listed)
 			if err != nil {
@@ -585,8 +593,8 @@ func TestAFailedTicketWriteDoesNotStopTheRun(t *testing.T) {
 	}
 }
 
-// A revisit grows a commander's sample (owner rule 2026-10-05): page 1, then on until it has fetched its share of new
-// or changed decks. It stops mid-page once it has, so the share also bounds a revisit's requests.
+// A revisit grows a commander's sample (owner rule 2026-12-28): page 1, then on until it has stored its share of new
+// decks. It stops mid-page once it has.
 func TestARevisitReadsOnUntilItsShareOfNewDecks(t *testing.T) {
 	store := newStore(revisit(liesa))
 	store.policy.RevisitNewDecks = 3
@@ -652,6 +660,75 @@ func TestUnchangedDecksDoNotCountTowardTheShare(t *testing.T) {
 	}
 }
 
+// A held deck that changed is refreshed and does not count toward the share, however many of them there are.
+func TestChangedDecksDoNotCountTowardTheShare(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.RevisitNewDecks = 1
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.held = map[string]HeldDeck{
+		"111": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"old": 1}), ListedUpdatedAt: sept1},
+	}
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-10T00:00:00Z\n" + moreMarker + "\n"),
+		src.ListURL(liesa.Name, 2): []byte("222\n333\n" + moreMarker + "\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+	}}
+	run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeDone || visit.Written != 2 || getter.requests[src.DeckURL("333")] != 0 {
+		t.Fatalf("one refreshed and one new deck, then done: %+v", visit)
+	}
+}
+
+// The list runs most viewed first, so the first deck under the floor ends it: nothing after it is fetched, no further
+// page is read, and the commander waits as one whose list ran out.
+func TestTheViewFloorEndsTheList(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.MinDeckViews = 100
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111#250\n222#100\n333#99\n444#3\n" + moreMarker + "\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+	}}
+	run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeExhausted || visit.Listed != 2 || visit.Counted != 2 {
+		t.Fatalf("visit: %+v", visit)
+	}
+	if getter.requests[src.DeckURL("333")] != 0 || getter.requests[src.ListURL(liesa.Name, 2)] != 0 {
+		t.Fatal("the visit went past the view floor")
+	}
+}
+
+// Only stored decks count toward the cap: not one that does not qualify, is gone, or was edited with the same cards.
+func TestSkippedDecksDoNotCountTowardTheFetchCap(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.MaxFetchesPerCommander = 2
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.held = map[string]HeldDeck{
+		"111": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"aaa": 1}), ListedUpdatedAt: sept1},
+		"222": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"bbb": 1}), ListedUpdatedAt: sept1},
+	}
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-01T00:00:00Z\n222@2026-09-10T00:00:00Z\nbad-1\nbad-2\nbad-3\n333\n444\n555\n"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+		src.DeckURL("bad-1"):       []byte("{}"),
+		src.DeckURL("bad-2"):       []byte("{}"),
+		src.DeckURL("bad-3"):       []byte("{}"),
+		src.DeckURL("333"):         ledBy(liesa.OracleID, "ccc"),
+		src.DeckURL("444"):         ledBy(liesa.OracleID, "ddd"),
+	}}
+	res := run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeFetchCap || visit.Counted != 2 || res.Summary.SkippedUnqualified != 3 {
+		t.Fatalf("the cap is two stored decks, past every skipped one: %+v %+v", visit, res.Summary)
+	}
+	if getter.requests[src.DeckURL("111")] != 0 || getter.requests[src.DeckURL("555")] != 0 {
+		t.Fatal("an unchanged deck, or one past the cap, was fetched")
+	}
+}
+
 // A visit stops at the fetch cap. The page cap never bounded the work: sixty decks a page across forty pages is 2,400
 // fetches, so without this one commander could take a whole run.
 func TestAVisitStopsAtTheFetchCap(t *testing.T) {
@@ -671,6 +748,30 @@ func TestAVisitStopsAtTheFetchCap(t *testing.T) {
 	}
 	if getter.requests[src.DeckURL("333")] != 0 {
 		t.Fatal("the third deck was fetched past the cap")
+	}
+}
+
+// The fetch cap ends one commander's visit, not the run: the next commander in line gets its own full allowance.
+func TestTheRunMovesOnAfterTheFetchCap(t *testing.T) {
+	second := Commander{CardID: 4, OracleID: "oc-second", Name: "Next In Line"}
+	store := newStore(revisit(liesa), revisit(second))
+	store.policy.RevisitNewDecks = 100
+	store.policy.MaxFetchesPerCommander = 2
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1):  []byte("111\n222\n333\n" + moreMarker + "\n"),
+		src.DeckURL("111"):          ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):          ledBy(liesa.OracleID, "bbb"),
+		src.ListURL(second.Name, 1): []byte("444\n555\n666\n" + moreMarker + "\n"),
+		src.DeckURL("444"):          ledBy(second.OracleID, "ccc"),
+		src.DeckURL("555"):          ledBy(second.OracleID, "ddd"),
+	}}
+	res := run(t, store, getter)
+	a, b := store.visits[liesa.CardID], store.visits[second.CardID]
+	if a.Outcome != OutcomeFetchCap || a.Fetched != 2 || b.Outcome != OutcomeFetchCap || b.Fetched != 2 {
+		t.Fatalf("each commander should get its own cap: %+v %+v", a, b)
+	}
+	if res.Summary.State != "succeeded" || res.Summary.CommandersVisited != 2 {
+		t.Fatalf("the cap should not end the run: %+v", res.Summary)
 	}
 }
 
