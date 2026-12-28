@@ -19,6 +19,7 @@ import { checkRateLimit } from "@/lib/server/rate-limit";
 import {
   copyDeck,
   DeckRefused,
+  DeckWriteDenied,
   deleteDeck,
   duplicateDeck,
   listMyDecks,
@@ -48,8 +49,9 @@ const refusals: Record<DeckRefusal, Result<never>> = {
 };
 
 /** The answer for a failed deck write, and its error ticket. A refusal (not the owner, over a limit) isn't a failure. */
-function failed(area: string, err: unknown, message: string): Result<never> {
+async function failed(area: string, err: unknown, message: string): Promise<Result<never>> {
   if (err instanceof DeckRefused) return refusals[err.reason];
+  if (err instanceof DeckWriteDenied && !(await getCurrentUser())) return refusals.NOT_SIGNED_IN;
   logError({ area, error: err, code: "UPSTREAM_UNAVAILABLE", shown: message });
   return failure("UPSTREAM_UNAVAILABLE", message);
 }
