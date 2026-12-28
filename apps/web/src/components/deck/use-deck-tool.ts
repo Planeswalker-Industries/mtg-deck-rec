@@ -232,7 +232,7 @@ function writeCollectionMode(mode: CollectionMode) {
   }
 }
 
-/** What a start form asks of a deck there isn't one for yet. With a deck on screen, its draft has these. */
+/** What the paste form asks of a deck there isn't one for yet. With a deck on screen, its draft has these. */
 interface FormSettings {
   bracket: Bracket;
   competitive: boolean;
@@ -240,11 +240,6 @@ interface FormSettings {
 }
 
 const changeForm = (form: FormSettings, changes: Partial<FormSettings>): FormSettings => ({ ...form, ...changes });
-
-/** A setting of the deck about to be built (the build start), which the pasted deck the browser keeps has no part in. */
-interface ForBuild {
-  keepSavedDeck?: boolean;
-}
 
 /** The account deck a draft is written to; null when none is open. */
 function openAccountOf(draft: DeckDraft | null): { deckId: DeckDraft["deckId"]; code: string; name: string } | null {
@@ -262,27 +257,10 @@ function openAccountOf(draft: DeckDraft | null): { deckId: DeckDraft["deckId"]; 
  * `onContextChange` hears about every change to the settings suggestions are made with while the deck stays the same
  * (bracket, collection, new play-rate data), so lists built on top of the tool (the journey's) can reload. It resolves
  * once they have.
- *
- * `useCollection` starts with the collection applied even where the player last turned it off (a Discover result's
- * Build link). It is this visit's setting only: nothing is remembered until they change it themselves.
- * `buildStart`: the page is Build, whose form asks for a deck of its own until there is one on screen.
- * `initialBracket` and `initialCompetitive` are what the address asks the start form to open at.
  */
 export function useDeckTool(
   source: CollectionSource,
-  {
-    onContextChange,
-    useCollection = false,
-    buildStart = false,
-    initialBracket = null,
-    initialCompetitive = false,
-  }: {
-    onContextChange?: (context: RecContext, change: ContextChange) => Promise<void>;
-    useCollection?: boolean;
-    buildStart?: boolean;
-    initialBracket?: Bracket | null;
-    initialCompetitive?: boolean;
-  } = {},
+  { onContextChange }: { onContextChange?: (context: RecContext, change: ContextChange) => Promise<void> } = {},
 ) {
   const [text, setText] = useState("");
   const [page] = useState(openDraftPage);
@@ -304,16 +282,12 @@ export function useDeckTool(
   const printingsOf = (deck: DeckInput) => deckPrintings(deck, listedPrintings(heldDeck(reading.now())?.lines ?? NO_LINES));
 
   const [cut, setCut] = useState<Async<CutResult>>({ status: "idle" });
-  /** The start forms' Bracket (3 until the player picks another), Tournament switch (v49) and budget. */
-  const form = useLiveReducer(changeForm, {
-    bracket: initialBracket ?? DEFAULT_START_BRACKET,
-    competitive: initialCompetitive,
-    budget: undefined,
-  });
-  /** What the forms show: the deck's settings, once there is a deck. A bracket still estimated shows the form's own. */
+  /** The paste form's Bracket (3 until the player picks another), Tournament switch (v49) and budget. */
+  const form = useLiveReducer(changeForm, { bracket: DEFAULT_START_BRACKET, competitive: false, budget: undefined });
+  /** What the form shows: the deck's settings, once there is a deck. A bracket still estimated shows the form's own. */
   const shownWith = (deck: DeckDraft | null, asked: FormSettings): FormSettings =>
     deck ? { bracket: deck.bracket ?? asked.bracket, competitive: deck.competitive, budget: deck.budget ?? undefined } : asked;
-  const shown = shownWith(buildStart && !analysis ? null : draft, form.state);
+  const shown = shownWith(draft, form.state);
 
   /** How the writes to the open account deck go. */
   const writes = useLiveReducer(deckWritesReducer, NOTHING_WRITTEN);
@@ -339,16 +313,22 @@ export function useDeckTool(
     contextChange.current = onContextChange;
   });
 
-  const [collectionMode, setCollectionMode] = useState<CollectionMode>(() => {
-    const kept = readCollectionMode();
-    return useCollection && kept === "off" ? "first" : kept;
-  });
+  const [collectionMode, setCollectionMode] = useState<CollectionMode>(readCollectionMode);
   /** The setting as of this handler: a budget and the setting can both change in one. */
   const collectionModeRef = useRef<CollectionMode>(collectionMode);
   function trackCollectionMode(mode: CollectionMode) {
     collectionModeRef.current = mode;
     setCollectionMode(mode);
     writeCollectionMode(mode);
+  }
+  /**
+   * The collection applies on this visit even where the player last turned it off (a Discover result's Build link). Nothing
+   * is remembered until they change the setting themselves.
+   */
+  function applyCollection() {
+    if (collectionModeRef.current !== "off") return;
+    collectionModeRef.current = "first";
+    setCollectionMode("first");
   }
   /**
    * Moves the collection setting to the one a budget asks for (`settingForBudget`, owner 2026-12-09): a $0 field is
@@ -797,20 +777,13 @@ export function useDeckTool(
     });
   }
 
-  /**
-   * Forgets the deck here and in this browser's storage, and one still being read. `keepRemembered` empties the tool
-   * alone, for leaving a built deck for the commander picker: what the browser remembers stays until another deck
-   * replaces it, and the form is as the build was asked for.
-   */
-  function clearDeck({ keepRemembered = false }: { keepRemembered?: boolean } = {}) {
-    if (keepRemembered) page.letGo();
-    else {
-      // The form goes on with what it shows.
-      form.send(shownWith(draftNow(), form.now()));
-      // Nothing of theirs stays in the browser, the built deck included (/privacy names Clear). An open account deck is let
-      // go of rather than emptied: Clear means "not working on this now", not "delete it".
-      page.change({ type: "cleared", slots: DRAFT_SLOTS });
-    }
+  /** Forgets the deck here and in this browser's storage, and one still being read. */
+  function clearDeck() {
+    // The form goes on with what it shows.
+    form.send(shownWith(draftNow(), form.now()));
+    // Nothing of theirs stays in the browser, the built deck included (/privacy names Clear). An open account deck is let
+    // go of rather than emptied: Clear means "not working on this now", not "delete it".
+    page.change({ type: "cleared", slots: DRAFT_SLOTS });
     takingBuild.current = null;
     empty();
   }
@@ -851,11 +824,11 @@ export function useDeckTool(
 
   /**
    * The Tournament (cEDH) switch changed: kept with the deck, the open account deck included, and at bracket 5 the lists on
-   * screen are asked for again with it. The build start passes `keepSavedDeck`, as for `changeBudget`.
+   * screen are asked for again with it.
    */
-  function changeCompetitive(competitive: boolean, { keepSavedDeck = false }: ForBuild = {}) {
+  function changeCompetitive(competitive: boolean) {
     const now = draftNow();
-    if (keepSavedDeck || !now) {
+    if (!now) {
       form.send({ competitive });
       return;
     }
@@ -871,16 +844,14 @@ export function useDeckTool(
 
   /**
    * The player's budget changed (the start form, the Deck stats sheet): kept with the deck, the open account deck included,
-   * and the lists on screen are asked for again within it. The build start passes `keepSavedDeck`: its budget belongs to
-   * the deck about to be built, not to the pasted deck the browser remembers.
+   * and the lists on screen are asked for again within it.
    */
-  function changeBudget(next: DeckBudget | undefined, { keepSavedDeck = false }: ForBuild = {}) {
-    const now = keepSavedDeck ? null : draftNow();
+  function changeBudget(next: DeckBudget | undefined) {
+    const now = draftNow();
     if (budgetKey(next) === budgetKey(shownWith(now, form.now()).budget)) return;
     if (now) page.change({ type: "set", slot: slotNow(), settings: { budget: next ?? null } });
     else form.send({ budget: next });
-    // The build start keeps a budget per list it builds from (`budget-prefs.ts`) and leaves the setting alone.
-    const setting = keepSavedDeck ? collectionModeRef.current : followBudget(next);
+    const setting = followBudget(next);
     if (!now || !analysis) return;
     reload(analysis, ownershipFor(setting), { kind: "budget" });
     void persist(analysis);
@@ -888,12 +859,11 @@ export function useDeckTool(
 
   /**
    * Changes what the collection does to suggestions and reloads them with it. The budget moves with it
-   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget. `keepSavedDeck`, as
-   * for `changeBudget`: the build start's budget belongs to the deck about to be built. Returns the budget it leaves.
+   * (`budgetForSetting`): owned only is $0 each, and leaving owned only behind lifts a $0 budget.
    */
-  function changeCollectionMode(mode: CollectionMode, { keepSavedDeck = false }: ForBuild = {}): DeckBudget | undefined {
+  function changeCollectionMode(mode: CollectionMode) {
     trackCollectionMode(mode);
-    const now = keepSavedDeck ? null : draftNow();
+    const now = draftNow();
     const before = shownWith(now, form.now()).budget;
     const next = budgetForSetting(mode, before, readBudgetPref("any"), ANY_DEFAULT_BUDGET);
     const budgetMoved = budgetKey(next) !== budgetKey(before);
@@ -901,10 +871,9 @@ export function useDeckTool(
       if (now) page.change({ type: "set", slot: slotNow(), settings: { budget: next ?? null } });
       else form.send({ budget: next });
     }
-    if (!now || !analysis) return next;
+    if (!now || !analysis) return;
     relist(analysis, ownershipFor(mode), { kind: "collection" });
     if (budgetMoved) void persist(analysis);
-    return next;
   }
 
   /**
@@ -1093,8 +1062,6 @@ export function useDeckTool(
     setStatChoice,
     /** The start form's Bracket: what a pasted deck aims for (T091). */
     startBracket: shown.bracket,
-    /** The build start's Bracket. */
-    setStartBracket: (bracket: Bracket) => void form.send({ bracket }),
     /** The player's budget; undefined without one (T091). */
     budget: shown.budget,
     changeBudget,
@@ -1108,6 +1075,9 @@ export function useDeckTool(
     /** The collection as a build takes it: null without one, or with "Use my collection" off. */
     buildOwnership: collectionMode === "off" ? null : (ownershipFor("only")?.ownership ?? null),
     changeCollectionMode,
+    /** The setting alone: the build start keeps a budget of its own for each list it builds from (`budget-prefs.ts`). */
+    setCollectionMode: trackCollectionMode,
+    applyCollection,
     cut,
   };
 }

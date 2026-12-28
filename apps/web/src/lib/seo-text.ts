@@ -116,3 +116,8 @@ export function cardDescription(o: {
     top ? [`Most played with ${top.names}.`, "The commanders that play it most."] : [],
   ]);
 }
+
+/** The build start, and the built deck's page, whose address says nothing of its own to a visitor. */
+export const BUILD_TITLE = "Commander (EDH) Deck Builder for Any Commander";
+export const BUILD_DESCRIPTION =
+  "Build an MTG Commander deck around any commander, at your bracket and budget. Picks follow what real EDH decks play, and can come from cards you own.";

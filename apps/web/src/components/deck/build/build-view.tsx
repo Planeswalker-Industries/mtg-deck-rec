@@ -111,6 +111,8 @@ const COLLECTION_SHORT_HELP = "Your current collection doesn't support this comm
 
 /** What the overlay says while Tune deck opens the deck. */
 export const OPENING_COPY = { label: "Opening your deck" };
+/** What it says while a deck is built, from the press on. */
+export const BUILDING_COPY = { label: "Building your deck" };
 
 /**
  * What a tournament Build (bracket 5 with the Tournament switch on) says when it reads under it, in place of the Sub Bracket warning (owner, 2026-12-14):
@@ -864,7 +866,7 @@ export function BuildView({
   onBuy,
   buySaved,
 }: {
-  state: Exclude<BuildState, { status: "none" | "left" }>;
+  state: Exclude<BuildState, { status: "none" }>;
   /** The deck with its picked upgrades, and the round they are picked in. */
   upgrades: BuiltUpgrades;
   /** TopDeck.gg's decks count in the play rates, so Upgrades credits it. */
@@ -1023,7 +1025,7 @@ export function BuildView({
       <section aria-label="Building your deck">
         {/* The right page lies blank while the cards are looked for. */}
         <BookSpread left={header} right={<div className="max-lg:hidden lg:min-h-[36rem]" />} />
-        <ShuffleDeck label="Building your deck" />
+        <ShuffleDeck {...BUILDING_COPY} />
       </section>
     );
   }

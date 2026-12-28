@@ -1,16 +1,9 @@
 import { needsCommanderPick } from '../formats/commander/validate';
-import type { BuiltDeckView } from './built-deck';
 import { heldDeck, type DeckReading } from './reading';
 import type { BracketWarning, BudgetWarning, RoundGate } from './round-gate';
 
-/** What the deck tool has on screen. Where things are there together, the screen says which. */
+/** What the Upgrade page has on screen. Where things are there together, the screen says which. */
 export type DeckScreen =
-  /** The built deck's page: being built, ready, or failed. */
-  | { name: 'builtDeck' }
-  /** That page's loading look, while the deck comes back from this browser or a link's build is about to start. */
-  | { name: 'builtDeckComing' }
-  /** Build's start: pick a commander. */
-  | { name: 'buildForm' }
   | {
       name: 'pasteForm';
       /** The box is being read. */
@@ -24,24 +17,9 @@ export type DeckScreen =
   | { name: 'commanderPick' }
   | { name: 'round' };
 
-export function deckScreen({
-  page,
-  built,
-  reading,
-  gate,
-}: {
-  /** The start the address names. */
-  page: 'build' | 'upgrade';
-  built: BuiltDeckView;
-  reading: DeckReading;
-  gate: RoundGate;
-}): DeckScreen {
-  if (built === 'shown') return { name: 'builtDeck' };
-  if (built !== 'away') return { name: 'builtDeckComing' };
+export function deckScreen({ reading, gate }: { reading: DeckReading; gate: RoundGate }): DeckScreen {
   const held = heldDeck(reading);
   const analysis = held?.analysis ?? null;
-  // Building from nothing asks for a commander in place of the decklist box, until there is a deck to build on.
-  if (page === 'build' && !analysis) return { name: 'buildForm' };
   const needsPick = analysis !== null && needsCommanderPick(analysis.issues);
   if (analysis && gate.status === 'round') return { name: needsPick ? 'commanderPick' : 'round' };
   const unmatched = held?.lines.some((line) => line.resolution.status !== 'resolved') === true;

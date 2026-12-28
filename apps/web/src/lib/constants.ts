@@ -25,19 +25,17 @@ export const MAX_DECK_FILE_BYTES = 1024 * 1024;
 export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
 
 /**
- * The deck tool's two starts, each on its own indexable address (T154): Build opens on a commander picker and the
- * picked commander gets a built deck (`BuildView`); Upgrade opens on the decklist box. The links that start a deck from
- * nothing ("Build a deck") use Build. Both are rewritten to the one page, `app/deck/page.tsx`, with
- * `?tool=build|upgrade` (next.config.ts), so the tool stays mounted when a build moves on to Upgrade. A visitor's own
- * `/deck` and `/deck?start=build` redirect to them (`proxy.ts`).
+ * The deck tool's two starts, each on its own indexable address (T154): Build opens on a commander picker, and the picked
+ * commander gets a built deck on a page of its own; Upgrade opens on the decklist box. The links that start a deck from
+ * nothing ("Build a deck") use Build. Upgrade is rewritten to `app/(deck-tool)/deck/page.tsx` (next.config.ts), and a
+ * visitor's own `/deck` and `/deck?start=build` redirect to the two (`proxy.ts`).
  */
 export const BUILD_DECK_HREF = "/build";
+/** The deck being built or built. Without one it goes to the form. */
+export const BUILT_DECK_HREF = "/build/deck" as Route;
 export const UPGRADE_DECK_HREF = "/upgrade";
 /** My decks' import: a deck from another site goes to a saved deck without the upgrade steps. */
 export const IMPORT_DECK_HREF = "/decks/import";
-export const DECK_TOOL_PARAM = "tool";
-export const DECK_TOOL_BUILD = "build";
-export const DECK_TOOL_UPGRADE = "upgrade";
 /** On Build, `commander=<key slug>` opens the picker with that commander (or pair) already picked. */
 export const BUILD_COMMANDER_PARAM = "commander";
 export const buildCommanderHref = (slug: string) => `${BUILD_DECK_HREF}?${BUILD_COMMANDER_PARAM}=${encodeURIComponent(slug)}` as Route;
@@ -59,6 +57,9 @@ export const BUILD_COLLECTION_ON = "on";
 export const BUILD_BRACKET_PARAM = "bracket";
 export const BUILD_CEDH_PARAM = "cedh";
 export const BUILD_CEDH_ON = "1";
+/** On Build, `amounts=open` opens the form on what may be spent: the built page's Change budget. */
+export const BUILD_AMOUNTS_PARAM = "amounts";
+export const BUILD_AMOUNTS_OPEN = "open";
 /**
  * What a link to the deck tool asks it to do on arrival: `build` the linked commander at once, or start saving the deck
  * the address brings back.

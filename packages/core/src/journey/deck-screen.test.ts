@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { DeckAnalysis, ResolvedLine } from '../contract';
-import type { BuiltDeckView } from './built-deck';
 import { deckScreen, showsRound, type DeckScreen } from './deck-screen';
 import { NOTHING_READ, type DeckReading, type ReadDeck } from './reading';
 import { AT_THE_FORM, roundGateReducer, type RoundGate, type RoundGateAction } from './round-gate';
@@ -34,11 +33,7 @@ const gates = {
   opening: gated({ type: 'opened', opening: true }),
 };
 
-const screenOf = (
-  reading: DeckReading,
-  gate: RoundGate,
-  { page = 'upgrade', built = 'away' }: { page?: 'build' | 'upgrade'; built?: BuiltDeckView } = {},
-): DeckScreen => deckScreen({ page, built, reading, gate });
+const screenOf = (reading: DeckReading, gate: RoundGate): DeckScreen => deckScreen({ reading, gate });
 
 const form = (over: Partial<Extract<DeckScreen, { name: 'pasteForm' }>> = {}) => ({
   name: 'pasteForm',
@@ -56,25 +51,7 @@ const everyReading: DeckReading[] = [
   ...Object.values(decks).flatMap((held) => [readAs(held), reReading(held), { status: 'failed', message: 'No.', held } as const]),
 ];
 
-describe('the screen the deck tool shows', () => {
-  it('puts the built deck over everything, and its loading look while it is on its way', () => {
-    for (const page of ['build', 'upgrade'] as const) {
-      for (const reading of everyReading) {
-        for (const gate of Object.values(gates)) {
-          expect(screenOf(reading, gate, { page, built: 'shown' })).toEqual({ name: 'builtDeck' });
-          expect(screenOf(reading, gate, { page, built: 'restoring' })).toEqual({ name: 'builtDeckComing' });
-          expect(screenOf(reading, gate, { page, built: 'starting' })).toEqual({ name: 'builtDeckComing' });
-        }
-      }
-    }
-  });
-
-  it("asks for a commander at Build's start, until there is a deck", () => {
-    expect(screenOf(NOTHING_READ, gates.form, { page: 'build' })).toEqual({ name: 'buildForm' });
-    expect(screenOf(readAs(decks.unmatched), gates.round, { page: 'build' })).toEqual({ name: 'buildForm' });
-    expect(screenOf(readAs(decks.playable), gates.round, { page: 'build' })).toEqual({ name: 'round' });
-  });
-
+describe('the screen the Upgrade page shows', () => {
   it("opens Upgrade on the paste form, last visit's deck in the box or not", () => {
     for (const reading of everyReading.slice(0, 2)) expect(screenOf(reading, gates.form)).toEqual(form());
   });
@@ -125,7 +102,6 @@ describe('the screen the deck tool shows', () => {
         const held = reading.status === 'empty' || reading.status === 'restored' ? null : reading.held;
         const shows = held === decks.playable && ['form', 'round', 'opening'].includes(name);
         expect(showsRound(screenOf(reading, gate)), `${reading.status} ${name}`).toBe(shows);
-        expect(showsRound(screenOf(reading, gate, { built: 'shown' }))).toBe(false);
       }
     }
   });

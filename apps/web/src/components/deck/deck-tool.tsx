@@ -1,60 +1,38 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
-import type { Bracket, CardId, CardSummary, DeckAnalysis, DeckBudget, DeckInput, IsoDateTime, StatChoices } from "@mtg/core/contract";
+import type { CardId, CardSummary, DeckAnalysis, IsoDateTime } from "@mtg/core/contract";
 import { COMMANDER_DECK_SIZE, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import {
-  AT_THE_FORM,
   countableCopies,
   BRACKET_LINE,
   CURVE_LINE,
   IDLE_SAVE_MENU,
-  boughtDeck,
-  builtBuys,
-  builtDeckOf,
-  builtPlacement,
-  builtRequest,
   deckBeforeUpgrades,
   deckKey,
   deckScreen,
-  earlierDeck,
   finishedReport,
-  hasUnsavedChanges,
-  inTurns,
-  keptDeck,
   missingSpendUsd,
-  newDeckFor,
   placementIn,
-  placementOf,
-  readyBuild,
-  roundGateReducer,
   saveMenuReducer,
-  shownOpenDeck,
   showsRound,
   toTallyCard,
   upgradeSpendUsd,
   upgradeSwaps,
   withSpent,
-  withUpgrades,
-  type DeckPlacement,
-  type DraftSlot,
   type GatedDeck,
   type JourneyPhase,
-  type NewDeck,
-  type ReadyBuild,
   type SaveMenuAction,
   type StatLine,
 } from "@mtg/core/journey";
-import { pendingSaveInput, SHARE_SITE_NAMES, type LineFixes, type PendingSave } from "@mtg/core/parse";
-import { capBlocksSpend, ownedModeFor, ownedOnlyBudget } from "@mtg/core/scoring";
+import { pendingSaveInput, type LineFixes, type PendingSave } from "@mtg/core/parse";
+import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { expectedMissing, learnMissing, missingFromCoverage } from "@mtg/core/shop";
 import { cn } from "cn";
-import { CardPrintings } from "@/components/cards/card-printings";
-import { useDeckPrintings } from "./use-deck-printings";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { FEATURED_DECKS } from "@/lib/featured-decks";
@@ -63,38 +41,24 @@ import { DeckBar } from "./deck-bar";
 import { DeckCoverage } from "./deck-coverage";
 import { DecklistInput, useDecklistInput } from "./decklist-input";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
-import { PanelError } from "./panel-state";
 import { Sheet, SHEET_STACK } from "@/components/ui/sheet";
 import { LineFixList } from "./line-fix-list";
-import { ResolutionIssues } from "./resolution-issues";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import type { BuySaveState, RoundBuy } from "@/components/decks/buy-buttons";
-import { SaveDeckSheet, deckNameFor, suggestedDeckName, type SavedFromSheet, type SheetDeck } from "@/components/decks/save-deck-sheet";
+import { deckNameFor, suggestedDeckName, type SheetDeck } from "@/components/decks/save-deck-sheet";
 import { LeaveGuard } from "@/components/ui/leave-guard";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
 import { ShuffleDeck } from "./shuffle-deck";
-import { PageLoading } from "@/components/ui/page-loading";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageTour } from "@/components/tour/page-tour";
-import { CollectionImportInPlace } from "@/components/collection/collection-import";
-import { BuildFrom, NoneOwned, PickedNotOwned, Spending, type BuildSource } from "./build-from";
-import { CommanderCostWarning } from "./build/commander-cost-warning";
-import { useCommanderCost } from "./build/use-commander-cost";
-import { BracketRow, BudgetGroup, SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
-import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
+import { SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { loadPriceOf, requestStore } from "@/lib/shown-prices";
 import { isBudgeted } from "./deck-stats/budget-row";
-import { collectionTotals } from "@/lib/collection-store";
 import { asOfSuffix, formatUsd } from "@/lib/format";
-import type { BuildPopular } from "@/lib/server/commander-index";
-import { PopularCommanders, useOwnedPopular } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
-import { BuildStart } from "./build/build-start";
-import { BuildView, OPENING_COPY } from "./build/build-view";
-import { useDeckBuild } from "./build/use-deck-build";
-import { useBuiltUpgrades } from "./build/use-built-upgrades";
+import { BUILDING_COPY, OPENING_COPY } from "./build/build-view";
 import { DeckStatsFooter, type StatsSheetView } from "./deck-stats/deck-stats-footer";
 import { DeckStatsRail } from "./deck-stats/deck-stats-rail";
 import type { StatAction } from "./deck-stats/deck-stats-panel";
@@ -109,45 +73,24 @@ import { SIDE_SHEETS } from "./journey/sheet-layout";
 import { ReplacePhase, SwapProgress } from "./journey/replace-phase";
 import { ReviewPhase, roundInIds } from "./journey/review-phase";
 import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot, type RoundSave } from "./journey/round-bar";
-import { useDeckJourney, type DeckJourney } from "./journey/use-deck-journey";
 import { useFix } from "./journey/use-fix";
-import { useCollectionSource } from "@/components/collection/use-collection-source";
-import { useCommanderLookup } from "./use-commander-lookup";
 import { SwapSide } from "./swap/swap-side";
 import { useSwapImpact } from "./swap/use-swap-impact";
 import { useDeckGroups } from "./use-deck-groups";
 import { CommanderPick } from "./commander-pick";
-import { SelectedCommander } from "./selected-commander";
-import { useDeckTool, type SubmitRead } from "./use-deck-tool";
+import { useDeckSession, commandersOf } from "./deck-session";
+import { NewDeckSheet, type SheetStart } from "./new-deck-sheet";
+import { ImportedFrom, ReadingFailure, ReadingIssues } from "./reading-notes";
+import { editorUrl, savedDeckUrl } from "./use-deck-saves";
+import { type SubmitRead } from "./use-deck-tool";
+import { useOnScreen } from "@/lib/use-on-screen";
 import { useDeckCoverage } from "./use-deck-coverage";
-import { CommanderPicker } from "@/components/rater/commander-picker";
-import { partnerFieldLabel } from "@/lib/labels";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
-import {
-  BUILD_BRACKET_PARAM,
-  BUILD_CEDH_ON,
-  BUILD_CEDH_PARAM,
-  BUILD_COLLECTION_ON,
-  BUILD_COMMANDER_PARAM,
-  BUILD_COLLECTION_PARAM,
-  BUILD_DECK_HREF,
-  DECK_SAVED_PARAM,
-  DECK_SAVED_VALUE,
-  SEAL_BUTTON,
-  START_PARAM,
-  START_SAVE,
-  TEXT_LINK,
-  UPGRADE_DECK_HREF,
-} from "@/lib/constants";
+import { BUILD_COMMANDER_PARAM, BUILT_DECK_HREF, START_PARAM, START_SAVE, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
 import { collectionCounts } from "@/lib/deck-collection";
-import { bracketOfParam, buildReturnHref } from "@/lib/build-return";
 import { getApis } from "@/lib/api/client";
-import { countCommanderPick } from "@/lib/steps";
 import { DECK_TOOL_RETURN_HREF, RESUME_DECK, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
-import { useBuiltDeck, useBuiltDeckAt, useSaveOnArrival } from "./build/use-built-deck";
-import { changeDrafts } from "@/lib/draft-store";
-import { useLiveReducer } from "@/lib/use-live-reducer";
 import { useSignInReturn } from "@/lib/use-sign-in-return";
 import { ErrorText } from "@/components/ui/error-text";
 
@@ -193,180 +136,55 @@ const ROUND_COLUMN = "flex min-w-0 scroll-mt-24 flex-col gap-4 max-sm:-mx-4";
 /** The steps with a swipe view and a list view: Review and Finish (phases `fix` and `review`) have one view each. */
 const hasViews = (phase: JourneyPhase) => phase !== "fix" && phase !== "review";
 
-/** A deck's commanders as one comparable value, to tell whether the deck lookup offer needs checking again. */
-const commandersOf = (analysis: DeckAnalysis) => analysis.deck.commanders.join(",");
-/** A build's commanders the same way, so the deck its Buy saved is the one the round's Buy and Save write to. */
-const builtCommandersOf = (build: ReadyBuild) => build.result.commanderKey.commanders.map((c) => c.id).join(",");
-
-/** What became of Buy's save of a new deck, and the commanders it was for. */
-type BuySave = { commanders: string } & ({ status: "saving" } | { status: "saved"; code: string } | { status: "error"; message: string });
-
-/** What the built page's Buy saves (T102): the built deck, its commanders key and name, and the build's settings. */
-interface BuiltForBuy {
-  deck: DeckInput;
-  commanders: string;
-  name: string;
-  statChoices: StatChoices;
-  bracket: Bracket;
-  /** The Tournament (cEDH) switch the build was made with. */
-  competitive: boolean;
-  budget: DeckBudget | undefined;
-  /** The player chose Private in the Save sheet before. */
-  isPrivate: boolean;
-  /** The build as it came, when `deck` has picked upgrades in: kept as the deck's original. */
-  original: DeckInput;
-  /** The build's picks, the app's cards (T135), and the player's upgrades. */
-  placement: DeckPlacement;
-}
-
-type DeckToolProps = {
-  prefill: CardSummary[] | null;
-  popular: BuildPopular | null;
-  /** TopDeck.gg's decks count in the play rates, for the built page's credit line. */
-  topdeck: boolean;
-  /** How the tool works (`ToolAbout`), shown on the start screens only. */
-  about: ReactNode;
-};
-
 /**
- * Next keeps this page alive while the player is elsewhere (Activity), so a link to the tool would land back on the
- * deck they were working on. A fresh link to it (a push, not Back) starts a new tool instead: the paste screen, the
- * commander picker, or the deck the link names. The one exception is the tool's own way back (`?resume=round`, after a
- * collection import), which carries on with the deck. The deck they left stays in this browser's storage for the
- * decklist box, and a saved one stays in their account.
+ * The page at /upgrade: the decklist box, then the round of the deck that was read (`useDeckSession`). `topdeck`:
+ * TopDeck.gg's decks count in the play rates, for its credit line. `about`: how the tool works (`ToolAbout`), shown on the
+ * start screen only.
  */
-export function DeckTool({ prefill, popular, topdeck, about }: DeckToolProps) {
-  const { bfcacheId } = useRouter();
-  const searchParams = useSearchParams();
-  const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
-  // A link naming another commander is fresh too: between two /build addresses the id above stays the same.
-  const commander = searchParams.get(BUILD_COMMANDER_PARAM);
-  const [session, setSession] = useState({ bfcacheId, links: 0 });
-  const [seen, setSeen] = useState({ bfcacheId, commander });
-  if (seen.bfcacheId !== bfcacheId || seen.commander !== commander) {
-    setSeen({ bfcacheId, commander });
-    // The address losing its commander (a finished build, a pick changed) is not a new link.
-    const linked = seen.bfcacheId !== bfcacheId || commander !== null;
-    // Counted while the id stands still, so the same commander linked twice starts twice.
-    const again = seen.bfcacheId === bfcacheId;
-    if (linked && !resumeRound) setSession(({ links }) => ({ bfcacheId, links: again ? links + 1 : links }));
-  }
-  const key = `${session.bfcacheId} ${session.links}`;
-  return <DeckToolSession key={key} prefill={prefill} popular={popular} topdeck={topdeck} about={about} />;
-}
-
-/**
- * `prefill`: the commanders a `/build?commander=<slug>` link names, resolved on the server; null without one.
- * `popular`: Build's Popular commanders (`PopularCommanders`); null on Upgrade.
- */
-function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
+export function DeckTool({ topdeck, about }: { topdeck: boolean; about: ReactNode }) {
   // ?deck=<code> opens one of the signed-in player's saved decks instead of the deck from their last visit.
   // ?commander=<slug> opens a featured deck from the landing page carousel.
-  // /build builds a deck for a commander picked by name (from the collection when there is one); there,
-  // ?commander=<slug> picks that commander for them (a commander page's build seal). Read from the address,
-  // not the page, so leaving the picker's address after a build (`openBuilt`) leaves the picker too.
   const searchParams = useSearchParams();
   const openCode = searchParams.get("deck");
   const commanderSlug = searchParams.get(BUILD_COMMANDER_PARAM);
-  const buildStart = usePathname() === BUILD_DECK_HREF;
-  // ?collection=on is a Discover result's Build link: the build is from the collection, whatever the switch was left at.
-  const collectionAsked = buildStart && searchParams.get(BUILD_COLLECTION_PARAM) === BUILD_COLLECTION_ON;
   // ?resume=save finishes a save a signed-out player started, now that they have signed in.
   const resumeSave = searchParams.get(RESUME_PARAM) === RESUME_SAVE;
   // ?resume=round is the tool's own way back (a collection import): the last deck is offered even when it is saved.
   const resumeRound = searchParams.get(RESUME_PARAM) === RESUME_ROUND;
   // ?resume=deck is Home's Continue: the remembered deck is read and its round opens, with no question first.
   const continuing = searchParams.get(RESUME_PARAM) === RESUME_DECK;
-  const { source, setSource, refresh: refreshCollection, refreshing: collectionRefreshing } = useCollectionSource();
-  const collectionLoaded = source.kind !== "loading";
-  /**
-   * The journey as of the latest render. The tool is created first (the journey is built on its analysis) but tells
-   * the journey when settings change, so it reaches it through this.
-   */
-  const journeyRef = useRef<DeckJourney | null>(null);
-  const tool = useDeckTool(source, {
-    onContextChange: (ctx) => journeyRef.current?.reload(ctx) ?? Promise.resolve(),
-    useCollection: collectionAsked,
-    buildStart,
-    initialBracket: buildStart ? bracketOfParam(searchParams.get(BUILD_BRACKET_PARAM)) : null,
-    initialCompetitive: buildStart && searchParams.get(BUILD_CEDH_PARAM) === BUILD_CEDH_ON,
-  });
-  // The art each card shows (v51): the decklist's own printing, else the collection's.
-  const printings = useDeckPrintings(source, tool.listed);
-  const lookup = useCommanderLookup(tool.refreshRecommendations);
+  const {
+    source,
+    collectionLoaded,
+    refreshCollection,
+    collectionRefreshing,
+    signedIn,
+    copies,
+    tool,
+    printings,
+    collectionOn,
+    gate,
+    deckBuild,
+    journey,
+    workingDeckKey,
+    unsaved,
+    openDeck,
+    lookup,
+    checkLookup,
+    clearAll,
+    saves,
+  } = useDeckSession();
+  const { analysis, context } = tool;
+  /** The commander's, for a saved deck's address. */
+  const slug = analysis?.commanderKey.commanders[0]?.slug;
+  const isOnScreen = useOnScreen();
   const collectionDeckCode = tool.openDeck?.code ?? openCode;
   const collectionReturnPath = collectionDeckCode
     ? `${UPGRADE_DECK_HREF}?deck=${encodeURIComponent(collectionDeckCode)}`
     : DECK_TOOL_RETURN_HREF;
   const collectionImportHref = `/collection/import?next=${encodeURIComponent(collectionReturnPath)}` as Route;
-  const deckBuild = useDeckBuild(tool.drafts, tool.buildOwnership, tool.leaveBuild);
-  /** The built deck, once it is ready. */
-  const ready = readyBuild(deckBuild.state);
-  /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
-  const [picked, setPicked] = useState<CardSummary[] | null>(prefill && prefill.length > 0 ? prefill : null);
-  // Every way of picking lands here: the picker, a tile, a link. One opened from Discover stays Discover's.
-  useEffect(() => {
-    if (picked) countCommanderPick(picked.map((card) => card.id));
-  }, [picked]);
-  const builtAt = useBuiltDeckAt(deckBuild.state, picked !== null);
-  /** What stands between the decklist box and the round: what was asked of the list, the warnings and the waits. */
-  const gate = useLiveReducer(roundGateReducer, AT_THE_FORM);
   /** What is on screen, which everything drawn below goes by. */
-  const screen = deckScreen({ page: buildStart ? "build" : "upgrade", built: builtAt.view, reading: tool.reading, gate: gate.state });
-  /**
-   * A pick changed by hand is no longer the link's: the address drops its commander, so following that link again
-   * counts as a new one and starts it (see `DeckTool`).
-   */
-  function dropLinkedCommander() {
-    const params = new URLSearchParams(window.location.search);
-    if (!params.has(BUILD_COMMANDER_PARAM)) return;
-    params.delete(BUILD_COMMANDER_PARAM);
-    const rest = params.toString();
-    window.history.replaceState(null, "", rest ? `${window.location.pathname}?${rest}` : window.location.pathname);
-  }
-  /** The next thing to press is Build deck: focus goes there once it takes a press. */
-  const focusBuildAfterPick = useRef(false);
-  function focusBuildNext() {
-    focusBuildAfterPick.current = true;
-  }
-  /** A Popular commanders tile picks its commanders as its link would have, without loading the page again. */
-  function pickLinked(commanders: CardSummary[]) {
-    focusBuildNext();
-    setPicked(commanders);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  }
-  /** The tile that was pressed unmounts with the grid; focus goes on to Build deck, the next step, not the page. */
-  const buildButton = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    // A button waiting on the collection takes focus once it lands.
-    if (!focusBuildAfterPick.current || !picked || buildButton.current?.disabled) return;
-    focusBuildAfterPick.current = false;
-    buildButton.current?.focus({ preventScroll: true });
-  }, [picked, source.kind]);
-  /** Builds the picked commander with the form's settings; false when there's nothing picked or the budget forbids it. */
-  function buildPicked(budget: DeckBudget | undefined): boolean {
-    if (!picked || capBlocksSpend(budget)) return false;
-    void deckBuild.build({
-      commanders: picked,
-      bracket: tool.startBracket,
-      competitive: tool.competitive,
-      ...(budget ? { budget } : {}),
-    });
-    void getApis().actions.recordJourneyStart({ kind: "build" });
-    return true;
-  }
-  /** "Use my collection", one setting for both start screens and the round after them; off without a collection. */
-  const collectionOn = tool.collectionMode !== null && tool.collectionMode !== "off";
-  /** "Build from" without a collection: the player's choice on this visit. With one, it is the collection setting. */
-  const [askedOwned, setAskedOwned] = useState(collectionAsked);
-  const buildFrom: BuildSource = (tool.collectionMode === null ? askedOwned : collectionOn) ? "owned" : "any";
-  /** The import is open in the form: "Cards I own" with no collection. It stays to say what it left out. */
-  const [importOpen, setImportOpen] = useState(false);
-  /** "Up to an amount" once the player chose a Spending or typed an amount; null follows the budget. */
-  const [amountChosen, setAmountChosen] = useState<boolean | null>(null);
-  const spendingAmount = amountChosen ?? (!ownedOnlyBudget(tool.budget) || capBlocksSpend(tool.budget));
-  /** The amounts they had before "Only my cards", put back when they ask to spend again. */
-  const lastAmounts = useRef<DeckBudget | undefined>(undefined);
+  const screen = deckScreen({ reading: tool.reading, gate: gate.state });
   /**
    * The paste screen's "Use my collection". Off sets the collection aside; on applies it (T091): owned cards only at a
    * $0 budget, owned cards first otherwise, then cards they don't own within the budget. The budget moves with the
@@ -392,43 +210,19 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const [saveMenu, setSaveMenu] = useState(IDLE_SAVE_MENU);
   const sendSaveMenu = (action: SaveMenuAction) => setSaveMenu((menu) => saveMenuReducer(menu, action));
   const savingChanges = saveMenu.status === "saving" && saveMenu.action === "changes";
-  /**
-   * The new deck Buy (signed in, no deck open) or the Save sheet makes from this page, the built page's or the round's
-   * (`NewDeck`). For handlers: each save of it waits its turn (`saveInTurn`), then reads what the one before it left here.
-   */
-  const newDeck = useRef<NewDeck | null>(null);
-  const [saveInTurn] = useState(inTurns);
-  /** The deck a save of these cards goes into, remembered for the next one. `slot`: the draft they are. */
-  const saveInto = (deck: DeckInput, slot: DraftSlot) =>
-    (newDeck.current = newDeckFor(newDeck.current, deck, () => tool.draftIdFor(slot, deck)));
-  /** What My decks calls the deck a save of these cards goes into, and its code there; null before a save landed. */
-  const earlierSave = (deck: DeckInput | null | undefined) => (deck ? (earlierDeck(newDeck.current, deck)?.saved ?? null) : null);
-  /** What became of the newest Buy's save. */
-  const [buySave, setBuySave] = useState<BuySave | null>(null);
-  const buyPresses = useRef(0);
-  /** The same as Buy says it, for the commanders it saved: another deck's Buy shows nothing. */
-  function buySaveFor(commanders: string, slug?: string): BuySaveState {
-    if (buySave?.commanders !== commanders) return { status: "idle" };
-    return buySave.status === "saved" ? { status: "saved", href: editorUrl(buySave.code, slug) } : buySave;
-  }
   const [copyRound, setCopyRound] = useState(tool.round);
   if (copyRound !== tool.round) {
     setCopyRound(tool.round);
     sendSaveMenu({ type: "newRound" });
   }
-  /** The commanders the deck lookup offer was last checked for; a deckbuilder edit that changes them checks again. */
-  const lookupCheckedFor = useRef<string | null>(null);
   const deckGroups = useDeckGroups(tool.lines);
   const [openError, setOpenError] = useState<string | null>(null);
   const [view, setView] = useState<ReviewView>(readReviewView);
   const router = useRouter();
-  /**
-   * The Save sheet, open over the page it was asked for on: the round's Save on a deck that isn't saved yet, or a built
-   * deck's Save deck with the answers its lines took.
-   */
-  const [saveSheet, setSaveSheet] = useState<
-    ({ name: string; isPrivate: boolean } & ({ from: "round" } | { from: "built"; statChoices: StatChoices })) | null
-  >(null);
+  /** The Save sheet, for a deck that isn't saved yet. */
+  const [saveSheet, setSaveSheet] = useState<SheetStart | null>(null);
+  /** The built deck's page is on its way, for a list fitted to the collection. */
+  const [leaving, startLeaving] = useTransition();
   /** The space beside the round's buttons that each step's `StepStatus` renders into. */
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
   /** Where Swap's pair heading goes, beside the round's controls (from lg). */
@@ -436,56 +230,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** The decklist box and its file, kept here so they are as they were when the box opens again over a round. */
   const decklist = useDecklistInput(tool.text, tool.setText);
   const restoreStarted = useRef(false);
-  /** The commander picker opened the tool, so the remembered deck wasn't put back in the box. */
-  const restoreSkipped = useRef(false);
-  const signedIn = source.kind === "account" || (source.kind !== "loading" && source.signedIn);
-  const { analysis, context } = tool;
-  /**
-   * The collection's copies (T091): the round's spend counts only cards the player doesn't own. Read whenever there is
-   * a collection, and again when it changes; until they are in, the money slot stays empty.
-   */
-  const [ownedCopies, setOwnedCopies] = useState<{ source: typeof source; copies: ReadonlyMap<CardId, number> } | null>(null);
-  /** A failed read of those copies, for the source it failed on: the built page says so and offers another try. */
-  const [copiesFailed, setCopiesFailed] = useState<typeof source | null>(null);
-  /** Bumped by that Retry, to read the copies again. */
-  const [copiesAttempt, setCopiesAttempt] = useState(0);
-  const wantsOwned = source.kind === "browser" || source.kind === "account";
-  useEffect(() => {
-    if (!wantsOwned) return;
-    let live = true;
-    void collectionCounts(source).then((read) => {
-      if (!live) return;
-      if (read.ok) setOwnedCopies({ source, copies: read.data });
-      else setCopiesFailed(source);
-    });
-    return () => {
-      live = false;
-    };
-  }, [wantsOwned, source, copiesAttempt]);
-  const copies = ownedCopies?.source === source ? ownedCopies.copies : null;
-  const copiesError = copies === null && copiesFailed === source;
-  function retryCopies() {
-    setCopiesFailed(null);
-    setCopiesAttempt((n) => n + 1);
-  }
-  const owns = useCallback((cardId: CardId) => (copies?.get(cardId) ?? 0) > 0, [copies]);
-  /** The build whose round is on, by key, with the cards it bought: the round counts them as spent. */
-  const roundBuild = tool.build?.result ?? null;
-  const built = useMemo(() => roundBuild && { key: deckKey(builtDeckOf(roundBuild)), cards: builtBuys(roundBuild) }, [roundBuild]);
-  const journey = useDeckJourney({
-    analysis,
-    round: tool.round,
-    context,
-    lines: tool.lines,
-    cut: tool.cut,
-    resume: tool.keptRound,
-    accountCode: tool.openDeck?.code,
-    onRound: tool.keepRound,
-    choices: tool.statChoices,
-    owns,
-    ownedCopies: copies,
-    built,
-  });
   const coverageEnabled = !tool.stale;
   const coverage = useDeckCoverage(journey.deck, source, tool.openDeck?.deckId, coverageEnabled && !collectionRefreshing);
   // Finish's shopping list: copies the collection doesn't supply. Undefined while the collection loads, refreshes or is
@@ -505,10 +249,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * upgrades don't blank and load again on every return. A different deck never inherits it, and only a collection's
    * answer is held: a collector must never see the no-collection list stand in while theirs is checked.
    */
-  const workingDeckKey = journey.deck ? deckKey(journey.deck) : null;
-  /** The round has moved on from what the open saved deck holds: it must not say "Saved", and leaving asks first. */
-  const unsaved = hasUnsavedChanges(tool.openDeck, workingDeckKey);
-  const openDeck = shownOpenDeck(tool.openDeck, workingDeckKey);
   const [heldMissing, setHeldMissing] = useState<{
     deck: string;
     missing: ReadonlyMap<CardId, number>;
@@ -554,9 +294,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
   }, [coverageEnabled, hasWorkingDeck, refreshCollection]);
-  useEffect(() => {
-    journeyRef.current = journey;
-  });
 
   // ── Deck stats (T045) ──────────────────────────────────────────────────────────────────────────────────────────
   const deckStats = useDeckStats({
@@ -574,9 +311,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     printings,
     journey,
     analysis,
-    // Fix keeps a running spend from the money the round has left (T091). Nothing is read while the built page is on
-    // screen, where an upgrade changes the round's deck: Review asks for its pool when it opens.
-    context: screen.name === "builtDeck" ? null : withSpent(context, journey.spentUsd),
+    // Fix keeps a running spend from the money the round has left (T091). Nothing is read while the round is off the screen,
+    // as for a list on its way to being fitted: Review asks for its pool when it opens.
+    context: showsRound(screen) ? withSpent(context, journey.spentUsd) : null,
     report: deckStats,
     choices: tool.statChoices,
     overBracketAdds: journey.overBracketAdds,
@@ -707,12 +444,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       }
     : null;
 
-  /** Offers a deck lookup when the deck's commander has no play data, remembering which commanders it checked. */
-  function checkLookup(checked: DeckAnalysis | null) {
-    lookupCheckedFor.current = checked ? commandersOf(checked) : null;
-    void lookup.check(checked);
-  }
-
   /*
    * Open where the player left off: a featured deck when the link named one and a saved deck when the link named one,
    * both analyzed; otherwise the deck from their last visit goes back in the decklist box, unanalyzed, for them to
@@ -725,16 +456,14 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
 
     // ?commander=<slug> loads a featured deck from the landing page carousel; an unknown slug falls through to the
     // remembered deck, same as no slug at all.
-    // On /build the slug names the commander to build instead (resolved on the server into `prefill`).
-    const featured = !buildStart && commanderSlug !== null ? FEATURED_DECKS.find((d) => d.slug === commanderSlug) : undefined;
+    const featured = commanderSlug !== null ? FEATURED_DECKS.find((d) => d.slug === commanderSlug) : undefined;
     const hasLink = openCode !== null || featured !== undefined;
 
     if (!hasLink) {
       restoreStarted.current = true;
-      // The commander picker starts a new deck: the remembered one stays in storage for the decklist box, unoffered here.
-      if (buildStart) restoreSkipped.current = true;
-      // A fresh paste screen offers back only a deck this browser alone holds; a saved one waits in My decks.
-      else tool.restoreLastDeck({ unsavedOnly: !resumeRound, offered: continuing });
+      // A fresh paste screen offers back only a deck this browser alone holds; a saved one waits in My decks. Coming from
+      // the built deck's page there is a deck already: its round, or the list it was fitted to.
+      if (tool.reading.status === "empty") tool.restoreLastDeck({ unsavedOnly: !resumeRound, offered: continuing });
       return;
     }
 
@@ -766,15 +495,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     });
     // checkLookup is rebuilt with every render, like tool and lookup; restoreStarted is what keeps this to one run.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tool, lookup, collectionLoaded, openCode, commanderSlug, buildStart, resumeRound]);
-  // Leaving the picker for the decklist box without building anything offers the remembered deck there after all.
-  useEffect(() => {
-    if (buildStart || !restoreSkipped.current) return;
-    restoreSkipped.current = false;
-    if (!analysis && builtRequest(deckBuild.state) === null) tool.restoreLastDeck({ unsavedOnly: true });
-    // Runs when the picker is left; analysis, deckBuild and tool are read as they are then.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [buildStart]);
+  }, [tool, lookup, collectionLoaded, openCode, commanderSlug, resumeRound]);
   /*
    * Back from signing in to save: the deck they asked to save was kept in this browser, so it is saved to the account
    * now and opened in its editor. Their collection needs nothing here: a browser collection moves to the account on
@@ -788,139 +509,12 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     run: async (pending: PendingSave) => {
       const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
       if (!r.ok) return r.error.message;
-      newDeck.current = keptDeck(pending.deck, r.data.deckId, { name: pending.name, code: r.data.code });
-      router.replace(`/decks/deck/${r.data.code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route);
+      saves.keptAfterSignIn(pending, r.data);
+      router.replace(savedDeckUrl(r.data.code));
       return null;
     },
   });
 
-  /** The tool is at Build's start: its form is what is on screen, or what a built deck there was made on. */
-  const showPicker = buildStart && !analysis;
-
-  /**
-   * The build start's budget follows the list it builds from, each remembered in this browser (`budget-prefs.ts`):
-   * opening the picker or switching lists fills the fields with that list's budget. Waits until the collection is
-   * known, so the fields don't flash the Any commander budget first.
-   */
-  const budgetPrefMode: BudgetPrefMode | null = !showPicker || !collectionLoaded ? null : collectionOn ? "collection" : "any";
-  const appliedBudgetPref = useRef<BudgetPrefMode | null>(null);
-  /** A budget typed before the list was known: kept for that list once it is, rather than replaced by its stored one. */
-  const typedBudget = useRef<{ budget: DeckBudget | undefined } | null>(null);
-  // Before paint, so Spending never shows the other list's amounts for a frame.
-  useLayoutEffect(() => {
-    if (budgetPrefMode === null) {
-      // The picker closed: opening it again fills the fields afresh.
-      if (!showPicker) appliedBudgetPref.current = null;
-      return;
-    }
-    if (budgetPrefMode === appliedBudgetPref.current) return;
-    appliedBudgetPref.current = budgetPrefMode;
-    if (typedBudget.current) {
-      writeBudgetPref(budgetPrefMode, typedBudget.current.budget);
-      typedBudget.current = null;
-      return;
-    }
-    tool.changeBudget(readBudgetPref(budgetPrefMode), { keepSavedDeck: true });
-  }, [budgetPrefMode, showPicker, tool]);
-  /** A budget typed on the build start: used now and remembered for the list it was typed under. */
-  function chooseBuildBudget(budget: DeckBudget | undefined) {
-    // Typing keeps the fields open, a $0 on the way to $0.50 included.
-    if (budgetPrefMode === "collection") setAmountChosen(true);
-    tool.changeBudget(budget, { keepSavedDeck: true });
-    if (budgetPrefMode) writeBudgetPref(budgetPrefMode, budget);
-    else typedBudget.current = { budget };
-  }
-  /**
-   * "Build from" on the build start. With a collection it is the collection setting, and the budget follows to the list's
-   * own (the effect above); without one, "Cards I own" opens the import. The commander and Bracket stay as they are.
-   */
-  function chooseBuildFrom(from: BuildSource) {
-    if (from === buildFrom) return;
-    setAskedOwned(from === "owned");
-    setAmountChosen(null);
-    if (from === "any") setImportOpen(false);
-    if (tool.collectionMode === null) return;
-    tool.changeCollectionMode(from === "owned" ? ownedModeFor(readBudgetPref("collection")) : "off", { keepSavedDeck: true });
-  }
-  /** Building from their cards: spend nothing ($0 each), or up to the two amounts, which start where they left them. */
-  function chooseSpending(amount: boolean) {
-    if (amount === spendingAmount) return;
-    setAmountChosen(amount);
-    if (!amount) lastAmounts.current = tool.budget;
-    let budget = tool.changeCollectionMode(amount ? "first" : "only", { keepSavedDeck: true });
-    const last = lastAmounts.current;
-    if (amount && last && !ownedOnlyBudget(last)) {
-      tool.changeBudget(last, { keepSavedDeck: true });
-      budget = last;
-    }
-    writeBudgetPref("collection", budget);
-  }
-  /** The import in the form landed: the build draws on it, and focus goes on to Build deck. */
-  function importedInPlace() {
-    tool.changeCollectionMode(ownedModeFor(readBudgetPref("collection")), { keepSavedDeck: true });
-    if (picked) focusBuildNext();
-  }
-  /** The built deck across reloads, Back and the links that ask for it (Home, Discover's Build Now). */
-  const { leave: leaveBuilt } = useBuiltDeck({
-    deckBuild,
-    at: builtAt,
-    collectionLoaded,
-    ownership: tool.ownedOnly,
-    buildReady: budgetPrefMode !== null,
-    onRestored: (request) => {
-      // As the form was when it was built, for Tune deck and for going back to change it.
-      setPicked(request.commanders);
-      tool.setStartBracket(request.bracket);
-      tool.changeCompetitive(request.competitive ?? false, { keepSavedDeck: true });
-      tool.changeBudget(request.budget, { keepSavedDeck: true });
-    },
-    onBuild: () => buildPicked(budgetPrefMode ? readBudgetPref(budgetPrefMode) : tool.budget),
-  });
-  const buildForm = screen.name === "buildForm";
-  if (!importOpen && buildForm && buildFrom === "owned" && source.kind === "none") setImportOpen(true);
-  if (importOpen && !buildForm) setImportOpen(false);
-  /**
-   * The commander box takes focus on arrival and after Change, but not on arrival where focusing it lists the
-   * collection's commanders over the form.
-   */
-  const [focusPicker, setFocusPicker] = useState<boolean | null>(null);
-  if (focusPicker === null && collectionLoaded) setFocusPicker(buildFrom !== "owned");
-  /** The collection as the commander fields search it, while the build draws on it. */
-  const ownedSearch = buildFrom === "owned" ? (tool.ownedOnly ?? undefined) : undefined;
-  const ownedCount = useMemo(() => {
-    if (buildFrom !== "owned") return null;
-    if (source.kind === "account") return source.totals.uniqueCards;
-    return source.kind === "browser" ? collectionTotals(source.collection).uniqueCards : null;
-  }, [buildFrom, source]);
-  const ownedPopular = useOwnedPopular(popular, copies);
-  /** Picked commanders the collection doesn't hold, said while the build draws on it. */
-  const notOwned = buildFrom === "owned" && copies && picked ? picked.filter((card) => !owns(card.id)) : [];
-  /** The commanders a build would buy, against what may be spent: asked while the amounts are on screen. */
-  const spendShown = buildFrom === "any" || (tool.collectionMode !== null && spendingAmount);
-  const commanderCost = useCommanderCost(
-    buildForm && collectionLoaded && spendShown && picked
-      ? {
-          bought: buildFrom === "any" ? picked : notOwned,
-          request: { commanders: picked, bracket: tool.startBracket, competitive: tool.competitive, budget: tool.budget },
-          ownership: tool.buildOwnership,
-        }
-      : null,
-  );
-  /** One tap on the warning: the limit goes up to the sum it offers, and Build deck is next. */
-  function raiseSpend(spendUsd: number) {
-    chooseBuildBudget({ ...tool.budget, spendUsd });
-    buildButton.current?.focus({ preventScroll: true });
-  }
-  const costWarning = commanderCost && <CommanderCostWarning cost={commanderCost} onRaise={raiseSpend} />;
-  // The way through the import and back keeps the commander, the Bracket and that the build is from their cards.
-  const askedBuild = builtRequest(deckBuild.state);
-  const buildImportHref = `/collection/import?next=${encodeURIComponent(
-    buildReturnHref(
-      askedBuild?.commanders ?? picked ?? [],
-      askedBuild?.bracket ?? tool.startBracket,
-      askedBuild ? (askedBuild.competitive ?? false) : tool.competitive,
-    ),
-  )}` as Route;
   // The paste screen's tour waits for the collection, which decides what its budget step lights.
   const startTourReady = collectionLoaded && !collectionRefreshing && !continuing;
   /**
@@ -929,17 +523,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    */
   const waved = gate.state.status === "form" && gate.state.waved;
   const asksResume = screen.name === "pasteForm" && !continuing && tool.showsRestoredDeck && !waved && !collectionRefreshing;
-
-  /**
-   * A saved deck's deckbuilder has its own address; the commander segment is decoration, the code finds the deck. A
-   * hoisted function, as the round's Buy links to it from further up.
-   */
-  function editorUrl(code: string, slug = analysis?.commanderKey.commanders[0]?.slug) {
-    return `/decks/${slug ?? "deck"}/${code}/edit` as Route;
-  }
-  /** A saved deck's own page, where a save lands (owner, 2026-11-25) and says it is saved. */
-  const savedDeckUrl = (code: string, slug = analysis?.commanderKey.commanders[0]?.slug) =>
-    `/decks/${slug ?? "deck"}/${code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route;
 
   /** The deck bar's pencil: the decklist box opens at the top of the page, so the page goes there with it. */
   function editDecklist() {
@@ -1081,7 +664,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     checkLookup(analyzed);
     if (before.status !== "round" && before.thenSave) {
       const { name, isPrivate } = tool.saveChoice();
-      setSaveSheet({ from: "round", name: name ?? suggestedDeckName(analyzed), isPrivate });
+      setSaveSheet({ name: name ?? suggestedDeckName(analyzed), isPrivate });
     }
   }
 
@@ -1093,67 +676,13 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     select?.focus({ preventScroll: true });
   }
 
-  /** Empties the tool: the decklist box, the deck and everything built on it. */
-  function clearAll() {
-    tool.clearDeck();
-    lookup.reset();
-    lookupCheckedFor.current = null;
-    gate.send({ type: "cleared" });
-  }
-
   /** The form's Cancel: back to the deck on screen. A list being read, and a round about to start on one, are let go. */
   function cancelEdit() {
     tool.cancelRead();
     gate.send({ type: "cancelled" });
   }
 
-  /**
-   * From the built deck into its round, on a history entry of its own, so Back shows the built deck again. Both
-   * addresses are the one deck page (next.config.ts rewrites), so the tool stays mounted. The opening shuffle stays up until
-   * the round's first step has its cards.
-   */
-  function showRound() {
-    deckBuild.park();
-    router.push(UPGRADE_DECK_HREF, { scroll: false });
-    gate.send({ type: "opened", opening: true });
-    toTop();
-  }
-
-  /**
-   * Leaving a built deck for the form: a round opened from it, or one still being read, goes too, though the browser still
-   * remembers the deck.
-   */
-  function dropRound() {
-    if (!analysis && tool.reading.status !== "reading") return;
-    tool.clearDeck({ keepRemembered: true });
-    lookup.reset();
-    lookupCheckedFor.current = null;
-    gate.send({ type: "cleared" });
-  }
-
-  /** Tune deck: the built deck's round, card by card. */
-  async function openBuilt() {
-    const taken = await tool.takeBuild();
-    // A build asked for meanwhile has the screen: the round of the one it replaced must not take it.
-    if (!taken || readyBuild(deckBuild.now()) !== ready) return;
-    showRound();
-    if (lookupCheckedFor.current !== commandersOf(taken)) checkLookup(taken);
-  }
-
-  /** The built deck's Upgrades: the round's picks, on the page the deck was built on. */
-  const builtUpgrades = useBuiltUpgrades({
-    build: ready,
-    shown: screen.name === "builtDeck",
-    journey,
-    analysis,
-    context,
-    choices: tool.statChoices,
-    kept: deckBuild.round,
-    onTake: () => tool.takeBuild({ asBuilt: true }),
-  });
-
-  // Home's "Save deck", on the built deck or on the deck it continues. Both sit here, below what they call.
-  useSaveOnArrival({ build: ready, collectionLoaded, onSave: openBuiltSave });
+  // Home's Continue and "Save deck". Down here, below what they call.
   const continued = useRef(false);
   useEffect(() => {
     if (!continuing || continued.current || !tool.showsRestoredDeck || !collectionLoaded || collectionRefreshing) return;
@@ -1202,7 +731,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       const quantity = basic ? entry.quantity : Math.min(entry.quantity, owned.get(entry.cardId) ?? 0);
       return quantity > 0 ? [{ ...entry, quantity }] : [];
     });
-    gate.send({ type: "opened" });
+    if (!isOnScreen()) {
+      gate.send({ type: "sentBack" });
+      return;
+    }
     void deckBuild.build({
       commanders,
       bracket: outcome.bracket ?? outcome.analysis.estimatedBracket,
@@ -1211,15 +743,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       list: { entries, cards },
       ...(tool.budget ? { budget: tool.budget } : {}),
     });
-  }
-
-  /**
-   * Who placed the cards of the round's deck (T135): what the tool knew before the round, with the round's own moves.
-   * For saves in event handlers; the deck tool's every save sends it.
-   */
-  function roundPlacement(): DeckPlacement {
-    const carried = tool.carriedPlacement();
-    return journey.state ? placementOf(journey.state, carried) : carried;
+    // Back from the built deck finds the form with the list in its box, and no question about it.
+    gate.send({ type: "sentBack" });
+    gate.send({ type: "waved" });
+    startLeaving(() => router.push(BUILT_DECK_HREF));
   }
 
   /**
@@ -1232,7 +759,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     const deck = journey.deck;
     const open = tool.openDeck;
     if (text === null || !deck || !open || saveMenu.status === "saving") return;
-    const placement = roundPlacement();
+    const placement = saves.roundPlacement();
     sendSaveMenu({ type: "pressed", action: "changes" });
     const about = tool.askedAboutDeck();
     const failure = await tool.saveRoundChanges(deck, placement);
@@ -1243,43 +770,19 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     const wentOn = !tool.stillFor(about) || tool.isReading();
     const committed = !wentOn && (await tool.commitText(text, placement)).status !== "superseded";
     sendSaveMenu({ type: "finished" });
-    if (committed) router.push(savedDeckUrl(open.code));
+    if (committed) router.push(savedDeckUrl(open.code, slug));
   }
 
   /** The round's Save on a deck that isn't saved yet: the sheet, over the step the player is on. */
   function openRoundSave() {
     if (!analysis) return;
     const choice = tool.saveChoice();
-    const name = earlierSave(journey.deck)?.name ?? choice.name ?? suggestedDeckName(analysis);
-    setSaveSheet({ from: "round", name, isPrivate: choice.isPrivate });
-  }
-
-  /** The built page's Save deck: the same sheet, over the built deck. */
-  function openBuiltSave(statChoices: StatChoices) {
-    if (!ready) return;
-    const { result } = ready;
-    const deck = builtDeckOf(withUpgrades(result, builtUpgrades.picks));
-    const choice = tool.saveChoice("built");
-    const name = earlierSave(deck)?.name ?? choice.name ?? deckNameFor(result.commanderKey.commanders);
-    setSaveSheet({ from: "built", name, isPrivate: choice.isPrivate, statChoices });
+    const name = saves.earlierSave(journey.deck)?.name ?? choice.name ?? suggestedDeckName(analysis);
+    setSaveSheet({ name, isPrivate: choice.isPrivate });
   }
 
   /** What the sheet saves, as the page holds it when Save is pressed. */
   function sheetDeck(): SheetDeck | null {
-    if (saveSheet?.from === "built") {
-      if (!ready) return null;
-      const { request, result, upgrade } = ready;
-      const { picks } = builtUpgrades;
-      return {
-        deck: builtDeckOf(withUpgrades(result, picks)),
-        ...(picks.length > 0 ? { original: builtDeckOf(result) } : {}),
-        bracket: request.bracket,
-        competitive: request.competitive ?? false,
-        statChoices: saveSheet.statChoices,
-        budget: upgrade?.budget ?? request.budget,
-        placement: builtPlacement(result, picks),
-      };
-    }
     const deck = journey.deck;
     if (!deck || !analysis) return null;
     return {
@@ -1290,34 +793,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       budget: tool.budget,
       competitive: tool.competitive,
       printings: tool.printingsFor(deck),
-      placement: placementIn(roundPlacement(), deck),
+      placement: placementIn(saves.roundPlacement(), deck),
     };
-  }
-
-  /**
-   * Sent to sign in: a player who never finishes is offered the deck back, with the name they typed and, above all, their
-   * choice of Private, so the sheet never comes back set to Public. The deck itself is in this browser already.
-   */
-  function rememberForSignIn({ deckId, deck, name, isPublic }: PendingSave) {
-    // Signing in finishes this save, perhaps in another tab: another build here must not go into its deck.
-    newDeck.current = keptDeck(deck, deckId, null);
-    if (saveSheet) tool.keepSaveChoice(saveSheet.from === "built" ? "built" : tool.slotNow(), name, isPublic);
-    changeDrafts({ type: "kept", deckId, deck });
-  }
-
-  /** The sheet's save landed: the player goes to the deck's page. */
-  function onSheetSaved(saved: SavedFromSheet, written: SheetDeck) {
-    if (!saveSheet) return;
-    const { deckId, name, code } = saved;
-    newDeck.current = keptDeck(written.deck, deckId, { name, code });
-    changeDrafts({ type: "kept", deckId, deck: written.deck });
-    // What Buy says stays true only of the deck its save went into.
-    setBuySave((buy) => (buy?.status === "saved" && buy.code === code ? buy : null));
-    // The round goes on in the deck just saved. A built deck's is kept in `newDeck`, for a later Buy or Save of it.
-    if (saveSheet.from === "round") tool.trackSavedDeck(saved, written.deck, written.placement ?? roundPlacement());
-    setSaveSheet(null);
-    const slug = saveSheet.from === "built" ? ready?.result.commanderKey.commanders[0]?.slug : undefined;
-    router.push(savedDeckUrl(saved.code, slug));
   }
 
   /**
@@ -1349,7 +826,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       statChoices: tool.statChoices,
       ...(tool.budget ? { budget: tool.budget } : {}),
       printings: tool.printingsFor(deck),
-      ...placementIn(roundPlacement(), deck),
+      ...placementIn(saves.roundPlacement(), deck),
     });
     sendSaveMenu(
       result.ok ? { type: "copied", deck: deckKey(deck), name, code: result.data.code } : { type: "failed", message: result.error.message },
@@ -1359,41 +836,26 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** What became of the last Buy press's save: the open deck's own status when one is open. */
   function buySaveState(): BuySaveState {
     const open = tool.openDeck;
-    if (!open) return analysis ? buySaveFor(commandersOf(analysis)) : { status: "idle" };
+    if (!open) return analysis ? saves.buySaveFor(commandersOf(analysis), slug) : { status: "idle" };
     if (!open.bought) return { status: "idle" };
-    return open.status === "saved" ? { status: "saved", href: editorUrl(open.code) } : open;
+    return open.status === "saved" ? { status: "saved", href: editorUrl(open.code, slug) } : open;
   }
 
   /**
-   * Every Buy (T102): a signed-in player's deck is saved to My Decks as the cart opens (owner, 2026-11-18). From the
-   * built page (`built`) that is the built deck itself, before any analysis, with the built list as its original. In
-   * the round an open deck takes the round's deck as an auto-save; otherwise the first press saves a new deck (public, as
-   * every new deck is) and later presses, the built page's included, update it. The round goes on either way. Signed out,
-   * nothing is saved.
+   * The round's Buy (T102): a signed-in player's deck is saved to My Decks as the cart opens (owner, 2026-11-18). An open
+   * deck takes the round's deck as an auto-save; otherwise the first press saves a new deck and later presses, the built
+   * page's included, update it. The round goes on either way. Signed out, nothing is saved.
    */
-  async function saveForBuy(built?: BuiltForBuy) {
+  async function saveForBuy() {
     if (!signedIn) return;
-    if (built) {
-      await writeBuyDeck("built", built.commanders, built.name, {
-        deck: built.deck,
-        ...(built.isPrivate ? { isPublic: false } : {}),
-        bracket: built.bracket,
-        ...(built.competitive ? { competitive: true } : {}),
-        original: built.original,
-        statChoices: built.statChoices,
-        ...(built.budget ? { budget: built.budget } : {}),
-        placement: built.placement,
-      });
-      return;
-    }
     const deck = journey.deck;
     if (!deck || !analysis) return;
     if (tool.openDeck) {
-      tool.saveRoundDeck(deck, roundPlacement());
+      tool.saveRoundDeck(deck, saves.roundPlacement());
       return;
     }
     const { name, isPrivate } = tool.saveChoice();
-    await writeBuyDeck(tool.slotNow(), commandersOf(analysis), name ?? suggestedDeckName(analysis), {
+    await saves.writeBuyDeck(tool.slotNow(), commandersOf(analysis), name ?? suggestedDeckName(analysis), {
       deck,
       ...(isPrivate ? { isPublic: false } : {}),
       ...(tool.bracketOverride === null ? {} : { bracket: tool.bracketOverride }),
@@ -1401,67 +863,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       original: analysis.deck,
       statChoices: tool.statChoices,
       ...(tool.budget ? { budget: tool.budget } : {}),
-      placement: placementIn(roundPlacement(), deck),
-    });
-  }
-
-  /** Saves Buy's deck: a new one, or the one an earlier Buy saved for the same commanders (keeping its name). */
-  async function writeBuyDeck(
-    slot: DraftSlot,
-    commanders: string,
-    fallbackName: string,
-    fields: {
-      deck: DeckInput;
-      isPublic?: boolean;
-      bracket?: Bracket;
-      competitive?: boolean;
-      original: DeckInput;
-      statChoices: StatChoices;
-      budget?: DeckBudget;
-      placement: DeckPlacement;
-    },
-  ) {
-    const press = ++buyPresses.current;
-    setBuySave({ commanders, status: "saving" });
-    const { placement, ...rest } = fields;
-    const result = await saveInTurn(async () => {
-      const { deckId, saved } = saveInto(fields.deck, slot);
-      const name = saved?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
-      const answer = await getApis().actions.saveDeck({
-        deckId,
-        // Once this page knows it is in My decks, a Buy is an edit of it, which never changes who can see it: the player
-        // may have since.
-        ...(saved ? {} : { isNew: true }),
-        name,
-        isPublic: true,
-        ...rest,
-        ...placement,
-      });
-      if (answer.ok) newDeck.current = boughtDeck(newDeck.current, deckId, { ...answer.data, name });
-      return answer;
-    });
-    if (buyPresses.current !== press) return;
-    setBuySave(
-      result.ok ? { commanders, status: "saved", code: result.data.code } : { commanders, status: "error", message: result.error.message },
-    );
-  }
-
-  /** The built page's Buy: the deck it shows, with the answers its lines took. */
-  function buyBuilt(statChoices: StatChoices) {
-    if (!ready) return;
-    const commanders = ready.result.commanderKey.commanders;
-    const { picks } = builtUpgrades;
-    void saveForBuy({
-      deck: builtDeckOf(withUpgrades(ready.result, picks)),
-      original: builtDeckOf(ready.result),
-      commanders: builtCommandersOf(ready),
-      name: deckNameFor(commanders),
-      statChoices,
-      bracket: ready.request.bracket,
-      competitive: ready.request.competitive ?? false,
-      budget: ready.upgrade?.budget ?? ready.request.budget,
-      isPrivate: tool.saveChoice("built").isPrivate,
-      placement: builtPlacement(ready.result, picks),
+      placement: placementIn(saves.roundPlacement(), deck),
     });
   }
 
@@ -1472,7 +874,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
         onSaveChanges: () => void saveChanges(),
         onSaveCopy: () => void saveCopy(),
         menu: saveMenu,
-        copyHref: (code) => editorUrl(code),
+        copyHref: (code) => editorUrl(code, slug),
       }
     : { kind: "new", onSave: openRoundSave };
   /** Start over goes back to the round's first step as it opens: on Review that is the overview. */
@@ -1515,614 +917,440 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   }, [opening, roundReady]);
   // The deck bar (and the open deck's menu in it) is on screen only with an analysed deck outside a build or held round.
   const deckBarShown = showsRound(screen);
-  // The paste box or the commander picker with nothing else on screen: no build, no deck under it.
-  const onStart = screen.name === "buildForm" || (screen.name === "pasteForm" && !deckBarShown);
+  // The paste box with nothing else on screen: no deck under it.
+  const onStart = screen.name === "pasteForm" && !deckBarShown;
   // A deck whose list names no commander we can play asks for one in place of the round (T138).
   const pickingCommander = screen.name === "commanderPick";
   // What couldn't be opened, or saved for a player back from signing in.
   const arrivalError = openError ?? (resumedSave.status === "failed" ? `Couldn't save your deck: ${resumedSave.message}` : null);
 
   return (
-    <CardPrintings printings={printings}>
-      <div className={SHEET_STACK}>
-        {/* The open deck stays named while the deck bar is away (loading, a build, a held round); with the bar, its menu says it. */}
-        {openDeck && !deckBarShown && <OpenDeckBar deck={openDeck} onClose={tool.closeSavedDeck} />}
-        {screen.name === "builtDeck" && deckBuild.state.status !== "none" && deckBuild.state.status !== "left" ? (
-          <BuildView
-            state={deckBuild.state}
-            upgrades={builtUpgrades}
-            topdeck={topdeck}
-            collectionImportHref={buildImportHref}
-            collectionSetAside={tool.collectionMode !== null && !collectionOn}
-            ownedCopies={ready?.fromCollection ? (copies ?? undefined) : null}
-            onRetryOwnedCopies={copiesError ? retryCopies : null}
-            onBuy={buyBuilt}
-            buySaved={ready ? buySaveFor(builtCommandersOf(ready), ready.result.commanderKey.commanders[0]?.slug) : { status: "idle" }}
-            onBracket={(bracket) => {
-              if (askedBuild) void deckBuild.build({ ...askedBuild, bracket });
-            }}
-            onCompetitive={(competitive) => {
-              tool.changeCompetitive(competitive, { keepSavedDeck: true });
-              if (askedBuild) void deckBuild.build({ ...askedBuild, competitive });
-            }}
-            onChoice={deckBuild.choose}
-            onInclude={deckBuild.include}
-            onUpgrade={openBuilt}
-            onSave={openBuiltSave}
-            onPickAnother={() => {
-              // Back from a fitted list goes to the list; back from a build goes to the commander picker.
-              if (askedBuild?.list) {
-                // The built deck read for Upgrades must not take the list's place in the box.
-                tool.leaveBuild();
-                gate.send({ type: "edited" });
-                gate.send({ type: "waved" });
-              } else {
-                dropRound();
-                setPicked(null);
-                setFocusPicker(true);
-              }
-              leaveBuilt();
-            }}
-            // The picked commander stays, so the build start opens on it with the budget fields.
-            onChangeBudget={() => {
-              setAmountChosen(true);
-              dropRound();
-              leaveBuilt();
-            }}
-          />
-        ) : screen.name === "builtDeckComing" ? (
-          // The book it opens as, so the footer stays off the screen until the deck is back.
-          <PageLoading shape="book" label="Building your deck" view="build" />
-        ) : screen.name === "buildForm" ? (
-          <BuildStart
-            popular={
-              popular && (
-                <PopularCommanders
-                  popular={popular}
-                  ownedTiles={ownedPopular}
-                  onPick={pickLinked}
-                  className={picked ? "max-lg:hidden" : ""}
-                />
-              )
-            }
-          >
-            <div className="flex flex-col gap-4">
-              {/* All there is to fill in, for the tour. */}
-              <div data-tour="build-start.form" className="flex flex-col gap-4">
-                {picked ? (
-                  <>
-                    <SelectedCommander
-                      commanders={picked}
-                      onChange={() => {
-                        setPicked(null);
-                        setFocusPicker(true);
-                        dropLinkedCommander();
-                      }}
-                    />
-                    {notOwned.length > 0 && <PickedNotOwned commanders={notOwned} onBuildFromAny={() => chooseBuildFrom("any")} />}
-                  </>
-                ) : (
-                  <CommanderPicker
-                    autoFocus={focusPicker === true}
-                    ownedOnly={ownedSearch}
-                    none={
-                      ownedSearch
-                        ? (query) => (
-                            <NoneOwned
-                              query={query}
-                              onBuild={(card) => {
-                                chooseBuildFrom("any");
-                                focusBuildNext();
-                                setPicked([card]);
-                              }}
-                            />
-                          )
-                        : undefined
-                    }
-                    onPick={(card) => setPicked([card])}
-                  />
-                )}
-                {/* A commander that can share the command zone opens a second field; Change on the plate clears both. */}
-                {picked?.length === 1 && picked[0]?.partner && (
-                  <CommanderPicker
-                    key={picked[0].id}
-                    partnerFor={picked[0]}
-                    label={partnerFieldLabel[picked[0].partner].label}
-                    placeholder={partnerFieldLabel[picked[0].partner].placeholder}
-                    ownedOnly={ownedSearch}
-                    onPick={(card) => setPicked((current) => (current?.length === 1 && current[0] ? [current[0], card] : current))}
-                  />
-                )}
-                <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom} ownedCount={ownedCount}>
-                  {importOpen && <CollectionImportInPlace source={source} setSource={setSource} onImported={importedInPlace} />}
-                </BuildFrom>
-                {buildFrom === "any" ? (
-                  <BudgetGroup
-                    budget={tool.budget}
-                    onBudget={chooseBuildBudget}
-                    importHref={tool.ownedOnly ? null : buildImportHref}
-                    fill
-                    tour="build-start"
-                    note={costWarning}
-                  />
-                ) : (
-                  tool.collectionMode !== null && (
-                    <Spending
-                      amount={spendingAmount}
-                      onAmount={chooseSpending}
-                      budget={tool.budget}
-                      onBudget={chooseBuildBudget}
-                      tour="build-start"
-                      note={costWarning}
-                    />
-                  )
-                )}
-                <BracketRow
-                  fill
+    <div className={SHEET_STACK}>
+      {/* The open deck stays named while the deck bar is away (loading, a build, a held round); with the bar, its menu says it. */}
+      {openDeck && !deckBarShown && <OpenDeckBar deck={openDeck} onClose={tool.closeSavedDeck} />}
+      {screen.name === "pasteForm" && (
+        <PageHero
+          id="deck-input-heading"
+          heading="Upgrade a deck"
+          intro={
+            <>
+              {/* Phones go straight to the choice and the box: the heading says enough there. */}
+              <p data-wide-only className="max-sm:hidden">
+                Links to public decks on {LINK_SITES_TEXT} work too.
+              </p>
+              {tool.showsRestoredDeck && <p className="text-sm text-muted-foreground">Your last decklist is still here.</p>}
+            </>
+          }
+        >
+          <div className="flex flex-col gap-4">
+            {startTourReady && <PageTour id="deck-start" afterFirstDeck />}
+            {tool.collectionMode === null && source.kind === "none" && (
+              <p className="text-sm text-muted-foreground">
+                <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
+                  Import your collection
+                </Link>
+              </p>
+            )}
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (capBlocksSpend(tool.budget)) return;
+                void analyze();
+              }}
+            >
+              <DecklistInput id="decklist" input={decklist} busy={screen.reading} tour="deck-start">
+                <StartSettings
                   bracket={tool.startBracket}
-                  onBracket={tool.setStartBracket}
-                  competitive={{ on: tool.competitive, onChange: (on) => tool.changeCompetitive(on, { keepSavedDeck: true }) }}
+                  onBracket={tool.changeBracket}
+                  competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
+                  budget={tool.budget}
+                  onBudget={tool.changeBudget}
+                  importHref={tool.collectionMode === null ? collectionImportHref : null}
+                  bracketRef={bracketSelect}
+                  {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
+                  tour="deck-start"
                 />
-              </div>
-              {/* The page's main action, so the seal. The Bracket and budget are read at the tap, so a change after the pick still counts. */}
-              <button
-                type="button"
-                ref={buildButton}
-                className={cn(SEAL_BUTTON, "w-full disabled:pointer-events-none disabled:opacity-50")}
-                disabled={
-                  picked === null ||
-                  !collectionLoaded ||
-                  (buildFrom === "owned" && tool.collectionMode === null) ||
-                  capBlocksSpend(tool.budget)
-                }
-                onClick={() => buildPicked(tool.budget)}
-              >
-                Build deck
-              </button>
-            </div>
-          </BuildStart>
-        ) : screen.name === "pasteForm" ? (
-          <PageHero
-            id="deck-input-heading"
-            heading="Upgrade a deck"
-            intro={
-              <>
-                {/* Phones go straight to the choice and the box: the heading says enough there. */}
-                <p data-wide-only className="max-sm:hidden">
-                  Links to public decks on {LINK_SITES_TEXT} work too.
-                </p>
-                {tool.showsRestoredDeck && <p className="text-sm text-muted-foreground">Your last decklist is still here.</p>}
-              </>
-            }
-          >
-            <div className="flex flex-col gap-4">
-              {startTourReady && <PageTour id="deck-start" afterFirstDeck />}
-              {tool.collectionMode === null && source.kind === "none" && (
-                <p className="text-sm text-muted-foreground">
-                  <Link href={collectionImportHref} className={cn(TEXT_LINK, "font-semibold")}>
-                    Import your collection
-                  </Link>
-                </p>
-              )}
-              <form
-                className="flex flex-col gap-3"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (capBlocksSpend(tool.budget)) return;
-                  void analyze();
-                }}
-              >
-                <DecklistInput id="decklist" input={decklist} busy={screen.reading} tour="deck-start">
-                  <StartSettings
-                    bracket={tool.startBracket}
-                    onBracket={tool.changeBracket}
-                    competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
-                    budget={tool.budget}
-                    onBudget={tool.changeBudget}
-                    importHref={tool.collectionMode === null ? collectionImportHref : null}
-                    bracketRef={bracketSelect}
-                    {...(tool.collectionMode === null ? {} : { collection: { on: collectionOn, onChange: chooseCollection } })}
-                    tour="deck-start"
-                  />
-                </DecklistInput>
-                <div className="flex flex-wrap gap-2">
+              </DecklistInput>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="submit"
+                  size="lg"
+                  className="lit"
+                  disabled={!tool.text.trim() || decklist.refusedLink || screen.reading || leaving || capBlocksSpend(tool.budget)}
+                >
+                  {screen.reading ? "Reading decklist…" : "Analyze deck"}
+                </Button>
+                {collectionOn && tool.ownedOnly && (
                   <Button
-                    type="submit"
+                    type="button"
                     size="lg"
-                    className="lit"
-                    disabled={!tool.text.trim() || decklist.refusedLink || screen.reading || capBlocksSpend(tool.budget)}
+                    variant="outline"
+                    disabled={!tool.text.trim() || decklist.refusedLink || screen.reading || leaving}
+                    onClick={() => void fitToCollection()}
                   >
-                    {screen.reading ? "Reading decklist…" : "Analyze deck"}
+                    Fit it to my collection
                   </Button>
-                  {collectionOn && tool.ownedOnly && (
-                    <Button
-                      type="button"
-                      size="lg"
-                      variant="outline"
-                      disabled={!tool.text.trim() || decklist.refusedLink || screen.reading}
-                      onClick={() => void fitToCollection()}
-                    >
-                      Fit it to my collection
-                    </Button>
-                  )}
-                  <Button type="button" size="lg" variant="outline" onClick={tool.loadSample}>
-                    Use sample deck
+                )}
+                <Button type="button" size="lg" variant="outline" onClick={tool.loadSample}>
+                  Use sample deck
+                </Button>
+                {tool.text && (
+                  <Button type="button" size="lg" variant="ghost" onClick={clearAll}>
+                    Clear
                   </Button>
-                  {tool.text && (
-                    <Button type="button" size="lg" variant="ghost" onClick={clearAll}>
-                      Clear
-                    </Button>
-                  )}
-                  {analysis && (
-                    <Button type="button" size="lg" variant="ghost" onClick={cancelEdit}>
-                      Cancel
-                    </Button>
-                  )}
-                </div>
-              </form>
-              {!analysis && screen.reading && <ShuffleDeck label="Reading your decklist" />}
-            </div>
-          </PageHero>
-        ) : null}
-        {resumedSave.status === "running" && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Saving your deck to your new account…
-          </p>
-        )}
-        {arrivalError && <ErrorText>{arrivalError}</ErrorText>}
+                )}
+                {analysis && (
+                  <Button type="button" size="lg" variant="ghost" onClick={cancelEdit}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </form>
+            {!analysis && screen.reading && <ShuffleDeck label="Reading your decklist" />}
+          </div>
+        </PageHero>
+      )}
+      {resumedSave.status === "running" && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Saving your deck to your new account…
+        </p>
+      )}
+      {arrivalError && <ErrorText>{arrivalError}</ErrorText>}
 
-        {tool.importedFrom && tool.reading.status === "read" && (
-          <p className="text-sm text-muted-foreground">
-            Imported from{" "}
-            <a href={tool.importedFrom.url} target="_blank" rel="noreferrer" className={TEXT_LINK}>
-              {SHARE_SITE_NAMES[tool.importedFrom.source]}
-            </a>
-            . Edit the decklist to change it here.
-          </p>
-        )}
-        {tool.reading.status === "failed" && (
-          // On a sheet of its own: this sits between the form and the round, where a bare alert lies on the walnut.
-          <Sheet as="div" padding="compact">
-            <PanelError message={tool.reading.message} />
-          </Sheet>
-        )}
-        {screen.name === "pasteForm" && screen.below === "unmatchedLines" && (
-          <LineFixList key={tool.round} lines={tool.unresolvedLines} onSettled={settleLines} outdated={tool.linesOutdated} />
-        )}
-        <ResolutionIssues
-          skipped={tool.skippedLines}
-          issues={analysis?.issues ?? []}
-          hideIssues={Boolean(analysis && (context || pickingCommander))}
+      <ImportedFrom />
+      <ReadingFailure />
+      {screen.name === "pasteForm" && screen.below === "unmatchedLines" && (
+        <LineFixList key={tool.round} lines={tool.unresolvedLines} onSettled={settleLines} outdated={tool.linesOutdated} />
+      )}
+      <ReadingIssues picking={pickingCommander} />
+      {pickingCommander && analysis && (
+        <CommanderPick
+          key={tool.round}
+          candidates={analysis.commanderCandidates ?? []}
+          issues={analysis.issues}
+          onPick={pickCommanders}
+          onEditList={editDecklist}
         />
-        {pickingCommander && analysis && (
-          <CommanderPick
-            key={tool.round}
-            candidates={analysis.commanderCandidates ?? []}
-            issues={analysis.issues}
-            onPick={pickCommanders}
-            onEditList={editDecklist}
-          />
-        )}
+      )}
 
-        {deckBarShown && analysis && context && (
-          <section aria-label="Recommendations" className="flex flex-col gap-2">
-            <DeckBar
-              collectionImportHref={collectionImportHref}
-              analysis={analysis}
-              context={context}
-              companion={journey.companion[0]?.card ?? null}
-              deckName={tool.openDeck?.name ?? tool.deckName ?? suggestedDeckName(analysis)}
-              openDeck={openDeck ? { deck: openDeck, onClose: tool.closeSavedDeck } : undefined}
-              onRename={tool.renameDeck}
-              coverage={
-                coverageEnabled && journey.deck && (source.kind === "browser" || source.kind === "account") ? (
-                  collectionRefreshing ? (
-                    <span role="status" className="whitespace-nowrap">
-                      Checking collection…
-                    </span>
-                  ) : coverage ? (
-                    <DeckCoverage status={coverage} retry={() => void refreshCollection()} />
-                  ) : undefined
+      {deckBarShown && analysis && context && (
+        <section aria-label="Recommendations" className="flex flex-col gap-2">
+          <DeckBar
+            collectionImportHref={collectionImportHref}
+            analysis={analysis}
+            context={context}
+            companion={journey.companion[0]?.card ?? null}
+            deckName={tool.openDeck?.name ?? tool.deckName ?? suggestedDeckName(analysis)}
+            openDeck={openDeck ? { deck: openDeck, onClose: tool.closeSavedDeck } : undefined}
+            onRename={tool.renameDeck}
+            coverage={
+              coverageEnabled && journey.deck && (source.kind === "browser" || source.kind === "account") ? (
+                collectionRefreshing ? (
+                  <span role="status" className="whitespace-nowrap">
+                    Checking collection…
+                  </span>
+                ) : coverage ? (
+                  <DeckCoverage status={coverage} retry={() => void refreshCollection()} />
                 ) : undefined
-              }
-              onBracketChange={tool.changeBracket}
-              competitive={tool.competitive}
-              onCompetitiveChange={tool.changeCompetitive}
-              collectionMode={tool.collectionMode}
-              onCollectionModeChange={tool.changeCollectionMode}
-              onEditDecklist={screen.name === "round" ? editDecklist : undefined}
-            />
-            <CommanderLookupBar lookup={lookup} />
-            {journey.state && (
-              <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
-                {/* While a round is on screen the site alert stands still, and News is hidden. */}
-                <DeckWorkspaceMark />
-                <StepStatusSlot value={statusSlot}>
-                  {/* Finish carries its own Deck stats sheet, Review is one and Swap has Deck impact: from lg the rail steps
+              ) : undefined
+            }
+            onBracketChange={tool.changeBracket}
+            competitive={tool.competitive}
+            onCompetitiveChange={tool.changeCompetitive}
+            collectionMode={tool.collectionMode}
+            onCollectionModeChange={tool.changeCollectionMode}
+            onEditDecklist={screen.name === "round" ? editDecklist : undefined}
+          />
+          <CommanderLookupBar lookup={lookup} />
+          {journey.state && (
+            <StatPreviewProvider onChange={setStatPreview} chipsFor={chipsFor}>
+              {/* While a round is on screen the site alert stands still, and News is hidden. */}
+              <DeckWorkspaceMark />
+              <StepStatusSlot value={statusSlot}>
+                {/* Finish carries its own Deck stats sheet, Review is one and Swap has Deck impact: from lg the rail steps
                         aside on all three. */}
-                  <div
-                    className={cn(
-                      statsDocked && DECK_STATS_DOCK,
-                      statsPanel && !onReview && !onSwap && journey.state.phase !== "review" && WITH_STATS_RAIL,
-                    )}
-                  >
-                    {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
-                    <div id={STEPS_ID} className={ROUND_COLUMN}>
-                      {/* Paper sheets on the wood, one per section: the tabs with Save, then the step (with this round's controls). */}
-                      <Sheet as="div" padding="bar" inset className="flex flex-col gap-2">
-                        {/* The tabs share the row's start. Save wraps under them only on screens narrower than 360 px. */}
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="min-w-0 flex-auto">
-                            <JourneyStepper
-                              phases={journey.phases}
-                              phase={journey.state.phase}
-                              canOpen={journey.stepper.canOpen}
-                              onSelect={journey.stepper.select}
-                            />
-                          </div>
-                          {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
-                          <RoundSaveButton save={roundSave} busy={savingChanges || tool.stale} />
+                <div
+                  className={cn(
+                    statsDocked && DECK_STATS_DOCK,
+                    statsPanel && !onReview && !onSwap && journey.state.phase !== "review" && WITH_STATS_RAIL,
+                  )}
+                >
+                  {/* scroll-mt clears the sticky deck bar when "Pick cuts" brings the steps back into view. */}
+                  <div id={STEPS_ID} className={ROUND_COLUMN}>
+                    {/* Paper sheets on the wood, one per section: the tabs with Save, then the step (with this round's controls). */}
+                    <Sheet as="div" padding="bar" inset className="flex flex-col gap-2">
+                      {/* The tabs share the row's start. Save wraps under them only on screens narrower than 360 px. */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <div className="min-w-0 flex-auto">
+                          <JourneyStepper
+                            phases={journey.phases}
+                            phase={journey.state.phase}
+                            canOpen={journey.stepper.canOpen}
+                            onSelect={journey.stepper.select}
+                          />
                         </div>
-                        <CopySaveStatus save={roundSave} />
-                      </Sheet>
-                      {onReview && (
-                        <FixPhase
-                          journey={journey}
-                          fix={fix}
-                          analysis={analysis}
-                          report={deckStats}
-                          hasCollection={journey.add.hasCollection}
-                          controls={roundControls}
-                          combosAction={combosAction}
-                          money={statsPanel?.money ?? null}
-                          onFind={openCorrection}
-                          impact={swapImpact}
-                          onAllStats={statsPanel && (() => setStatsSheet("stats"))}
-                        />
-                      )}
-                      {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
-                        // Swap sets the step's sheet beside Deck impact, as Review's two sheets sit.
-                        <div className={onSwap ? SIDE_SHEETS : "contents"}>
-                          <Sheet
-                            as="div"
-                            padding="compact"
-                            inset
-                            className={cn("flex min-w-0 flex-col gap-3", onSwap && "short-phone:gap-2")}
-                          >
-                            {onSwap ? (
-                              // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
-                              // the height. Below it, a seam sets the controls apart from the pair. The rule under the
-                              // heading is the step's progress.
-                              <div
-                                className={cn(
-                                  "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
-                                  // The list view deals its heading with the pair, so there is none here to rule off.
-                                  view === "swipe" && "short-phone:gap-2 lg:gap-y-2",
-                                )}
-                              >
-                                <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
-                                  {roundControls}
-                                </div>
-                                <div ref={setHeadingSlot} className="min-w-0 empty:hidden lg:col-start-1 lg:row-start-1" />
-                                {view === "swipe" && (
-                                  <div className="lg:col-span-2">
-                                    <SwapProgress journey={journey} />
-                                  </div>
-                                )}
+                        {hasViews(journey.state.phase) && <ViewToggle view={view} onChange={changeView} />}
+                        <RoundSaveButton save={roundSave} busy={savingChanges || tool.stale} />
+                      </div>
+                      <CopySaveStatus save={roundSave} />
+                    </Sheet>
+                    {onReview && (
+                      <FixPhase
+                        journey={journey}
+                        fix={fix}
+                        analysis={analysis}
+                        report={deckStats}
+                        hasCollection={journey.add.hasCollection}
+                        controls={roundControls}
+                        combosAction={combosAction}
+                        money={statsPanel?.money ?? null}
+                        onFind={openCorrection}
+                        impact={swapImpact}
+                        onAllStats={statsPanel && (() => setStatsSheet("stats"))}
+                      />
+                    )}
+                    {journey.state.phase !== "review" && journey.state.phase !== "fix" && (
+                      // Swap sets the step's sheet beside Deck impact, as Review's two sheets sit.
+                      <div className={onSwap ? SIDE_SHEETS : "contents"}>
+                        <Sheet
+                          as="div"
+                          padding="compact"
+                          inset
+                          className={cn("flex min-w-0 flex-col gap-3", onSwap && "short-phone:gap-2")}
+                        >
+                          {onSwap ? (
+                            // As on a correction: from lg the pair's heading takes the left of the controls' row, to keep
+                            // the height. Below it, a seam sets the controls apart from the pair. The rule under the
+                            // heading is the step's progress.
+                            <div
+                              className={cn(
+                                "flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start lg:gap-x-4",
+                                // The list view deals its heading with the pair, so there is none here to rule off.
+                                view === "swipe" && "short-phone:gap-2 lg:gap-y-2",
+                              )}
+                            >
+                              <div className="border-b border-seam pb-2 lg:col-start-2 lg:row-start-1 lg:border-b-0 lg:pb-0">
+                                {roundControls}
                               </div>
-                            ) : (
-                              roundControls
-                            )}
-                            {journey.state.phase === "cut" && (
-                              <CutPhase
-                                journey={journey}
-                                cutState={tool.cut}
-                                view={view}
-                                deckGroups={deckGroups}
-                                trim={
-                                  deckStats && analysis
-                                    ? {
-                                        stats: deckStats.stats,
-                                        cardRoles: analysis.cardRoles,
-                                        everyDeck: analysis.statTargets?.bracketLimits.everyDeckIds ?? [],
-                                      }
-                                    : undefined
-                                }
-                                onShowList={() => changeView("list")}
-                              />
-                            )}
-                            {journey.state.phase === "add" && (
-                              <AddPhase
-                                journey={journey}
-                                view={view}
-                                roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
-                                onShowUnowned={() => tool.changeCollectionMode("first")}
-                                uploadHref={
-                                  (signedIn
-                                    ? `${collectionImportHref}&ifEmpty=1`
-                                    : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
-                                }
-                              />
-                            )}
-                            {onSwap && (
-                              <ReplacePhase
-                                journey={journey}
-                                view={view}
-                                analysis={analysis}
-                                report={deckStats}
-                                // The list deals a card among its tiles, so there the heading stays with the pair.
-                                headingSlot={view === "swipe" ? headingSlot : null}
-                              />
-                            )}
-                            {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
-                              <TopDeckCredit />
-                            )}
-                          </Sheet>
-                          {onSwap && (
-                            <SwapSide
-                              impact={swapImpact}
-                              listView={view === "list"}
-                              onAllStats={statsPanel && (() => setStatsSheet("stats"))}
+                              <div ref={setHeadingSlot} className="min-w-0 empty:hidden lg:col-start-1 lg:row-start-1" />
+                              {view === "swipe" && (
+                                <div className="lg:col-span-2">
+                                  <SwapProgress journey={journey} />
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            roundControls
+                          )}
+                          {journey.state.phase === "cut" && (
+                            <CutPhase
+                              journey={journey}
+                              cutState={tool.cut}
+                              view={view}
+                              deckGroups={deckGroups}
+                              trim={
+                                deckStats && analysis
+                                  ? {
+                                      stats: deckStats.stats,
+                                      cardRoles: analysis.cardRoles,
+                                      everyDeck: analysis.statTargets?.bracketLimits.everyDeckIds ?? [],
+                                    }
+                                  : undefined
+                              }
+                              onShowList={() => changeView("list")}
                             />
                           )}
-                        </div>
-                      )}
-                      {journey.state.phase === "review" && (
-                        <ReviewPhase
-                          journey={journey}
-                          report={shownStats}
-                          busy={savingChanges}
-                          stale={tool.stale}
-                          fix={fix}
-                          choices={tool.statChoices}
-                          onChoice={tool.setStatChoice}
-                          collectionOnly={journey.add.collectionOnly}
-                          cart={cart}
-                          onBuy={() => void saveForBuy()}
-                          buySaved={buySaveState()}
-                          analysis={analysis}
-                          context={context}
-                          topdeck={topdeck}
-                        />
-                      )}
-                    </div>
-                    {statsPanel && journey.state.phase !== "review" && !onReview && !onSwap && (
-                      <DeckStatsRail className="hidden lg:flex" {...statsPanel} />
+                          {journey.state.phase === "add" && (
+                            <AddPhase
+                              journey={journey}
+                              view={view}
+                              roles={deckStats?.stats.filter((stat) => stat.group === "roles") ?? []}
+                              onShowUnowned={() => tool.changeCollectionMode("first")}
+                              uploadHref={
+                                (signedIn
+                                  ? `${collectionImportHref}&ifEmpty=1`
+                                  : `/sign-in?next=${encodeURIComponent(`${collectionImportHref}&ifEmpty=1`)}`) as Route
+                              }
+                            />
+                          )}
+                          {onSwap && (
+                            <ReplacePhase
+                              journey={journey}
+                              view={view}
+                              analysis={analysis}
+                              report={deckStats}
+                              // The list deals a card among its tiles, so there the heading stays with the pair.
+                              headingSlot={view === "swipe" ? headingSlot : null}
+                            />
+                          )}
+                          {context && isTournament(context.bracket, context.competitive) && journey.state.phase !== "cut" && (
+                            <TopDeckCredit />
+                          )}
+                        </Sheet>
+                        {onSwap && (
+                          <SwapSide
+                            impact={swapImpact}
+                            listView={view === "list"}
+                            onAllStats={statsPanel && (() => setStatsSheet("stats"))}
+                          />
+                        )}
+                      </div>
                     )}
-                    {statsDocked && (
-                      <DeckStatsFooter
-                        className="lg:hidden"
-                        dock="lg"
-                        comparing={comparing}
-                        impact={swapImpact}
-                        view={statsSheet}
-                        onViewChange={setStatsSheet}
-                        stats={statsPanel}
-                        cart={showsMoney ? null : cart}
+                    {journey.state.phase === "review" && (
+                      <ReviewPhase
+                        journey={journey}
+                        report={shownStats}
+                        busy={savingChanges}
+                        stale={tool.stale}
+                        fix={fix}
+                        choices={tool.statChoices}
+                        onChoice={tool.setStatChoice}
+                        collectionOnly={journey.add.collectionOnly}
+                        cart={cart}
+                        onBuy={() => void saveForBuy()}
+                        buySaved={buySaveState()}
+                        analysis={analysis}
+                        context={context}
+                        topdeck={topdeck}
                       />
                     )}
                   </div>
-                </StepStatusSlot>
-              </StatPreviewProvider>
-            )}
-          </section>
-        )}
+                  {statsPanel && journey.state.phase !== "review" && !onReview && !onSwap && (
+                    <DeckStatsRail className="hidden lg:flex" {...statsPanel} />
+                  )}
+                  {statsDocked && (
+                    <DeckStatsFooter
+                      className="lg:hidden"
+                      dock="lg"
+                      comparing={comparing}
+                      impact={swapImpact}
+                      view={statsSheet}
+                      onViewChange={setStatsSheet}
+                      stats={statsPanel}
+                      cart={showsMoney ? null : cart}
+                    />
+                  )}
+                </div>
+              </StepStatusSlot>
+            </StatPreviewProvider>
+          )}
+        </section>
+      )}
 
-        {onStart && about}
+      {onStart && about}
 
-        <CommanderLookupSheet lookup={lookup} />
-        {saveSheet && (
-          <SaveDeckSheet
-            read={sheetDeck}
-            defaultName={saveSheet.name}
-            defaultPrivate={saveSheet.isPrivate}
-            collection={source}
-            saveInTurn={saveInTurn}
-            deckIdFor={(deck) => saveInto(deck, saveSheet.from === "built" ? "built" : tool.slotNow()).deckId}
-            onSaved={onSheetSaved}
-            onSignIn={rememberForSignIn}
-            onClose={() => setSaveSheet(null)}
-          />
-        )}
-        <LeaveGuard
-          when={unsaved && workingDeckKey !== saveMenu.copied && screen.name !== "builtDeck"}
-          title="Unsaved changes"
-          description={`Your latest changes aren't saved to ${tool.openDeck?.name}.`}
+      <CommanderLookupSheet lookup={lookup} />
+      {saveSheet && (
+        <NewDeckSheet
+          start={saveSheet}
+          slot={tool.slotNow()}
+          slug={slug}
+          read={sheetDeck}
+          // The round goes on in the deck just saved.
+          onSaved={(saved, written) => tool.trackSavedDeck(saved, written.deck, written.placement ?? saves.roundPlacement())}
+          onClose={() => setSaveSheet(null)}
         />
-        <Dialog open={journey.stepper.leaving !== null} onOpenChange={(open) => !open && journey.stepper.cancelLeave()}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <TriangleAlert aria-hidden className="size-5 text-warning" />
-                Deck Under 100
-              </DialogTitle>
-              <DialogDescription>
-                The deck is at {COMMANDER_DECK_SIZE - journey.openSlots} of {COMMANDER_DECK_SIZE}. Continue anyway?
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose asChild>
-                <Button type="button" variant="outline">
-                  Keep adding
-                </Button>
-              </DialogClose>
-              <Button type="button" onClick={journey.stepper.confirmLeave}>
-                Continue
+      )}
+      <LeaveGuard
+        when={unsaved && workingDeckKey !== saveMenu.copied}
+        title="Unsaved changes"
+        description={`Your latest changes aren't saved to ${tool.openDeck?.name}.`}
+      />
+      <Dialog open={journey.stepper.leaving !== null} onOpenChange={(open) => !open && journey.stepper.cancelLeave()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TriangleAlert aria-hidden className="size-5 text-warning" />
+              Deck Under 100
+            </DialogTitle>
+            <DialogDescription>
+              The deck is at {COMMANDER_DECK_SIZE - journey.openSlots} of {COMMANDER_DECK_SIZE}. Continue anyway?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button type="button" variant="outline">
+                Keep adding
               </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={bracketWarning !== null} onOpenChange={(open) => !open && backToForm()}>
-          <DialogContent onCloseAutoFocus={focusBracket}>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <TriangleAlert aria-hidden className="size-5 text-warning" />
-                Deck Bracket {bracketWarning?.estimated}
-              </DialogTitle>
-              <DialogDescription>
-                Your deck is above your selected bracket. We will reduce its power level to your selected Bracket (Bracket{" "}
-                {bracketWarning?.chosen}).
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={backToForm}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                className="lit"
-                onClick={() => {
-                  if (bracketWarning) void beginOrWarnBudget(bracketWarning.deck);
-                }}
-              >
-                Proceed
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        <Dialog open={budgetWarning !== null} onOpenChange={(open) => !open && backToForm()}>
-          <DialogContent onCloseAutoFocus={focusBudget}>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2">
-                <TriangleAlert aria-hidden className="size-5 text-warning" />
-                Over budget
-              </DialogTitle>
-              <DialogDescription>
-                Cards you don&apos;t own cost {formatUsd(budgetWarning?.costUsd ?? 0)}, prices
-                {asOfSuffix(budgetWarning?.asOf)}, over your {formatUsd(budgetWarning?.spendUsd ?? 0)} budget.
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={backToForm}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                className="lit"
-                onClick={() => {
-                  if (!budgetWarning) return;
-                  const { deck, costUsd } = budgetWarning;
-                  // Whole dollars, so the new budget reads as a round amount and still covers the cents.
-                  tool.changeBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
-                  beginRound(deck.analysis);
-                }}
-              >
-                Raise to {formatUsd(Math.ceil(budgetWarning?.costUsd ?? 0))}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        {tool.restoredDeck && asksResume && (
-          <ResumeDeckDialog
-            name={tool.restoredDeck.name ?? (tool.restoredDeck.commanders.length > 0 ? deckNameFor(tool.restoredDeck.commanders) : null)}
-            onYes={() => void analyze()}
-            onNo={clearAll}
-            onDismiss={() => gate.send({ type: "waved" })}
-          />
-        )}
-        {/* Last, so it sits over the step's own loading shuffle: one shuffle from Tune deck to the step's first card. */}
-        {opening && !roundReady && <ShuffleDeck {...OPENING_COPY} loader />}
-      </div>
-    </CardPrintings>
+            </DialogClose>
+            <Button type="button" onClick={journey.stepper.confirmLeave}>
+              Continue
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={bracketWarning !== null} onOpenChange={(open) => !open && backToForm()}>
+        <DialogContent onCloseAutoFocus={focusBracket}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TriangleAlert aria-hidden className="size-5 text-warning" />
+              Deck Bracket {bracketWarning?.estimated}
+            </DialogTitle>
+            <DialogDescription>
+              Your deck is above your selected bracket. We will reduce its power level to your selected Bracket (Bracket{" "}
+              {bracketWarning?.chosen}).
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={backToForm}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="lit"
+              onClick={() => {
+                if (bracketWarning) void beginOrWarnBudget(bracketWarning.deck);
+              }}
+            >
+              Proceed
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={budgetWarning !== null} onOpenChange={(open) => !open && backToForm()}>
+        <DialogContent onCloseAutoFocus={focusBudget}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <TriangleAlert aria-hidden className="size-5 text-warning" />
+              Over budget
+            </DialogTitle>
+            <DialogDescription>
+              Cards you don&apos;t own cost {formatUsd(budgetWarning?.costUsd ?? 0)}, prices
+              {asOfSuffix(budgetWarning?.asOf)}, over your {formatUsd(budgetWarning?.spendUsd ?? 0)} budget.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={backToForm}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="lit"
+              onClick={() => {
+                if (!budgetWarning) return;
+                const { deck, costUsd } = budgetWarning;
+                // Whole dollars, so the new budget reads as a round amount and still covers the cents.
+                tool.changeBudget({ ...tool.budget, spendUsd: Math.ceil(costUsd) });
+                beginRound(deck.analysis);
+              }}
+            >
+              Raise to {formatUsd(Math.ceil(budgetWarning?.costUsd ?? 0))}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {tool.restoredDeck && asksResume && (
+        <ResumeDeckDialog
+          name={tool.restoredDeck.name ?? (tool.restoredDeck.commanders.length > 0 ? deckNameFor(tool.restoredDeck.commanders) : null)}
+          onYes={() => void analyze()}
+          onNo={clearAll}
+          onDismiss={() => gate.send({ type: "waved" })}
+        />
+      )}
+      {/* Last, so it sits over the step's own loading shuffle: one shuffle from Tune deck to the step's first card. */}
+      {opening && !roundReady && <ShuffleDeck {...OPENING_COPY} loader />}
+      {leaving && <ShuffleDeck {...BUILDING_COPY} />}
+    </div>
   );
 }

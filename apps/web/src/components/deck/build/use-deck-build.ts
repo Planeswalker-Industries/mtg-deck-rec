@@ -84,7 +84,7 @@ export function buildCart(
  * Builds a deck for a commander (`RecsApi.build`): from the collection's cards when there is one, from every card
  * when there isn't. Open slots stay open (`fill: 'none'`): the buy side is shelved, apart from the lines the player
  * opened to buying on the build page (`RecContext.buyFor`). The deck is the page's built draft, which drops the answer of an
- * older build; `BuiltPage` is where its page stands. `onNewCards`: other cards are about to take the built deck's place.
+ * older build; `BuiltPage` is where its page stands. The build goes on while the player looks at another page. `onNewCards`: other cards are about to take the built deck's place.
  */
 export function useDeckBuild(drafts: DraftPage, ownership: OwnershipInput | null, onNewCards: () => void) {
   const page = useLiveReducer<BuiltPage<BuildRequest>, BuiltPageAction<BuildRequest>>(builtPageReducer, NO_BUILT_PAGE);
@@ -157,12 +157,6 @@ export function useDeckBuild(drafts: DraftPage, ownership: OwnershipInput | null
     return readyBuild(now());
   }
 
-  /** Back to the form. The browser keeps the deck; a build on its way is given up. */
-  function leave() {
-    if (page.now().status === "building") drafts.change({ type: "givenUp", slot: "built" });
-    page.send({ type: "left" });
-  }
-
   return {
     state,
     now,
@@ -171,10 +165,8 @@ export function useDeckBuild(drafts: DraftPage, ownership: OwnershipInput | null
     build: make,
     choose,
     include,
-    /** The player goes on into the built deck's round, which leaves it behind for Back. */
-    park: () => page.send({ type: "parked" }),
+    /** The player goes on into the built deck's round. */
+    wentOn: () => page.send({ type: "wentOn" }),
     restore,
-    leave,
-    addressCleared: () => page.send({ type: "addressCleared" }),
   };
 }

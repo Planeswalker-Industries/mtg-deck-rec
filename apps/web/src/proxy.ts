@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isIndexLetter } from "@/lib/commander-letters";
-import { BUILD_DECK_HREF, DECK_TOOL_PARAM, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, BUILT_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { RESUME_BUILD, RESUME_PARAM } from "@/lib/save-return";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
 import { isOwnRequest } from "@/lib/server/own-traffic";
@@ -18,16 +19,23 @@ import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
  * - The whole status story for /admin: signed-out visitors are redirected to sign in, and a signed-in visitor who
  *   is not a platform admin gets a real 404. Neither can be done from the page, which streams.
  * - Shared collections: a link that isn't shared gets a real 404, and the owner's own link goes to /collection.
- * - The deck tool's old address, /deck, redirects permanently to Build or Upgrade.
+ * - The deck tool's old address, /deck, redirects permanently to Build or Upgrade, and `?resume=build` to the built deck's
+ *   page.
  */
 export async function proxy(request: NextRequest) {
   const [, section, slug] = request.nextUrl.pathname.split("/");
 
   // The deck tool's old address (until T154): /deck?start=build was Build, the rest of /deck was Upgrade. Permanent,
   // with the rest of the query kept (?commander=, ?deck=, ?resume=), so bookmarks, indexed links and sign-in returns
-  // land on the new addresses. The proxy sees the visitor's address, before next.config.ts rewrites /build and
-  // /upgrade to this page, so only a visitor's own /deck comes here. Saved decks are /decks, another section.
+  // land on the new addresses. The proxy sees the visitor's address, before next.config.ts rewrites /upgrade to this
+  // page, so only a visitor's own /deck comes here. Saved decks are /decks, another section.
   if (section === "deck" && slug === undefined) return legacyDeckToolRedirect(request);
+  if (
+    (section === "build" || section === "upgrade") &&
+    slug === undefined &&
+    request.nextUrl.searchParams.get(RESUME_PARAM) === RESUME_BUILD
+  )
+    return builtDeckRedirect(request);
 
   // A deck page a signed-out visitor cannot see should be a real 404, not a 200 with an empty shell, so its id
   // cannot be probed. Only for signed-out visitors: the anon client cannot tell a private deck from a missing one,
@@ -118,9 +126,15 @@ function legacyDeckToolRedirect(request: NextRequest): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = url.searchParams.get(LEGACY_START_PARAM) === LEGACY_START_BUILD ? BUILD_DECK_HREF : UPGRADE_DECK_HREF;
   url.searchParams.delete(LEGACY_START_PARAM);
-  // The rewrites' own parameter, never a visitor's.
-  url.searchParams.delete(DECK_TOOL_PARAM);
   return NextResponse.redirect(url, PERMANENT_REDIRECT_STATUS);
+}
+
+/** The built deck's old address, `?resume=build` on either start. The rest of the query stays (`start=save`). */
+function builtDeckRedirect(request: NextRequest): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = BUILT_DECK_HREF;
+  url.searchParams.delete(RESUME_PARAM);
+  return NextResponse.redirect(url);
 }
 
 /**

@@ -55,7 +55,7 @@ export type RoundGate =
     ))
   /**
    * Through to the round. `opening`: straight from the built deck, with a shuffle over the page until the round's first step
-   * has its cards. The built deck is still on screen under it until the address changes.
+   * has its cards.
    */
   | { status: 'round'; opening: boolean };
 

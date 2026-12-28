@@ -44,7 +44,6 @@ export interface BuiltUpgrades {
  */
 export function useBuiltUpgrades({
   build,
-  shown,
   journey,
   analysis,
   context,
@@ -56,8 +55,6 @@ export function useBuiltUpgrades({
   build: ReadyBuild | null;
   /** The round kept with it. */
   kept: StoredRound | null;
-  /** The built deck is what is on screen. */
-  shown: boolean;
   journey: DeckJourney;
   analysis: DeckAnalysis | null;
   context: RecContext | null;
@@ -103,13 +100,12 @@ export function useBuiltUpgrades({
     kept !== null &&
     kept.bracket === build.request.bracket &&
     upgradeSwaps(kept.state).length > 0;
-  const takesUp = shown && returning;
   useEffect(() => {
     // Queued rather than called here: the take sets state, which an effect body must not do synchronously.
-    if (takesUp) queueMicrotask(take);
+    if (returning) queueMicrotask(take);
     // Once for each build brought to the screen; `take` is new with every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [built, takesUp]);
+  }, [built, returning]);
 
   return { result, picks, round, returning, failed: failedFor !== null && failedFor === built, take };
 }
