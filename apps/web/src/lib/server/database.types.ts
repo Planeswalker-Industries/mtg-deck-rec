@@ -3426,6 +3426,10 @@ export type Database = {
         Args: { p_run_id: number; p_summary: Json }
         Returns: undefined
       }
+      crawl_ineligible_decks: {
+        Args: { p_ids: string[]; p_source: string }
+        Returns: Json
+      }
       crawl_next_commanders: {
         Args: { p_limit: number; p_run_id: number; p_source: string }
         Returns: Json
@@ -3442,6 +3446,15 @@ export type Database = {
       crawl_seed_commanders: { Args: { p_source: string }; Returns: number }
       crawl_set_cursor: {
         Args: { p_last_deck_id: string; p_source: string }
+        Returns: undefined
+      }
+      crawl_set_ineligible: {
+        Args: {
+          p_deck_id: string
+          p_listed_updated_at: string
+          p_reason: string
+          p_source: string
+        }
         Returns: undefined
       }
       crawl_state: { Args: { p_source: string }; Returns: Json }
