@@ -168,7 +168,7 @@ the account (a deck saved or kept) comes in by `changeDrafts`.
 - **Late answers:** a request says which list, deck or settings it is for (`Asked`), and `stillFor` alone decides whether its answer lands.
 - **Before drafts:** the keys `last-deck`, `last-build` and `last-journey` are taken over at the first read and then removed (`readOldDrafts`); a round that a tab on
   the older code wrote after that joins its deck at the next load (`withOldRound`).
-- **The deck tool** (`components/deck/use-deck-tool.ts`) works on the draft the player is on (`Drafts.on`): its settings, name,
+- **The deck tool** (`components/deck/use-deck-tool.ts`) works on the draft its box was read as (`DeckReading.slot`): its settings, name,
   visibility, marks, round and open account deck are read from there. Before there is a deck, the start forms keep their own settings.
   My decks' import reads lists the same way with drafts of its own, which nothing keeps.
 - **The built draft** is what Build makes (`useDeckBuild`), and its round is its own: Tune deck goes over to it (`takeBuild`) and copies
@@ -190,11 +190,19 @@ nothing is read again; a link from anywhere else starts a new session.
 | The build form | `/build` | `build/build-form.tsx`, with its own settings; it leaves them in its address as it builds, for Back after a reload |
 | The deck being built, or built | `/build/deck` (`noindex`) | `build/built-deck-page.tsx`; a reload brings back the build the browser kept, and without one it goes to `/build` |
 | The paste form, with the lines that matched no card and the two warnings | `/upgrade` | `paste-form.tsx` (`round-warnings.tsx`); `use-round-start.ts` is the way from a list that was read to its round |
-| The round's steps, or first the commander pick | `/upgrade/deck` (`noindex`) | `round-page.tsx`, `round-screen.tsx`; a reload goes on with the round the browser kept last (`resumeRound`), `?deck=<code>` opens a saved deck, and without a deck it goes to `/upgrade` |
+| The round's steps, or first the commander pick | `/upgrade/deck?step=<name>` (`noindex`) | `round-page.tsx`, `round-screen.tsx`; a reload goes on with the round the browser kept last (`resumeRound`), `?deck=<code>` opens a saved deck, and without a deck it goes to `/upgrade` |
 
 Next keeps a left page mounted but hidden, so a handler that waited asks `useOnScreen` before it takes the player anywhere, and
 the form lets go of what it waited for as it is left (`useRoundStart`). Edit decklist opens the form over the round, and Cancel
 and Back return to it; a link to the form puts the round's deck down and offers it back (`use-form-visits.ts`, `putDown`).
+
+The step is in the round's address by its name on screen (`stepName`, `journey/step-address.ts`), and `journey/use-step-address.ts`
+keeps the two together. A step the player opens is a history entry, so Back goes to the step before. A step the round goes to by
+itself (Undo, Start over, a bracket the deck no longer fits, a Swap with nothing on it) takes the place of the entry there. An address
+that names a step the round may not open shows the round's own (`addressedPhase`). While an enlarged card or a sheet is open its
+entry lies over the step's (`lib/close-on-back.ts`), and the address waits until it closes. All the steps are one page to Next:
+`proxy.ts` drops the query before the page is rendered, or Back after a reload would wait for good on data Next takes for another page's.
+
 `proxy.ts` sends the built deck's old address (`?resume=build`) and a saved deck's (`/upgrade?deck=`) to their pages. The built page's Upgrades are picks in that same
 round. They start closed, and are read at once from the build alone (`useUpgradeRound`); the first pick opens the
 deck's round behind the page, and the page reads the picks back (`use-built-upgrades.ts`, `withUpgrades`), so

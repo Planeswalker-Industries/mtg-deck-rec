@@ -19,6 +19,7 @@ import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
 import { signInToSave } from "@/lib/pending-save";
+import { leaveSheet } from "@/lib/close-on-back";
 import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
@@ -106,7 +107,7 @@ export function SaveDeckSheet({
   /** Keeps the deck for after sign-in and goes there. */
   function signIn(save: PendingSave) {
     onSignIn?.(save);
-    router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
+    leaveSheet(router, signInToSave(save, UPGRADE_DECK_HREF) as Route);
   }
 
   /** A new deck, or the one saved from this page before: Private hides that one too, even while a Buy is still making it. */
@@ -192,7 +193,7 @@ export function SaveDeckSheet({
   const missingCards = confirm?.shortfall.reduce((total, { missing }) => total + missing, 0) ?? 0;
 
   return (
-    <Drawer open onOpenChange={(next) => !next && !busy && onClose()}>
+    <Drawer closeOnBack open onOpenChange={(next) => !next && !busy && onClose()}>
       <DrawerContent
         side="bottom"
         paper

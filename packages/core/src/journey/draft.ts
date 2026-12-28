@@ -80,13 +80,11 @@ export interface Drafts {
   built: DeckDraft | null;
   pasted: DeckDraft | null;
   asks: Record<DraftSlot, DraftAsk | null>;
-  /** The slot the player is on; null while they are on neither. */
-  on: DraftSlot | null;
   /** The last version given out. */
   clock: number;
 }
 
-export const NO_DRAFTS: Drafts = { built: null, pasted: null, asks: { built: null, pasted: null }, on: null, clock: 0 };
+export const NO_DRAFTS: Drafts = { built: null, pasted: null, asks: { built: null, pasted: null }, clock: 0 };
 
 /**
  * What a request was made for, sent along with it and asked about when it answers (`stillFor`).
@@ -199,8 +197,7 @@ export type DraftAction =
   /** A draft from outside, such as another tab's, as it comes and with its own date; null when that has none. */
   | { type: 'put'; slot: DraftSlot; draft: DeckDraft | null }
   /** The player cleared it; both, from the deck tool's Clear. */
-  | { type: 'cleared'; slots: readonly DraftSlot[] }
-  | { type: 'went'; to: DraftSlot | null };
+  | { type: 'cleared'; slots: readonly DraftSlot[] };
 
 const idsOf = (cards: readonly CardSummary[]): CardId[] => cards.map((card) => card.id);
 
@@ -557,15 +554,8 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
     case 'cleared': {
       if (action.slots.every((slot) => !drafts[slot] && !drafts.asks[slot])) return drafts;
       const gone = Object.fromEntries(action.slots.map((slot) => [slot, null]));
-      return {
-        ...drafts,
-        ...gone,
-        asks: { ...drafts.asks, ...gone },
-        on: drafts.on !== null && action.slots.includes(drafts.on) ? null : drafts.on,
-      };
+      return { ...drafts, ...gone, asks: { ...drafts.asks, ...gone } };
     }
-    case 'went':
-      return drafts.on === action.to ? drafts : { ...drafts, on: action.to };
   }
 }
 

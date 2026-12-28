@@ -24,7 +24,7 @@ import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet } from "@/components/ui/sheet";
-import { ROUND_HREF, START_PARAM, START_SAVE } from "@/lib/constants";
+import { START_PARAM, START_SAVE } from "@/lib/constants";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { OPENING_COPY } from "./build/build-view";
 import { CommanderLookupBar } from "./commander-lookup";
@@ -47,6 +47,7 @@ import { ReviewPhase } from "./journey/review-phase";
 import { CopySaveStatus, RoundControls, RoundSaveButton, StepStatusSlot } from "./journey/round-bar";
 import { SIDE_SHEETS } from "./journey/sheet-layout";
 import { useFix } from "./journey/use-fix";
+import { roundAddressWith, useStepAddress } from "./journey/use-step-address";
 import { NewDeckSheet } from "./new-deck-sheet";
 import { ShuffleDeck } from "./shuffle-deck";
 import { SwapSide } from "./swap/swap-side";
@@ -114,6 +115,7 @@ export function RoundScreen({
   onEditDecklist: () => void;
 }) {
   const { source, collectionRefreshing, signedIn, tool, printings, journey, openDeck, lookup, saves } = useDeckSession();
+  useStepAddress(journey);
   const { slug, roundSave, savingChanges, sheet, openSheet, saveForBuy, buySaved } = useRoundSaves();
   const { cart, coverage, retryCoverage } = useRoundCart();
   const deckGroups = useDeckGroups(tool.lines);
@@ -301,7 +303,11 @@ export function RoundScreen({
   useEffect(() => {
     if (!savesOnArrival || !hasDeck || savedOnArrival.current) return;
     savedOnArrival.current = true;
-    window.history.replaceState(null, "", ROUND_HREF);
+    window.history.replaceState(
+      null,
+      "",
+      roundAddressWith((params) => params.delete(START_PARAM)),
+    );
     queueMicrotask(openSheet);
     // Once, when the round is up.
     // eslint-disable-next-line react-hooks/exhaustive-deps

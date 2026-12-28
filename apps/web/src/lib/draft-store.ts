@@ -210,15 +210,13 @@ export interface DraftPage {
   now(): Drafts;
   /** One of them alone, for drawing: storage isn't looked at. */
   shown(slot: DraftSlot): DeckDraft | null;
-  /** The slot this page is on, the same way. */
-  on(): DraftSlot | null;
   /** A list read here or a deck built here becomes this page's, and clearing a slot leaves the page without one. */
   change(action: PageAction): Drafts;
   /** Goes on with the deck that is in the slot, such as the last visit's. */
   take(slot: DraftSlot): Drafts;
   /** Puts this page's deck in the slot, where a save looks for the deck it is of. */
   claim(slot: DraftSlot): void;
-  /** Gives up the slot's deck and what was asked for there, and is on neither. The browser still keeps the deck. */
+  /** Gives up the slot's deck and what was asked for there. The browser still keeps the deck. */
   letGo(slot: DraftSlot): void;
 }
 
@@ -230,8 +228,6 @@ function slotsOf(action: PageAction): readonly DraftSlot[] {
   switch (action.type) {
     case "cleared":
       return action.slots;
-    case "went":
-      return [];
     case "read":
     case "built":
       return [action.asked.slot];
@@ -248,7 +244,6 @@ export function openDraftPage(): DraftPage {
   const hasDeck: Record<DraftSlot, boolean> = { built: false, pasted: false };
   /** This page's part of a slot while another page has it. */
   const aside: Record<DraftSlot, { draft: DeckDraft | null; ask: Drafts["asks"][DraftSlot] } | null> = { built: null, pasted: null };
-  let on: DraftSlot | null = null;
   const page = {
     setAside(slot: DraftSlot) {
       aside[slot] = { draft: hasDeck[slot] ? drafts[slot] : null, ask: drafts.asks[slot] };
@@ -267,7 +262,6 @@ export function openDraftPage(): DraftPage {
     built: draftIn("built"),
     pasted: draftIn("pasted"),
     asks: { built: askIn("built"), pasted: askIn("pasted") },
-    on,
   });
 
   /** Puts `next`, made from `own`, in those slots. */
@@ -296,13 +290,11 @@ export function openDraftPage(): DraftPage {
   return {
     now,
     shown,
-    on: () => on,
     change(action) {
       takeUp();
       const mineNow = own();
       const next = draftsReducer(mineNow, action, Date.now());
       if (next === mineNow) return now();
-      on = next.on;
       const slots = slotsOf(action);
       for (const slot of slots) {
         if (action.type === "read" || action.type === "built") hasDeck[slot] = true;
@@ -323,7 +315,6 @@ export function openDraftPage(): DraftPage {
     },
     letGo(slot) {
       takeUp();
-      on = null;
       const next = draftsReducer(own(), { type: "givenUp", slot }, Date.now());
       hasDeck[slot] = false;
       if (inSlot[slot] === page) {
@@ -354,11 +345,6 @@ export function usePageDraft(page: DraftPage, slot: DraftSlot): DeckDraft | null
     () => page.shown(slot),
     () => null,
   );
-}
-
-/** The slot a page is on, for a component. */
-export function usePageSlot(page: DraftPage): DraftSlot | null {
-  return useSyncExternalStore(subscribe, page.on, () => null);
 }
 
 /**

@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import type { DraftSlot } from "@mtg/core/journey";
 import { SaveDeckSheet, type SavedFromSheet, type SheetDeck } from "@/components/decks/save-deck-sheet";
+import { leaveSheet } from "@/lib/close-on-back";
 import { useDeckSession } from "./deck-session";
 import { savedDeckUrl } from "./use-deck-saves";
 
@@ -44,8 +45,8 @@ export function NewDeckSheet({
       onSaved={(saved, written) => {
         saves.keptBySheet(saved, written.deck);
         onSaved?.(saved, written);
+        leaveSheet(router, savedDeckUrl(saved.code, slug));
         onClose();
-        router.push(savedDeckUrl(saved.code, slug));
       }}
       onSignIn={(save) => saves.keptForSignIn(save, slot)}
       onClose={onClose}

@@ -15,16 +15,7 @@ import { byStaple, isFrontLand, type DeckEntry } from "@mtg/core/scoring";
 import type { Async } from "../use-deck-tool";
 import type { Candidates } from "../use-swipe-rater";
 
-/* The round, and what its lists are made of and told apart by, for `useDeckJourney`. */
-
-/** The round a deck is in. */
-export interface Round {
-  id: number;
-  analysis: DeckAnalysis;
-  state: JourneyState;
-  /** The states before each choice this round, newest last: what Undo steps back to. */
-  past: JourneyState[];
-}
+/* What a round's lists are made of and told apart by, for `useDeckJourney`. */
 
 /** What Add's role pills narrowed it to (T045). */
 export type AddFilter = { kind: "role"; roleId: string; label: string };

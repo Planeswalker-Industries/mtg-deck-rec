@@ -38,6 +38,8 @@ export const UPGRADE_DECK_HREF = "/upgrade";
 export const ROUND_HREF = "/upgrade/deck" as Route;
 /** One of the player's saved decks, by its code, opened in its round. */
 export const ROUND_DECK_PARAM = "deck";
+/** The step the round is on, by its name on screen (`stepName`, @mtg/core/journey). */
+export const STEP_PARAM = "step";
 export const savedRoundHref = (code: string) => `${ROUND_HREF}?${ROUND_DECK_PARAM}=${encodeURIComponent(code)}` as Route;
 /** My decks' import: a deck from another site goes to a saved deck without the upgrade steps. */
 export const IMPORT_DECK_HREF = "/decks/import";

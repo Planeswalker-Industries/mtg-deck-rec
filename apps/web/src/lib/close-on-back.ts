@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import type { Route } from "next";
 
 /** Marks the history entries open overlays push, with how many overlays deep each one sits. */
 const OVERLAY_DEPTH_KEY = "overlayDepth";
@@ -12,6 +13,8 @@ let watchingPops = false;
  * lands after the remount's push and closes the overlay it just opened. A microtask still runs before any navigation.
  */
 let pendingBack: { cancelled: boolean } | null = null;
+/** A closing overlay's step back was asked for and hasn't landed: its entry is still the current one. */
+let steppingBack = false;
 
 function depthOf(state: unknown): number {
   const depth = state !== null && typeof state === "object" ? (state as Record<string, unknown>)[OVERLAY_DEPTH_KEY] : undefined;
@@ -20,11 +23,21 @@ function depthOf(state: unknown): number {
 
 /**
  * Closes every overlay above the entry Back landed on, topmost first. The pop an overlay makes itself when it closes
- * another way (see `useCloseOnBack`) lands at the depth the stack already has, so it closes nothing.
+ * another way (see `useCloseOnBack`) lands at the depth the stack already has, so it closes nothing. The entry is read as it
+ * is now, not from the event: Next may have drawn the page by then, with an overlay left open on it back over that entry.
  */
-function onPopState(event: PopStateEvent) {
-  const depth = depthOf(event.state);
+function onPopState() {
+  steppingBack = false;
+  const depth = depthOf(window.history.state);
   while (openOverlays.length > depth) openOverlays.pop()?.close();
+}
+
+/**
+ * Whether the current history entry is the page's own rather than an overlay's over it. An overlay's entry that outlived it
+ * (a reload while it was open) is the page's from then on.
+ */
+export function isPageEntry(): boolean {
+  return depthOf(window.history.state) === 0 || (openOverlays.length === 0 && pendingBack === null && !steppingBack);
 }
 
 /**
@@ -35,6 +48,15 @@ function onPopState(event: PopStateEvent) {
 export function leaveOverlays(navigate: () => void) {
   openOverlays.length = 0;
   navigate();
+}
+
+/**
+ * The same for a sheet that takes the player somewhere itself, once its work is done. Back may have dropped its entry
+ * meanwhile, as from a sheet that stays up while it saves: the page it lies over then keeps its own.
+ */
+export function leaveSheet(router: { push: (href: Route) => void; replace: (href: Route) => void }, href: Route) {
+  const isOverPage = !isPageEntry();
+  leaveOverlays(() => (isOverPage ? router.replace(href) : router.push(href)));
 }
 
 /**
@@ -58,9 +80,9 @@ export function useCloseOnBack(open: boolean, onClose: () => void) {
     const overlay = { close: () => close.current() };
     openOverlays.push(overlay);
     const depth = openOverlays.length;
-    if (pendingBack && depthOf(window.history.state) === depth) {
-      // The entry an overlay just let go of sits at this depth: keep it for this one.
-      pendingBack.cancelled = true;
+    if (!steppingBack && depthOf(window.history.state) === depth) {
+      // An entry another overlay let go of sits at this depth, or this one's from before the page was left: it is kept.
+      if (pendingBack) pendingBack.cancelled = true;
       pendingBack = null;
     } else {
       window.history.pushState({ [OVERLAY_DEPTH_KEY]: depth }, "");
@@ -77,6 +99,7 @@ export function useCloseOnBack(open: boolean, onClose: () => void) {
         queueMicrotask(() => {
           if (drop.cancelled) return;
           pendingBack = null;
+          steppingBack = true;
           window.history.back();
         });
       }

@@ -84,7 +84,6 @@ function tune({ page }) {
     list: { text, importedFrom, deck, commanders },
     how: { as: "again", letGo: false },
   });
-  page.change({ type: "went", to: "built" });
   return page.now().built;
 }
 const clear = ({ page }) => page.change({ type: "cleared", slots: DRAFT_SLOTS });
@@ -533,14 +532,13 @@ test("a deck let go of gives its place to the one another tab made since", async
   assert.equal(here.currentDrafts().built.text, newer.text);
 });
 
-test("a page that builds leaves another page its build, and the deck each is on is its own", async () => {
+test("a page that builds leaves another page its build", async () => {
   const tab = await openTab();
   const other = { ...tab, page: tab.openDraftPage() };
   const made = makeBuild(tab, build);
   tune(tab);
   paste(other, PASTED);
   makeBuild(other, otherBuild);
-  assert.deepEqual([tab.page.on(), other.page.on()], ["built", null]);
   assert.equal(tab.page.now().built.version, made.version);
   assert.equal(tab.page.now().pasted, null);
   assert.equal(deckKey(tab.currentDrafts().built.deck), deckKey(other.page.now().built.deck));

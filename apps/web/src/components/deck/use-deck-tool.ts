@@ -51,7 +51,7 @@ import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
 import { requestStore, useRequestStore } from "@/lib/shown-prices";
 import { loadStorePrices } from "@/lib/store-prices";
-import { currentDrafts, draftIdFor, openDraftPage, usePageDraft, usePageSlot } from "@/lib/draft-store";
+import { currentDrafts, draftIdFor, openDraftPage, usePageDraft } from "@/lib/draft-store";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 import { useLiveReducer } from "@/lib/use-live-reducer";
 import {
@@ -121,13 +121,14 @@ export function useDeckTool(
 ) {
   const [text, setText] = useState("");
   const [page] = useState(openDraftPage);
-  const slot = usePageSlot(page) ?? "pasted";
-  const draft = usePageDraft(page, slot);
-  /** The slot the player is on, and the draft in it, as of this handler. */
-  const slotNow = (): DraftSlot => page.on() ?? "pasted";
-  const draftNow = () => page.now()[slotNow()];
-  /** The deck the box was read as, or is being read as. */
+  /** The deck the box was read as, or is being read as, and which draft that is. */
   const reading = useDeckReading(page);
+  const { slot } = reading.state;
+  const draft = usePageDraft(page, slot);
+  const { now: readingNow } = reading;
+  /** The slot the player is on, and the draft in it, as of this handler. */
+  const slotNow = (): DraftSlot => readingNow().slot;
+  const draftNow = () => page.now()[slotNow()];
   const held = heldDeck(reading.state);
   const analysis = held?.analysis ?? null;
   const lines = held?.lines ?? NO_LINES;
@@ -275,7 +276,7 @@ export function useDeckTool(
       list: { text: deckText, importedFrom: null, deck: null, commanders: [] },
       how: { as: "opened", deckId, code: r.data.code, name, settings },
     });
-    page.change({ type: "went", to: "pasted" });
+    reading.send({ type: "opened" });
     writes.opened({ has: { budget, competitive } });
     followBudget(budget);
     setText(deckText);
@@ -326,9 +327,9 @@ export function useDeckTool(
       reading.cancel();
       return SUPERSEDED;
     }
-    page.change({ type: "went", to: into });
     reading.send({
       type: "landed",
+      slot: into,
       deck: {
         version: asked.version,
         text: finalText,
@@ -450,10 +451,10 @@ export function useDeckTool(
     if (takingBuild.current) reading.cancel();
     takingBuild.current = null;
     if (slotNow() !== "built") return;
-    const { pasted } = page.change({ type: "went", to: "pasted" });
     empty();
+    const { pasted } = page.now();
     if (!pasted) return;
-    reading.send({ type: "restored" });
+    reading.send({ type: "restored", slot: "pasted" });
     setText(pasted.text);
   }
 
@@ -468,9 +469,8 @@ export function useDeckTool(
     const at = offered ? offeredInRound(drafts) : lastInRound(drafts, unsavedOnly);
     const last = at && drafts[at];
     if (!last) return;
-    if (reading.send({ type: "restored" }).status !== "restored") return;
+    if (reading.send({ type: "restored", slot: at }).status !== "restored") return;
     page.take(at);
-    page.change({ type: "went", to: at });
     setText(last.text);
   }
 
@@ -766,8 +766,8 @@ export function useDeckTool(
   /** Keeps the round's choices with the deck, so a reload or a saved deck opened again can pick the round up. */
   const keepRound = useCallback(
     ({ state, bracket }: Pick<StoredRound, "state" | "bracket">) =>
-      void page.change({ type: "round", slot: page.on() ?? "pasted", state, bracket }),
-    [page],
+      void page.change({ type: "round", slot: readingNow().slot, state, bracket }),
+    [page, readingNow],
   );
 
   return {

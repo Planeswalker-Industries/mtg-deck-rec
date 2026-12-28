@@ -153,7 +153,6 @@ describe('versions', () => {
       { type: 'named', slot: 'pasted', name: null, isPrivate: false },
       { type: 'givenUp', slot: 'built' },
       { type: 'cleared', slots: ['built'] },
-      { type: 'went', to: null },
       { type: 'kept', deckId: THIRD, deck: deckOf(ALPHA, [5]) },
       { type: 'saved', saves: THIRD, versions: [1], answer: { deckId: THIRD, code: 'x', name: 'x' } },
     ];
@@ -585,10 +584,4 @@ describe('newestUnsaved', () => {
     expect(newestUnsaved(save(pastedLater, 'pasted'))?.slot).toBe('built');
     expect(newestUnsaved(read(BUILT, UNMATCHED, { id: SECOND, at: T0 + 1 }))?.slot).toBe('built');
   });
-});
-
-it('knows the draft the player is on until it is cleared', () => {
-  const on = act(PASTED, { type: 'went', to: 'pasted' });
-  expect(on.on).toBe('pasted');
-  expect(act(on, { type: 'cleared', slots: ['built', 'pasted'] })).toMatchObject({ on: null, pasted: null });
 });

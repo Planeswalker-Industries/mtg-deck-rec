@@ -1,5 +1,6 @@
 export * from './journey';
 export * from './resume';
+export * from './step-address';
 export * from './reading';
 export * from './saves';
 export * from './new-deck';

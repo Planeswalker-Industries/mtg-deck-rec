@@ -16,7 +16,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
 
 - [ ] The old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them), a release after hosted has the new ones
-- [ ] The step is in the address, and Back goes to the step before
 - [ ] Old links and sign-in emails land on the new pages
 - [ ] Sprint end: review, end-to-end tests, the tours walked, pull request
 - [ ] 30 days after the draft is released, the reader of the old browser values goes (`readOldDrafts`, `withOldRound`, their fixture, `draft-upgrade.spec.ts` and the old keys): all it could read has expired

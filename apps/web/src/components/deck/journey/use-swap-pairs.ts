@@ -139,8 +139,10 @@ export function useSwapPairs({
   const pairsOut = pairsStale || (replaceHere?.pending ?? false);
   /** Review's way on: Explore swaps only with a card still to decide. */
   const offer: SwapOffer = pairsOut ? "busy" : counts && counts.open === 0 ? "none" : "open";
-  /** The stepper's: a swap already picked keeps the step there to change it. */
-  const canOpen = !pairsOut && (counts === null || counts.open > 0 || (state?.swaps.some((s) => !s.upgrade) ?? false));
+  /** Whether Swap has something on it for the round as `s` leaves it: a swap already picked keeps the step there to change it. */
+  const hasSwapsFor = (s: JourneyState) => !list || swapStepCounts(list, s).open > 0 || s.swaps.some((swap) => !swap.upgrade);
+  /** The stepper's. */
+  const canOpen = !pairsOut && (state === null || hasSwapsFor(state));
 
   /**
    * One card's replacements from the pairs for the deck as it stands; null for a card with no pair there. The sitting reads
@@ -174,6 +176,7 @@ export function useSwapPairs({
     counts,
     offer,
     canOpen,
+    hasSwapsFor,
     version,
     candidates: replaceHere?.candidates,
     replacementsFor,

@@ -17,6 +17,7 @@ import type {
 } from "@mtg/core/contract";
 import {
   addBreaksBand,
+  addressedPhase,
   copiesInDeck,
   cutsNeeded,
   deckKey,
@@ -27,12 +28,9 @@ import {
   nextPhase,
   openSlots,
   phaseIndex,
-  pushUndo,
   roundPhases,
   missingSpendUsd,
   roundSpendUsd,
-  startJourney,
-  resumedRound,
   upgradeSpendUsd,
   withSpent,
   targetsAtBracket,
@@ -67,8 +65,8 @@ import {
   NOBODY_OWNS,
   type AddFilter,
   type CompletedCombo,
-  type Round,
 } from "./journey-lists";
+import { useRoundState } from "./use-round-state";
 import { useSwapPairs } from "./use-swap-pairs";
 
 /**
@@ -128,11 +126,12 @@ export function useDeckJourney({
   /** Keeps every choice with the deck, so a refresh can pick the round up again. */
   onRound: (round: Pick<StoredRound, "state" | "bracket">) => void;
 }) {
-  const [round, setRound] = useState<Round | null>(null);
+  const bracket = context?.bracket;
+  const rounds = useRoundState({ analysis, roundId, bracket, resume, accountCode, built, onRound });
+  const { current, latest, apply, undoCount } = rounds;
+  const state = current?.state ?? null;
   // Each list remembers the round it was asked for, so a round's lists never show in the next one.
   const [addFor, setAdd] = useState<ListFor<AddResult> | null>(null);
-  /** Bumped by every Undo, so a swipe sitting that deals by position starts over on the restored choices. */
-  const [undoCount, setUndoCount] = useState(0);
   const addRequest = useRef(0);
   /**
    * The Add list as recorded for the accept rate (T065), with the filter it was shown under, and the Cut list with the
@@ -163,32 +162,6 @@ export function useDeckJourney({
   /** A step past Add the player asked for while the deck is under 100, waiting for them to confirm (T076). */
   const [leaveAsk, setLeaveAsk] = useState<{ round: number; phase: JourneyPhase } | null>(null);
 
-  // A new analysis starts a new round; the same deck read again keeps it, with the new reading (commander data after a
-  // lookup). Adjusted during render rather than in an effect, so no frame shows the old round.
-  let current = round;
-  if (analysis && roundId !== null && round?.id !== roundId) {
-    const stored = resume && resumedRound(resume, { base: analysis.deck, accountCode, bracket: context?.bracket });
-    const bought = built !== null && built.key === deckKey(analysis.deck) ? [...built.cards] : [];
-    current = { id: roundId, analysis, state: stored ?? startJourney(analysis.deck, bought), past: [] };
-    setRound(current);
-  } else if (analysis && round && round.analysis !== analysis) {
-    current = { ...round, analysis };
-    setRound(current);
-  } else if (!analysis && round) {
-    current = null;
-    setRound(null);
-  }
-  /** The round as of the latest render, for code that resumes after a request. */
-  const latest = useRef(current);
-  useEffect(() => {
-    latest.current = current;
-  });
-  const state = current?.state ?? null;
-  const bracket = context?.bracket;
-  useEffect(() => {
-    if (state) onRound({ state, bracket });
-    // Once more when it becomes an account deck's: the round is kept as that deck's from then on.
-  }, [state, accountCode, bracket, onRound]);
   const idle: Async<never> = { status: "idle" };
   const add = current && addFor?.round === current.id ? addFor.value : idle;
   const overBracketAdds = current && overBracket?.round === current.id ? overBracket.adds : NO_ADDS;
@@ -384,21 +357,9 @@ export function useDeckJourney({
   }
 
   /**
-   * Applies choices and returns the state they lead to, so a request can go out for it in the same handler. Builds on
-   * the latest round rather than this render's: one handler can apply twice (the sitting's last swap, then going on to
-   * Review), and the second must not undo the first.
+   * Opens the Swap step's pairs on the way into it; with none, the round goes on to Finish rather than stop on it. Finish
+   * has Swap's place in the history then: Back must not lead to a step that sends the player on again.
    */
-  function apply(...actions: JourneyAction[]): JourneyState | null {
-    const from = latest.current ?? current;
-    if (!from) return null;
-    const next = actions.reduce(journeyReducer, from.state);
-    const round = { ...from, state: next, past: pushUndo(from.past, from.state, next, actions) };
-    latest.current = round;
-    setRound(round);
-    return next;
-  }
-
-  /** Opens the Swap step's pairs on the way into it; with none, the round goes on to Finish rather than stop on it. */
   function enterSwap(next: JourneyState, ctx: RecContext | null = context) {
     void swaps.load(next, ctx).then((empty) => {
       if (empty && latest.current?.state.phase === "replace") apply({ type: "goto", phase: "review" });
@@ -413,14 +374,8 @@ export function useDeckJourney({
 
   /** Undo: back to the state before the last choice, on the step it was made on, wherever the player is now. */
   function undo() {
-    const from = latest.current ?? current;
-    const previous = from?.past.at(-1);
-    if (!from || !previous) return;
-    const round = { ...from, state: previous, past: from.past.slice(0, -1) };
-    latest.current = round;
-    setRound(round);
-    setUndoCount((n) => n + 1);
-    refreshStep(previous);
+    const previous = rounds.undo();
+    if (previous) refreshStep(previous);
   }
 
   /** Start over: the round's starting deck with no choices, back on its first step. Undo can bring the choices back. */
@@ -431,12 +386,13 @@ export function useDeckJourney({
     if (next) refreshStep(next);
   }
 
-  function goTo(phase: JourneyPhase, ...before: JourneyAction[]) {
+  /** Puts the round on a step, by itself or because Back leads there: nothing Back would return from. */
+  function moveTo(phase: JourneyPhase, ...before: JourneyAction[]): JourneyState | null {
     // Choosing the step already on screen changes nothing, and must not throw away the list the player is part way through.
-    if (before.length === 0 && state?.phase === phase) return;
+    if (before.length === 0 && state?.phase === phase) return null;
     const leaving = state?.phase;
     const next = apply(...before, { type: "goto", phase });
-    if (!next) return;
+    if (!next) return null;
     // Add opens on its cards; Combos is entered on purpose (Next, its link, Deck stats).
     setCombosRound(null);
     if (leaving === "cut" && phase !== "cut") recordCuts(next);
@@ -446,6 +402,14 @@ export function useDeckJourney({
     if (phase === "add" && openSlots(next) > 0 && !addFresh(next)) void loadAdds(next);
     // Nothing to swap: the round goes straight on to Finish rather than stop on an empty step (T102).
     if (phase === "replace") enterSwap(next);
+    return next;
+  }
+
+  /** The player opens a step: Back returns to the one they were on. Not to a Swap that has nothing left on it. */
+  function goTo(phase: JourneyPhase, ...before: JourneyAction[]) {
+    const leaving = state?.phase;
+    const next = moveTo(phase, ...before);
+    if (next && phase !== leaving && !(leaving === "replace" && !swaps.hasSwapsFor(next))) rounds.countOpened();
   }
 
   // ── Cut ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -746,6 +710,14 @@ export function useDeckJourney({
     else if (!(to > at && askBeforeLeavingShort(phase))) goTo(phase, ...(state.phase === "cut" && to > at ? pendingCuts : []));
   }
 
+  /** Goes to the step the address names, as Back and Forward change it. False when the round stays on its own. */
+  function followAddress(name: string | null): boolean {
+    if (!state) return false;
+    const phase = addressedPhase(name, { phase: state.phase, reached: state.reached, phases }, canOpen);
+    if (phase === state.phase || askBeforeLeavingShort(phase)) return false;
+    return moveTo(phase, ...(state.phase === "cut" ? pendingCuts : [])) !== null;
+  }
+
   const leaving = current && state?.phase === "add" && openSlots(state) > 0 && leaveAsk?.round === current.id ? leaveAsk.phase : null;
   // An ask the deck outgrew (it reached 100, or the round moved on) is dropped, so it can't come back on its own.
   if (leaveAsk !== null && leaving === null) setLeaveAsk(null);
@@ -767,6 +739,9 @@ export function useDeckJourney({
     /** One choice, or several as one: Undo takes the lot back together (an auto-fix batch). */
     dispatch: (...actions: JourneyAction[]) => void apply(...actions),
     goTo,
+    moveTo,
+    /** The round, for its address (`useStepAddress`): how many steps were opened in it, and the way to the one it names. */
+    address: { round: current?.id ?? null, opened: current?.opened ?? 0, follow: followAddress },
     /** The steps this round runs, in order. */
     phases,
     /** The current step's own way on. */

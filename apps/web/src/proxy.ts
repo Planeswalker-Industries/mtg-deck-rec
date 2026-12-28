@@ -21,6 +21,7 @@ import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
  * - Shared collections: a link that isn't shared gets a real 404, and the owner's own link goes to /collection.
  * - The deck tool's old address, /deck, redirects permanently to Build or Upgrade, and `?resume=build` to the built deck's
  *   page and Upgrade's `?deck=` to the round's.
+ * - The round's page is rendered without its query (`roundPageResponse`).
  */
 export async function proxy(request: NextRequest) {
   const [, section, slug] = request.nextUrl.pathname.split("/");
@@ -113,7 +114,20 @@ export async function proxy(request: NextRequest) {
     return NextResponse.rewrite(new URL("/_missing", request.url));
   }
 
-  return hasSessionCookie(request) ? refreshSession(request) : NextResponse.next();
+  const isRound = request.nextUrl.pathname === ROUND_HREF && request.nextUrl.search !== "";
+  const goOn = isRound ? () => roundPageResponse(request) : () => NextResponse.next({ request });
+  return hasSessionCookie(request) ? refreshSession(request, goOn) : goOn();
+}
+
+/**
+ * The round's page without its query, which only the browser reads. Its steps are history entries of one page
+ * (`useStepAddress`), and Next keeps the query a page was rendered for with each: after a reload on `?step=swap`, Back to the
+ * entries from before it would count as another page, whose data Next asks for and then waits on for good.
+ */
+function roundPageResponse(request: NextRequest): NextResponse {
+  const url = request.nextUrl.clone();
+  url.search = "";
+  return NextResponse.rewrite(url, { request });
 }
 
 /** The old deck tool's query: `start=build` opened Build. */
@@ -229,10 +243,11 @@ async function collectionShareStatus(request: NextRequest, code: string): Promis
 const hasSessionCookie = (request: NextRequest) =>
   request.cookies.getAll().some(({ name }) => name.startsWith("sb-") && name.includes("-auth-token"));
 
-async function refreshSession(request: NextRequest): Promise<NextResponse> {
+/** `goOn`: the request's way on, asked for again once it carries new session cookies. */
+async function refreshSession(request: NextRequest, goOn: () => NextResponse): Promise<NextResponse> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  let response = NextResponse.next({ request });
+  let response = goOn();
   if (!url || !key) return response;
 
   const supabase = createServerClient<Database>(url, key, {
@@ -240,7 +255,7 @@ async function refreshSession(request: NextRequest): Promise<NextResponse> {
       getAll: () => request.cookies.getAll(),
       setAll: (toSet) => {
         for (const { name, value } of toSet) request.cookies.set(name, value);
-        response = NextResponse.next({ request });
+        response = goOn();
         for (const { name, value, options } of toSet) response.cookies.set(name, value, options);
       },
     },
