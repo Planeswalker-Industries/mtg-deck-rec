@@ -18,6 +18,10 @@ export interface OpenedDeck {
   bracket?: Bracket | undefined;
 }
 
+/** Whether the round was made at another bracket than the deck opens at now. */
+export const madeAtAnotherBracket = (stored: StoredRound, bracket: Bracket | undefined): boolean =>
+  stored.bracket !== undefined && bracket !== undefined && stored.bracket !== bracket;
+
 /**
  * The stored round to carry on with, or null when it isn't this deck's. The list has to be the one the round started
  * from, and a saved deck takes only a round made on that very deck: another saved deck with the same list starts its
@@ -28,7 +32,7 @@ export interface OpenedDeck {
 export function resumedRound(stored: StoredRound, deck: OpenedDeck): JourneyState | null {
   if (deckKey(stored.state.base) !== deckKey(deck.base)) return null;
   if (deck.accountCode !== undefined && stored.accountCode !== deck.accountCode) return null;
-  const rebracketed = stored.bracket !== undefined && deck.bracket !== undefined && stored.bracket !== deck.bracket;
+  const rebracketed = madeAtAnotherBracket(stored, deck.bracket);
   const past = stored.state.phase === 'replace' || stored.state.phase === 'review';
   return { ...stored.state, base: deck.base, ...(rebracketed && past ? { phase: 'fix' as const } : {}) };
 }

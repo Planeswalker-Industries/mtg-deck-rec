@@ -32,7 +32,7 @@ import { fetchCardsById, priceOf, pricesCheckedAt, rankCardOf, toCardSummary, wi
 import { loadCommanderCorpus, loadIdentityMonths, type CardCorpus, type CommanderCorpus } from "./corpus";
 import type { Database } from "./database.types";
 import { loadScoringConfig } from "./scoring-config";
-import type { PublicClient } from "./supabase";
+import { NO_SUCH_FUNCTION, type PublicClient } from "./supabase";
 
 /**
  * The recommendation reads. Every read a request makes goes out at once, but for what only a first read's answer can
@@ -49,9 +49,6 @@ type ServingCard = Database["public"]["CompositeTypes"]["serving_card"];
  * up to MAX_DECK_ENTRIES cards at up to four tracked roles each, which can fill a page.
  */
 const CARD_ROLE_PAGE_ROWS = 1000;
-
-/** PostgREST's code for a function the database doesn't have. */
-const NO_SUCH_FUNCTION = "PGRST202";
 
 /** serving_swap_candidates' rung numbers as the contract names them (T088). */
 const SWAP_MATCH_BY_RUNG: Readonly<Record<number, SwapMatch>> = { 1: "tags", 2: "role", 3: "slot" };

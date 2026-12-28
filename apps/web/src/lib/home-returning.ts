@@ -1,4 +1,4 @@
-import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
+import { BUILT_DECK_KEY, BUILT_DECK_VERSION, DRAFTS_KEY, DRAFTS_VERSION, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
 
 /*
  * Whether the homepage's second sheet is "Pick up where you left off" rather than How it works, decided before the first
@@ -18,6 +18,9 @@ export const HOME_GIVE_UP_MS = 10_000;
 
 /** What the check reads, passed to it so the same function also works as the page's inline script. */
 export interface ReturningKeys {
+  drafts: string;
+  draftsVersion: number;
+  /** The two decks kept before there were drafts, until the store takes them over. */
   built: string;
   builtVersion: string;
   deck: string;
@@ -30,6 +33,8 @@ export interface ReturningKeys {
 }
 
 export const RETURNING_KEYS: ReturningKeys = {
+  drafts: DRAFTS_KEY,
+  draftsVersion: DRAFTS_VERSION,
   built: BUILT_DECK_KEY,
   builtVersion: BUILT_DECK_VERSION,
   deck: SAVED_DECK_KEY,
@@ -41,9 +46,17 @@ export const RETURNING_KEYS: ReturningKeys = {
   giveUpMs: HOME_GIVE_UP_MS,
 };
 
+/** The parts of a stored draft the check looks at, none of them validated. */
+interface StoredDraft {
+  changedAt: number;
+  account?: { state: string } | null;
+  deck?: unknown;
+  commanders?: unknown[];
+}
+
 /**
  * Marks `el` with `data-view="back"` for a signed-in player with a deck, and says how much room to hold (`data-unsaved`,
- * `data-rows`); clears the mark for anyone else. It only looks for the two remembered decks and Supabase's session
+ * `data-rows`); clears the mark for anyone else. It only looks for the two decks in progress and Supabase's session
  * cookie (readable by scripts by design); what the decks hold is validated when they are drawn.
  *
  * As the page's script (nothing has set `data-hydrated` yet) it also takes the mark back after `giveUpMs` if the page's
@@ -66,11 +79,24 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
         return null;
       }
     };
+    const kept = read(keys.drafts);
+    const drafts = (kept && kept.version === keys.draftsVersion && kept) || {};
+    const isUnsaved = (draft: StoredDraft | undefined) =>
+      !!draft &&
+      draft.changedAt >= since &&
+      (!draft.account || draft.account.state === "behind") &&
+      !!draft.deck &&
+      !!draft.commanders &&
+      draft.commanders.length > 0;
+    // The store takes over only what is newer than its own.
+    const isNews = (old: { savedAt: number } | null, draft: StoredDraft | undefined) =>
+      !!old && old.savedAt >= since && !(draft && draft.changedAt >= old.savedAt);
     const built = read(keys.built);
     const deck = read(keys.deck);
     const unsaved =
-      !!(built && built.savedAt > since && built.version === keys.builtVersion) ||
-      !!(deck && deck.savedAt > since && !deck.accountCode && deck.commanders && deck.deck);
+      isUnsaved(drafts.built) ||
+      (isNews(built, drafts.built) && built.version === keys.builtVersion) ||
+      (isNews(deck, drafts.pasted) ? !deck.accountCode && !!deck.commanders && !!deck.deck : isUnsaved(drafts.pasted));
     const count = localStorage.getItem(keys.count);
     const rows = Math.min(keys.rows, count === null ? keys.unknownRows : Number(count) || 0);
     if (unsaved || rows) {
@@ -97,7 +123,7 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
 export function hasHadDeck(): boolean {
   try {
     return (
-      [SAVED_DECK_KEY, BUILT_DECK_KEY].some((key) => localStorage.getItem(key) !== null) ||
+      [DRAFTS_KEY, SAVED_DECK_KEY, BUILT_DECK_KEY].some((key) => localStorage.getItem(key) !== null) ||
       Number(localStorage.getItem(DECK_COUNT_KEY)) > 0
     );
   } catch {

@@ -140,7 +140,8 @@ const BARE: WorkerScheduleFacts = { schedule: {}, jobs: {}, crawls: { archidekt:
 describe('nextRunOnceOn', () => {
   const weeksAgo = '2026-11-02T08:00:00Z';
   const off = (crawl: Partial<NonNullable<WorkerScheduleFacts['crawls'][string]>> = {}, schedule = {}): WorkerScheduleFacts => ({
-    schedule,
+    // A crawl hour of 8:00 UTC, whatever the default is.
+    schedule: { crawlHourUtc: 8, ...schedule },
     jobs: {
       edhrec_pages: { lastStartedAt: weeksAgo, lastSucceededAt: weeksAgo },
       topdeck_entries: { lastStartedAt: weeksAgo, lastSucceededAt: null },
@@ -207,10 +208,14 @@ describe('workerQuietSince', () => {
 
 describe('crawlLateSince', () => {
   type Crawl = Partial<NonNullable<WorkerScheduleFacts['crawls'][string]>>;
-  // The crawl's hour is 8:00 UTC, the default.
+  // The crawl's hour is 8:00 UTC here, whatever the default is.
   const late = (lastStartedAt: string | null, now: string, crawl: Crawl = {}, schedule: WorkerScheduleFacts['schedule'] = {}) =>
     crawlLateSince(
-      { ...BARE, schedule, crawls: { archidekt: { disabled: false, running: false, lastStartedAt, ...crawl } } },
+      {
+        ...BARE,
+        schedule: { crawlHourUtc: 8, ...schedule },
+        crawls: { archidekt: { disabled: false, running: false, lastStartedAt, ...crawl } },
+      },
       'archidekt',
       at(now),
     );
@@ -253,6 +258,7 @@ describe('crawlLateSince', () => {
       crawlLateSince(
         {
           ...BARE,
+          schedule: { crawlHourUtc: 8 },
           crawls: { archidekt: { disabled: false, running: false, lastStartedAt: '2026-12-02T08:00:00Z' } },
           switchedOnAt: { archidekt: switchedOnAt },
         },
@@ -346,11 +352,11 @@ describe('duties', () => {
 });
 
 describe('workerScheduleSchema', () => {
-  // app_config.worker as the migrations leave it (supabase/migrations, through 20261218000200_crawl_hour_seed.sql).
+  // app_config.worker as the migrations leave it (supabase/migrations, through 20261228000100_crawl_new_decks.sql).
   const SEEDED = {
     retryHours: 6,
     pollSeconds: 5,
-    crawlHourUtc: 8,
+    crawlHourUtc: 5,
     crawlSources: ['archidekt'],
     baselineHourUtc: 4,
     edhrecEveryDays: 7,

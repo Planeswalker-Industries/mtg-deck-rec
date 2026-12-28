@@ -67,7 +67,7 @@ export function FixAutoSheet({
     });
 
   return (
-    <Drawer open onOpenChange={(open) => !open && onCancel()}>
+    <Drawer closeOnBack open onOpenChange={(open) => !open && onCancel()}>
       <DrawerContent side="bottom" showCloseButton={false} className="flex max-h-[85lvh] flex-col overflow-hidden p-0">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-seam px-4 py-3">
           <div className="min-w-0">

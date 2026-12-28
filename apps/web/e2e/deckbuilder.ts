@@ -1,4 +1,4 @@
-import { expect, fillDecklist, saveFromRound, DECK_PAGE_URL, type Page } from "./fixtures";
+import { dismissLookup, expect, fillDecklist, saveFromRound, DECK_PAGE_URL, type Page } from "./fixtures";
 import { signIn } from "./mailpit";
 
 /** Tailwind's `lg` breakpoint, where the deckbuilder shows search beside the deck instead of its own tab. */
@@ -20,11 +20,7 @@ export async function openDeckbuilder(page: Page, decklist?: string) {
   if (await bracketWarning.isVisible()) await bracketWarning.getByRole("button", { name: "Proceed" }).click();
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may have no play data, which offers a deck lookup. Not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   await saveFromRound(page);
   await page.waitForURL(DECK_PAGE_URL, { timeout: 30_000 });
   await page.getByRole("link", { name: "Edit", exact: true }).click();

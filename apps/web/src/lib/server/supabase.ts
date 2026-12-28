@@ -3,6 +3,9 @@ import type { Database } from "./database.types";
 
 export type PublicClient = SupabaseClient<Database>;
 
+/** PostgREST's code for a function the database doesn't have: the app is live before its migration. */
+export const NO_SUCH_FUNCTION = "PGRST202";
+
 /**
  * Server-side client with the publishable key: reads public catalog data through RLS.
  * No session: the deck tool works without an account. `fetch` lets a script watch the client's requests.

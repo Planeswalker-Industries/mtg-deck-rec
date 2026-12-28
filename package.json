@@ -16,6 +16,8 @@
     "check:rules": "node --test \"scripts/*.test.mjs\" && node scripts/check-rules.mjs && node scripts/check-docs.mjs",
     "typecheck": "yarn workspaces foreach -Apt run typecheck",
     "test": "yarn workspaces foreach -Apt run test",
+    "test:sql": "node scripts/sql-checks.mjs",
+    "test:audit": "node scripts/test-audit.mjs",
     "format": "prettier --write",
     "format:check": "prettier --check"
   },

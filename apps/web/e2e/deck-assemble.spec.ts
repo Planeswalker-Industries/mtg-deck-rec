@@ -1,5 +1,18 @@
-import { closeCollectionFilters, expect, openCollectionFilters, test, saveFromRound, toggleInWheel, type Page } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import {
+  dismissLookup,
+  closeCollectionFilters,
+  expect,
+  openCollectionFilters,
+  test,
+  saveFromRound,
+  toggleInWheel,
+  type Page,
+  pickSampleDeck,
+} from "./fixtures";
+import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
+
+/** How long the deck lookup gets to open here, where the round behind it is still loading. */
+const SLOW_LOOKUP_MS = 10_000;
 
 /** A saved deck's own page, by its address. */
 const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}(\?saved=1)?$/;
@@ -14,7 +27,7 @@ const foundCards = (page: Page) => page.locator('ul[aria-label] button[aria-pres
 const missingCards = (page: Page) => page.locator('ul[aria-label] button[aria-pressed="false"]');
 
 // Saving a deck needs an account, so these run only where the local mail catcher is up. One deck runs through them all.
-test.skip(!mailpit, "set E2E_MAILPIT_URL to run the Assemble checks");
+test.skip(!realSaves, NEEDS_REAL_SAVES);
 test.describe.configure({ mode: "serial" });
 
 const ownerEmail = `assemble-${Date.now()}@test.invalid`;
@@ -33,13 +46,9 @@ test("the owner saves the sample deck", async ({ page, request }) => {
   test.setTimeout(LONG_TEST_MS);
   await signIn(page, request, ownerEmail, "/decks");
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
   await page.waitForURL(DECK_PAGE_URL, { timeout: STEP_WAIT_MS });
   deckPath = new URL(page.url()).pathname;

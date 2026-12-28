@@ -1,0 +1,31 @@
+[
+  {
+    "reason": "Reads rankings, play rates or scores, which the small fixture doesn't hold.",
+    "unlock": "Filler cards with commander stats, scores, substitutes and combos in supabase/tests/fixtures.",
+    "tests": {
+      "bracket-bands": ["line 48: ERROR: syntax error at or near \":\""],
+      "bracket-rules": ["line 60: error: no rows returned for \\gset"],
+      "build-parts": ["line 130: ERROR: cannot extract elements from a scalar"],
+      "build": ["line 14: error: no rows returned for \\gset"],
+      "card-grade": ["line 128: error: no rows returned for \\gset"],
+      "cedh-band": ["line 37: ERROR: syntax error at or near \":\""],
+      "collection-commanders": ["line 27: error: no rows returned for \\gset"],
+      "collection-mode": [
+        "a collection pool holds the colours' cards as well as the commander's",
+        "without a collection the commander's pool stands alone"
+      ],
+      "ease": ["line 130: error: no rows returned for \\gset"],
+      "home_showcase": ["line 66: ERROR: syntax error at or near \":\""],
+      "serving": ["line 49: ERROR: syntax error at or near \":\""],
+      "swap-pools": ["line 79: ERROR: syntax error at or near \":\""],
+      "swap-ranks": ["line 121: ERROR: syntax error at or near \":\""]
+    }
+  },
+  {
+    "reason": "Reads play rates too, and rolls back between its parts, which takes the fixture away after the first.",
+    "unlock": "Savepoints in place of its rollbacks, then the same filler cards.",
+    "tests": {
+      "bracket-power": ["line 22: ERROR: Incorrect color-legal tournament share"]
+    }
+  }
+]

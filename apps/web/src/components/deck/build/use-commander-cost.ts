@@ -2,12 +2,13 @@
 
 import { useEffect, useState } from "react";
 import type { CardSummary, OwnershipInput } from "@mtg/core/contract";
+import type { BuildRequest } from "@mtg/core/journey";
 import { capBlocksSpend } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET } from "@/lib/budget-prefs";
 import { commanderShortName } from "@/lib/cards";
 import { usePricedCards, useRequestStore } from "@/lib/shown-prices";
-import { buildContextOf, type BuildRequest } from "./use-deck-build";
+import { buildContextOf } from "./use-deck-build";
 
 /** Wait this long after the last change before asking Build: an amount is typed a digit at a time. */
 const CHECK_DELAY_MS = 600;

@@ -65,8 +65,8 @@ export type StoredWorkerSchedule = { [K in keyof WorkerSchedule]?: WorkerSchedul
 
 export const DEFAULT_WORKER_SCHEDULE: WorkerSchedule = {
   pollSeconds: 5,
-  // 3 AM EST (owner, 2026-11-23): the 6-hour run ends before the working day, when merges redeploy the crawl host.
-  crawlHourUtc: 8,
+  // Midnight EST (owner, 2026-12-28): the 6-hour run ends before the working day, when merges redeploy the crawl host.
+  crawlHourUtc: 5,
   crawlSources: ['archidekt'],
   collateEveryMinutes: 30,
   baselineHourUtc: 4,

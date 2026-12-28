@@ -26,7 +26,8 @@ from worker_only;
 with deck_writes (fn) as (
   values ('public.duplicate_deck(uuid, text)'), ('public.rename_deck(uuid, text)'),
          ('public.set_deck_built(uuid, boolean)'), ('public.set_deck_visibility(uuid, boolean)'),
-         ('public.copy_deck(uuid, boolean)')
+         ('public.copy_deck(uuid, boolean)'),
+         ('public.create_deck(uuid, boolean, text, jsonb, smallint, jsonb, jsonb, boolean)')
 )
 select chk(fn || ' runs for signed-in players only',
            has_function_privilege('authenticated', fn, 'execute') and not has_function_privilege('anon', fn, 'execute'))

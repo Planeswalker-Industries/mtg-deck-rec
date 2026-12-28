@@ -25,6 +25,8 @@ export const CUT_CARD = /^Cut (?!the rest and move on$)/;
 
 /** How long one fill waits for "Analyze deck" to enable before filling again. */
 const FILL_SETTLE_MS = 2_000;
+/** How long the "too few decks" lookup gets to open over a round on the real catalog. */
+const LOOKUP_WAIT_MS = 3_000;
 /** How long the build page's "Insufficient Budget" popup gets to open: it comes with the built deck, at once. */
 const SHORT_POPUP_WAIT_MS = 1_500;
 
@@ -39,6 +41,27 @@ export async function fillDecklist(page: Page, text: string, button = "Analyze d
     await box.fill(text);
     await expect(analyze).toBeEnabled({ timeout: FILL_SETTLE_MS });
   }).toPass();
+}
+
+/** Presses "Use sample deck" until it takes: like a fill, a press that lands before the tool has hydrated is dropped. */
+export async function pickSampleDeck(page: Page) {
+  await expect(async () => {
+    await page.getByRole("button", { name: "Use sample deck" }).click();
+    await expect(page.getByRole("button", { name: "Analyze deck", exact: true })).toBeEnabled({ timeout: FILL_SETTLE_MS });
+  }).toPass();
+}
+
+/**
+ * Answers "Not now" to the deck lookup a commander with too few decks opens over the round. Only the real catalog has
+ * such commanders: the mocks give every deck these checks use full play data, so there this waits for nothing.
+ */
+export async function dismissLookup(page: Page, wait = LOOKUP_WAIT_MS) {
+  if (process.env.E2E_LOCAL_DATA !== "1") return;
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Not now" })
+    .click({ timeout: wait })
+    .catch(() => undefined);
 }
 
 /**

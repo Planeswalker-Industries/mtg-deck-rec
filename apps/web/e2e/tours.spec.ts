@@ -1,5 +1,5 @@
 import { TOURS_ENABLED_KEY, TOURS_SEEN_KEY, TOURS_SYNCED_KEY } from "../src/lib/constants";
-import { BUILT_DECK_KEY } from "../src/lib/deck-storage-keys";
+import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { MAX_TOUR_STEPS } from "../src/lib/tours";
 import {
   CUT_CARD,
@@ -20,6 +20,7 @@ import {
   openSaveSheet,
   test,
   type Page,
+  pickSampleDeck,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
@@ -87,7 +88,8 @@ test("blocked storage still renders the switch", async ({ page, request }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    // Vercel serves the analytics script itself, so anywhere else it is a 404 the page rightly ignores.
+    if (message.type() === "error" && !message.location().url.includes("/_vercel/")) errors.push(message.text());
   });
   await page.reload();
 
@@ -101,8 +103,8 @@ test("blocked storage still renders the switch", async ({ page, request }) => {
 
 // The build start's tour (`lib/tours.ts`), on the mock catalog: no collection, so its budget line leaves out $0.
 const BUILD_START = "/build";
-/** Longer than the provider's wait for a step's element, so a tour that would show has shown. */
-const TOUR_SETTLE_MS = 2_500;
+/** Longer than the provider's wait for a step's element (`TOUR_TARGET_WAIT_MS`), so a tour that would show has shown. */
+const TOUR_SETTLE_MS = 1_800;
 /** The lit hole's reach past its element (`TOUR_CUTOUT_PAD_PX`). */
 const CUTOUT_PAD_PX = 8;
 /** Rounding slack for comparing layout boxes, in CSS pixels. */
@@ -121,7 +123,7 @@ const help = (page: Page) => page.getByRole("button", { name: "Show the tutorial
  * A browser that has had a deck, so a page may start its own tour. The built deck's key, which neither start page reads
  * on arrival.
  */
-const withADeck = (page: Page) => page.addInitScript((key) => localStorage.setItem(key, "{}"), BUILT_DECK_KEY);
+const withADeck = (page: Page) => page.addInitScript((key) => localStorage.setItem(key, "{}"), DRAFTS_KEY);
 
 /** The build start's tour, which only the help control runs. The box is waited for, so the page is ready to be pressed. */
 async function openBuildStartTour(page: Page) {
@@ -409,7 +411,7 @@ const ADD_FIRST = "Welcome to ADD!";
 async function openAddTour(page: Page) {
   await openDeckStartTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   // The round opens straight on its step's tour: no tour of the journey itself comes first.
   await expect(tour(page)).toContainText(ADD_FIRST, { timeout: PAGE_WAIT_MS });

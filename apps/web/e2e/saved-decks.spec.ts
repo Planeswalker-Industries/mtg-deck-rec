@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   CRAWLER_UA,
   FIX_MOVE,
   expect,
@@ -14,8 +15,12 @@ import {
   test,
   DECK_PAGE_URL,
   type Page,
+  pickSampleDeck,
 } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
+
+/** How long the deck lookup gets to open here, where the round behind it is still loading. */
+const SLOW_LOOKUP_MS = 10_000;
 
 /** The open deck's menu in the deck bar, named for whether the deck has reached the account ("Saved deck: Saved"). */
 const savedDeckMenu = (page: Page) => page.getByRole("button", { name: /^Saved deck: / });
@@ -42,9 +47,11 @@ async function expectEditor(page: Page) {
 }
 
 // Saving needs an account, so these run only where the local mail catcher is up.
-test.skip(!mailpit, "set E2E_MAILPIT_URL to run the saved deck checks");
+/** On the tests that never sign in, so they run on any build. */
+const SIGNED_OUT = { tag: "@signed-out" };
+test.beforeEach(({}, info) => test.skip(!realSaves && !info.tags.includes(SIGNED_OUT.tag), NEEDS_REAL_SAVES));
 
-test("signed out, the deck list asks you to sign in", async ({ page }) => {
+test("signed out, the deck list asks you to sign in", SIGNED_OUT, async ({ page }) => {
   await page.goto("/decks");
   await page.waitForURL(/\/sign-in/);
   expect(new URL(page.url()).searchParams.get("next")).toBe("/decks");
@@ -59,13 +66,9 @@ test("saves a deck, the deckbuilder saves every change, and the list copies and 
 
   // Build a deck in the tool and save it.
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
 
   // The round's Save opens the sheet over the step, the name filled in from the commander.
   const sheet = await openSaveSheet(page);
@@ -128,13 +131,9 @@ test("a saved deck has its own page, and hiding it keeps strangers out", async (
   await signIn(page, request, email, "/decks");
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
   await expectEditor(page);
 
@@ -229,14 +228,10 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
   await signIn(page, request, email, "/decks");
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   const decklist = await page.locator("#decklist").inputValue();
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
   await expectEditor(page);
 
@@ -244,7 +239,7 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
   await page.goto("/decks");
   await page.getByRole("listitem").first().hover();
   await page.getByRole("link", { name: /^Upgrade .* in the deck tool$/ }).click();
-  await page.waitForURL(/\/upgrade\?deck=[A-Za-z0-9]{8,32}$/);
+  await page.waitForURL(/\/upgrade\/deck\?deck=[A-Za-z0-9]{8,32}(&step=\w+)?$/);
 
   await expect(savedDeckMenu(page)).toHaveAccessibleName("Saved deck: Saved", { timeout: 60_000 });
   // The deck came back analysed, not as an empty box.
@@ -260,11 +255,7 @@ test("reopens a saved deck in the tool, and edits go back to it", async ({ page,
       .join("\n"),
   );
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(savedDeckMenu(page)).toHaveAccessibleName("Saved deck: Saved", { timeout: 60_000 });
 
   // And the stored deck really did change: the deck page is a card short, and no longer has the cut card.
@@ -289,11 +280,7 @@ test("saving a journey's result keeps the original, which the deck page compares
     ),
   );
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
@@ -331,7 +318,7 @@ test("saving a journey's result keeps the original, which the deck page compares
   await expect(page.getByRole("article").getByText("Lightning Bolt").filter({ visible: true }).first()).toBeVisible();
 });
 
-test("signed out, the deckbuilder asks you to sign in", async ({ page }) => {
+test("signed out, the deckbuilder asks you to sign in", SIGNED_OUT, async ({ page }) => {
   await page.goto("/decks/some-commander/abcdefgh1234/edit");
   await page.waitForURL(/\/sign-in/);
   expect(new URL(page.url()).searchParams.get("next")).toBe("/decks/some-commander/abcdefgh1234/edit");
@@ -348,13 +335,9 @@ test("saving asks to add the cards the collection lacks, and explicit add adds t
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
 
   const prompt = page.getByRole("dialog", { name: /\d+ (?:card isn't|cards aren't) in your collection/ });
@@ -374,13 +357,9 @@ test("a saved deck shows its owner's collection coverage in its deckbuilder, not
   await expect(page.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
   await expectEditor(page);
 
@@ -402,13 +381,9 @@ test("a saved deck page offers its missing cards to buy", async ({ page, request
   await expect(page.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
   await expectEditor(page);
   await page.goto("/decks");

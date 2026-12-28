@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import type { CardId } from "@mtg/core/contract";
+import { newestUnsaved, playsRound, type DeckDraft, type ReadyBuild } from "@mtg/core/journey";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
 import { TitledPlate } from "@/components/cards/titled-plate";
@@ -37,31 +38,48 @@ import {
 } from "./pick-up-places";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
-import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
 import { displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
+import { currentDrafts } from "@/lib/draft-store";
 import {
   ACTION_PAIR,
-  BUILD_DECK_HREF,
+  BUILT_DECK_HREF,
   FOCUS_RING,
   PHONE_HIT_AREA,
+  ROUND_HREF,
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   SECTION_TITLE,
   START_PARAM,
   START_SAVE,
   TEXT_LINK,
-  UPGRADE_DECK_HREF,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { HOME_GIVE_UP_MS, hasSessionCookie, writeHomeDeckCount } from "@/lib/home-returning";
-import { RESUME_BUILD, RESUME_DECK, RESUME_PARAM } from "@/lib/pending-save";
 import { readRecentDeckCodes } from "@/lib/recent-decks";
+import { RESUME_DECK, RESUME_PARAM } from "@/lib/save-return";
 import { useGaveUp } from "@/lib/use-gave-up";
 import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
 
 /** A saved deck has no round. */
 const NO_ROUND: readonly CardId[] = [];
+
+/**
+ * The deck in this browser that isn't in an account: the built one or the pasted one, whichever is newer. One in its round is
+ * a `deck`, and still comes with the build it began as, for what its cards cost to buy without a collection.
+ */
+type UnsavedDeck = { kind: "build"; draft: DeckDraft; build: ReadyBuild } | { kind: "deck"; draft: DeckDraft; build: ReadyBuild | null };
+
+function readUnsavedDeck(): UnsavedDeck | null {
+  const drafts = currentDrafts();
+  const newest = newestUnsaved(drafts);
+  if (!newest) return null;
+  const { slot, draft } = newest;
+  if (draft.build && !playsRound(draft)) return { kind: "build", draft, build: draft.build };
+  // A build's edited list is one deck with it.
+  const { built } = drafts;
+  return { kind: "deck", draft, build: slot === "built" || built?.deckId === draft.deckId ? (built?.build ?? null) : null };
+}
 
 /** A built deck's cards to buy, counted as the built page counts them. */
 function useBuildToBuy(build: ReadyBuild | null): number | null {
@@ -93,7 +111,7 @@ function useBuildToBuy(build: ReadyBuild | null): number | null {
  */
 function useToBuy(unsaved: UnsavedDeck): number | null {
   const { source } = useCollectionSource();
-  const pasted = unsaved.kind === "deck" ? (unsaved.deck.deck ?? null) : null;
+  const pasted = unsaved.kind === "deck" ? unsaved.draft.deck : null;
   const coverage = useDeckCoverage(pasted, source, undefined, true);
   const noCollection = source.kind === "none";
   const fromBuild = useBuildToBuy(unsaved.kind === "build" || noCollection ? unsaved.build : null);
@@ -107,12 +125,13 @@ function useToBuy(unsaved: UnsavedDeck): number | null {
 /** The deck only this browser holds: its commander's art, that it isn't saved, and the two ways on. */
 function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boolean }) {
   const toBuy = useToBuy(unsaved);
-  const name = unsaved.name ?? unsaved.commanders.map(displayName).join(" and ");
-  const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
-  const href = `${page}?${RESUME_PARAM}=${resume}`;
+  const commanders = [...unsaved.draft.commanders];
+  const name = unsaved.draft.name ?? commanders.map(displayName).join(" and ");
+  const [page, query]: [Route, Record<string, string>] =
+    unsaved.kind === "build" ? [BUILT_DECK_HREF, {}] : [ROUND_HREF, { [RESUME_PARAM]: RESUME_DECK }];
   return (
     <div className={alone ? UNSAVED_ALONE : UNSAVED_LAYOUT}>
-      <TitledPlate commanders={unsaved.commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />
+      <TitledPlate commanders={commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />
       <div className="@container flex flex-col gap-4">
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DeckState state={{ is: "unsaved" }} lead />
@@ -123,10 +142,10 @@ function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boo
           )}
         </p>
         <div className={ACTION_PAIR}>
-          <Link href={href as Route} className={SEAL_BUTTON}>
+          <Link href={{ pathname: page, query }} className={SEAL_BUTTON}>
             Continue
           </Link>
-          <Link href={`${href}&${START_PARAM}=${START_SAVE}` as Route} className={SEAL_OUTLINE_BUTTON}>
+          <Link href={{ pathname: page, query: { ...query, [START_PARAM]: START_SAVE } }} className={SEAL_OUTLINE_BUTTON}>
             Save deck
           </Link>
         </div>

@@ -1,7 +1,10 @@
-import type { DeckAnalysis, ImportDeckUrlResult, ResolvedLine } from '../contract';
+import type { DeckAnalysis, DeckInput, ImportDeckUrlResult, ResolvedLine } from '../contract';
+import type { DraftSlot } from './draft';
 
 /** A decklist as it was last read. */
 export interface ReadDeck {
+  /** The ask it answers (`Asked`): another reading is another version, so what builds on the deck can tell it from the last. */
+  version: number;
   /** The text it was read from: once the box holds another, the deck on screen is out of date. */
   text: string;
   lines: ResolvedLine[];
@@ -11,111 +14,87 @@ export interface ReadDeck {
   importedFrom: { source: ImportDeckUrlResult['source']; url: string } | null;
   /** The pasted lines the deck is read without: left out as headings, or skipped by the player. */
   skipped: readonly string[];
-  /** The round on this deck picks up the choices kept for it in this browser. */
-  resumed?: boolean;
-}
-
-interface ReadingCounts {
-  /**
-   * Counts what the player asked for: each read, Clear and Cancel. A read lands only while the count is still the one it
-   * started at, and so does whatever follows a read and has to wait (`stillAsked` in the web app's hook).
-   */
-  asked: number;
-  /** Counts the decks: each read that landed and each Clear, so what builds on one can tell a new deck from the same one. */
-  round: number;
+  /** The deck the player brought, when a round's result was read in its place. */
+  origin?: DeckInput | null;
 }
 
 /**
  * Where reading the decklist box stands. `held` is the deck on screen, which stays through a new read and after one that
- * failed. The box's own text is not part of this: whether it still holds the deck that was read is `isStale`.
+ * failed. Whether an answer is still wanted is not asked here but of the drafts (`stillFor`), before it is sent. The box's
+ * own text is not part of this either: whether it still holds the deck that was read is `isStale`. `putBack`: until a list
+ * is read, the last visit's deck is still only put back (`isPutBack`). `slot`: which of the two drafts the tool works on.
  */
-export type DeckReading<Remembered extends { text: string }> = ReadingCounts &
-  (
-    | { status: 'empty' }
-    /** The deck from the last visit was put back in the box; it has not been read. */
-    | { status: 'restored'; remembered: Remembered }
-    | { status: 'reading'; held: ReadDeck | null }
-    | { status: 'read'; held: ReadDeck }
-    | { status: 'failed'; message: string; held: ReadDeck | null }
-  );
+export type DeckReading = { slot: DraftSlot } & (
+  | { status: 'empty' }
+  /** The deck from the last visit was put back in the box; it has not been read. */
+  | { status: 'restored' }
+  | { status: 'reading'; held: ReadDeck | null; putBack?: true }
+  | { status: 'read'; held: ReadDeck }
+  | { status: 'failed'; message: string; held: ReadDeck | null; putBack?: true }
+);
 
-export type DeckReadingAction<Remembered extends { text: string }> =
-  | { type: 'restored'; remembered: Remembered }
+export type DeckReadingAction =
+  | { type: 'restored'; slot: DraftSlot }
+  /** An account deck is to be read: it is the pasted draft from here on, whatever was on screen. */
+  | { type: 'opened' }
   | { type: 'started' }
-  /** `request`: the count the read started at. */
-  | { type: 'landed'; request: number; deck: ReadDeck }
-  | { type: 'failed'; request: number; message: string }
-  /** The deck was read, but what the player asked to do with it can't be done. */
-  | { type: 'blocked'; message: string }
+  | { type: 'landed'; slot: DraftSlot; deck: ReadDeck }
+  /** The list couldn't be read, or what the player asked to do with it can't be done. */
+  | { type: 'failed'; message: string }
   /** The player skipped every line of the list: there is no deck left to hold. */
   | { type: 'emptied'; message: string }
   /** The player went back to the deck on screen. */
   | { type: 'cancelled' }
   | { type: 'cleared' }
-  /** The deck of `round` analyzed again: the same deck, with newer play rates. */
-  | { type: 'refreshed'; round: number; analysis: DeckAnalysis };
+  /** The deck on screen analyzed again: the same deck, with newer play rates. */
+  | { type: 'refreshed'; analysis: DeckAnalysis };
 
-export const NOTHING_READ: DeckReading<never> = { status: 'empty', asked: 0, round: 0 };
+export const NOTHING_READ: DeckReading = { status: 'empty', slot: 'pasted' };
 
 /** The deck on screen, whatever is being read over it; null before one was read. */
-export const heldDeck = (state: DeckReading<{ text: string }>): ReadDeck | null =>
+export const heldDeck = (state: DeckReading): ReadDeck | null =>
   state.status === 'empty' || state.status === 'restored' ? null : state.held;
 
-/** Whether the read started at `request` is still the one waited for. */
-export const awaitsRead = (state: DeckReading<{ text: string }>, request: number): boolean =>
-  state.status === 'reading' && state.asked === request;
-
 /** Whether the box no longer holds the text the deck on screen was read from. */
-export const isStale = (state: DeckReading<{ text: string }>, boxText: string): boolean => {
+export const isStale = (state: DeckReading, boxText: string): boolean => {
   const held = heldDeck(state);
   return held !== null && held.text !== boxText;
 };
 
-export function deckReadingReducer<Remembered extends { text: string }>(
-  state: DeckReading<Remembered>,
-  action: DeckReadingAction<Remembered>,
-): DeckReading<Remembered> {
-  const { asked, round } = state;
+/**
+ * Whether the deck in progress is only the last visit's, put back and not read on this one, whatever became of a try to read
+ * it. The account deck it may have been isn't open then: another list would be written over it.
+ */
+export const isPutBack = (state: DeckReading): boolean =>
+  state.status === 'restored' || ((state.status === 'reading' || state.status === 'failed') && state.putBack === true);
+
+export function deckReadingReducer(state: DeckReading, action: DeckReadingAction): DeckReading {
   const held = heldDeck(state);
+  const { slot } = state;
+  const putBack = isPutBack(state) ? { putBack: true as const } : {};
   switch (action.type) {
     case 'restored':
       // Never over a deck the player has since brought.
-      return held !== null || state.status === 'reading' ? state : { status: 'restored', remembered: action.remembered, asked, round };
+      return held !== null || state.status === 'reading' ? state : { status: 'restored', slot: action.slot };
+    case 'opened':
+      return { ...state, slot: 'pasted' };
     case 'started':
-      return { status: 'reading', held, asked: asked + 1, round };
+      return { status: 'reading', slot, held, ...putBack };
     case 'landed':
-      return awaitsRead(state, action.request) ? { status: 'read', held: action.deck, asked, round: round + 1 } : state;
+      return { status: 'read', slot: action.slot, held: action.deck };
     case 'failed':
-      return awaitsRead(state, action.request) ? { status: 'failed', message: action.message, held, asked, round } : state;
-    case 'blocked':
-      return { status: 'failed', message: action.message, held, asked, round };
+      return { status: 'failed', slot, message: action.message, held, ...putBack };
     case 'emptied':
-      return { status: 'failed', message: action.message, held: null, asked, round };
+      return { status: 'failed', slot, message: action.message, held: null };
     case 'cancelled':
       // Back on the deck that was read, what stopped the last try says nothing about it.
-      if (held) return { status: 'read', held, asked: asked + 1, round };
-      return state.status === 'reading' ? { status: 'empty', asked: asked + 1, round } : { ...state, asked: asked + 1 };
+      if (held) return { status: 'read', slot, held };
+      if (isPutBack(state)) return { status: 'restored', slot };
+      return state.status === 'reading' ? { status: 'empty', slot } : state;
     case 'cleared':
-      return { status: 'empty', asked: asked + 1, round: round + 1 };
-    case 'refreshed': {
-      if (state.status === 'empty' || state.status === 'restored') return state;
-      if (action.round !== round || !state.held?.analysis) return state;
+      return NOTHING_READ;
+    case 'refreshed':
+      if (state.status === 'empty' || state.status === 'restored' || !state.held?.analysis) return state;
       return { ...state, held: { ...state.held, analysis: action.analysis } };
-    }
   }
-}
-
-/** What a deck's lists were made for: its round, and the count of times they were asked for. */
-export interface ListsAsked {
-  round: number;
-  lists: number;
-}
-
-/**
- * What analyzing the deck again may still replace, by what happened while it ran. Another deck: nothing. The same deck
- * under a setting the player changed meanwhile: the analysis, but not the lists, which were asked for with that setting.
- */
-export function refreshTakes(before: ListsAsked, now: ListsAsked): 'nothing' | 'analysis' | 'everything' {
-  if (before.round !== now.round) return 'nothing';
-  return before.lists === now.lists ? 'everything' : 'analysis';
 }

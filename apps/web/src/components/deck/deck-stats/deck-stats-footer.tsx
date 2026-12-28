@@ -125,6 +125,7 @@ export function DeckStatsFooter({
   const actionFor = stats?.actionFor;
   const actions = {
     actionFor: actionFor && ((stat: StatLine) => closing(actionFor(stat))),
+    curveAction: closing(stats?.curveAction),
     bracketAction: closing(stats?.bracketAction),
     combosAction: closing(stats?.combosAction),
   };

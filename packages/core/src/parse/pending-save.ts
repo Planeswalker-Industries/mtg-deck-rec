@@ -1,9 +1,12 @@
-import type { ActionsApi, Bracket, CardId, DeckBudget, DeckInput, DeckPrinting, StatChoices } from '../contract';
-import { deckBudgetSchema, statChoicesSchema } from '../contract/schemas';
+import type { ActionsApi, Bracket, CardId, DeckBudget, DeckId, DeckInput, DeckPrinting, StatChoices } from '../contract';
+import { deckBudgetSchema, deckIdSchema, statChoicesSchema } from '../contract/schemas';
 import { isDeckPlacement, type DeckPlacement } from '../journey/app-placed';
+import { makeDeckId } from '../journey/new-deck';
 
 /** A new deck waiting to be saved: what a save sends, and what a browser keeps while a signed-out player signs in. */
 export interface PendingSave {
+  /** The new deck's id, made with it: the save sent again, or finished in two tabs, makes one deck. */
+  deckId: DeckId;
   name: string;
   deck: DeckInput;
   /** Who can see the deck once it is saved. Every save of a new deck says so, and sign-in must not change it. */
@@ -43,9 +46,9 @@ const isDeck = (value: unknown): value is DeckInput => {
   );
 };
 
-/** The stored save, or null when it is missing, malformed or too old. */
-export function readPendingSave(stored: string | null, now: number): PendingSave | null {
-  let v: (PendingSave & { savedAt?: number }) | null;
+/** The stored save, or null when it is missing, malformed or too old. One kept without an id gets one here. */
+export function readPendingSave(stored: string | null, now: number, makeId: () => DeckId = makeDeckId): PendingSave | null {
+  let v: (Omit<PendingSave, 'deckId'> & { deckId?: unknown; savedAt?: number }) | null;
   try {
     v = JSON.parse(stored ?? 'null') as typeof v;
   } catch {
@@ -53,7 +56,9 @@ export function readPendingSave(stored: string | null, now: number): PendingSave
   }
   if (!v || typeof v.name !== 'string' || !isDeck(v.deck) || typeof v.savedAt !== 'number') return null;
   if (now - v.savedAt > MAX_AGE_MS) return null;
+  const kept = deckIdSchema.safeParse(v.deckId);
   return {
+    deckId: kept.success ? kept.data : makeId(),
     name: v.name,
     deck: { commanders: v.deck.commanders as CardId[], cards: v.deck.cards },
     // A save kept before the choice existed was always public. Anything unreadable stays hidden.
@@ -72,8 +77,10 @@ export function readPendingSave(stored: string | null, now: number): PendingSave
 
 /** What `saveDeck` is sent for a new deck, the same whether it is saved at once or after sign-in. */
 export function pendingSaveInput(save: PendingSave): Parameters<ActionsApi['saveDeck']>[0] {
-  const { name, deck, isPublic, bracket, original, statChoices, budget, competitive, printings, placement } = save;
+  const { deckId, name, deck, isPublic, bracket, original, statChoices, budget, competitive, printings, placement } = save;
   return {
+    deckId,
+    isNew: true,
     name,
     deck,
     isPublic,

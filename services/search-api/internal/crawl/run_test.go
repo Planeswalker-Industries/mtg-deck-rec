@@ -3,6 +3,7 @@ package crawl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -49,8 +50,16 @@ func (s fakeSource) ParseList(body []byte) (ListPage, error) {
 		case strings.HasPrefix(line, "<"):
 			return ListPage{}, &ShapeError{What: "deck list", Detail: "not a list"}
 		}
+		line, views, _ := strings.Cut(line, "#")
 		id, listed, _ := strings.Cut(line, "@")
 		entry := Entry{ID: id}
+		if views != "" {
+			n, err := strconv.Atoi(views)
+			if err != nil {
+				return ListPage{}, err
+			}
+			entry.Views = n
+		}
 		if listed != "" {
 			t, err := time.Parse(time.RFC3339, listed)
 			if err != nil {
@@ -159,13 +168,16 @@ type fakeStore struct {
 	probeOK        bool
 	cursor         string
 	disabledReason string
-	progress       []RunSummary  // every progress report, in order
-	progressAt     []time.Time   // when each came
-	calls          []string      // the run-level calls in order, so a test can check what came first
-	tickets        []LogEntry    // every error ticket written, in order
-	ticketsFail    bool          // log_error_event fails, as when the database is briefly unreachable
-	versionsErr    error         // crawl_deck_versions fails, as when the database drops the connection
-	usedToday      time.Duration // what crawl_used_today answers: the day's allowance already spent
+	progress       []RunSummary // every progress report, in order
+	progressAt     []time.Time  // when each came
+	calls          []string     // the run-level calls in order, so a test can check what came first
+	tickets        []LogEntry   // every error ticket written, in order
+	ticketsFail    bool         // log_error_event fails, as when the database is briefly unreachable
+	ineligible     map[string]time.Time
+	reasons        map[string]string // why each ineligible deck was turned down
+	ineligibleErr  error             // the ineligible-deck calls fail, as on a database without the table yet
+	versionsErr    error             // crawl_deck_versions fails, as when the database drops the connection
+	usedToday      time.Duration     // what crawl_used_today answers: the day's allowance already spent
 	usedTodayErr   error
 	claimErr       error // crawl_claim fails after the client's retries
 }
@@ -210,6 +222,30 @@ func (s *fakeStore) DeckVersions(_ context.Context, ids []string) (map[string]He
 		}
 	}
 	return out, nil
+}
+func (s *fakeStore) IneligibleDecks(_ context.Context, ids []string) (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	for _, id := range ids {
+		if at, ok := s.ineligible[id]; ok {
+			out[id] = at
+		}
+	}
+	return out, s.ineligibleErr
+}
+func (s *fakeStore) SetIneligible(_ context.Context, id, reason string, listedUpdatedAt time.Time) error {
+	if s.ineligibleErr != nil {
+		return s.ineligibleErr
+	}
+	if reason == "" {
+		delete(s.ineligible, id)
+		delete(s.reasons, id)
+		return nil
+	}
+	if s.ineligible == nil {
+		s.ineligible, s.reasons = map[string]time.Time{}, map[string]string{}
+	}
+	s.ineligible[id], s.reasons[id] = listedUpdatedAt, reason
+	return nil
 }
 func (s *fakeStore) UpsertDecks(_ context.Context, rows []DeckRow) ([]UnresolvedDeck, error) {
 	if s.held == nil {
@@ -585,8 +621,8 @@ func TestAFailedTicketWriteDoesNotStopTheRun(t *testing.T) {
 	}
 }
 
-// A revisit grows a commander's sample (owner rule 2026-10-05): page 1, then on until it has fetched its share of new
-// or changed decks. It stops mid-page once it has, so the share also bounds a revisit's requests.
+// A revisit grows a commander's sample (owner rule 2026-12-28): page 1, then on until it has stored its share of new
+// decks. It stops mid-page once it has.
 func TestARevisitReadsOnUntilItsShareOfNewDecks(t *testing.T) {
 	store := newStore(revisit(liesa))
 	store.policy.RevisitNewDecks = 3
@@ -652,6 +688,134 @@ func TestUnchangedDecksDoNotCountTowardTheShare(t *testing.T) {
 	}
 }
 
+// A held deck that changed is refreshed and does not count toward the share, however many of them there are.
+func TestChangedDecksDoNotCountTowardTheShare(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.RevisitNewDecks = 1
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.held = map[string]HeldDeck{
+		"111": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"old": 1}), ListedUpdatedAt: sept1},
+	}
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-10T00:00:00Z\n" + moreMarker + "\n"),
+		src.ListURL(liesa.Name, 2): []byte("222\n333\n" + moreMarker + "\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+	}}
+	run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeDone || visit.Written != 2 || getter.requests[src.DeckURL("333")] != 0 {
+		t.Fatalf("one refreshed and one new deck, then done: %+v", visit)
+	}
+}
+
+// The list runs most viewed first, so the first deck under the floor ends it: nothing after it is fetched, no further
+// page is read, and the commander waits as one whose list ran out.
+func TestTheViewFloorEndsTheList(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.MinDeckViews = 100
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111#250\n222#100\n333#99\n444#3\n" + moreMarker + "\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+	}}
+	run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeExhausted || visit.Listed != 2 || visit.Counted != 2 {
+		t.Fatalf("visit: %+v", visit)
+	}
+	if getter.requests[src.DeckURL("333")] != 0 || getter.requests[src.ListURL(liesa.Name, 2)] != 0 {
+		t.Fatal("the visit went past the view floor")
+	}
+}
+
+// Only stored decks count toward the cap: not one that does not qualify, is gone, or was edited with the same cards.
+func TestSkippedDecksDoNotCountTowardTheFetchCap(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.MaxFetchesPerCommander = 2
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.held = map[string]HeldDeck{
+		"111": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"aaa": 1}), ListedUpdatedAt: sept1},
+		"222": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"bbb": 1}), ListedUpdatedAt: sept1},
+	}
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-01T00:00:00Z\n222@2026-09-10T00:00:00Z\nbad-1\nbad-2\nbad-3\n333\n444\n555\n"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+		src.DeckURL("bad-1"):       []byte("{}"),
+		src.DeckURL("bad-2"):       []byte("{}"),
+		src.DeckURL("bad-3"):       []byte("{}"),
+		src.DeckURL("333"):         ledBy(liesa.OracleID, "ccc"),
+		src.DeckURL("444"):         ledBy(liesa.OracleID, "ddd"),
+	}}
+	res := run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeFetchCap || visit.Counted != 2 || res.Summary.SkippedUnqualified != 3 {
+		t.Fatalf("the cap is two stored decks, past every skipped one: %+v %+v", visit, res.Summary)
+	}
+	if getter.requests[src.DeckURL("111")] != 0 || getter.requests[src.DeckURL("555")] != 0 {
+		t.Fatal("an unchanged deck, or one past the cap, was fetched")
+	}
+}
+
+// A deck that was turned down is remembered with its reason, and the next visit steps over it without a request.
+func TestAnIneligibleDeckIsRememberedAndSteppedOver(t *testing.T) {
+	store := newStore(revisit(liesa))
+	pages := map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("bad-1@2026-09-01T00:00:00Z\nbad-2\n111\n"),
+		src.DeckURL("bad-1"):       []byte("{}"),
+		src.DeckURL("bad-2"):       []byte("{}"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+	}
+	first := run(t, store, &fakeGetter{pages: pages})
+	if first.Summary.SkippedUnqualified != 2 || store.reasons["bad-1"] != "not a 100-card deck" {
+		t.Fatalf("turned down and remembered: %+v %v", first.Summary, store.reasons)
+	}
+	store.finishedBy = nil
+	getter := &fakeGetter{pages: pages}
+	second := run(t, store, getter)
+	if getter.requests[src.DeckURL("bad-1")] != 0 || getter.requests[src.DeckURL("bad-2")] != 0 {
+		t.Fatal("a deck turned down lately was asked for again")
+	}
+	if second.Summary.SkippedUnqualified != 0 || second.Summary.SkippedUnchanged == 0 {
+		t.Fatalf("stepped over, not turned down again: %+v", second.Summary)
+	}
+}
+
+// An edit since it was turned down is worth another look, and a deck that qualifies now is stored and forgotten.
+func TestAnEditedIneligibleDeckIsCheckedAgain(t *testing.T) {
+	store := newStore(revisit(liesa))
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.ineligible = map[string]time.Time{"111": sept1, "bad-1": sept1}
+	store.reasons = map[string]string{"111": "no commander", "bad-1": "no commander"}
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-10T00:00:00Z\nbad-1@2026-09-10T00:00:00Z\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("bad-1"):       []byte("{}"),
+	}}
+	run(t, store, getter)
+	if _, still := store.ineligible["111"]; still || store.visits[liesa.CardID].Counted != 1 {
+		t.Fatalf("a finished deck should be stored and forgotten: %v %+v", store.ineligible, store.visits)
+	}
+	if got := store.ineligible["bad-1"]; !got.Equal(sept1.AddDate(0, 0, 9)) || store.reasons["bad-1"] != "not a 100-card deck" {
+		t.Fatalf("turned down again, from its new time: %v %v", got, store.reasons)
+	}
+}
+
+// Remembering ineligible decks saves requests and nothing else: without it the crawl asks again, as it used to.
+func TestTheCrawlRunsWithoutItsMemoryOfIneligibleDecks(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.ineligibleErr = errors.New("function not found")
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("bad-1\n111\n"),
+		src.DeckURL("bad-1"):       []byte("{}"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+	}}
+	res := run(t, store, getter)
+	if res.Summary.State != "succeeded" || store.visits[liesa.CardID].Counted != 1 {
+		t.Fatalf("the run should carry on: %+v", res.Summary)
+	}
+}
+
 // A visit stops at the fetch cap. The page cap never bounded the work: sixty decks a page across forty pages is 2,400
 // fetches, so without this one commander could take a whole run.
 func TestAVisitStopsAtTheFetchCap(t *testing.T) {
@@ -671,6 +835,30 @@ func TestAVisitStopsAtTheFetchCap(t *testing.T) {
 	}
 	if getter.requests[src.DeckURL("333")] != 0 {
 		t.Fatal("the third deck was fetched past the cap")
+	}
+}
+
+// The fetch cap ends one commander's visit, not the run: the next commander in line gets its own full allowance.
+func TestTheRunMovesOnAfterTheFetchCap(t *testing.T) {
+	second := Commander{CardID: 4, OracleID: "oc-second", Name: "Next In Line"}
+	store := newStore(revisit(liesa), revisit(second))
+	store.policy.RevisitNewDecks = 100
+	store.policy.MaxFetchesPerCommander = 2
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1):  []byte("111\n222\n333\n" + moreMarker + "\n"),
+		src.DeckURL("111"):          ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):          ledBy(liesa.OracleID, "bbb"),
+		src.ListURL(second.Name, 1): []byte("444\n555\n666\n" + moreMarker + "\n"),
+		src.DeckURL("444"):          ledBy(second.OracleID, "ccc"),
+		src.DeckURL("555"):          ledBy(second.OracleID, "ddd"),
+	}}
+	res := run(t, store, getter)
+	a, b := store.visits[liesa.CardID], store.visits[second.CardID]
+	if a.Outcome != OutcomeFetchCap || a.Fetched != 2 || b.Outcome != OutcomeFetchCap || b.Fetched != 2 {
+		t.Fatalf("each commander should get its own cap: %+v %+v", a, b)
+	}
+	if res.Summary.State != "succeeded" || res.Summary.CommandersVisited != 2 {
+		t.Fatalf("the cap should not end the run: %+v", res.Summary)
 	}
 }
 

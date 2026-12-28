@@ -33,6 +33,11 @@ type Store interface {
 	// DeckVersions returns what we already hold for the given deck ids, so a page can be diffed without reading the
 	// whole corpus. Ids we hold nothing for are absent.
 	DeckVersions(ctx context.Context, ids []string) (map[string]HeldDeck, error)
+	// IneligibleDecks returns which of the given decks were turned down lately and are still inside their wait
+	// (app_config.<source>.ineligibleRetryDays), each with the update time the list showed then; zero when it did not say.
+	IneligibleDecks(ctx context.Context, ids []string) (map[string]time.Time, error)
+	// SetIneligible remembers a deck that was turned down and why; an empty reason forgets it, because it qualifies now.
+	SetIneligible(ctx context.Context, id, reason string, listedUpdatedAt time.Time) error
 	// UpsertDecks writes rows; the database skips any whose content hash and listed update time are both unchanged.
 	// It stores decks raw, in the source's own schema, as the source sent them; only a deck with an id that is not an
 	// oracle id at all is refused, and comes back as unresolved.
@@ -197,13 +202,15 @@ type UnresolvedDeck struct {
 
 // RunSummary is written back to crawl.runs (json tags are the column names).
 type RunSummary struct {
-	State              string `json:"state"`
-	PagesSeen          int    `json:"pages_seen"`
-	DecksListed        int    `json:"decks_listed"`
-	DecksFetched       int    `json:"decks_fetched"`
-	DecksWritten       int    `json:"decks_written"`
-	SkippedUnchanged   int    `json:"skipped_unchanged"`
-	SkippedUnqualified int    `json:"skipped_unqualified"`
+	State        string `json:"state"`
+	PagesSeen    int    `json:"pages_seen"`
+	DecksListed  int    `json:"decks_listed"`
+	DecksFetched int    `json:"decks_fetched"`
+	DecksWritten int    `json:"decks_written"`
+	// Decks stepped over as they were: held ones, fetched with the same cards or not, and ineligible ones inside their
+	// wait. SkippedUnqualified counts only the decks fetched and turned down.
+	SkippedUnchanged   int `json:"skipped_unchanged"`
+	SkippedUnqualified int `json:"skipped_unqualified"`
 	// Decks the feed listed that were gone by the time the crawl asked for them. Apart from SkippedUnqualified
 	// because the two say different things: unqualified means the browse filters admit decks the corpus does not
 	// want, missing means the feed is stale or the crawl is falling behind deletions.
@@ -307,6 +314,39 @@ func (s *SupabaseStore) DeckVersions(ctx context.Context, ids []string) (map[str
 		return nil, err
 	}
 	return out, nil
+}
+
+func (s *SupabaseStore) IneligibleDecks(ctx context.Context, ids []string) (map[string]time.Time, error) {
+	if len(ids) == 0 {
+		return map[string]time.Time{}, nil
+	}
+	var rows map[string]struct {
+		ListedUpdatedAt *time.Time `json:"listedUpdatedAt"`
+	}
+	err := s.client.RPCInto(ctx, "crawl_ineligible_decks", map[string]any{"p_source": s.source, "p_ids": ids}, &rows)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]time.Time, len(rows))
+	for id, row := range rows {
+		out[id] = time.Time{}
+		if row.ListedUpdatedAt != nil {
+			out[id] = *row.ListedUpdatedAt
+		}
+	}
+	return out, nil
+}
+
+func (s *SupabaseStore) SetIneligible(ctx context.Context, id, reason string, listedUpdatedAt time.Time) error {
+	args := map[string]any{"p_source": s.source, "p_deck_id": id, "p_reason": nil, "p_listed_updated_at": nil}
+	if reason != "" {
+		args["p_reason"] = reason
+	}
+	if !listedUpdatedAt.IsZero() {
+		args["p_listed_updated_at"] = listedUpdatedAt
+	}
+	_, err := s.client.RPC(ctx, "crawl_set_ineligible", args)
+	return err
 }
 
 func (s *SupabaseStore) UpsertDecks(ctx context.Context, rows []DeckRow) ([]UnresolvedDeck, error) {

@@ -176,7 +176,6 @@ export function ReviewPhase({
   journey,
   report,
   busy,
-  stale = false,
   fix,
   choices,
   onChoice,
@@ -211,11 +210,6 @@ export function ReviewPhase({
   report: DeckStatsReport | null;
   /** A commit is under way (re-parsing the result); the actions wait. */
   busy: boolean;
-  /**
-   * The decklist box has changed since this round's deck was analyzed. Saving or re-analyzing the round would write its
-   * result over those edits, so both wait until the new decklist is analyzed.
-   */
-  stale?: boolean;
 }) {
   const state = journey.state;
   const deck = journey.deck;
@@ -308,11 +302,10 @@ export function ReviewPhase({
   const statKeys = new Set((report?.stats ?? []).map((l) => l.key));
   const leftoverByLine = new Map(leftovers.filter((l) => statKeys.has(l.line)).map((l) => [l.line, l]));
   const otherLeftovers = leftovers.filter((l) => !statKeys.has(l.line));
-  const blocked = busy || stale;
   // The shopping list shows unless there is nothing to buy (its scope toggle and a removal's empty state still have a
   // use there).
   // Upgrades trade a card the player doesn't own for one in a whole deck, so they need a collection and all 100 cards.
-  const offersUpgrades = !stale && journey.add.hasCollection && overBy === 0 && journey.openSlots === 0;
+  const offersUpgrades = journey.add.hasCollection && overBy === 0 && journey.openSlots === 0;
   const picking = offersUpgrades && upgradesOpen;
   // While upgrades are being picked the cart stands ready, empty or not: the first pick lands in it and moves nothing.
   const listed = picking || !(cart.list?.count === 0 && cart.removed.length === 0 && !cart.scopeToggle);
@@ -358,7 +351,7 @@ export function ReviewPhase({
                 entries={journey.resultEntries()}
                 text={journey.resultText}
                 commanders={deck.commanders.map((id) => journey.cards.get(id)?.name)}
-                disabled={blocked}
+                disabled={busy}
               />
             </div>
           </div>
@@ -377,11 +370,6 @@ export function ReviewPhase({
               )}
             </AlertDescription>
           </Alert>
-        )}
-        {stale && (
-          <p role="status" className="text-sm text-muted-foreground">
-            The decklist has changed since this deck was analyzed. Analyze it to save from here.
-          </p>
         )}
       </Sheet>
       {offersUpgrades && (

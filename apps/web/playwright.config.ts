@@ -17,13 +17,22 @@ const SMOKE_USER_AGENT = `${USER_AGENT} ${devices["Desktop Chrome"].userAgent}`;
  * (migrations only, no catalog) and runs these on the production server. Locally, point E2E_BASE_URL at a running
  * server (uses the installed Chrome); add E2E_LOCAL_DATA=1 when its database has the synced catalog and deck corpus,
  * which enables the checks that need real cards.
+ *
+ * Which build a spec needs: most need the mock one, and deck-journey, deck-review-swap, deck-stats, collection-build and
+ * tours fail on the real catalog whatever the code. round-account, saved-decks, sign-in and deck-tool-races need the real
+ * catalog, on a plain build with E2E_LOCAL_DATA=1 and E2E_MAILPIT_URL: CI skips them, so run them by hand for a change to
+ * the deck tool. Runs side by side each take their own E2E_PORT and --output.
  */
 export default defineConfig({
   testDir: smoke ? "./e2e/smoke" : "./e2e",
   testIgnore: smoke ? undefined : "smoke/**",
-  workers: 1,
+  // CI splits the tests, not the files, over its shards, two at a time on each: a runner's four threads carry no more.
+  fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
+  workers: process.env.CI ? 2 : 1,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["github"]] : "list",
+  // `scripts/e2e-report.mjs` reads the JSON of every shard.
+  reporter: process.env.CI ? [["list"], ["github"], ["json", { outputFile: "e2e-report/report.json" }]] : "list",
   use: {
     baseURL,
     // Tours off, so no test meets one; tours.spec.ts turns them on with its own storage state.

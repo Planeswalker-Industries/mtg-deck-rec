@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   CUT_CARD,
   FIX_MOVE,
   FORESTS_OVER_100,
@@ -22,6 +23,7 @@ import {
   type Page,
   swapNothingLeft,
   toReview,
+  pickSampleDeck,
 } from "./fixtures";
 
 /** A Commander deck's cards, commander included. */
@@ -59,26 +61,18 @@ async function analyzeDeck(page: Page, deck = DECK) {
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the commander may have too few decks, which offers a deck lookup. Not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   return recs;
 }
 
 /** The "Use sample deck" list analyzed: with real data, Liesa at 100 with five suggested cuts and Sol Ring. */
 async function analyzeSampleDeck(page: Page) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   return recs;
 }
 
@@ -1029,9 +1023,9 @@ test("Buy's store list: three stores, a pick switches Buy and the prices and sur
   await expect(line).toContainText("Card Kingdom price");
   await totalOnce(buy);
 
-  // The browser remembers the pick: after a reload, the next Buy opens on Card Kingdom.
+  // The browser remembers the pick: on the next visit, Buy opens on Card Kingdom.
   expect(await page.evaluate(() => localStorage.getItem("mtg-deck-rec:pref-store"))).toBe("cardkingdom");
-  await page.reload();
+  await page.goto("/upgrade");
   // The tool offers the last decklist back; a new run shows the pick is the browser's, not the deck's.
   await page
     .getByRole("dialog", { name: /^Continue with / })

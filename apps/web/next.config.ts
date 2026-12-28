@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { BUILD_DECK_HREF, DECK_TOOL_BUILD, DECK_TOOL_PARAM, DECK_TOOL_UPGRADE, UPGRADE_DECK_HREF } from "./src/lib/constants";
 
 // 31 days: public files keep their name only while their content stays the same; a changed image gets a new name.
 const IMAGE_CACHE_TTL_S = 2_678_400;
@@ -18,14 +17,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/admin/tickets": ["../../docs/tasks_open.md", "../../docs/tasks_closed.md"],
   },
-  // The deck tool's two addresses are one page (app/deck/page.tsx), told apart by `tool`; the visitor's own query
-  // merges in. One page segment behind both keeps the tool mounted when a build moves on from /build to /upgrade. Before
-  // the filesystem, and after the proxy, which sees the visitor's address (and redirects a visitor's own /deck).
+  // Before the filesystem, and after the proxy, which sees the visitor's address.
   async rewrites() {
     return {
       beforeFiles: [
-        { source: BUILD_DECK_HREF, destination: `/deck?${DECK_TOOL_PARAM}=${DECK_TOOL_BUILD}` },
-        { source: UPGRADE_DECK_HREF, destination: `/deck?${DECK_TOOL_PARAM}=${DECK_TOOL_UPGRADE}` },
         // A section's sitemap is listed at the root (a sitemap may only list addresses under its own folder) and served
         // by app/sitemaps/[file]/route.ts (lib/server/sitemaps.ts, SITEMAP_FILE_PREFIX).
         { source: "/sitemap-:file", destination: "/sitemaps/:file" },

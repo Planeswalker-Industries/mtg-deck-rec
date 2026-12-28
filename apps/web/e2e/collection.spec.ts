@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import {
+  dismissLookup,
   clearCollectionFromPage,
   closeCollectionFilters,
   expect,
@@ -7,6 +8,7 @@ import {
   openCollectionFilters,
   toggleInWheel,
   test,
+  pickSampleDeck,
 } from "./fixtures";
 
 /** Collection parsing and catalog loading may take this long in the production mock build. */
@@ -89,17 +91,20 @@ test("returns to the initiating deck only after a successful import and rejects 
   const returnHref = "/collection/import?next=%2Fupgrade%3Fresume%3Dround";
   const firstLink = page.getByRole("link", { name: "Import your collection" });
   await expect(firstLink).toHaveAttribute("href", returnHref);
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck", exact: true }).click();
   const barLink = page.getByRole("link", { name: "Add collection", exact: true });
-  await expect(barLink).toHaveAttribute("href", returnHref, { timeout: COLLECTION_WAIT_MS });
+  await expect(barLink).toHaveAttribute("href", "/collection/import?next=%2Fupgrade%2Fdeck%3Fresume%3Dround", {
+    timeout: COLLECTION_WAIT_MS,
+  });
   await barLink.click();
   await page.getByLabel("Collection import", { exact: true }).fill("1 Sol Ring");
   await page.getByRole("button", { name: "Import collection", exact: true }).click();
   const back = page.getByRole("link", { name: "Back to your deck" });
-  await expect(back).toHaveAttribute("href", "/upgrade?resume=round", { timeout: COLLECTION_WAIT_MS });
+  await expect(back).toHaveAttribute("href", "/upgrade/deck?resume=round", { timeout: COLLECTION_WAIT_MS });
   await back.click();
-  await expect(page).toHaveURL(/\/upgrade\?resume=round$/);
+  await expect(page).toHaveURL(/\/upgrade\/deck\?/);
+  await expect(page.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: COLLECTION_WAIT_MS });
   await page.goto("/collection/import?next=https%3A%2F%2Fevil.example");
   await expect(back).toBeHidden();
   await page.getByLabel("Add a new export").fill("1 Definitely Not A Real Card");
@@ -123,17 +128,13 @@ test("imports a collection and limits suggestions to owned cards", async ({ page
   await expect(summary.getByText("1 line didn't match a card")).toBeVisible();
 
   await summary.getByRole("link", { name: "Use in the deck tool" }).click();
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may prompt for a deck lookup; not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   // With a collection, suggestions put owned cards first until the player asks for owned cards only.
   const collectionMode = page.getByRole("combobox", { name: "My collection" });

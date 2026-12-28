@@ -19,15 +19,16 @@ import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
 import { signInToSave } from "@/lib/pending-save";
-import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { leaveSheet } from "@/lib/close-on-back";
+import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
 import { reportClientError } from "@/lib/client-error-report";
 import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
 
-/** A deck as the sheet saves it: everything but what the player says there, its name and who can see it. */
-export type SheetDeck = Omit<PendingSave, "name" | "isPublic">;
+/** A deck as the sheet saves it: everything but its id and what the player says there, its name and who can see it. */
+export type SheetDeck = Omit<PendingSave, "deckId" | "name" | "isPublic">;
 
 export interface SavedFromSheet {
   deckId: DeckId;
@@ -65,8 +66,10 @@ export function SaveDeckSheet({
   defaultName,
   defaultPrivate = false,
   collection,
-  save: saveNewDeck,
+  saveInTurn,
+  deckIdFor,
   onSaved,
+  returnTo,
   onSignIn,
   onClose,
 }: {
@@ -78,12 +81,13 @@ export function SaveDeckSheet({
   defaultPrivate?: boolean;
   /** The player's collection, which the deck is checked against. */
   collection: CollectionSource;
-  /**
-   * Runs `write` once no other save from this page does, with the deck an earlier Buy or Save made for it to go into, or
-   * null to make one.
-   */
-  save: (deck: DeckInput, write: (into: { deckId: DeckId } | null) => Promise<Result<SavedFromSheet>>) => Promise<Result<SavedFromSheet>>;
+  /** Runs the save once no other save from this page does; `deckIdFor` is asked then. */
+  saveInTurn: <T>(save: () => Promise<T>) => Promise<T>;
+  /** The id these cards are saved under: a new deck's, the same at every press, or that of the one an earlier Buy or Save made. */
+  deckIdFor: (deck: DeckInput) => DeckId;
   onSaved: (saved: SavedFromSheet, deck: SheetDeck) => void;
+  /** The page that finishes the save of a signed-out player, once they are signed in. */
+  returnTo: () => string;
   /** Runs as a signed-out player is sent to sign in, with what they asked to save. */
   onSignIn?: ((save: PendingSave) => void) | undefined;
   onClose: () => void;
@@ -106,18 +110,20 @@ export function SaveDeckSheet({
   /** Keeps the deck for after sign-in and goes there. */
   function signIn(save: PendingSave) {
     onSignIn?.(save);
-    router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
+    leaveSheet(router, signInToSave(save, returnTo()) as Route);
   }
 
-  /** A new deck, or the one saved from this page before (`into`), whose visibility is a call of its own. */
-  async function write(save: PendingSave, into: { deckId: DeckId } | null): Promise<Result<SavedFromSheet>> {
+  /** A new deck, or the one saved from this page before: Private hides that one too, even while a Buy is still making it. */
+  async function write(save: PendingSave): Promise<Result<SavedFromSheet>> {
     const { actions } = getApis();
-    if (into && visibility !== null) {
-      const set = await actions.setDeckVisibility({ deckId: into.deckId, isPublic: visibility });
+    const r = await actions.saveDeck(pendingSaveInput(save));
+    if (!r.ok) return r;
+    // A save never publishes a deck that is there already: a player who picked Public here gets it in a call of its own.
+    if (visibility === true) {
+      const set = await actions.setDeckVisibility({ deckId: r.data.deckId, isPublic: true });
       if (!set.ok) return set;
     }
-    const r = await actions.saveDeck({ ...(into ? { deckId: into.deckId } : {}), ...pendingSaveInput(save) });
-    return r.ok ? { ok: true, data: { deckId: r.data.deckId, code: r.data.code, name: save.name } } : r;
+    return { ok: true, data: { deckId: r.data.deckId, code: r.data.code, name: save.name } };
   }
 
   /** Adds the chosen copies to the collection, then saves the deck (or hands it over to sign-in). */
@@ -135,12 +141,14 @@ export function SaveDeckSheet({
       });
       return;
     }
-    const save: PendingSave = { ...deck, name: deckName, isPublic: visibility ?? true };
-    if (!signedIn) {
+    const { save, result } = await saveInTurn(async () => {
+      const asked: PendingSave = { ...deck, deckId: deckIdFor(deck.deck), name: deckName, isPublic: visibility ?? true };
+      return { save: asked, result: signedIn ? await write(asked) : null };
+    });
+    if (result === null) {
       signIn(save);
       return;
     }
-    const result = await saveNewDeck(save.deck, (into) => write(save, into));
     if (!result.ok && result.error.code !== "UNAUTHENTICATED") {
       setSaving({ status: "failed", message: result.error.message });
       return;
@@ -188,7 +196,7 @@ export function SaveDeckSheet({
   const missingCards = confirm?.shortfall.reduce((total, { missing }) => total + missing, 0) ?? 0;
 
   return (
-    <Drawer open onOpenChange={(next) => !next && !busy && onClose()}>
+    <Drawer closeOnBack open onOpenChange={(next) => !next && !busy && onClose()}>
       <DrawerContent
         side="bottom"
         paper

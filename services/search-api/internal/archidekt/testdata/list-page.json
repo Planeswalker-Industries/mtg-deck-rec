@@ -1,52 +1,58 @@
 {
- "count": 1000,
- "next": "http://archidekt.com/api/decks/v3/?deckFormat=3&orderBy=-updatedAt&page=2&size=100",
+ "count": 45,
+ "next": null,
  "results": [
   {
-   "id": 26657848,
-   "name": "Hatebears",
-   "updatedAt": "2026-09-22T02:18:27.069947Z",
+   "id": 22698906,
+   "name": "riffraff",
+   "updatedAt": "2026-05-18T19:09:15.692138Z",
    "deckFormat": 3,
+   "viewCount": 141,
    "private": false,
    "unlisted": false
   },
   {
-   "id": 26376529,
-   "name": "Gishath",
-   "updatedAt": "2026-09-22T02:18:27.018779Z",
+   "id": 22606541,
+   "name": "Just Some Common Elves",
+   "updatedAt": "2026-05-16T04:53:14.643901Z",
    "deckFormat": 3,
+   "viewCount": 114,
    "private": false,
    "unlisted": false
   },
   {
-   "id": 20887936,
-   "name": "Bustin Makes Me Feel Good",
-   "updatedAt": "2026-09-22T02:18:26.797899Z",
+   "id": 28519880,
+   "name": "Apparently Hares (WG)",
+   "updatedAt": "2026-11-28T02:21:26.983072Z",
    "deckFormat": 3,
+   "viewCount": 108,
    "private": false,
    "unlisted": false
   },
   {
-   "id": 26657715,
-   "name": "Copy of - Arcades",
-   "updatedAt": "2026-09-22T02:18:26.537417Z",
+   "id": 23960878,
+   "name": "lila",
+   "updatedAt": "2026-06-30T19:10:34.278609Z",
    "deckFormat": 3,
+   "viewCount": 71,
    "private": false,
    "unlisted": false
   },
   {
-   "id": 26656900,
-   "name": "warped expectations",
-   "updatedAt": "2026-09-22T02:18:26.478207Z",
+   "id": 28688901,
+   "name": "not legal deck",
+   "updatedAt": "2026-11-24T21:37:54.031611Z",
    "deckFormat": 3,
+   "viewCount": 64,
    "private": false,
    "unlisted": false
   },
   {
-   "id": 26515321,
-   "name": "AP",
-   "updatedAt": "2026-09-22T02:18:26.452902Z",
+   "id": 29331314,
+   "name": "Me!",
+   "updatedAt": "2026-12-16T02:18:17.904916Z",
    "deckFormat": 3,
+   "viewCount": 43,
    "private": false,
    "unlisted": false
   }

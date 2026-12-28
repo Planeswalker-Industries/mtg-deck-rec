@@ -332,7 +332,7 @@ export function useFix({
   // with the pair's own search would hold up each Skip and Swap.
   const lines = useMemo((): FixLine[] => (input && correction === null ? fixLines(input) : []), [input, correction]);
 
-  const { goTo } = journey;
+  const { moveTo } = journey;
   /** A bracket change the deck doesn't fit, part way through Swap or Finish, brings the round back to the overview. */
   const lastBracket = useRef(chosenBracket);
   const overBracket = report !== null && !report.bracket.ok;
@@ -341,7 +341,7 @@ export function useFix({
     lastBracket.current = chosenBracket;
     if (!changed || !overBracket || (phase !== "replace" && phase !== "review")) return;
     // Queued rather than called here: the move sets state, which an effect body must not do synchronously.
-    queueMicrotask(() => goTo("fix"));
+    queueMicrotask(() => moveTo("fix"));
     // Runs on a bracket change; the phase and the report are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chosenBracket]);

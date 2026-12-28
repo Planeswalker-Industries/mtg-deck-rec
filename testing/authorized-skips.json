@@ -1,0 +1,179 @@
+[
+  {
+    "reason": "saves to an account, which needs a mail catcher and a build without mocks",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": [
+      "account-collection.spec.ts › signed in, Cards I own imports into the account inside the build form, and the commander stays",
+      "account-collection.spec.ts › a collection imported before signing in moves to the account and drives owned-only suggestions",
+      "account-collection.spec.ts › edits an account collection by hand, and the edits stay",
+      "account-collection.spec.ts › an old browser sync cannot restore rows after an explicit account replacement",
+      "account-collection.spec.ts › a failed move to the account says so, keeps the browser copy, and the next visit finishes it",
+      "account-collection.spec.ts › Upload a collection's return: an account with a collection goes straight back, an empty one stays to import",
+      "collection-sharing.spec.ts › a shared collection is read-only to others, sends its owner home and 404s once unshared",
+      "deck-assemble.spec.ts › the owner saves the sample deck",
+      "deck-assemble.spec.ts › signed out, Assemble filters the deck, keeps found cards across a reload, and Hide found hides them",
+      "deck-assemble.spec.ts › signed in, finding every card marks the deck built",
+      "deck-assemble.spec.ts › another player's Edit makes a copy whose Changelog links the original",
+      "deck-assemble.spec.ts › another player's BUILT! makes their own built copy and opens it",
+      "deck-builder.spec.ts › the deckbuilder swaps a card for a replacement",
+      "deck-builder.spec.ts › deck history restores removed cards, respects text undo, and forgets a discarded branch",
+      "deck-builder.spec.ts › an undo after the edit was saved still restores the card, and the history survives",
+      "deck-builder.spec.ts › the deckbuilder adds the only search result on Enter, then empties the box for the next card",
+      "deck-builder.spec.ts › the search box lets the player choose between matches without guessing or losing focus",
+      "deck-builder.spec.ts › a commander search puts the selected card in the command zone on Enter",
+      "deck-builder.spec.ts › basic land shortcuts stay legible without symbols and follow the commander's colours",
+      "deck-builder.spec.ts › the deckbuilder's land buttons add a basic land in the commander's colours",
+      "deck-builder.spec.ts › the deckbuilder search shows nothing once the name box is emptied, and Clear empties it",
+      "deck-import.spec.ts › signed in, My decks imports a deck, which saves private to its own page",
+      "deck-import.spec.ts › a private deck saved signed out is still private after sign-in, on its own page",
+      "feedback.spec.ts › a player's report reaches the admin list and can be resolved",
+      "feedback.spec.ts › an admin's reply reaches the player by email, with their report quoted",
+      "saved-decks.spec.ts › saves a deck, the deckbuilder saves every change, and the list copies and deletes",
+      "saved-decks.spec.ts › a saved deck has its own page, and hiding it keeps strangers out",
+      "saved-decks.spec.ts › reopens a saved deck in the tool, and edits go back to it",
+      "saved-decks.spec.ts › saving a journey's result keeps the original, which the deck page compares and restores",
+      "saved-decks.spec.ts › saving asks to add the cards the collection lacks, and explicit add adds them",
+      "saved-decks.spec.ts › a saved deck shows its owner's collection coverage in its deckbuilder, not on its page",
+      "saved-decks.spec.ts › a saved deck page offers its missing cards to buy",
+      "search.spec.ts › the Deckbuilder's card box reads a code, and keeps it after an add"
+    ]
+  },
+  {
+    "reason": "needs the local catalog's tags (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": ["admin.spec.ts › a platform admin switches a tag off and back on, and reads the sync history"]
+  },
+  {
+    "reason": "needs a local database with error tickets (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": ["admin.spec.ts › resolving a ticket keeps the list as it was, and Undo takes it back"]
+  },
+  {
+    "reason": "uses a catalog printing with both finishes",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["collection-foil.spec.ts › a chosen finish survives a reload when both copies share the same printing"]
+  },
+  {
+    "reason": "Swap doesn't deal Counterspell in this data, so there's nothing to hold back",
+    "unlock": "Give the mocks a deck where Swap offers Counterspell without the combo. It ran until 2026-12-27, when the mock pool stopped offering it.",
+    "tests": ["deck-journey.spec.ts › Swap never deals a piece of a combo the deck holds"]
+  },
+  {
+    "reason": "mock answers never leave the browser, so there is nothing to hold back (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": [
+      "deck-tool-races.spec.ts › Clear and Cancel let go of a list still being read",
+      "deck-tool-races.spec.ts › Buy pressed twice before its save lands makes one deck",
+      "deck-tool-races.spec.ts › Buy, then Save as Private before it lands, makes one deck and it is private",
+      "deck-tool-races.spec.ts › Buy with a saved deck open saves the round into it, and the page says so"
+    ]
+  },
+  {
+    "reason": "no catalog loaded",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › a name search's next page continues the list rather than repeating it"]
+  },
+  {
+    "reason": "commander pages need the corpus (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › commander page builds its commander"]
+  },
+  {
+    "reason": "Popular commanders need the corpus (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": [
+      "deck-tool.spec.ts › Build's Popular commanders are links to Build, and a tap picks the commander in place, both of a pair",
+      "deck-tool.spec.ts › with a collection, Popular commanders lists the ones it owns, as the setting was when the page loaded"
+    ]
+  },
+  {
+    "reason": "the mock recommendations never reach /api/recs (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › a build the server can't answer at first says it is warming up and tries again"]
+  },
+  {
+    "reason": "matching a collection needs the synced catalog (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › fits a pasted list to the collection: owned cards stay, the rest comes from the collection"]
+  },
+  {
+    "reason": "The 100-card sample deck is the real catalog's (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › a full deck has nothing to add or cut: the round opens on Review"]
+  },
+  {
+    "reason": "the commander is read from the database, which holds no cards in CI",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › the import page sends a player back to their commander, by name"]
+  },
+  {
+    "reason": "the commander's price and its card pool are the real catalog's (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["deck-tool.spec.ts › a commander dearer than the limit is said before Build, with a sum that fills the deck"]
+  },
+  {
+    "reason": "the mock APIs don't send reports",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": ["errors.spec.ts › a browser error opens a ticket an admin can read and resolve"]
+  },
+  {
+    "reason": "needs the synced catalog and deck corpus",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["not-found.spec.ts › existing card and commander pages load"]
+  },
+  {
+    "reason": "the pool needs the synced catalog and corpus (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["recs-api.spec.ts › hands Fix its pool for a real deck"]
+  },
+  {
+    "reason": "the sample deck's rule breaks and weaker fits are the real catalog's (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": [
+      "round-account.spec.ts › Save from Review stores the deck on screen, with the correction made there",
+      "round-account.spec.ts › Save from Swap stores a swap made there, and a later swap goes into the same deck",
+      "round-account.spec.ts › Undo and Start over before a save are what gets saved; after one, the round starts from the saved deck",
+      "round-account.spec.ts › Save changes from Swap lands on the deck's page, however long that page takes",
+      "round-account.spec.ts › signed out, Save on Swap goes through the emailed code to the saved deck's page",
+      "round-account.spec.ts › Save as copy keeps the open deck as it was, and the copy holds the round's deck",
+      "round-account.spec.ts › a saved deck keeps its round through a reload and a reopening, which write nothing",
+      "round-account.spec.ts › a round from before a bracket change lands on Review, and another deck of the same list starts its own",
+      "round-account.spec.ts › a Save changes that fails stays in the round, says why, and can be tried again",
+      "round-account.spec.ts › closing the Save sheet leaves the round as it was, Undo included",
+      "round-account.spec.ts › an open saved deck says its changes are unsaved, and asks before a link leaves",
+      "round-account.spec.ts › a reload or a visit elsewhere brings the round back on its step, with its decisions",
+      "round-account.spec.ts › a card kept on Swap stays decided after a reload",
+      "round-account.spec.ts › a saved deck only put back in the box isn't written over by another list, after a try that failed",
+      "round-account.spec.ts › a round stored before this build loads on each of its phases"
+    ]
+  },
+  {
+    "reason": "set E2E_LOCAL_DATA=1 to run against the real catalog",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["search.spec.ts › a second commander's name typed from Build starts Build for that one"]
+  },
+  {
+    "reason": "the linked commander is read from the database (E2E_LOCAL_DATA)",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["search.spec.ts › a Build link starts its commander over an open form, again after another pick"]
+  },
+  {
+    "reason": "needs the synced catalog",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["share-previews.spec.ts › a card page shares its plate", "share-previews.spec.ts › a commander page shares its plate"]
+  },
+  {
+    "reason": "this build has Google sign-in off (NEXT_PUBLIC_AUTH_GOOGLE)",
+    "unlock": "Build with NEXT_PUBLIC_AUTH_GOOGLE=1.",
+    "tests": ["sign-in.spec.ts › sign-in offers Google and an emailed code, and the Google button starts the Google flow"]
+  },
+  {
+    "reason": "needs E2E_MAILPIT_URL and E2E_LOCAL_DATA=1 (a build without mocks)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": [
+      "tours.spec.ts › tours follow the account › a tour finished signed out goes to the account, and stays away on another device",
+      "tours.spec.ts › tours follow the account › the switch turned off on one device is off on another",
+      "tours.spec.ts › tours follow the account › when the account can't be read, no tour shows"
+    ]
+  }
+]

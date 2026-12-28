@@ -604,6 +604,9 @@ function mockCombos(
   });
 }
 
+/** Digits of a deck's id in its mock code: enough to tell decks apart, and a code holds at most 32 characters. */
+const MOCK_CODE_DIGITS = 16;
+
 /** In-memory implementations of the contract for frontend work (NEXT_PUBLIC_USE_MOCKS=1). */
 export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {}): MockApis {
   const delay = <T>(value: T, ms = latencyMs) => wait(value, ms);
@@ -631,7 +634,7 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
     return saved && !saved.ownedByOther ? saved : undefined;
   };
   /** Mock codes stand in for the database's random ones, and match the shape openSavedDeckInputSchema accepts. */
-  const deckCode = (id: string) => `mockdeck${id.replace(/\D/g, '') || '1'}`;
+  const deckCode = (id: string) => `mockdeck${id.replace(/\D/g, '').slice(0, MOCK_CODE_DIGITS) || '1'}`;
   const favorites = new Set<string>();
   const votes = new Map<string, -1 | 1>();
   const disabledTags = new Map<string, { reason: string; at: string }>();
@@ -1358,7 +1361,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       return delay(ok({ cardId, quantity: cardQuantity(collectionRows, cardId) }));
     },
 
-    async saveDeck({ deckId, name, deck, isPublic, bracket, competitive, statChoices }) {
+    async saveDeck({ deckId, isNew, name, deck, isPublic, bracket, competitive, statChoices }) {
+      if (isNew && deckId && decks.get(deckId)?.ownedByOther) return delay(fail('NOT_FOUND', 'That deck no longer exists.'));
       const id = deckId ?? (`mock-deck-${nextDeckId++}` as DeckId);
       const before = deckId ? decks.get(deckId) : undefined;
       const isBuilt = before?.isBuilt ?? false;
@@ -1368,7 +1372,8 @@ export function createMockApis({ latencyMs = 150 }: { latencyMs?: number } = {})
       decks.set(id, {
         name,
         deck: { commanders: deck.commanders, cards: deckSaveRows(deck) },
-        isPublic,
+        // A new deck sent again can be hidden, never published, as create_deck does.
+        isPublic: isNew && before ? before.isPublic && isPublic : isPublic,
         isBuilt,
         ...(bracket === undefined ? {} : { bracket }),
         // Left out keeps the stored switch, as save_deck does.

@@ -6,3 +6,4 @@
 - A function that returns a player's rows returns one jsonb or array, so PostgREST's row cap can't cut it. Clamp what anonymous callers may ask for.
 - **Hosted's `app_config` row is the live value**; a migration only seeds it. Compare with `apps/web/scripts/config-parity-check.ts`. Correct a stale seed with an update of the changed rows only (`is distinct from`).
 - A preview deployment of `develop` still runs against `main`'s schema. After a release, check that hosted reached the newest migration; `db-push.yml` is the fallback.
+- **A check** in `supabase/tests` records results in the temp table `t` and ends in `rollback;`. A table or owner's-rights function a browser role can newly reach is named in `player-isolation.sql`, with a try as another player.

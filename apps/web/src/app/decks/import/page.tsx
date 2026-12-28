@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { DeckImport } from "@/components/decks/deck-import";
 import { PageLoading } from "@/components/ui/page-loading";
-import { RESUME_PARAM, RESUME_SAVE } from "@/lib/pending-save";
+import { RESUME_PARAM, RESUME_SAVE } from "@/lib/save-return";
 import { getCurrentUser } from "@/lib/server/auth";
 
 export const metadata: Metadata = {

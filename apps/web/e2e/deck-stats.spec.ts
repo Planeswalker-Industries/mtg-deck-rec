@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   FIX_MOVE,
   KEEP_CARD,
   SKIP_PAIR,
@@ -7,6 +8,7 @@ import {
   openCorrection,
   openReview,
   openSwap,
+  pickSampleDeck,
   swapNothingLeft,
   test,
   type Locator,
@@ -33,15 +35,11 @@ const LAYOUT_SLACK_PX = 1;
 
 async function analyzeSample(page: Page) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may have no play data, which offers a deck lookup. Not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 }
 
 /** Review's overview shows the stats itself and docks no bar; a correction docks it. Nothing to do on Add. */

@@ -1,4 +1,5 @@
-import { DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page } from "./fixtures";
+import { dismissLookup, DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page, pickSampleDeck } from "./fixtures";
+import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { mailpit, signIn } from "./mailpit";
 
 /*
@@ -36,19 +37,11 @@ const box = (page: Page) => page.locator("#decklist");
 
 async function analyzeSample(page: Page) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await expect(box(page)).not.toHaveValue("");
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await dismissLookup(page);
   await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
-}
-
-async function dismissLookup(page: Page) {
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 2_000 })
-    .catch(() => undefined);
 }
 
 /** The store's own page is none of this test's business. */
@@ -81,7 +74,7 @@ test("Clear and Cancel let go of a list still being read", async ({ page }) => {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect.poll(() => forCancel.seen.held).toBe(1);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(box(page)).toHaveCount(0);
+  await expect(box(page)).toBeHidden();
   forCancel.release();
   await page.waitForTimeout(SETTLE_MS);
   await page.getByRole("button", { name: "Edit decklist" }).click();
@@ -98,7 +91,7 @@ test("Clear and Cancel let go of a list still being read", async ({ page }) => {
   await page.waitForTimeout(SETTLE_MS);
   await expect(box(page)).toHaveValue("");
   await expect(steps(page)).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem("mtg-deck-rec:last-deck"))).toBeNull();
+  expect(await page.evaluate((key) => localStorage.getItem(key), DRAFTS_KEY)).toBeNull();
 });
 
 test("Buy pressed twice before its save lands makes one deck", async ({ page, request }) => {
@@ -119,6 +112,31 @@ test("Buy pressed twice before its save lands makes one deck", async ({ page, re
   await page.waitForTimeout(SETTLE_MS);
   await page.goto("/decks");
   await expect(page.getByRole("listitem")).toHaveCount(1, { timeout: WAIT_MS });
+});
+
+test("Buy, then Save as Private before it lands, makes one deck and it is private", async ({ page, request, browser }) => {
+  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the checks that need an account");
+  test.setTimeout(180_000);
+  await keepStoresOut(page);
+  await signIn(page, request, `races-private-${Date.now()}@test.invalid`, "/decks");
+  await analyzeSample(page);
+  const list = await finishWithASwap(page);
+  const saves = await holdBack(page, '"isPublic"');
+  await list.getByRole("link", { name: BUY }).click({ modifiers: ["ControlOrMeta"] });
+  await expect.poll(() => saves.seen.held).toBe(1);
+  const sheet = await openSaveSheet(page);
+  await sheet.getByRole("button", { name: "Private" }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForTimeout(500);
+  saves.release();
+  await page.waitForURL(DECK_PAGE_URL, { timeout: WAIT_MS });
+  const url = page.url();
+  await page.goto("/decks");
+  await expect(page.getByRole("listitem")).toHaveCount(1, { timeout: WAIT_MS });
+  const stranger = await browser.newContext();
+  const seen = await (await stranger.newPage()).goto(url);
+  expect(seen?.status()).toBe(404);
+  await stranger.close();
 });
 
 test("Buy with a saved deck open saves the round into it, and the page says so", async ({ page, request }) => {
