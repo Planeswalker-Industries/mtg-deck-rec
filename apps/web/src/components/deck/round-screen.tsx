@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Route } from "next";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
 import type { CardSummary, DeckAnalysis, RecContext } from "@mtg/core/contract";
 import { COMMANDER_DECK_SIZE, isTournament } from "@mtg/core/commander";
@@ -24,7 +24,6 @@ import { DeckWorkspaceMark } from "@/components/layout/deck-workspace-mark";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Sheet } from "@/components/ui/sheet";
-import { START_PARAM, START_SAVE } from "@/lib/constants";
 import { readReviewView, writeReviewView, type ReviewView } from "@/lib/review-view";
 import { OPENING_COPY } from "./build/build-view";
 import { CommanderLookupBar } from "./commander-lookup";
@@ -114,7 +113,7 @@ export function RoundScreen({
   collectionImportHref: Route;
   onEditDecklist: () => void;
 }) {
-  const { source, collectionRefreshing, signedIn, tool, printings, journey, openDeck, lookup, saves } = useDeckSession();
+  const { source, collectionRefreshing, signedIn, tool, gate, printings, journey, openDeck, lookup, saves } = useDeckSession();
   useStepAddress(journey);
   const { slug, roundSave, savingChanges, sheet, openSheet, saveForBuy, buySaved } = useRoundSaves();
   const { cart, coverage, retryCoverage } = useRoundCart();
@@ -296,22 +295,16 @@ export function RoundScreen({
   const [openedAt, setOpenedAt] = useState<string | null>(null);
   if (isReady && openedAt !== bfcacheId) setOpenedAt(bfcacheId);
 
-  // Home's "Save deck" (`start=save`): saving starts with the round.
-  const savesOnArrival = useSearchParams().get(START_PARAM) === START_SAVE;
-  const savedOnArrival = useRef(false);
+  // Home's "Save deck": saving starts with the round.
+  const { thenSave } = gate.state;
   const hasDeck = journey.deck !== null;
   useEffect(() => {
-    if (!savesOnArrival || !hasDeck || savedOnArrival.current) return;
-    savedOnArrival.current = true;
-    window.history.replaceState(
-      null,
-      "",
-      roundAddressWith((params) => params.delete(START_PARAM)),
-    );
+    if (!thenSave || !hasDeck) return;
+    gate.send({ type: "saving" });
     queueMicrotask(openSheet);
     // Once, when the round is up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savesOnArrival, hasDeck]);
+  }, [thenSave, hasDeck]);
 
   return (
     <>
@@ -512,6 +505,8 @@ export function RoundScreen({
         <NewDeckSheet
           start={sheet.start}
           slot={tool.slotNow()}
+          // The step they were on, and the saved deck its link opened.
+          returnTo={() => roundAddressWith(() => {})}
           slug={slug}
           read={sheet.read}
           // The round goes on in the deck just saved.

@@ -8,24 +8,30 @@ import { needsCommanderPick } from "@mtg/core/commander";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { PageLoading } from "@/components/ui/page-loading";
 import { SHEET_STACK } from "@/components/ui/sheet";
-import { ROUND_DECK_PARAM, savedRoundHref } from "@/lib/constants";
+import { ROUND_DECK_PARAM, savedRoundHref, START_PARAM, START_SAVE } from "@/lib/constants";
 import { ROUND_RETURN_HREF } from "@/lib/pending-save";
+import { RESUME_DECK, RESUME_PARAM } from "@/lib/save-return";
 import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
 import { OPENING_COPY } from "./build/build-view";
 import { CommanderLookupSheet } from "./commander-lookup";
 import { CommanderPick } from "./commander-pick";
 import { useDeckSession } from "./deck-session";
-import { ImportedFrom, ReadingFailure, ReadingIssues } from "./reading-notes";
+import { FINISHING_SAVE_COPY, ImportedFrom, ReadingFailure, ReadingIssues, SaveFailure } from "./reading-notes";
 import { RoundScreen } from "./round-screen";
 import { UnsavedGuard } from "./unsaved-guard";
+import type { SubmitRead } from "./use-deck-reading";
 import { useRoundStart } from "./use-round-start";
 
 /**
  * Brings a deck to a round's page that has none: the saved one its link names, or after a reload the one this browser kept.
  * Without one, and for a list that isn't ready for its round, the form takes the page's place. The kept deck was let through
  * its warnings before, so none is asked again.
+ *
+ * `offered`: Home's Continue (`?resume=deck`), for the deck Home showed. That one may never have had a round, so it starts
+ * as a list that was just read does (`startRound`), and "Save deck" (`start=save`) goes with it if the form has to ask.
  */
-function useRoundArrival(code: string | null) {
+function useRoundArrival({ code, offered, startRound }: { code: string | null; offered: boolean; startRound: (read: SubmitRead) => void }) {
+  const params = useSearchParams();
   const { tool, gate, collectionLoaded, checkLookup, openForm } = useDeckSession();
   const { status } = tool.reading;
   const isMissing = tool.analysis === null && status !== "reading";
@@ -42,20 +48,23 @@ function useRoundArrival(code: string | null) {
     if (!isMissing || !collectionLoaded) return;
     // A list that couldn't be read, or has lines that matched no card, is the form's to settle.
     if (status === "read" || status === "failed") {
-      openForm("sentBack");
+      openForm(status === "read" ? "asks" : "sentBack");
       return;
     }
-    const opening = code !== null ? tool.openSavedDeck(code) : tool.resumeRound();
+    const opening = code !== null ? tool.openSavedDeck(code) : tool.resumeRound({ offered });
     if (!opening) {
       openForm("sentBack");
       return;
     }
     isOpening.current = true;
+    if (offered) gate.send({ type: "asked", asked: "analyze", thenSave: params.get(START_PARAM) === START_SAVE });
     void opening.then((r) => {
       if (r.ok && r.data.status === "superseded") return;
       isOpening.current = false;
       if (r.ok) {
-        if (r.data.status === "read" && r.data.analysis) checkLookup(r.data.analysis);
+        if (r.data.status !== "read") return;
+        if (offered) startRound(r.data);
+        else if (r.data.analysis) checkLookup(r.data.analysis);
         return;
       }
       // The deck from the last visit, in the box: the link failing shouldn't cost them their work.
@@ -74,11 +83,13 @@ function useRoundArrival(code: string | null) {
  * play rates, for its credit line.
  */
 export function RoundPage({ topdeck }: { topdeck: boolean }) {
-  const code = useSearchParams().get(ROUND_DECK_PARAM);
-  const { tool, gate, openDeck, lookup, openForm } = useDeckSession();
+  const params = useSearchParams();
+  const code = params.get(ROUND_DECK_PARAM);
+  const offered = code === null && params.get(RESUME_PARAM) === RESUME_DECK;
+  const { tool, gate, openDeck, lookup, openForm, isFinishingSave } = useDeckSession();
   const { analysis, context } = tool;
-  useRoundArrival(code);
   const { startRound } = useRoundStart("round");
+  useRoundArrival({ code, offered, startRound });
 
   // A list read only to be fitted to the collection had no cuts asked for, and Back may lead to its round.
   useEffect(() => {
@@ -99,8 +110,9 @@ export function RoundPage({ topdeck }: { topdeck: boolean }) {
     if (outcome.status === "read") startRound(outcome);
   }
 
+  if (isFinishingSave) return <PageLoading shape="art" {...FINISHING_SAVE_COPY} />;
   // A deck with a warning to answer, or its prices still being read, isn't shown yet.
-  if (!analysis || gate.state.status !== "form") return <PageLoading shape="art" {...OPENING_COPY} />;
+  if (!analysis || offered || gate.state.status !== "form") return <PageLoading shape="art" {...OPENING_COPY} />;
 
   const picking = needsCommanderPick(analysis.issues);
   const openCode = tool.openDeck?.code ?? code;
@@ -109,6 +121,7 @@ export function RoundPage({ topdeck }: { topdeck: boolean }) {
     <div className={SHEET_STACK}>
       {/* With the deck bar, its menu names the open deck. */}
       {openDeck && picking && <OpenDeckBar deck={openDeck} onClose={tool.closeSavedDeck} />}
+      <SaveFailure />
       <ImportedFrom />
       <ReadingFailure />
       <ReadingIssues picking={picking} />

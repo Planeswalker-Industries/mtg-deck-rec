@@ -13,7 +13,7 @@ import { BUILD_DECK_HREF, BUILT_DECK_HREF, ROUND_HREF, START_PARAM, START_SAVE }
 import { useOnScreen } from "@/lib/use-on-screen";
 import { useDeckSession } from "../deck-session";
 import { NewDeckSheet, type SheetStart } from "../new-deck-sheet";
-import { ImportedFrom, ReadingFailure, ReadingIssues } from "../reading-notes";
+import { FINISHING_SAVE_COPY, ImportedFrom, ReadingFailure, ReadingIssues, SaveFailure } from "../reading-notes";
 import { ShuffleDeck } from "../shuffle-deck";
 import { BUILDING_COPY, BuildView, OPENING_COPY } from "./build-view";
 import { useBuiltUpgrades } from "./use-built-upgrades";
@@ -127,11 +127,13 @@ export function BuiltDeckPage({ topdeck }: { topdeck: boolean }) {
     // A build asked for meanwhile has the screen, or the player went elsewhere: this round must not take it.
     if (!taken || readyBuild(deckBuild.now()) !== ready || !isOnScreen()) return;
     deckBuild.wentOn();
-    gate.send({ type: "opened" });
+    // Nothing asked of a pasted list is this deck's.
+    gate.send({ type: "cleared" });
     startLeaving(() => router.push(ROUND_HREF));
     session.checkLookupOnce(taken);
   }
 
+  if (session.isFinishingSave) return <PageLoading shape="book" {...FINISHING_SAVE_COPY} view="build" />;
   if (state.status === "none") return <PageLoading shape="book" {...BUILDING_COPY} view="build" />;
 
   const request = builtRequest(state);
@@ -141,6 +143,7 @@ export function BuiltDeckPage({ topdeck }: { topdeck: boolean }) {
   const isFitted = request.list !== undefined;
   return (
     <div className={SHEET_STACK}>
+      <SaveFailure />
       {isFitted && session.openDeck && <OpenDeckBar deck={session.openDeck} onClose={tool.closeSavedDeck} />}
       <BuildView
         state={state}
@@ -181,6 +184,7 @@ export function BuiltDeckPage({ topdeck }: { topdeck: boolean }) {
         <NewDeckSheet
           start={sheet}
           slot="built"
+          returnTo={() => BUILT_DECK_HREF}
           slug={ready?.result.commanderKey.commanders[0]?.slug}
           read={sheetDeck}
           onClose={() => setSheet(null)}

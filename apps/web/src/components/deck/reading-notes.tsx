@@ -1,11 +1,17 @@
 "use client";
 
 import { SHARE_SITE_NAMES } from "@mtg/core/parse";
+import { ErrorText } from "@/components/ui/error-text";
 import { Sheet } from "@/components/ui/sheet";
 import { TEXT_LINK } from "@/lib/constants";
 import { useDeckSession } from "./deck-session";
 import { PanelError } from "./panel-state";
 import { ResolutionIssues } from "./resolution-issues";
+
+/** Before the reason a save after sign-in failed. */
+export const SAVE_FAILED = "Couldn't save your deck:";
+/** What a page says while it finishes one. */
+export const FINISHING_SAVE_COPY = { label: "Saving your deck to your new account…" };
 
 /** Where the decklist came from. */
 export function ImportedFrom() {
@@ -29,6 +35,19 @@ export function ReadingFailure() {
   return (
     <Sheet as="div" padding="compact">
       <PanelError message={tool.reading.message} />
+    </Sheet>
+  );
+}
+
+/** Why the save a player signed in for failed: the deck is still here, to save again. */
+export function SaveFailure() {
+  const { saves } = useDeckSession();
+  if (saves.returnError === null) return null;
+  return (
+    <Sheet as="div" padding="compact">
+      <ErrorText>
+        {SAVE_FAILED} {saves.returnError}
+      </ErrorText>
     </Sheet>
   );
 }

@@ -36,6 +36,7 @@ import { useLiveReducer } from "@/lib/use-live-reducer";
 import { BuildFrom, NoneOwned, PickedNotOwned, Spending, type BuildSource } from "../build-from";
 import { useDeckSession } from "../deck-session";
 import { PopularCommanders, useOwnedPopular } from "../popular-commanders";
+import { SaveFailure } from "../reading-notes";
 import { SelectedCommander } from "../selected-commander";
 import { ShuffleDeck } from "../shuffle-deck";
 import { BracketRow, BudgetGroup } from "../start-settings";
@@ -306,6 +307,7 @@ function BuildForm({ prefill, popular, about, onOwnCommander }: BuildFormProps &
 
   return (
     <div className={SHEET_STACK}>
+      <SaveFailure />
       <BuildStart
         popular={
           popular && (

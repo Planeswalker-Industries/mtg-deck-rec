@@ -6,7 +6,7 @@ import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { CardId, CardSummary } from "@mtg/core/contract";
 import { needsCommanderPick } from "@mtg/core/commander";
-import { pendingSaveInput, type LineFixes, type PendingSave } from "@mtg/core/parse";
+import type { LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
@@ -17,23 +17,22 @@ import { ErrorText } from "@/components/ui/error-text";
 import { PageHero } from "@/components/ui/page-hero";
 import { SHEET_STACK } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
-import { BUILD_COMMANDER_PARAM, BUILT_DECK_HREF, ROUND_HREF, START_PARAM, START_SAVE, TEXT_LINK, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_COMMANDER_PARAM, BUILT_DECK_HREF, ROUND_HREF, TEXT_LINK } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { FEATURED_DECKS } from "@/lib/featured-decks";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
-import { FORM_RETURN_HREF, RESUME_DECK, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
-import { useSignInReturn } from "@/lib/use-sign-in-return";
+import { FORM_RETURN_HREF } from "@/lib/pending-save";
+import { RESUME_PARAM, RESUME_ROUND } from "@/lib/save-return";
 import { BUILDING_COPY, OPENING_COPY } from "./build/build-view";
 import { useDeckSession } from "./deck-session";
 import { DecklistInput, useDecklistInput } from "./decklist-input";
 import { LineFixList } from "./line-fix-list";
-import { ImportedFrom, ReadingFailure, ReadingIssues } from "./reading-notes";
+import { FINISHING_SAVE_COPY, ImportedFrom, ReadingFailure, ReadingIssues, SAVE_FAILED } from "./reading-notes";
 import { ResumeDeckDialog } from "./resume-deck-dialog";
 import { RoundWarnings } from "./round-warnings";
 import { ShuffleDeck } from "./shuffle-deck";
 import { StartSettings } from "./start-settings";
 import { UnsavedGuard } from "./unsaved-guard";
-import { savedDeckUrl } from "./use-deck-saves";
 import type { SubmitRead } from "./use-deck-reading";
 import { useRoundStart } from "./use-round-start";
 
@@ -51,17 +50,14 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
   const router = useRouter();
   const { bfcacheId } = router;
   const searchParams = useSearchParams();
-  const resume = searchParams.get(RESUME_PARAM);
   // ?commander=<slug> opens a featured deck; an unknown one falls through to the deck from the last visit.
   const commanderSlug = searchParams.get(BUILD_COMMANDER_PARAM);
   const featured = commanderSlug !== null ? FEATURED_DECKS.find((d) => d.slug === commanderSlug) : undefined;
-  // ?resume=deck is Home's Continue: the remembered deck is read and its round opens, with no question first.
-  const continuing = resume === RESUME_DECK;
-  const { source, collectionLoaded, collectionRefreshing, collectionOn, signedIn, tool, gate, deckBuild, openDeck, saves, ...session } =
+  const { source, collectionLoaded, collectionRefreshing, collectionOn, tool, gate, deckBuild, openDeck, saves, ...session } =
     useDeckSession();
   const { analysis } = tool;
   const isReading = tool.reading.status === "reading";
-  const round = useRoundStart("form", { linked: continuing || featured !== undefined });
+  const round = useRoundStart("form", { linked: featured !== undefined });
   /** The built deck's page is on its way, for a list fitted to the collection. */
   const [building, startBuilding] = useTransition();
   const leaving = round.leaving || building;
@@ -75,7 +71,10 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
   // Before paint, so a deck that is put down never shows. ?resume=round is the tool's own way back, from a collection
   // import: the deck carries on, and the last one is offered even when it is saved.
   useLayoutEffect(() => {
-    session.arriveAtForm(bfcacheId, { own: resume === RESUME_ROUND, offered: continuing, bringsDeck: featured !== undefined });
+    session.arriveAtForm(bfcacheId, {
+      own: searchParams.get(RESUME_PARAM) === RESUME_ROUND,
+      bringsDeck: featured !== undefined,
+    });
     // Once for each visit: the session's functions are new with every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bfcacheId]);
@@ -91,40 +90,6 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
     // Once, for the link.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [featured, collectionLoaded]);
-
-  // Home's Continue and "Save deck" (`start=save`).
-  const continued = useRef(false);
-  useEffect(() => {
-    if (!continuing || continued.current || !tool.showsRestoredDeck || !collectionLoaded || collectionRefreshing) return;
-    continued.current = true;
-    const thenSave = searchParams.get(START_PARAM) === START_SAVE;
-    gate.send({ type: "asked", asked: "analyze", thenSave });
-    if (thenSave) window.history.replaceState(null, "", `${UPGRADE_DECK_HREF}?${RESUME_PARAM}=${RESUME_DECK}`);
-    void tool.submit().then((outcome) => {
-      if (outcome.status === "read") round.startRound(outcome);
-    });
-    // Once, when the remembered deck is in the box and the collection is known.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [continuing, tool.showsRestoredDeck, collectionLoaded, collectionRefreshing]);
-
-  /*
-   * Back from signing in to save (?resume=save): the deck they asked to save was kept in this browser, so it is saved to the
-   * account now and opened in its editor. Their collection needs nothing here: a browser collection moves to the account on
-   * its own at sign-in. Waits until the collection source knows they are signed in; a player who came back signed out
-   * keeps the stash for their next try.
-   */
-  const { state: resumedSave } = useSignInReturn({
-    asked: resume === RESUME_SAVE,
-    signedIn,
-    take: takePendingSave,
-    run: async (pending: PendingSave) => {
-      const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
-      if (!r.ok) return r.error.message;
-      saves.keptAfterSignIn(pending, r.data);
-      router.replace(savedDeckUrl(r.data.code));
-      return null;
-    },
-  });
 
   /** Analyzes the decklist box. A decklist that couldn't be read keeps the form, with the error. */
   async function analyze() {
@@ -204,12 +169,12 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
 
   /** What was said on the way in: a saved deck that couldn't be opened, or a save that failed after signing in. */
   const refused = gate.state.status === "form" ? gate.state.refused : null;
-  const arrivalError = refused ?? (resumedSave.status === "failed" ? `Couldn't save your deck: ${resumedSave.message}` : null);
+  const arrivalError = refused ?? (saves.returnError !== null ? `${SAVE_FAILED} ${saves.returnError}` : null);
   /**
    * The deck from the last visit goes back in the box on arrival, and the player is asked whether to carry on with it.
    * Once they answer or wave the question away it stays answered, and the box keeps whatever they chose.
    */
-  const mayAsk = gate.state.status === "form" && !gate.state.waved && !continuing && !featured && !collectionRefreshing;
+  const mayAsk = gate.state.status === "form" && !gate.state.waved && !featured && !collectionRefreshing;
   const canRead = tool.text.trim() !== "" && !decklist.refusedLink && !isReading && !leaving;
 
   return (
@@ -230,7 +195,7 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
       >
         <div className="flex flex-col gap-4">
           {/* The tour waits for the collection, which decides what its budget step lights. */}
-          {collectionLoaded && !collectionRefreshing && !continuing && <PageTour id="deck-start" afterFirstDeck />}
+          {collectionLoaded && !collectionRefreshing && <PageTour id="deck-start" afterFirstDeck />}
           {tool.collectionMode === null && source.kind === "none" && (
             <p className="text-sm text-muted-foreground">
               <Link href={COLLECTION_IMPORT_HREF} className={cn(TEXT_LINK, "font-semibold")}>
@@ -299,9 +264,9 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
           {!analysis && isReading && <ShuffleDeck label="Reading your decklist" />}
         </div>
       </PageHero>
-      {resumedSave.status === "running" && (
+      {session.isFinishingSave && (
         <p role="status" className="text-sm text-muted-foreground">
-          Saving your deck to your new account…
+          {FINISHING_SAVE_COPY.label}
         </p>
       )}
       {arrivalError && <ErrorText>{arrivalError}</ErrorText>}

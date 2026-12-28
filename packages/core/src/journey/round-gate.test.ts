@@ -66,15 +66,22 @@ describe('between the decklist box and its round', () => {
     expect(run(refused, ANALYZE)).toMatchObject({ refused: null });
   });
 
-  it("carries Home's Save deck to the round through every wait and warning, and no further", () => {
+  it("carries Home's Save deck through every wait and warning to the round's Save sheet, and no further", () => {
     const saving = run(AT_THE_FORM, { type: 'asked', asked: 'analyze', thenSave: true });
-    const steps: RoundGateAction[] = [OVER_BRACKET, { type: 'sentBack' }, ANALYZE, { type: 'checkingBudget' }, OVER_BUDGET];
+    const steps: RoundGateAction[] = [
+      OVER_BRACKET,
+      { type: 'sentBack' },
+      ANALYZE,
+      { type: 'checkingBudget' },
+      OVER_BUDGET,
+      { type: 'opened' },
+    ];
     let state = saving;
     for (const step of steps) {
       state = run(state, step);
       expect(state).toMatchObject({ thenSave: true });
     }
-    expect(run(state, { type: 'opened' })).toMatchObject({ thenSave: false });
+    expect(run(state, { type: 'saving' })).toEqual(AT_THE_FORM);
     expect(run(state, { type: 'cleared' })).toMatchObject({ thenSave: false });
   });
 

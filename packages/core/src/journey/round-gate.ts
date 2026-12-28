@@ -41,7 +41,7 @@ export interface PasteForm {
 }
 
 export type RoundGate = {
-  /** Home's "Save deck": the Save sheet opens with the round. */
+  /** Home's "Save deck": the Save sheet opens with the round, however much is asked on the way. */
   thenSave: boolean;
 } & (
   | PasteForm
@@ -64,6 +64,8 @@ export type RoundGateAction =
   | { type: 'sentBack' }
   /** The round takes over. */
   | { type: 'opened' }
+  /** Its Save sheet is open. */
+  | { type: 'saving' }
   | { type: 'cleared' }
   | { type: 'waved' }
   /** A link's saved deck couldn't be opened. */
@@ -101,6 +103,9 @@ export function roundGateReducer(state: RoundGate, action: RoundGateAction): Rou
       return { ...AT_THE_FORM, focus, thenSave };
     }
     case 'opened':
+      return { ...AT_THE_FORM, thenSave };
+    case 'saving':
+      return { ...state, thenSave: false };
     case 'cleared':
       return AT_THE_FORM;
     case 'waved':

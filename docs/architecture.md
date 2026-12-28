@@ -203,12 +203,15 @@ that names a step the round may not open shows the round's own (`addressedPhase`
 entry lies over the step's (`lib/close-on-back.ts`), and the address waits until it closes. All the steps are one page to Next:
 `proxy.ts` drops the query before the page is rendered, or Back after a reload would wait for good on data Next takes for another page's.
 
-`proxy.ts` sends the built deck's old address (`?resume=build`) and a saved deck's (`/upgrade?deck=`) to their pages. The built page's Upgrades are picks in that same
-round. They start closed, and are read at once from the build alone (`useUpgradeRound`); the first pick opens the
+The deck tool's old addresses, in bookmarks, search results and sent emails, are one table (`lib/old-addresses.ts`), which `proxy.ts`
+redirects by. A signed-out player's save comes back to the page it was asked on (`?resume=save`), and the session finishes it there;
+one that fails is said over the deck, to save again.
+
+The built page's Upgrades are picks in that same round. They start closed, and are read at once from the build alone (`useUpgradeRound`); the first pick opens the
 deck's round behind the page, and the page reads the picks back (`use-built-upgrades.ts`, `withUpgrades`), so
 Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
-`resume=deck` (read the draft last in its round and open it), `start=build` (build the linked commander at once) and `start=save`
-(open saving).
+`resume=deck` on `/upgrade/deck` (open the unsaved deck Home shows; the form takes its place if there is a warning or an unmatched
+line to ask about first), `start=build` (build the linked commander at once) and `start=save` (open saving).
 
 The build start sends the `build` request ahead of the press too, when a commander to be bought may not leave enough of
 Max to spend (`use-commander-cost.ts`): a result with open slots, filled once the commander's price is added to the

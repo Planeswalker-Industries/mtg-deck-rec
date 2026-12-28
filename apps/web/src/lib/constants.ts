@@ -27,8 +27,8 @@ export const DECK_BAR_HEIGHT_VAR = "--deck-bar-height";
 /**
  * The deck tool's two starts, each on its own indexable address (T154): Build opens on a commander picker, and the picked
  * commander gets a built deck on a page of its own; Upgrade opens on the decklist box, and the deck's steps have a page of
- * their own. The links that start a deck from nothing ("Build a deck") use Build. The old `/deck` and `/deck?start=build`
- * redirect to the two (`proxy.ts`).
+ * their own. The links that start a deck from nothing ("Build a deck") use Build. The
+ * addresses from before go to these (`old-addresses.ts`).
  */
 export const BUILD_DECK_HREF = "/build";
 /** The deck being built or built. Without one it goes to the form. */

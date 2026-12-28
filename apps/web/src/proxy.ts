@@ -1,8 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isIndexLetter } from "@/lib/commander-letters";
-import { BUILD_DECK_HREF, BUILT_DECK_HREF, ROUND_DECK_PARAM, ROUND_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
-import { RESUME_BUILD, RESUME_PARAM } from "@/lib/save-return";
+import { ROUND_HREF } from "@/lib/constants";
+import { movedAddress } from "@/lib/old-addresses";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
 import { isOwnRequest } from "@/lib/server/own-traffic";
@@ -19,24 +19,14 @@ import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
  * - The whole status story for /admin: signed-out visitors are redirected to sign in, and a signed-in visitor who
  *   is not a platform admin gets a real 404. Neither can be done from the page, which streams.
  * - Shared collections: a link that isn't shared gets a real 404, and the owner's own link goes to /collection.
- * - The deck tool's old address, /deck, redirects permanently to Build or Upgrade, and `?resume=build` to the built deck's
- *   page and Upgrade's `?deck=` to the round's.
+ * - The deck tool's old addresses redirect to its pages (`movedAddress`).
  * - The round's page is rendered without its query (`roundPageResponse`).
  */
 export async function proxy(request: NextRequest) {
   const [, section, slug] = request.nextUrl.pathname.split("/");
 
-  // The deck tool's old address (until T154): /deck?start=build was Build, the rest of /deck was Upgrade. Permanent,
-  // with the rest of the query kept (?commander=, ?deck=, ?resume=), so bookmarks, indexed links and sign-in returns
-  // land on the new addresses. Saved decks are /decks, another section.
-  if (section === "deck" && slug === undefined) return legacyDeckToolRedirect(request);
-  if (
-    (section === "build" || section === "upgrade") &&
-    slug === undefined &&
-    request.nextUrl.searchParams.get(RESUME_PARAM) === RESUME_BUILD
-  )
-    return builtDeckRedirect(request);
-  if (section === "upgrade" && slug === undefined && request.nextUrl.searchParams.has(ROUND_DECK_PARAM)) return savedRoundRedirect(request);
+  const moved = movedAddress(request.nextUrl.pathname, request.nextUrl.search);
+  if (moved) return NextResponse.redirect(new URL(moved.href, request.url), moved.permanent ? PERMANENT_REDIRECT_STATUS : undefined);
 
   // A deck page a signed-out visitor cannot see should be a real 404, not a 200 with an empty shell, so its id
   // cannot be probed. Only for signed-out visitors: the anon client cannot tell a private deck from a missing one,
@@ -130,33 +120,8 @@ function roundPageResponse(request: NextRequest): NextResponse {
   return NextResponse.rewrite(url, { request });
 }
 
-/** The old deck tool's query: `start=build` opened Build. */
-const LEGACY_START_PARAM = "start";
-const LEGACY_START_BUILD = "build";
 /** Permanent and method-keeping (a 301 may turn a POST into a GET): search engines move the old URL's standing over. */
 const PERMANENT_REDIRECT_STATUS = 308;
-
-function legacyDeckToolRedirect(request: NextRequest): NextResponse {
-  const url = request.nextUrl.clone();
-  url.pathname = url.searchParams.get(LEGACY_START_PARAM) === LEGACY_START_BUILD ? BUILD_DECK_HREF : UPGRADE_DECK_HREF;
-  url.searchParams.delete(LEGACY_START_PARAM);
-  return NextResponse.redirect(url, PERMANENT_REDIRECT_STATUS);
-}
-
-/** The built deck's old address, `?resume=build` on either start. The rest of the query stays (`start=save`). */
-function builtDeckRedirect(request: NextRequest): NextResponse {
-  const url = request.nextUrl.clone();
-  url.pathname = BUILT_DECK_HREF;
-  url.searchParams.delete(RESUME_PARAM);
-  return NextResponse.redirect(url);
-}
-
-/** A saved deck opened in its round, at the address it had while the form and the round were one page. */
-function savedRoundRedirect(request: NextRequest): NextResponse {
-  const url = request.nextUrl.clone();
-  url.pathname = ROUND_HREF;
-  return NextResponse.redirect(url);
-}
 
 /**
  * Matches decks_code_shape and collection_shares_code_shape in the database, so a path that could never be a code

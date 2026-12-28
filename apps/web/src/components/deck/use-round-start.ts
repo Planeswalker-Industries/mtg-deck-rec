@@ -1,15 +1,16 @@
 "use client";
 
 import { useTransition } from "react";
-import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import type { CardId, CardSummary, DeckAnalysis, IsoDateTime } from "@mtg/core/contract";
 import { needsCommanderPick } from "@mtg/core/commander";
 import { missingSpendUsd, type GatedDeck } from "@mtg/core/journey";
-import { ROUND_HREF, START_PARAM, START_SAVE } from "@/lib/constants";
+import { ROUND_HREF, START_PARAM } from "@/lib/constants";
+import { RESUME_DECK, RESUME_PARAM } from "@/lib/save-return";
 import { loadPriceOf, requestStore } from "@/lib/shown-prices";
 import { useResetWhenHidden } from "@/lib/use-reset-when-hidden";
 import { useDeckSession } from "./deck-session";
+import { roundAddressWith } from "./journey/use-step-address";
 import type { SubmitRead } from "./use-deck-reading";
 
 /** A page opens at its top, wherever the one before it was scrolled to. */
@@ -22,7 +23,7 @@ const toTop = () => window.scrollTo({ top: 0, behavior: "instant" });
  */
 export function useRoundStart(at: "form" | "round", { linked = false }: { linked?: boolean } = {}) {
   const router = useRouter();
-  const { tool, gate, copies, checkLookup, openForm } = useDeckSession();
+  const { tool, gate, copies, checkLookup, openForm, isFormForRound } = useDeckSession();
   /** The round's page is on its way. */
   const [leaving, startLeaving] = useTransition();
 
@@ -38,15 +39,26 @@ export function useRoundStart(at: "form" | "round", { linked = false }: { linked
 
   /** The analyzed deck's round starts. */
   function beginRound(analyzed: DeckAnalysis) {
-    const { thenSave } = gate.now();
     gate.send({ type: "opened" });
     checkLookup(analyzed);
     if (at === "round") {
+      // Home's Continue is answered, and a reload goes on with the deck as any does. Not before: a new address here would
+      // stop the page on its way to the form.
+      if (new URLSearchParams(window.location.search).get(RESUME_PARAM) === RESUME_DECK) {
+        window.history.replaceState(
+          null,
+          "",
+          roundAddressWith((params) => {
+            params.delete(RESUME_PARAM);
+            params.delete(START_PARAM);
+          }),
+        );
+      }
       toTop();
       return;
     }
-    const href = thenSave ? (`${ROUND_HREF}?${START_PARAM}=${START_SAVE}` as Route) : ROUND_HREF;
-    startLeaving(() => (linked ? router.replace(href) : router.push(href)));
+    // Always this address: with a query, Next's guess of the page is wrong (`proxy.ts` drops it), and it may load it anew.
+    startLeaving(() => (linked || isFormForRound() ? router.replace(ROUND_HREF) : router.push(ROUND_HREF)));
   }
 
   /** After a deck is read: the bracket and budget warnings, then the round. */
@@ -68,7 +80,7 @@ export function useRoundStart(at: "form" | "round", { linked = false }: { linked
     // A deck stronger than the bracket asked for is said so first: the round would bring it down (T091).
     if (bracket !== null && analyzed.estimatedBracket > bracket) {
       gate.send({ type: "overBracket", estimated: analyzed.estimatedBracket, chosen: bracket, deck });
-      if (at === "round") openForm("sentBack");
+      if (at === "round") openForm("asks");
       return;
     }
     void beginOrWarnBudget(deck);
@@ -113,7 +125,7 @@ export function useRoundStart(at: "form" | "round", { linked = false }: { linked
           .filter((e) => e.card.price && e.quantity > (copies.get(e.card.id) ?? 0))
           .reduce<IsoDateTime | null>((newest, e) => (newest === null || e.card.price!.asOf > newest ? e.card.price!.asOf : newest), null);
         gate.send({ type: "overBudget", costUsd, asOf, spendUsd, deck });
-        if (at === "round") openForm("sentBack");
+        if (at === "round") openForm("asks");
         return;
       }
     }

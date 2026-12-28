@@ -62,6 +62,8 @@ export function useDeckSaves({ tool, journey, signedIn }: { tool: DeckTool; jour
   /** What became of the newest Buy's save. */
   const [buySave, setBuySave] = useState<BuySave | null>(null);
   const buyPresses = useRef(0);
+  /** Why the save a player signed in for failed, until they save the deck another way. */
+  const [returnError, setReturnError] = useState<string | null>(null);
 
   /**
    * The open saved deck's Save menu: Save changes or Save as copy, one at a time. The open deck's own auto-saves are apart
@@ -149,12 +151,16 @@ export function useDeckSaves({ tool, journey, signedIn }: { tool: DeckTool; jour
     /** The Save sheet's save landed. What Buy says stays true only of the deck its save went into. */
     keptBySheet({ deckId, name, code }: SavedFromSheet, deck: DeckInput) {
       keep(deck, deckId, { name, code });
+      setReturnError(null);
       setBuySave((buy) => (buy?.status === "saved" && buy.code === code ? buy : null));
     },
     /** A save finished after sign-in. */
     keptAfterSignIn({ deck, name }: PendingSave, { deckId, code }: { deckId: DeckId; code: string }) {
       newDeck.current = keptDeck(deck, deckId, { name, code });
     },
+    returnError,
+    /** The save after sign-in failed. The deck is still this browser's draft, to be saved again. */
+    lostAfterSignIn: setReturnError,
   };
 }
 

@@ -18,6 +18,7 @@ export function NewDeckSheet({
   start,
   slot,
   slug,
+  returnTo,
   read,
   onSaved,
   onClose,
@@ -27,6 +28,8 @@ export function NewDeckSheet({
   slot: DraftSlot;
   /** The commander's, for the deck's address. */
   slug: string | undefined;
+  /** The page it is over, which finishes the save of a player sent to sign in. */
+  returnTo: () => string;
   /** The deck to save, read as Save is pressed; null if the page no longer holds one. */
   read: () => SheetDeck | null;
   onSaved?: (saved: SavedFromSheet, written: SheetDeck) => void;
@@ -48,6 +51,7 @@ export function NewDeckSheet({
         leaveSheet(router, savedDeckUrl(saved.code, slug));
         onClose();
       }}
+      returnTo={returnTo}
       onSignIn={(save) => saves.keptForSignIn(save, slot)}
       onClose={onClose}
     />

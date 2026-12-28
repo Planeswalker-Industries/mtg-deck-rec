@@ -476,10 +476,10 @@ export function useDeckTool(
 
   /**
    * Reads the deck this browser kept last in its round and goes on with it, as after a reload of the round's page. An account
-   * deck it was open as is opened again. Null when there is none.
+   * deck it was open as is opened again. `offered`: the one Home showed the player. Null when there is none.
    */
-  function resumeRound(): Promise<Result<SubmitOutcome>> | null {
-    if (reading.now().status !== "restored") restoreLastDeck();
+  function resumeRound({ offered = false }: { offered?: boolean } = {}): Promise<Result<SubmitOutcome>> | null {
+    if (reading.now().status !== "restored") restoreLastDeck({ offered });
     const last = draftNow();
     if (reading.now().status !== "restored" || !last) return null;
     if (last.account?.state === "open") return openSavedDeck(last.account.code);

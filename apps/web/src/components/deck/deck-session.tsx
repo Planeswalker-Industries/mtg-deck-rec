@@ -4,16 +4,20 @@ import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, 
 import { useRouter, useSearchParams } from "next/navigation";
 import type { CardId, DeckAnalysis } from "@mtg/core/contract";
 import { AT_THE_FORM, builtBuys, builtDeckOf, deckKey, hasUnsavedChanges, roundGateReducer, shownOpenDeck } from "@mtg/core/journey";
+import { pendingSaveInput, type PendingSave } from "@mtg/core/parse";
 import { CardPrintings } from "@/components/cards/card-printings";
 import { useCollectionSource } from "@/components/collection/use-collection-source";
+import { getApis } from "@/lib/api/client";
 import { collectionCounts } from "@/lib/deck-collection";
-import { RESUME_PARAM, RESUME_ROUND } from "@/lib/pending-save";
+import { takePendingSave } from "@/lib/pending-save";
+import { RESUME_PARAM, RESUME_ROUND, RESUME_SAVE } from "@/lib/save-return";
 import { useLiveReducer } from "@/lib/use-live-reducer";
+import { useSignInReturn } from "@/lib/use-sign-in-return";
 import { useDeckBuild } from "./build/use-deck-build";
 import { useDeckJourney, type DeckJourney } from "./journey/use-deck-journey";
 import { useCommanderLookup } from "./use-commander-lookup";
 import { useDeckPrintings } from "./use-deck-printings";
-import { useDeckSaves } from "./use-deck-saves";
+import { savedDeckUrl, useDeckSaves } from "./use-deck-saves";
 import { useDeckTool } from "./use-deck-tool";
 import { useFormVisits } from "./use-form-visits";
 
@@ -26,6 +30,8 @@ export const commandersOf = (analysis: DeckAnalysis) => analysis.deck.commanders
  * its own screen from it, and only the page on screen acts: Next keeps the others hidden, their effects off.
  */
 function useSessionState() {
+  const router = useRouter();
+  const params = useSearchParams();
   const { source, setSource, refresh: refreshCollection, refreshing: collectionRefreshing } = useCollectionSource();
   /**
    * The journey as of the latest render. The tool is created first (the journey is built on its analysis) but tells
@@ -120,9 +126,9 @@ function useSessionState() {
   /**
    * The paste form came on screen, at the visit `id`. A link to it (the menu's, say) asks for a new deck: the one in the
    * round is put down, and offered back as the last visit's is. The tool's own ways there (`own`), and Back, leave it.
-   * `offered`: Home showed the player the deck. `bringsDeck`: the link names one of its own.
+   * `bringsDeck`: the link names one of its own.
    */
-  function arriveAtForm(id: string, { own, offered, bringsDeck }: { own: boolean; offered: boolean; bringsDeck: boolean }) {
+  function arriveAtForm(id: string, { own, bringsDeck }: { own: boolean; bringsDeck: boolean }) {
     const came = formVisits.arrive(id);
     if (came === "again") return;
     if (came === "byLink" && !own && tool.holdsDeck()) {
@@ -130,11 +136,33 @@ function useSessionState() {
       forgetRound();
     }
     // A fresh form offers back only a deck this browser alone holds; a saved one waits in My decks.
-    if (!bringsDeck && tool.isEmpty()) tool.restoreLastDeck({ unsavedOnly: !own, offered });
+    if (!bringsDeck && tool.isEmpty()) tool.restoreLastDeck({ unsavedOnly: !own });
   }
 
   const signedIn = source.kind === "account" || (source.kind !== "loading" && source.signedIn);
   const saves = useDeckSaves({ tool, journey, signedIn });
+  /*
+   * Back from signing in to save (?resume=save), on whichever page the player saved from: the deck they asked to save was
+   * kept in this browser, so it is saved to the account now and opened. Their collection needs nothing here: a browser
+   * collection moves to the account on its own at sign-in. Waits until the collection source knows they are signed in; a
+   * player who came back signed out keeps the stash for their next try.
+   */
+  const cameToSave = params.get(RESUME_PARAM) === RESUME_SAVE;
+  const { state: returnedSave } = useSignInReturn({
+    asked: cameToSave,
+    signedIn,
+    take: takePendingSave,
+    run: async (pending: PendingSave) => {
+      const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
+      if (!r.ok) {
+        saves.lostAfterSignIn(r.error.message);
+        return r.error.message;
+      }
+      saves.keptAfterSignIn(pending, r.data);
+      router.replace(savedDeckUrl(r.data.code));
+      return null;
+    },
+  });
 
   return {
     source,
@@ -164,8 +192,11 @@ function useSessionState() {
     clearAll,
     openForm: formVisits.open,
     leaveForm: formVisits.leave,
+    isFormForRound: formVisits.isForRound,
     arriveAtForm,
     saves,
+    /** The save they signed in for is on its way: the page it was asked on waits for the deck's own. */
+    isFinishingSave: returnedSave.status === "running" || (cameToSave && returnedSave.status === "done"),
   };
 }
 

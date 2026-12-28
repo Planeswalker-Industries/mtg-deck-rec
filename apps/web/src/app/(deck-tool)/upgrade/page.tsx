@@ -6,7 +6,7 @@ import { ToolAbout } from "@/components/deck/tool-about";
 import { PageLoading } from "@/components/ui/page-loading";
 import { UPGRADE_DECK_HREF } from "@/lib/constants";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
-import { RESUME_PARAM } from "@/lib/pending-save";
+import { RESUME_PARAM } from "@/lib/save-return";
 import { UPGRADE_DESCRIPTION, UPGRADE_TITLE } from "@/lib/seo-text";
 import { shareMetadata } from "@/lib/share-metadata";
 
