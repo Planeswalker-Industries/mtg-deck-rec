@@ -12,11 +12,11 @@ const deck = (cards: number[], commanders = [ATRAXA]): DeckInput => ({
 const FIRST = deck([10, 11]);
 const REBUILT = deck([10, 12]);
 /** The deck a save goes into, with `deck-9` for one that gets a new id. */
-const target = (made: NewDeck | null, cards: DeckInput) => newDeckFor(made, cards, () => id(9)).deckId;
+const target = (made: NewDeck | null, cards: DeckInput) => newDeckFor(made, cards, undefined, () => id(9)).deckId;
 const answer = (n: number) => ({ deckId: id(n), name: 'Atraxa', code: `code-${n}` });
 
 describe('the id of a deck saved from the page', () => {
-  const asked = newDeckFor(null, FIRST, () => id(1));
+  const asked = newDeckFor(null, FIRST, undefined, () => id(1));
   const bought = boughtDeck(asked, id(1), answer(1));
   const kept = keptDeck(FIRST, id(1), { name: 'Bears', code: 'code-1' });
 
@@ -41,7 +41,7 @@ describe('the id of a deck saved from the page', () => {
   });
 
   it('is the same for partners in either order', () => {
-    const pair = newDeckFor(null, deck([10], [ATRAXA, GWEN]), () => id(1));
+    const pair = newDeckFor(null, deck([10], [ATRAXA, GWEN]), undefined, () => id(1));
     expect(target(pair, deck([10], [GWEN, ATRAXA]))).toBe(id(1));
   });
 
@@ -63,9 +63,25 @@ describe('the id of a deck saved from the page', () => {
   });
 
   it('ignores an answer for a deck this page has moved on from', () => {
-    const gwen = newDeckFor(bought, deck([10], [GWEN]), () => id(2));
+    const gwen = newDeckFor(bought, deck([10], [GWEN]), undefined, () => id(2));
     expect(boughtDeck(gwen, id(1), answer(1))).toBe(gwen);
     expect(boughtDeck(null, id(1), answer(1))).toBeNull();
+  });
+
+  it("is the draft's, until a save has made the deck", () => {
+    const from = (made: NewDeck | null, cards = FIRST) =>
+      newDeckFor(
+        made,
+        cards,
+        () => id(7),
+        () => id(9),
+      ).deckId;
+    expect(from(null)).toBe(id(7));
+    // The page went on to another draft for the same commanders before anything was saved.
+    expect(from(asked)).toBe(id(7));
+    expect(from(bought)).toBe(id(1));
+    expect(from(kept)).toBe(id(1));
+    expect(from(kept, REBUILT)).toBe(id(7));
   });
 
   it("keeps a sheet's deck to its cards through a Buy of them", () => {
@@ -82,7 +98,7 @@ describe('saves from the page, one after another', () => {
       land = resolve;
     });
     const first = inTurn(async () => {
-      made = newDeckFor(made, FIRST, () => id(1));
+      made = newDeckFor(made, FIRST, undefined, () => id(1));
       await landed;
       // A database without create_deck answers with an id of its own.
       made = boughtDeck(made, id(1), answer(5));

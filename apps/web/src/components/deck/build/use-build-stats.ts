@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { Bracket, BuildResult, CardId, DeckAnalysis, StatChoices } from "@mtg/core/contract";
+import { buildCards, buildEntries } from "@mtg/core/journey";
 import type { DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
 import { useDeckStats } from "../deck-stats/use-deck-stats";
-import { buildCards, buildEntries } from "./use-deck-build";
 
 /** A failed analysis's lift cards: one array for good, so the power offer's effect doesn't rerun on every render. */
 const NO_LIFTS: CardId[] = [];

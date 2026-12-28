@@ -41,6 +41,7 @@ import {
   startJourney,
   swapStepCounts,
   swapStepList,
+  resumedRound,
   upgradeSpendUsd,
   withSpent,
   targetsAtBracket,
@@ -50,12 +51,12 @@ import {
   type JourneyAction,
   type JourneyPhase,
   type JourneyState,
+  type StoredRound,
   type SwapStepList,
 } from "@mtg/core/journey";
 import type { DeckExportEntry } from "@mtg/core/parse";
 import { byStaple, isFrontLand, ownedOnly, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
-import { loadJourney, saveJourney } from "@/lib/saved-deck";
 import { recordDecision, recordDecisions, recordShown, type RecBatch, type RecDecision } from "@/lib/rec-events";
 import { usePricedCards } from "@/lib/shown-prices";
 import type { Async } from "../use-deck-tool";
@@ -209,6 +210,7 @@ export function useDeckJourney({
   cut,
   resume,
   accountCode,
+  onRound,
   choices,
   owns = NOBODY_OWNS,
   ownedCopies = null,
@@ -233,16 +235,18 @@ export function useDeckJourney({
    */
   ownedCopies?: ReadonlyMap<CardId, number> | null;
   analysis: DeckAnalysis | null;
-  /** The tool's analysis count: a new value is a new deck, and a new round. */
-  round: number;
+  /** The tool's deck: a new value is a new deck, and a new round. Null without one. */
+  round: number | null;
   context: RecContext | null;
   lines: readonly ResolvedLine[];
   /** The tool's cut suggestions for the round's starting deck: Cut deals the mandatory ones and trims with the scores. */
   cut: Async<CutResult>;
-  /** This round replays the remembered deck or opens a saved one: it starts from the choices stored for it, if any. */
-  resume: boolean;
+  /** The round kept with the deck: a new round on it starts from those choices. */
+  resume: StoredRound | null;
   /** The open saved deck, kept with the stored round so no other deck picks it up. */
   accountCode?: string | undefined;
+  /** Keeps every choice with the deck, so a refresh can pick the round up again. */
+  onRound: (round: Pick<StoredRound, "state" | "bracket">) => void;
 }) {
   const [round, setRound] = useState<Round | null>(null);
   // Each list remembers the round it was asked for, so a round's lists never show in the next one.
@@ -289,8 +293,8 @@ export function useDeckJourney({
   // A new analysis starts a new round; the same deck read again keeps it, with the new reading (commander data after a
   // lookup). Adjusted during render rather than in an effect, so no frame shows the old round.
   let current = round;
-  if (analysis && round?.id !== roundId) {
-    const stored = resume ? loadJourney({ base: analysis.deck, accountCode, bracket: context?.bracket }) : null;
+  if (analysis && roundId !== null && round?.id !== roundId) {
+    const stored = resume && resumedRound(resume, { base: analysis.deck, accountCode, bracket: context?.bracket });
     const bought = built !== null && built.key === deckKey(analysis.deck) ? [...built.cards] : [];
     current = { id: roundId, analysis, state: stored ?? startJourney(analysis.deck, bought), past: [] };
     setRound(current);
@@ -307,11 +311,11 @@ export function useDeckJourney({
     latest.current = current;
   });
   const state = current?.state ?? null;
-  // Every choice is kept in this browser, so a refresh can pick the round up again.
   const bracket = context?.bracket;
   useEffect(() => {
-    if (state) saveJourney({ state, accountCode, bracket });
-  }, [state, accountCode, bracket]);
+    if (state) onRound({ state, bracket });
+    // Once more when it becomes an account deck's: the round is kept as that deck's from then on.
+  }, [state, accountCode, bracket, onRound]);
   const idle: Async<never> = { status: "idle" };
   const add = current && addFor?.round === current.id ? addFor.value : idle;
   const replaceHere = current && replaceFor?.round === current.id ? replaceFor : null;

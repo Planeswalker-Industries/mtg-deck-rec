@@ -3,11 +3,17 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { OwnershipInput, StatChoices } from "@mtg/core/contract";
-import { builtDeckView, readyBuild, wantsBuiltAddress, type BuiltDeckAsk, type BuiltDeckView } from "@mtg/core/journey";
-import { loadBuiltDeck, saveBuiltDeck } from "@/lib/built-deck";
+import {
+  builtDeckView,
+  wantsBuiltAddress,
+  type BuildRequest,
+  type BuiltDeckAsk,
+  type BuiltDeckView,
+  type ReadyBuild,
+} from "@mtg/core/journey";
 import { BUILD_DECK_HREF, START_BUILD, START_PARAM, START_SAVE } from "@/lib/constants";
 import { RESUME_BUILD, RESUME_PARAM } from "@/lib/pending-save";
-import type { BuildRequest, BuildState, ReadyBuild, useDeckBuild } from "./use-deck-build";
+import type { BuildState, useDeckBuild } from "./use-deck-build";
 
 /** A new address for the page on screen: the tool stays mounted and no history entry is added. */
 const replaceAddress = (url: string) => window.history.replaceState(null, "", url);
@@ -36,8 +42,8 @@ export function useBuiltDeckAt(state: BuildState, hasPick: boolean): BuiltDeckAt
 }
 
 /**
- * Keeps the built deck across reloads, Back and links: a ready build is stored in this browser and takes its own address,
- * and what the address asks for is brought to the screen. Asking for saving to start is `useSaveOnArrival`'s. Returns the
+ * Keeps the built deck across reloads, Back and links: a ready build takes its own address, and what the address asks for is
+ * brought to the screen. Asking for saving to start is `useSaveOnArrival`'s. Returns the
  * way back to the form.
  */
 export function useBuiltDeck({
@@ -63,20 +69,11 @@ export function useBuiltDeck({
   const pathname = usePathname();
   const params = useSearchParams();
   const { state } = deckBuild;
-  const ready = readyBuild(state);
 
   function leave() {
     deckBuild.leave();
     if (params.get(RESUME_PARAM) === RESUME_BUILD || params.get(START_PARAM) !== null) replaceAddress(pathname);
   }
-
-  /** The build this browser holds: one brought back from there is not written again, which would date it today. */
-  const stored = useRef<ReadyBuild | null>(null);
-  useEffect(() => {
-    if (!ready || stored.current === ready) return;
-    stored.current = ready;
-    saveBuiltDeck(ready);
-  }, [ready]);
 
   const wantsAddress = wantsBuiltAddress(state, asks);
   useEffect(() => {
@@ -92,15 +89,9 @@ export function useBuiltDeck({
 
   useEffect(() => {
     if (view !== "restoring" || !collectionLoaded) return;
-    const kept = loadBuiltDeck();
-    if (!kept) {
-      leave();
-      return;
-    }
-    const build: ReadyBuild = { ...kept, context: { ...kept.context, ownership: kept.fromCollection ? ownership : null } };
-    stored.current = build;
-    deckBuild.restore(build);
-    onRestored(build.request);
+    const kept = deckBuild.restore(ownership);
+    if (kept) onRestored(kept.request);
+    else leave();
     // The callbacks are new every render; the view moves on once the build is back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, collectionLoaded]);

@@ -2,66 +2,69 @@ import { describe, expect, it } from 'vitest';
 import type { DeckId } from '../contract';
 import {
   IDLE_SAVE_MENU,
+  NOTHING_WRITTEN,
+  deckWritesReducer,
   hasUnsavedChanges,
-  openDeckReducer,
   saveMenuReducer,
   shownOpenDeck,
+  type DeckWrites,
+  type DeckWritesAction,
   type OpenDeck,
-  type OpenDeckAction,
 } from './saves';
 
 const id = (n: number) => `deck-${n}` as DeckId;
 
-describe('the open deck', () => {
-  const open: OpenDeck = { deckId: id(1), code: 'abc', name: 'Bears', status: 'saved', saved: 'v1' };
-  const run = (state: OpenDeck | null, ...actions: OpenDeckAction[]) => actions.reduce(openDeckReducer, state);
+describe('writing to the open deck', () => {
+  const read: DeckWrites = { status: 'saved', saved: 'v1' };
+  const run = (state: DeckWrites, ...actions: DeckWritesAction[]) => actions.reduce(deckWritesReducer, state);
+  const open = (writes: DeckWrites): OpenDeck => ({ deckId: id(1), code: 'abc', name: 'Bears', ...writes });
 
   it('goes from saving to saved with the cards that were written', () => {
-    const saving = run(open, { type: 'writing', write: 1 });
+    const saving = run(read, { type: 'writing', write: 1 });
     expect(saving).toMatchObject({ status: 'saving', saved: 'v1' });
     expect(run(saving, { type: 'written', write: 1, saved: 'v2' })).toMatchObject({ status: 'saved', saved: 'v2' });
   });
 
   it('says why a write failed, and drops the reason with the next one', () => {
-    const failed = run(open, { type: 'writing', write: 1 }, { type: 'refused', write: 1, message: 'Offline.' });
+    const failed = run(read, { type: 'writing', write: 1 }, { type: 'refused', write: 1, message: 'Offline.' });
     expect(failed).toMatchObject({ status: 'error', message: 'Offline.', saved: 'v1' });
     expect(run(failed, { type: 'writing', write: 2 })).not.toHaveProperty('message');
   });
 
   it('listens to the newest write only', () => {
-    const second = run(open, { type: 'writing', write: 1 }, { type: 'writing', write: 2 });
+    const second = run(read, { type: 'writing', write: 1 }, { type: 'writing', write: 2 });
     expect(run(second, { type: 'refused', write: 1, message: 'Offline.' })).toBe(second);
     const saved = run(second, { type: 'written', write: 2, saved: 'v3' });
     expect(run(saved, { type: 'written', write: 1, saved: 'v2' })).toBe(saved);
   });
 
-  it('takes nothing from a write once closed, or opened again', () => {
-    expect(run(null, { type: 'written', write: 1, saved: 'v2' })).toBeNull();
-    expect(run(open, { type: 'written', write: 1, saved: 'v2' })).toBe(open);
+  it('takes nothing from a write to the deck that was open before', () => {
+    const next = run(read, { type: 'writing', write: 1, bought: true }, { type: 'opened' });
+    expect(next).toEqual(NOTHING_WRITTEN);
+    expect(run(next, { type: 'written', write: 1, saved: 'v2' })).toBe(next);
   });
 
-  it('keeps a rename and a Buy through a write', () => {
+  it('keeps a Buy through a write', () => {
     const state = run(
-      open,
+      read,
       { type: 'writing', write: 1, bought: true },
-      { type: 'renamed', name: 'Wolves' },
       { type: 'writing', write: 2 },
       { type: 'written', write: 2, saved: 'v2' },
     );
-    expect(state).toMatchObject({ status: 'saved', name: 'Wolves', bought: true });
+    expect(state).toMatchObject({ status: 'saved', bought: true });
   });
 
   it('learns its cards when it is read, and only then', () => {
-    const { saved: _, ...unread } = open;
-    expect(run(unread as OpenDeck, { type: 'read', saved: 'v1' })).toMatchObject({ saved: 'v1' });
-    expect(run(open, { type: 'read', saved: 'v9' })).toBe(open);
+    expect(run(NOTHING_WRITTEN, { type: 'read', saved: 'v1' })).toMatchObject({ saved: 'v1' });
+    expect(run(read, { type: 'read', saved: 'v9' })).toBe(read);
   });
 
   it('is shown as dirty once the round moves on from a saved deck', () => {
-    expect(shownOpenDeck(open, 'v1')).toBe(open);
-    expect(shownOpenDeck(open, 'v2')?.status).toBe('dirty');
-    expect(shownOpenDeck(open, null)).toBe(open);
-    const saving = run(open, { type: 'writing', write: 1 });
+    const saved = open(read);
+    expect(shownOpenDeck(saved, 'v1')).toBe(saved);
+    expect(shownOpenDeck(saved, 'v2')?.status).toBe('dirty');
+    expect(shownOpenDeck(saved, null)).toBe(saved);
+    const saving = open(run(read, { type: 'writing', write: 1 }));
     expect(shownOpenDeck(saving, 'v2')?.status).toBe('saving');
     expect(hasUnsavedChanges(saving, 'v2')).toBe(true);
     expect(hasUnsavedChanges(null, 'v2')).toBe(false);

@@ -15,6 +15,8 @@
     "./search-cases": "./src/search/query-cases.ts",
     "./collection": "./src/collection/index.ts",
     "./journey": "./src/journey/index.ts",
+    "./stored-drafts": "./src/journey/draft-stored.ts",
+    "./stored-build": "./src/journey/stored-build.ts",
     "./shop": "./src/shop/index.ts",
     "./account": "./src/account/index.ts",
     "./tours": "./src/tours/index.ts",

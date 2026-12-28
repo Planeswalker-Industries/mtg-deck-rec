@@ -5,12 +5,11 @@ import { deckScreen, showsRound, type DeckScreen } from './deck-screen';
 import { NOTHING_READ, type DeckReading, type ReadDeck } from './reading';
 import { AT_THE_FORM, roundGateReducer, type RoundGate, type RoundGateAction } from './round-gate';
 
-type Reading = DeckReading<{ text: string }>;
-
 const playable = { issues: [] } as unknown as DeckAnalysis;
 const noCommander = { issues: [{ code: 'MISSING_COMMANDER' }] } as unknown as DeckAnalysis;
 const badLine = { resolution: { status: 'unresolved' } } as unknown as ResolvedLine;
 const heldAs = (analysis: DeckAnalysis | null, lines: ResolvedLine[] = []): ReadDeck => ({
+  version: 1,
   text: '1 Forest',
   lines,
   analysis,
@@ -19,8 +18,8 @@ const heldAs = (analysis: DeckAnalysis | null, lines: ResolvedLine[] = []): Read
 });
 
 const decks = { playable: heldAs(playable), noCommander: heldAs(noCommander), unmatched: heldAs(null, [badLine]) };
-const readAs = (held: ReadDeck): Reading => ({ status: 'read', held, asked: 1, round: 1 });
-const reReading = (held: ReadDeck | null): Reading => ({ status: 'reading', held, asked: 2, round: 1 });
+const readAs = (held: ReadDeck): DeckReading => ({ status: 'read', held });
+const reReading = (held: ReadDeck | null): DeckReading => ({ status: 'reading', held });
 
 const gated = (...actions: RoundGateAction[]) => actions.reduce<RoundGate>(roundGateReducer, AT_THE_FORM);
 const deck = { analysis: playable, lines: [] };
@@ -36,7 +35,7 @@ const gates = {
 };
 
 const screenOf = (
-  reading: Reading,
+  reading: DeckReading,
   gate: RoundGate,
   { page = 'upgrade', built = 'away' }: { page?: 'build' | 'upgrade'; built?: BuiltDeckView } = {},
 ): DeckScreen => deckScreen({ page, built, reading, gate });
@@ -49,16 +48,12 @@ const form = (over: Partial<Extract<DeckScreen, { name: 'pasteForm' }>> = {}) =>
   ...over,
 });
 
-const everyReading: Reading[] = [
+const everyReading: DeckReading[] = [
   NOTHING_READ,
-  { status: 'restored', remembered: { text: '1 Forest' }, asked: 0, round: 0 },
+  { status: 'restored' },
   reReading(null),
-  { status: 'failed', message: 'No.', held: null, asked: 1, round: 0 },
-  ...Object.values(decks).flatMap((held) => [
-    readAs(held),
-    reReading(held),
-    { status: 'failed', message: 'No.', held, asked: 1, round: 1 } as const,
-  ]),
+  { status: 'failed', message: 'No.', held: null },
+  ...Object.values(decks).flatMap((held) => [readAs(held), reReading(held), { status: 'failed', message: 'No.', held } as const]),
 ];
 
 describe('the screen the deck tool shows', () => {
@@ -86,7 +81,7 @@ describe('the screen the deck tool shows', () => {
 
   it('stays on the form while a list is read, and after one that could not be', () => {
     expect(screenOf(reReading(null), gates.form)).toEqual(form({ reading: true }));
-    expect(screenOf({ status: 'failed', message: 'No.', held: null, asked: 1, round: 0 }, gates.form)).toEqual(form());
+    expect(screenOf({ status: 'failed', message: 'No.', held: null }, gates.form)).toEqual(form());
   });
 
   it('lists the lines that matched no card under the form, wherever the list was opened from', () => {

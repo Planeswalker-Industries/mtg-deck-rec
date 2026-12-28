@@ -5,17 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { GalleryHorizontalEnd, List, TriangleAlert } from "lucide-react";
-import type {
-  Bracket,
-  BuildResult,
-  CardId,
-  CardSummary,
-  DeckAnalysis,
-  DeckBudget,
-  DeckInput,
-  IsoDateTime,
-  StatChoices,
-} from "@mtg/core/contract";
+import type { Bracket, CardId, CardSummary, DeckAnalysis, DeckBudget, DeckInput, IsoDateTime, StatChoices } from "@mtg/core/contract";
 import { COMMANDER_DECK_SIZE, isTournament, needsCommanderPick } from "@mtg/core/commander";
 import {
   AT_THE_FORM,
@@ -25,6 +15,8 @@ import {
   IDLE_SAVE_MENU,
   boughtDeck,
   builtBuys,
+  builtDeckOf,
+  builtPlacement,
   builtRequest,
   deckBeforeUpgrades,
   deckKey,
@@ -32,7 +24,6 @@ import {
   earlierDeck,
   finishedReport,
   hasUnsavedChanges,
-  howToTake,
   inTurns,
   keptDeck,
   missingSpendUsd,
@@ -44,20 +35,19 @@ import {
   saveMenuReducer,
   shownOpenDeck,
   showsRound,
-  takeSettled,
   toTallyCard,
   upgradeSpendUsd,
   upgradeSwaps,
   withSpent,
   withUpgrades,
   type DeckPlacement,
+  type DraftSlot,
   type GatedDeck,
   type JourneyPhase,
-  type JourneySwap,
   type NewDeck,
+  type ReadyBuild,
   type SaveMenuAction,
   type StatLine,
-  type TakenBuild,
 } from "@mtg/core/journey";
 import { pendingSaveInput, SHARE_SITE_NAMES, type LineFixes, type PendingSave } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor, ownedOnlyBudget } from "@mtg/core/scoring";
@@ -88,14 +78,12 @@ import { ShuffleDeck } from "./shuffle-deck";
 import { PageLoading } from "@/components/ui/page-loading";
 import { PageHero } from "@/components/ui/page-hero";
 import { PageTour } from "@/components/tour/page-tour";
-import { TourHelp } from "@/components/tour/tour-help";
 import { CollectionImportInPlace } from "@/components/collection/collection-import";
 import { BuildFrom, NoneOwned, PickedNotOwned, Spending, type BuildSource } from "./build-from";
 import { CommanderCostWarning } from "./build/commander-cost-warning";
 import { useCommanderCost } from "./build/use-commander-cost";
 import { BracketRow, BudgetGroup, SPEND_FIELD_LABEL, StartSettings } from "./start-settings";
 import { readBudgetPref, writeBudgetPref, type BudgetPrefMode } from "@/lib/budget-prefs";
-import { saveDeck as rememberDeck, updateSavedDeck } from "@/lib/saved-deck";
 import { loadPriceOf, requestStore } from "@/lib/shown-prices";
 import { isBudgeted } from "./deck-stats/budget-row";
 import { collectionTotals } from "@/lib/collection-store";
@@ -105,7 +93,7 @@ import { PopularCommanders, useOwnedPopular } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
 import { BuildStart } from "./build/build-start";
 import { BuildView, OPENING_COPY } from "./build/build-view";
-import { buildDecklist, buildEntries, builtDeckOf, useDeckBuild, type ReadyBuild } from "./build/use-deck-build";
+import { useDeckBuild } from "./build/use-deck-build";
 import { useBuiltUpgrades } from "./build/use-built-upgrades";
 import { DeckStatsFooter, type StatsSheetView } from "./deck-stats/deck-stats-footer";
 import { DeckStatsRail } from "./deck-stats/deck-stats-rail";
@@ -158,7 +146,7 @@ import { getApis } from "@/lib/api/client";
 import { countCommanderPick } from "@/lib/steps";
 import { DECK_TOOL_RETURN_HREF, RESUME_DECK, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
 import { useBuiltDeck, useBuiltDeckAt, useSaveOnArrival } from "./build/use-built-deck";
-import { rememberedSaveChoice, saveBuiltDeck } from "@/lib/built-deck";
+import { changeDrafts } from "@/lib/draft-store";
 import { useLiveReducer } from "@/lib/use-live-reducer";
 import { useSignInReturn } from "@/lib/use-sign-in-return";
 import { ErrorText } from "@/components/ui/error-text";
@@ -231,30 +219,6 @@ interface BuiltForBuy {
   placement: DeckPlacement;
 }
 
-/**
- * What the player told the Save sheet about a built deck: kept with the build, or with the remembered deck of the same
- * commanders when it was a round's save that was given up.
- */
-function builtSaveChoice({ request, result }: ReadyBuild): { name: string | null; isPrivate: boolean } {
-  const remembered = rememberedSaveChoice(result.commanderKey.commanders.map((c) => c.id));
-  const { savedAs } = request;
-  return {
-    name: savedAs?.name ?? remembered?.name ?? null,
-    // Private if either says so: a deck meant to be private is never preselected as public.
-    isPrivate: savedAs?.isPublic === false || remembered?.isPrivate === true,
-  };
-}
-
-/**
- * A build's picks as the app's cards (T135), and the upgrades picked on it as the player's: kept cards were the player's
- * too, and basic lands are never marked.
- */
-const builtPlacement = (result: BuildResult, upgrades: readonly JourneySwap[] = []): DeckPlacement =>
-  placementIn(
-    { appPlaced: builtBuys(result).map((c) => c.id), playerChosen: upgrades.map((swap) => swap.replacement.id) },
-    builtDeckOf(withUpgrades(result, upgrades)),
-  );
-
 type DeckToolProps = {
   prefill: CardSummary[] | null;
   popular: BuildPopular | null;
@@ -323,6 +287,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const tool = useDeckTool(source, {
     onContextChange: (ctx) => journeyRef.current?.reload(ctx) ?? Promise.resolve(),
     useCollection: collectionAsked,
+    buildStart,
     initialBracket: buildStart ? bracketOfParam(searchParams.get(BUILD_BRACKET_PARAM)) : null,
     initialCompetitive: buildStart && searchParams.get(BUILD_CEDH_PARAM) === BUILD_CEDH_ON,
   });
@@ -334,7 +299,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     ? `${UPGRADE_DECK_HREF}?deck=${encodeURIComponent(collectionDeckCode)}`
     : DECK_TOOL_RETURN_HREF;
   const collectionImportHref = `/collection/import?next=${encodeURIComponent(collectionReturnPath)}` as Route;
-  const deckBuild = useDeckBuild(tool.buildOwnership);
+  const deckBuild = useDeckBuild(tool.drafts, tool.buildOwnership, tool.leaveBuild);
   /** The built deck, once it is ready. */
   const ready = readyBuild(deckBuild.state);
   /** The commanders picked on the build start (both partners of a pair from a link); Build deck builds them. */
@@ -410,11 +375,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   function chooseCollection(on: boolean) {
     tool.changeCollectionMode(on ? ownedModeFor(tool.budget) : "off");
   }
-  /** The start form's Bracket; with a deck already analyzed, the round goes on at the new one. */
-  function chooseStartBracket(bracket: Bracket) {
-    tool.setStartBracket(bracket);
-    if (tool.analysis) tool.changeBracket(bracket);
-  }
   /** The start form's Bracket select, for the above-bracket warning's Cancel. */
   const bracketSelect = useRef<HTMLButtonElement>(null);
   const warning = screen.name === "pasteForm" ? screen.warning : null;
@@ -438,8 +398,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    */
   const newDeck = useRef<NewDeck | null>(null);
   const [saveInTurn] = useState(inTurns);
-  /** The deck a save of these cards goes into, remembered for the next one. */
-  const saveInto = (deck: DeckInput) => (newDeck.current = newDeckFor(newDeck.current, deck));
+  /** The deck a save of these cards goes into, remembered for the next one. `slot`: the draft they are. */
+  const saveInto = (deck: DeckInput, slot: DraftSlot) =>
+    (newDeck.current = newDeckFor(newDeck.current, deck, () => tool.draftIdFor(slot, deck)));
   /** What My decks calls the deck a save of these cards goes into, and its code there; null before a save landed. */
   const earlierSave = (deck: DeckInput | null | undefined) => (deck ? (earlierDeck(newDeck.current, deck)?.saved ?? null) : null);
   /** What became of the newest Buy's save. */
@@ -508,16 +469,18 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     setCopiesAttempt((n) => n + 1);
   }
   const owns = useCallback((cardId: CardId) => (copies?.get(cardId) ?? 0) > 0, [copies]);
-  /** The last deck taken from a build, by key, with the cards the build bought: its round counts them as spent (T099). */
-  const [built, setBuilt] = useState<{ key: string; cards: readonly CardSummary[] } | null>(null);
+  /** The build whose round is on, by key, with the cards it bought: the round counts them as spent. */
+  const roundBuild = tool.build?.result ?? null;
+  const built = useMemo(() => roundBuild && { key: deckKey(builtDeckOf(roundBuild)), cards: builtBuys(roundBuild) }, [roundBuild]);
   const journey = useDeckJourney({
     analysis,
     round: tool.round,
     context,
     lines: tool.lines,
     cut: tool.cut,
-    resume: tool.resumed,
+    resume: tool.keptRound,
     accountCode: tool.openDeck?.code,
+    onRound: tool.keepRound,
     choices: tool.statChoices,
     owns,
     ownedCopies: copies,
@@ -771,7 +734,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       // The commander picker starts a new deck: the remembered one stays in storage for the decklist box, unoffered here.
       if (buildStart) restoreSkipped.current = true;
       // A fresh paste screen offers back only a deck this browser alone holds; a saved one waits in My decks.
-      else tool.restoreLastDeck({ unsavedOnly: !resumeRound });
+      else tool.restoreLastDeck({ unsavedOnly: !resumeRound, offered: continuing });
       return;
     }
 
@@ -779,7 +742,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     restoreStarted.current = true;
 
     if (featured) {
-      void tool.submit({ text: featured.decklist, bracketOverride: null, importedFrom: null }, { appListed: true }).then((outcome) => {
+      void tool.submitFeatured(featured.decklist).then((outcome) => {
         if (outcome.status === "read") {
           gate.send({ type: "opened" });
           checkLookup(outcome.analysis);
@@ -826,8 +789,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
       if (!r.ok) return r.error.message;
       newDeck.current = keptDeck(pending.deck, r.data.deckId, { name: pending.name, code: r.data.code });
-      // The remembered deck is this one now, saved: a fresh paste screen leaves it in My decks.
-      updateSavedDeck({ accountCode: r.data.code });
       router.replace(`/decks/deck/${r.data.code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route);
       return null;
     },
@@ -1070,7 +1031,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * store's prices can outlast the player's wish for it: Clear, Cancel or another read meanwhile stops it here.
    */
   async function beginOrWarnBudget(deck: GatedDeck) {
-    const stillAsked = tool.stillAsked();
+    const asked = tool.asked();
     const spendUsd = tool.budget?.spendUsd;
     const entries = spendUsd === undefined ? null : missingEntriesOf(deck);
     if (spendUsd !== undefined && entries !== null && copies) {
@@ -1079,7 +1040,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       // At the store they buy from, which takes a read: the round waits for it.
       if (requestStore()) {
         const priceOf = await loadPriceOf(entries.map((e) => e.card));
-        if (!stillAsked()) return;
+        if (!tool.stillFor(asked)) return;
         priced = entries.map((e) => ({ ...e, card: priceOf(e.card) }));
       }
       const costUsd = missingSpendUsd(priced, copies);
@@ -1119,8 +1080,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     toTop();
     checkLookup(analyzed);
     if (before.status !== "round" && before.thenSave) {
-      const name = tool.restoredDeck?.deckName ?? tool.deckName ?? suggestedDeckName(analyzed);
-      setSaveSheet({ from: "round", name, isPrivate: tool.keptPrivate() });
+      const { name, isPrivate } = tool.saveChoice();
+      setSaveSheet({ from: "round", name: name ?? suggestedDeckName(analyzed), isPrivate });
     }
   }
 
@@ -1170,65 +1131,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     gate.send({ type: "cleared" });
   }
 
-  /**
-   * The build the tool's round was taken from, or is being: Tune deck pressed while Upgrades is still reading doesn't read
-   * the deck twice, and on an unchanged build it goes back to its round.
-   */
-  const takenBuild = useRef<TakenBuild<ReadyBuild, Promise<DeckAnalysis | null>>>({ status: "untaken" });
-
-  /**
-   * Takes the built deck into the tool without leaving its page: the round Upgrades picks into, and Tune deck opens. It
-   * is a new deck, so an open account deck is let go first rather than overwritten. The answers the build page took for
-   * the lines the collection couldn't fill (ignore, or allow buying) go with it. Resolves to the deck as analyzed, or
-   * null when it couldn't be read or the player left it meanwhile.
-   */
-  function takeBuilt(statChoices: StatChoices): Promise<DeckAnalysis | null> {
-    if (!ready) return Promise.resolve(null);
-    const taken = takenBuild.current;
-    const how = howToTake(taken, ready, analysis !== null && !tool.originalOf(builtDeckOf(ready.result)));
-    if (how === "join" && taken.status === "reading") return taken.read;
-    if (how === "keep") return Promise.resolve(analysis);
-    const read = readBuilt(ready, statChoices).then((analyzed) => {
-      takenBuild.current = takeSettled(takenBuild.current, ready, analyzed !== null);
-      return analyzed;
-    });
-    takenBuild.current = { status: "reading", build: ready, read };
-    return read;
-  }
-
-  async function readBuilt(build: ReadyBuild, statChoices: StatChoices): Promise<DeckAnalysis | null> {
-    if (tool.openDeck) tool.closeSavedDeck();
-    const { request, result, upgrade } = build;
-    if (upgrade?.budget) tool.changeBudget(upgrade.budget, { keepSavedDeck: true });
-    const bracket = request.bracket;
-    // Set before the analysis lands, so the round it starts already counts what the build spent.
-    setBuilt({
-      key: deckKey({ commanders: result.commanderKey.commanders.map((c) => c.id), cards: buildEntries(result) }),
-      cards: builtBuys(result),
-    });
-    const outcome = await tool.submit(
-      {
-        text: buildDecklist(result),
-        bracketOverride: bracket,
-        competitive: request.competitive ?? false,
-        importedFrom: null,
-        statChoices,
-        // What the Save sheet was told before a sign-in that wasn't finished.
-        ...(request.savedAs ? { deckName: request.savedAs.name, isPublic: request.savedAs.isPublic } : {}),
-      },
-      // A round already kept for this very deck (before a reload, say) picks up where it was.
-      { placement: builtPlacement(result), resume: true },
-    );
-    if (outcome.status !== "read" || !outcome.analysis) return null;
-    // Buy on the built page saved it already: the deck the tool just remembered is that one, not an unsaved one.
-    const bought = earlierSave(builtDeckOf(result));
-    if (bought) updateSavedDeck({ accountCode: bought.code });
-    return outcome.analysis;
-  }
-
   /** Tune deck: the built deck's round, card by card. */
-  async function openBuilt(statChoices: StatChoices) {
-    const taken = await takeBuilt(statChoices);
+  async function openBuilt() {
+    const taken = await tool.takeBuild();
     // A build asked for meanwhile has the screen: the round of the one it replaced must not take it.
     if (!taken || readyBuild(deckBuild.now()) !== ready) return;
     showRound();
@@ -1243,7 +1148,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     analysis,
     context,
     choices: tool.statChoices,
-    onTake: () => takeBuilt(ready?.request.choices ?? {}),
+    kept: deckBuild.round,
+    onTake: () => tool.takeBuild({ asBuilt: true }),
   });
 
   // Home's "Save deck", on the built deck or on the deck it continues. Both sit here, below what they call.
@@ -1268,7 +1174,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    */
   async function fitToCollection() {
     gate.send({ type: "asked", asked: "fit" });
-    const outcome = await tool.submit(undefined, { recs: false });
+    const outcome = await tool.submit({ recs: false });
     if (outcome.status === "read") await fitRead(outcome);
   }
 
@@ -1277,10 +1183,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     if (!outcome.analysis) return;
     const commanders = outcome.analysis.commanderKey.commanders;
     if (commanders.length === 0) return;
-    const stillAsked = tool.stillAsked();
+    const asked = tool.asked();
     gate.send({ type: "fitting" });
     const counts = await collectionCounts(source);
-    if (!stillAsked()) return;
+    if (!tool.stillFor(asked)) return;
     if (!counts.ok) {
       // Fitting to a collection nobody could read would keep none of the list's cards: the form stays, with why.
       tool.blockRead(counts.error.message);
@@ -1328,13 +1234,14 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     if (text === null || !deck || !open || saveMenu.status === "saving") return;
     const placement = roundPlacement();
     sendSaveMenu({ type: "pressed", action: "changes" });
-    const stillAsked = tool.stillAsked();
+    const about = tool.askedAboutDeck();
     const failure = await tool.saveRoundChanges(deck, placement);
     if (failure !== null) {
       sendSaveMenu({ type: "failed", message: failure });
       return;
     }
-    const committed = stillAsked() && (await tool.commitText(text, { placement, persist: false })).status !== "superseded";
+    const wentOn = !tool.stillFor(about) || tool.isReading();
+    const committed = !wentOn && (await tool.commitText(text, placement)).status !== "superseded";
     sendSaveMenu({ type: "finished" });
     if (committed) router.push(savedDeckUrl(open.code));
   }
@@ -1342,8 +1249,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** The round's Save on a deck that isn't saved yet: the sheet, over the step the player is on. */
   function openRoundSave() {
     if (!analysis) return;
-    const name = earlierSave(journey.deck)?.name ?? tool.deckName ?? suggestedDeckName(analysis);
-    setSaveSheet({ from: "round", name, isPrivate: tool.keptPrivate() });
+    const choice = tool.saveChoice();
+    const name = earlierSave(journey.deck)?.name ?? choice.name ?? suggestedDeckName(analysis);
+    setSaveSheet({ from: "round", name, isPrivate: choice.isPrivate });
   }
 
   /** The built page's Save deck: the same sheet, over the built deck. */
@@ -1351,7 +1259,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     if (!ready) return;
     const { result } = ready;
     const deck = builtDeckOf(withUpgrades(result, builtUpgrades.picks));
-    const choice = builtSaveChoice(ready);
+    const choice = tool.saveChoice("built");
     const name = earlierSave(deck)?.name ?? choice.name ?? deckNameFor(result.commanderKey.commanders);
     setSaveSheet({ from: "built", name, isPrivate: choice.isPrivate, statChoices });
   }
@@ -1388,33 +1296,13 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
 
   /**
    * Sent to sign in: a player who never finishes is offered the deck back, with the name they typed and, above all, their
-   * choice of Private, so the sheet never comes back set to Public. A built deck is also the deck this browser remembers;
-   * a round is kept in this browser as it goes.
+   * choice of Private, so the sheet never comes back set to Public. The deck itself is in this browser already.
    */
   function rememberForSignIn({ deckId, deck, name, isPublic }: PendingSave) {
     // Signing in finishes this save, perhaps in another tab: another build here must not go into its deck.
     newDeck.current = keptDeck(deck, deckId, null);
-    if (saveSheet?.from === "round") tool.keepSaveChoice(name, isPublic);
-    if (saveSheet?.from !== "built" || !ready) return;
-    const { request, result, upgrade } = ready;
-    const budget = upgrade?.budget ?? request.budget;
-    rememberDeck({
-      text: buildDecklist(result),
-      bracketOverride: request.bracket,
-      importedFrom: null,
-      commanderName: deckNameFor(result.commanderKey.commanders),
-      deckName: name,
-      ...(isPublic ? {} : { isPublic }),
-      statChoices: saveSheet.statChoices,
-      ...(budget ? { budget } : {}),
-      competitive: request.competitive ?? false,
-      placement: builtPlacement(result),
-      deck: builtDeckOf(result),
-      commanders: result.commanderKey.commanders,
-    });
-    // Written after it, so the built deck is the newer of the two and Home offers its page back.
-    const kept = deckBuild.keepSavedAs({ name, isPublic });
-    if (kept) saveBuiltDeck(kept);
+    if (saveSheet) tool.keepSaveChoice(saveSheet.from === "built" ? "built" : tool.slotNow(), name, isPublic);
+    changeDrafts({ type: "kept", deckId, deck });
   }
 
   /** The sheet's save landed: the player goes to the deck's page. */
@@ -1422,6 +1310,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     if (!saveSheet) return;
     const { deckId, name, code } = saved;
     newDeck.current = keptDeck(written.deck, deckId, { name, code });
+    changeDrafts({ type: "kept", deckId, deck: written.deck });
     // What Buy says stays true only of the deck its save went into.
     setBuySave((buy) => (buy?.status === "saved" && buy.code === code ? buy : null));
     // The round goes on in the deck just saved. A built deck's is kept in `newDeck`, for a later Buy or Save of it.
@@ -1485,7 +1374,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   async function saveForBuy(built?: BuiltForBuy) {
     if (!signedIn) return;
     if (built) {
-      await writeBuyDeck(built.commanders, built.name, {
+      await writeBuyDeck("built", built.commanders, built.name, {
         deck: built.deck,
         ...(built.isPrivate ? { isPublic: false } : {}),
         bracket: built.bracket,
@@ -1503,9 +1392,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       tool.saveRoundDeck(deck, roundPlacement());
       return;
     }
-    await writeBuyDeck(commandersOf(analysis), tool.deckName ?? suggestedDeckName(analysis), {
+    const { name, isPrivate } = tool.saveChoice();
+    await writeBuyDeck(tool.slotNow(), commandersOf(analysis), name ?? suggestedDeckName(analysis), {
       deck,
-      ...(tool.keptPrivate() ? { isPublic: false } : {}),
+      ...(isPrivate ? { isPublic: false } : {}),
       ...(tool.bracketOverride === null ? {} : { bracket: tool.bracketOverride }),
       ...(tool.competitive ? { competitive: true } : {}),
       original: analysis.deck,
@@ -1517,6 +1407,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
 
   /** Saves Buy's deck: a new one, or the one an earlier Buy saved for the same commanders (keeping its name). */
   async function writeBuyDeck(
+    slot: DraftSlot,
     commanders: string,
     fallbackName: string,
     fields: {
@@ -1534,7 +1425,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     setBuySave({ commanders, status: "saving" });
     const { placement, ...rest } = fields;
     const result = await saveInTurn(async () => {
-      const { deckId, saved } = saveInto(fields.deck);
+      const { deckId, saved } = saveInto(fields.deck, slot);
       const name = saved?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
       const answer = await getApis().actions.saveDeck({
         deckId,
@@ -1569,7 +1460,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       bracket: ready.request.bracket,
       competitive: ready.request.competitive ?? false,
       budget: ready.upgrade?.budget ?? ready.request.budget,
-      isPrivate: builtSaveChoice(ready).isPrivate,
+      isPrivate: tool.saveChoice("built").isPrivate,
       placement: builtPlacement(ready.result, picks),
     });
   }
@@ -1661,9 +1552,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             onPickAnother={() => {
               // Back from a fitted list goes to the list; back from a build goes to the commander picker.
               if (askedBuild?.list) {
-                // The built deck being read for Upgrades must not take the list's place in the box.
-                tool.cancelRead();
+                // The built deck read for Upgrades must not take the list's place in the box.
+                tool.leaveBuild();
                 gate.send({ type: "edited" });
+                gate.send({ type: "waved" });
               } else {
                 dropRound();
                 setPicked(null);
@@ -1823,7 +1715,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
                 <DecklistInput id="decklist" input={decklist} busy={screen.reading} tour="deck-start">
                   <StartSettings
                     bracket={tool.startBracket}
-                    onBracket={chooseStartBracket}
+                    onBracket={tool.changeBracket}
                     competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
                     budget={tool.budget}
                     onBudget={tool.changeBudget}
@@ -2126,7 +2018,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             defaultPrivate={saveSheet.isPrivate}
             collection={source}
             saveInTurn={saveInTurn}
-            deckIdFor={(deck) => saveInto(deck).deckId}
+            deckIdFor={(deck) => saveInto(deck, saveSheet.from === "built" ? "built" : tool.slotNow()).deckId}
             onSaved={onSheetSaved}
             onSignIn={rememberForSignIn}
             onClose={() => setSaveSheet(null)}
@@ -2222,7 +2114,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
         </Dialog>
         {tool.restoredDeck && asksResume && (
           <ResumeDeckDialog
-            name={tool.restoredDeck.deckName ?? tool.restoredDeck.commanderName ?? null}
+            name={tool.restoredDeck.name ?? (tool.restoredDeck.commanders.length > 0 ? deckNameFor(tool.restoredDeck.commanders) : null)}
             onYes={() => void analyze()}
             onNo={clearAll}
             onDismiss={() => gate.send({ type: "waved" })}

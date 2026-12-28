@@ -10,10 +10,7 @@ import type { DeckId } from '../contract';
  * A deck Buy or the Save sheet makes from the page needs neither: its id is made before it is saved (`new-deck.ts`).
  */
 
-interface OpenDeckFields {
-  deckId: DeckId;
-  code: string;
-  name: string;
+interface DeckWritesFields {
   /**
    * The cards the account holds (`deckKey`), as last read or written: a round that has moved on from them is unsaved.
    * Absent until the opened deck is read.
@@ -23,8 +20,8 @@ interface OpenDeckFields {
   bought?: boolean | undefined;
 }
 
-/** The account deck the tool is editing, and how its last write went. */
-export type OpenDeck = OpenDeckFields &
+/** How writing to the open account deck goes. Which deck that is, the draft says (`DraftAccount`). */
+export type DeckWrites = DeckWritesFields &
   (
     | { status: 'saved' }
     /** `write` tells the newest write from one it replaced, whose answer changes nothing. */
@@ -33,32 +30,43 @@ export type OpenDeck = OpenDeckFields &
     | { status: 'error'; message: string }
   );
 
-/** The open deck as the player is told of it: "dirty" is a saved deck the round has moved on from. */
-export type ShownOpenDeck = OpenDeck | (OpenDeckFields & { status: 'dirty' });
+interface OpenDeckIdentity {
+  deckId: DeckId;
+  code: string;
+  name: string;
+}
 
-export type OpenDeckAction =
+/** The account deck the tool is editing, and how its last write went. */
+export type OpenDeck = OpenDeckIdentity & DeckWrites;
+
+/** The open deck as the player is told of it: "dirty" is a saved deck the round has moved on from. */
+export type ShownOpenDeck = OpenDeck | (OpenDeckIdentity & DeckWritesFields & { status: 'dirty' });
+
+export type DeckWritesAction =
+  /** Another deck is open, or none: what became of the last one's writes says nothing about it. `saved`: when known. */
+  | { type: 'opened'; saved?: string }
   | { type: 'writing'; write: number; bought?: boolean }
   | { type: 'written'; write: number; saved: string }
   | { type: 'refused'; write: number; message: string }
-  | { type: 'renamed'; name: string }
   /** The deck just opened was read: these are the cards the account holds. */
   | { type: 'read'; saved: string };
 
-const fieldsOf = ({ deckId, code, name, saved, bought }: OpenDeck): OpenDeckFields => ({ deckId, code, name, saved, bought });
+export const NOTHING_WRITTEN: DeckWrites = { status: 'saved' };
+
+const fieldsOf = ({ saved, bought }: DeckWrites): DeckWritesFields => ({ saved, bought });
 
 /** A deck closed or replaced since a write began takes nothing from its answer. */
-export function openDeckReducer(open: OpenDeck | null, action: OpenDeckAction): OpenDeck | null {
-  if (!open) return null;
+export function deckWritesReducer(open: DeckWrites, action: DeckWritesAction): DeckWrites {
   const awaited = 'write' in action && open.status === 'saving' && open.write === action.write;
   switch (action.type) {
+    case 'opened':
+      return { status: 'saved', saved: action.saved };
     case 'writing':
       return { ...fieldsOf(open), status: 'saving', write: action.write, bought: open.bought || action.bought };
     case 'written':
       return awaited ? { ...fieldsOf(open), status: 'saved', saved: action.saved } : open;
     case 'refused':
       return awaited ? { ...fieldsOf(open), status: 'error', message: action.message } : open;
-    case 'renamed':
-      return { ...open, name: action.name };
     case 'read':
       return open.saved === undefined ? { ...open, saved: action.saved } : open;
   }
