@@ -16,6 +16,19 @@ export interface NewDeck {
   saved: { name: string; code: string } | null;
 }
 
+/**
+ * Runs saves one after another, so each reads what the one before it was answered. Next sends Server Actions in turn too,
+ * but not across a navigation, and closing an enlarged card is one.
+ */
+export function inTurns(): <T>(save: () => Promise<T>) => Promise<T> {
+  let newest: Promise<unknown> = Promise.resolve();
+  return (save) => {
+    const run = newest.then(save);
+    newest = run.catch(() => undefined);
+    return run;
+  };
+}
+
 export const makeDeckId = (): DeckId => crypto.randomUUID() as DeckId;
 
 /** In any order: partners are the same pair either way round. */

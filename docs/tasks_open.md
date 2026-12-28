@@ -16,7 +16,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
 
 - [ ] The old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them), a release after hosted has the new ones
-- [ ] Deck ids: review, end-to-end tests, pull request
 - [ ] **One draft** holds a deck in progress, and reads what browsers keep today
 - [ ] The store behind it, with Home and sign-in on it
 - [ ] The pasted deck lives in the draft

@@ -65,6 +65,7 @@ export function SaveDeckSheet({
   defaultName,
   defaultPrivate = false,
   collection,
+  saveInTurn,
   deckIdFor,
   onSaved,
   onSignIn,
@@ -78,6 +79,8 @@ export function SaveDeckSheet({
   defaultPrivate?: boolean;
   /** The player's collection, which the deck is checked against. */
   collection: CollectionSource;
+  /** Runs the save once no other save from this page does; `deckIdFor` is asked then. */
+  saveInTurn: <T>(save: () => Promise<T>) => Promise<T>;
   /** The id these cards are saved under: a new deck's, the same at every press, or that of the one an earlier Buy or Save made. */
   deckIdFor: (deck: DeckInput) => DeckId;
   onSaved: (saved: SavedFromSheet, deck: SheetDeck) => void;
@@ -134,12 +137,14 @@ export function SaveDeckSheet({
       });
       return;
     }
-    const save: PendingSave = { ...deck, deckId: deckIdFor(deck.deck), name: deckName, isPublic: visibility ?? true };
-    if (!signedIn) {
+    const { save, result } = await saveInTurn(async () => {
+      const asked: PendingSave = { ...deck, deckId: deckIdFor(deck.deck), name: deckName, isPublic: visibility ?? true };
+      return { save: asked, result: signedIn ? await write(asked) : null };
+    });
+    if (result === null) {
       signIn(save);
       return;
     }
-    const result = await write(save);
     if (!result.ok && result.error.code !== "UNAUTHENTICATED") {
       setSaving({ status: "failed", message: result.error.message });
       return;

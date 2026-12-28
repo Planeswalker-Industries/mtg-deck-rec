@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CardId, DeckId, DeckInput } from '../contract';
-import { boughtDeck, earlierDeck, keptDeck, makeDeckId, newDeckFor, type NewDeck } from './new-deck';
+import { boughtDeck, earlierDeck, inTurns, keptDeck, makeDeckId, newDeckFor, type NewDeck } from './new-deck';
 
 const id = (n: number) => `deck-${n}` as DeckId;
 const ATRAXA = 1;
@@ -70,5 +70,34 @@ describe('the id of a deck saved from the page', () => {
 
   it("keeps a sheet's deck to its cards through a Buy of them", () => {
     expect(target(boughtDeck(kept, id(1), answer(1)), REBUILT)).toBe(id(9));
+  });
+});
+
+describe('saves from the page, one after another', () => {
+  it('holds a save until the one before it is answered, so it reads which deck that made', async () => {
+    const inTurn = inTurns();
+    let made: NewDeck | null = null;
+    let land: () => void = () => undefined;
+    const landed = new Promise<void>((resolve) => {
+      land = resolve;
+    });
+    const first = inTurn(async () => {
+      made = newDeckFor(made, FIRST, () => id(1));
+      await landed;
+      // A database without create_deck answers with an id of its own.
+      made = boughtDeck(made, id(1), answer(5));
+    });
+    const second = inTurn(async () => target(made, FIRST));
+    land();
+    await first;
+    expect(await second).toBe(id(5));
+  });
+
+  it('goes on after a save that threw', async () => {
+    const inTurn = inTurns();
+    const failed = inTurn(() => Promise.reject(new Error('lost')));
+    const next = inTurn(async () => 'saved');
+    await expect(failed).rejects.toThrow('lost');
+    expect(await next).toBe('saved');
   });
 });

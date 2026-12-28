@@ -121,6 +121,31 @@ test("Buy pressed twice before its save lands makes one deck", async ({ page, re
   await expect(page.getByRole("listitem")).toHaveCount(1, { timeout: WAIT_MS });
 });
 
+test("Buy, then Save as Private before it lands, makes one deck and it is private", async ({ page, request, browser }) => {
+  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the checks that need an account");
+  test.setTimeout(180_000);
+  await keepStoresOut(page);
+  await signIn(page, request, `races-private-${Date.now()}@test.invalid`, "/decks");
+  await analyzeSample(page);
+  const list = await finishWithASwap(page);
+  const saves = await holdBack(page, '"isPublic"');
+  await list.getByRole("link", { name: BUY }).click({ modifiers: ["ControlOrMeta"] });
+  await expect.poll(() => saves.seen.held).toBe(1);
+  const sheet = await openSaveSheet(page);
+  await sheet.getByRole("button", { name: "Private" }).click();
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await page.waitForTimeout(500);
+  saves.release();
+  await page.waitForURL(DECK_PAGE_URL, { timeout: WAIT_MS });
+  const url = page.url();
+  await page.goto("/decks");
+  await expect(page.getByRole("listitem")).toHaveCount(1, { timeout: WAIT_MS });
+  const stranger = await browser.newContext();
+  const seen = await (await stranger.newPage()).goto(url);
+  expect(seen?.status()).toBe(404);
+  await stranger.close();
+});
+
 test("Buy with a saved deck open saves the round into it, and the page says so", async ({ page, request }) => {
   test.skip(!mailpit, "set E2E_MAILPIT_URL to run the checks that need an account");
   test.setTimeout(180_000);

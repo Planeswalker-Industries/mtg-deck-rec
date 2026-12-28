@@ -33,6 +33,7 @@ import {
   finishedReport,
   hasUnsavedChanges,
   howToTake,
+  inTurns,
   keptDeck,
   missingSpendUsd,
   newDeckFor,
@@ -433,9 +434,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const savingChanges = saveMenu.status === "saving" && saveMenu.action === "changes";
   /**
    * The new deck Buy (signed in, no deck open) or the Save sheet makes from this page, the built page's or the round's
-   * (`NewDeck`). For handlers: a press reads the id the press before it made, landed or not.
+   * (`NewDeck`). For handlers: each save of it waits its turn (`saveInTurn`), then reads what the one before it left here.
    */
   const newDeck = useRef<NewDeck | null>(null);
+  const [saveInTurn] = useState(inTurns);
   /** The deck a save of these cards goes into, remembered for the next one. */
   const saveInto = (deck: DeckInput) => (newDeck.current = newDeckFor(newDeck.current, deck));
   /** What My decks calls the deck a save of these cards goes into, and its code there; null before a save landed. */
@@ -823,6 +825,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     run: async (pending: PendingSave) => {
       const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
       if (!r.ok) return r.error.message;
+      newDeck.current = keptDeck(pending.deck, r.data.deckId, { name: pending.name, code: r.data.code });
       // The remembered deck is this one now, saved: a fresh paste screen leaves it in My decks.
       updateSavedDeck({ accountCode: r.data.code });
       router.replace(`/decks/deck/${r.data.code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route);
@@ -1527,21 +1530,25 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       placement: DeckPlacement;
     },
   ) {
-    const { deckId, saved } = saveInto(fields.deck);
     const press = ++buyPresses.current;
     setBuySave({ commanders, status: "saving" });
-    const name = saved?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
     const { placement, ...rest } = fields;
-    const result = await getApis().actions.saveDeck({
-      deckId,
-      // Once it is in My decks a Buy is an edit of it, which never changes who can see it: the player may have since.
-      ...(saved ? {} : { isNew: true }),
-      name,
-      isPublic: true,
-      ...rest,
-      ...placement,
+    const result = await saveInTurn(async () => {
+      const { deckId, saved } = saveInto(fields.deck);
+      const name = saved?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
+      const answer = await getApis().actions.saveDeck({
+        deckId,
+        // Once this page knows it is in My decks, a Buy is an edit of it, which never changes who can see it: the player
+        // may have since.
+        ...(saved ? {} : { isNew: true }),
+        name,
+        isPublic: true,
+        ...rest,
+        ...placement,
+      });
+      if (answer.ok) newDeck.current = boughtDeck(newDeck.current, deckId, { ...answer.data, name });
+      return answer;
     });
-    if (result.ok) newDeck.current = boughtDeck(newDeck.current, deckId, { ...result.data, name });
     if (buyPresses.current !== press) return;
     setBuySave(
       result.ok ? { commanders, status: "saved", code: result.data.code } : { commanders, status: "error", message: result.error.message },
@@ -2118,6 +2125,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             defaultName={saveSheet.name}
             defaultPrivate={saveSheet.isPrivate}
             collection={source}
+            saveInTurn={saveInTurn}
             deckIdFor={(deck) => saveInto(deck).deckId}
             onSaved={onSheetSaved}
             onSignIn={rememberForSignIn}
