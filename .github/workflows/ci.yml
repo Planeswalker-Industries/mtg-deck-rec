@@ -148,7 +148,9 @@ jobs:
           supabase=$!
           corepack enable
           yarn install --immutable
-          yarn workspace @mtg/web exec playwright install --with-deps chromium
+          # Not --with-deps: the runner has Chrome, so its libraries too, and what that adds is fonts from a mirror that
+          # has taken seven minutes.
+          yarn workspace @mtg/web exec playwright install chromium
           wait $supabase || { cat supabase-start.log; exit 1; }
           grep -vE 'Pulling fs layer|Pull complete' supabase-start.log | tail -n 20
 
