@@ -631,6 +631,42 @@ test("a card kept on Swap stays decided after a reload", async ({ page, request 
   await expect(control(page, "Undo")).toBeDisabled();
 });
 
+test("a saved deck only put back in the box isn't written over by another list, after a try that failed", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await startRound(page, request, "putback");
+  const url = await saveNew(page, `Put back e2e ${Date.now()}`);
+  const saved = await stored(page, url);
+  // Open in the tool, then back from the collection import: the deck is offered, not open.
+  await openSaved(page, url);
+  await page.goto("/upgrade?resume=round");
+  await expect(page.getByRole("dialog", { name: /^Continue with / })).toBeVisible({ timeout: WAIT_MS });
+  await page.keyboard.press("Escape");
+
+  const box = page.locator("#decklist");
+  const list = await box.inputValue();
+  const reads = (r: Request) =>
+    r.method() === "POST" && r.headers()["next-action"] !== undefined && (r.postData() ?? "").includes('"text"');
+  let refused = 0;
+  await page.route("**/*", (route) => {
+    if (!reads(route.request())) return route.fallback();
+    refused += 1;
+    return route.abort();
+  });
+  const analyzeDeck = page.getByRole("button", { name: "Analyze deck" });
+  await analyzeDeck.click();
+  await expect.poll(() => refused).toBeGreaterThan(0);
+  await expect(analyzeDeck).toBeEnabled({ timeout: WAIT_MS });
+  await page.unroute("**/*");
+
+  const saves = countSaves(page);
+  await box.fill(list.replace(/^1 Sol Ring.*$/m, "1 Mind Stone"));
+  await analyzeDeck.click();
+  await dismissLookup(page);
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
+  expect(saves()).toBe(0);
+  expect(await stored(page, url)).toEqual(saved);
+});
+
 test("a round stored before this build loads on each of its phases", async ({ page, request }) => {
   test.setTimeout(300_000);
   await startRound(page, request, "stored");

@@ -16,7 +16,7 @@ import {
   type Drafts,
   type DraftSlot,
 } from "@mtg/core/journey";
-import { MAX_DRAFT_CHARS, readDrafts, readOldDrafts, storableDrafts } from "@mtg/core/stored-drafts";
+import { DRAFT_TRIMS, readDrafts, readOldDrafts, storableDrafts, withOldRound, type DraftTrim } from "@mtg/core/stored-drafts";
 import { BUILT_DECK_KEY, DRAFTS_KEY, JOURNEY_KEY, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
 
 /*
@@ -27,8 +27,6 @@ import { BUILT_DECK_KEY, DRAFTS_KEY, JOURNEY_KEY, SAVED_DECK_KEY, SAVED_MAX_AGE_
  * tabs on two decks each keep theirs, and the one changed last is what a reload finds.
  */
 
-/** The most each stored draft may take, tried in turn when the browser has no room: all of it, without its round, its list alone. */
-const SIZE_LIMITS = [MAX_DRAFT_CHARS, 200_000, 0];
 const OLD_KEYS = [SAVED_DECK_KEY, BUILT_DECK_KEY, JOURNEY_KEY];
 
 let drafts: Drafts = NO_DRAFTS;
@@ -44,8 +42,8 @@ const changed = () => listeners.forEach((listener) => listener());
 
 const readingNow = () => ({ now: Date.now(), maxAgeMs: SAVED_MAX_AGE_MS });
 
-/** Writes `stored`. Returns the size limit it fitted into, or null when the browser took nothing. */
-function write(): number | null {
+/** Writes `stored`, without as much as the browser has no room for. Returns what was left out, or null when it took nothing. */
+function write(): DraftTrim | null {
   let storage: Storage;
   try {
     storage = localStorage;
@@ -53,13 +51,13 @@ function write(): number | null {
     // Blocked.
     return null;
   }
-  for (const limit of SIZE_LIMITS) {
+  for (const trim of DRAFT_TRIMS) {
     try {
-      const json = storableDrafts(stored, limit);
+      const json = storableDrafts(stored, trim);
       if (json === null) storage.removeItem(DRAFTS_KEY);
       else storage.setItem(DRAFTS_KEY, json);
       storedJson = json;
-      return limit;
+      return trim;
     } catch {
       // No room: what was stored stays, and the next change tries again.
     }
@@ -95,13 +93,14 @@ function load(json: string | null): void {
         stored = draftsReducer(stored, { type: "put", slot, draft: before }, at.now);
       }
     }
+    stored = withOldRound(stored, round, at);
     // In memory first: whatever fails from here on, the page has them.
     drafts = stored;
-    const limit = write();
-    if (limit !== null) {
+    const trim = write();
+    if (trim !== null) {
       OLD_KEYS.forEach((key) => localStorage.removeItem(key));
       // The old values took the room some of it needed.
-      if (limit < MAX_DRAFT_CHARS) write();
+      if (trim !== "nothing") write();
     }
     return;
   }
@@ -328,8 +327,12 @@ export function openDraftPage(): DraftPage {
       for (const slot of DRAFT_SLOTS) {
         const next = draftsReducer(own(), { type: "givenUp", slot }, Date.now());
         hasDeck[slot] = false;
-        if (inSlot[slot] === page) put([slot], next);
-        else aside[slot] = null;
+        if (inSlot[slot] === page) {
+          put([slot], next);
+          // Nobody here works on it any more, so what another tab made since stands in its place.
+          mine[slot] = false;
+          meet(slot, stored[slot]);
+        } else aside[slot] = null;
       }
       changed();
     },

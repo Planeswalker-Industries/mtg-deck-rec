@@ -9,6 +9,7 @@ import {
   lastInRound,
   newestUnsaved,
   NO_DRAFTS,
+  offeredInRound,
   playsRound,
   saveChoiceOf,
   savesInto,
@@ -402,6 +403,17 @@ describe("a build's round", () => {
     // Saved, it waits in My decks unless the player was sent away from it.
     expect(lastInRound(save(later(T0 + 1), 'built'), true)).toBe('pasted');
     expect(lastInRound(save(later(T0 + 1), 'built'), false)).toBe('built');
+  });
+
+  it('is what Home offers, not a newer list that matched no commander yet', () => {
+    const inRound = act(BUILT, { type: 'round', slot: 'built', state, bracket: 3 });
+    const typo = read(inRound, { text: '1 Sol Rnig', importedFrom: null, deck: null, commanders: [] }, { at: T0 + 5 });
+    expect(newestUnsaved(typo)?.slot).toBe('built');
+    expect(lastInRound(typo, true)).toBe('pasted');
+    expect(offeredInRound(typo)).toBe('built');
+    // Home offers a build no round was opened on on its own page.
+    expect(offeredInRound(BUILT)).toBeNull();
+    expect(offeredInRound(PASTED)).toBe('pasted');
   });
 
   it('is private when its edited list is, and the other way round, each by its own name', () => {

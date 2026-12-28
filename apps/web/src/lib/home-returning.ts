@@ -95,9 +95,8 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
     const deck = read(keys.deck);
     const unsaved =
       isUnsaved(drafts.built) ||
-      isUnsaved(drafts.pasted) ||
       (isNews(built, drafts.built) && built.version === keys.builtVersion) ||
-      (isNews(deck, drafts.pasted) && !deck.accountCode && !!deck.commanders && !!deck.deck);
+      (isNews(deck, drafts.pasted) ? !deck.accountCode && !!deck.commanders && !!deck.deck : isUnsaved(drafts.pasted));
     const count = localStorage.getItem(keys.count);
     const rows = Math.min(keys.rows, count === null ? keys.unknownRows : Number(count) || 0);
     if (unsaved || rows) {

@@ -20,15 +20,16 @@ export interface ReadDeck {
 /**
  * Where reading the decklist box stands. `held` is the deck on screen, which stays through a new read and after one that
  * failed. Whether an answer is still wanted is not asked here but of the drafts (`stillFor`), before it is sent. The box's
- * own text is not part of this either: whether it still holds the deck that was read is `isStale`.
+ * own text is not part of this either: whether it still holds the deck that was read is `isStale`. `putBack`: until a list
+ * is read, the last visit's deck is still only put back (`isPutBack`).
  */
 export type DeckReading =
   | { status: 'empty' }
   /** The deck from the last visit was put back in the box; it has not been read. */
   | { status: 'restored' }
-  | { status: 'reading'; held: ReadDeck | null }
+  | { status: 'reading'; held: ReadDeck | null; putBack?: true }
   | { status: 'read'; held: ReadDeck }
-  | { status: 'failed'; message: string; held: ReadDeck | null };
+  | { status: 'failed'; message: string; held: ReadDeck | null; putBack?: true };
 
 export type DeckReadingAction =
   | { type: 'restored' }
@@ -56,23 +57,32 @@ export const isStale = (state: DeckReading, boxText: string): boolean => {
   return held !== null && held.text !== boxText;
 };
 
+/**
+ * Whether the deck in progress is only the last visit's, put back and not read on this one, whatever became of a try to read
+ * it. The account deck it may have been isn't open then: another list would be written over it.
+ */
+export const isPutBack = (state: DeckReading): boolean =>
+  state.status === 'restored' || ((state.status === 'reading' || state.status === 'failed') && state.putBack === true);
+
 export function deckReadingReducer(state: DeckReading, action: DeckReadingAction): DeckReading {
   const held = heldDeck(state);
+  const putBack = isPutBack(state) ? { putBack: true as const } : {};
   switch (action.type) {
     case 'restored':
       // Never over a deck the player has since brought.
       return held !== null || state.status === 'reading' ? state : { status: 'restored' };
     case 'started':
-      return { status: 'reading', held };
+      return { status: 'reading', held, ...putBack };
     case 'landed':
       return { status: 'read', held: action.deck };
     case 'failed':
-      return { status: 'failed', message: action.message, held };
+      return { status: 'failed', message: action.message, held, ...putBack };
     case 'emptied':
       return { status: 'failed', message: action.message, held: null };
     case 'cancelled':
       // Back on the deck that was read, what stopped the last try says nothing about it.
       if (held) return { status: 'read', held };
+      if (isPutBack(state)) return { status: 'restored' };
       return state.status === 'reading' ? NOTHING_READ : state;
     case 'cleared':
       return NOTHING_READ;

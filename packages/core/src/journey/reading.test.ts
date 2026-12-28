@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { DeckAnalysis } from '../contract';
-import { NOTHING_READ, deckReadingReducer, heldDeck, isStale, type DeckReading, type DeckReadingAction, type ReadDeck } from './reading';
+import {
+  NOTHING_READ,
+  deckReadingReducer,
+  heldDeck,
+  isPutBack,
+  isStale,
+  type DeckReading,
+  type DeckReadingAction,
+  type ReadDeck,
+} from './reading';
 
 const analysis = (name: string) => ({ colorIdentity: name }) as DeckAnalysis;
 const deck = (text: string, over: Partial<ReadDeck> = {}): ReadDeck => ({
@@ -65,7 +74,18 @@ describe('the deck from the last visit', () => {
     const restored = run(NOTHING_READ, { type: 'restored' });
     expect(restored.status).toBe('restored');
     expect(heldDeck(restored)).toBeNull();
-    expect(run(restored, { type: 'started' })).toEqual(started);
+    expect(run(restored, { type: 'started' }, { type: 'landed', deck: deck('first') })).toEqual(read);
+  });
+
+  it('is only put back until a list is read, so a try that fails or is cancelled opens nothing', () => {
+    const restored = run(NOTHING_READ, { type: 'restored' });
+    const trying = run(restored, { type: 'started' });
+    const failed = run(trying, { type: 'failed', message: 'No.' });
+    for (const state of [restored, trying, failed, run(failed, { type: 'started' })]) expect(isPutBack(state)).toBe(true);
+    expect(run(trying, { type: 'cancelled' })).toEqual(restored);
+    expect(isPutBack(run(failed, { type: 'started' }, { type: 'landed', deck: deck('other') }))).toBe(false);
+    expect(isPutBack(run(failed, { type: 'cleared' }))).toBe(false);
+    for (const state of [started, read, run(read, { type: 'failed', message: 'No.' })]) expect(isPutBack(state)).toBe(false);
   });
 
   it('never takes the place of a deck the player has brought or is reading', () => {

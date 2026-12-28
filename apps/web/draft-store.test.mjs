@@ -191,7 +191,7 @@ test("with storage full the round goes first, then the build, and the page keeps
   assert.equal(next.pasted.round, null);
   assert.notEqual(next.built.build, null);
   // Room for the two lists alone.
-  room = storableDrafts(tab.currentDrafts(), 0).length + 10;
+  room = storableDrafts(tab.currentDrafts(), "build").length + 10;
   set(tab, { bracket: 4 });
   next = (await openTab()).currentDrafts();
   assert.equal(next.pasted.bracket, 4);
@@ -244,6 +244,17 @@ test("a tab on the code from before drafts: only what it wrote since is news", a
   assert.equal(resume(await openTab()).text, PASTED.text);
   keep(SAVED_DECK_KEY, { ...decks.private, text: "newer" }, -1000);
   assert.equal(resume(await openTab()).text, "newer");
+});
+
+test("a round a tab on the code from before drafts went on with joins the deck taken over from it", async () => {
+  keep(SAVED_DECK_KEY, decks.pasted);
+  keep(JOURNEY_KEY, rounds.pasted);
+  await (await openTab()).currentDrafts();
+  assert.deepEqual([...kept.keys()], [DRAFTS_KEY]);
+  keep(JOURNEY_KEY, { ...rounds.pasted, state: { ...rounds.pasted.state, declinedAdds: [6, 7] } }, 0);
+  const { pasted } = (await openTab()).currentDrafts();
+  assert.deepEqual(pasted.round.state.declinedAdds, [6, 7]);
+  assert.deepEqual([...kept.keys()], [DRAFTS_KEY]);
 });
 
 test("what is past its days leaves the browser too", async () => {
@@ -504,6 +515,24 @@ test("a page that lets go of its deck leaves it in the browser", async () => {
   assert.equal(resume(tab).text, PASTED.text);
 });
 
+test("a deck let go of gives its place to the one another tab made since", async () => {
+  const [here, there] = [await openTab(), await openTab()];
+  here.currentDrafts();
+  there.currentDrafts();
+  makeBuild(here, build);
+  here.page.letGo();
+  await aMoment();
+  const theirs = makeBuild(there, otherBuild);
+  assert.equal(here.currentDrafts().built.text, theirs.text);
+  // One made while this tab still worked on its own, the same way.
+  here.page.take("built");
+  await aMoment();
+  const newer = makeBuild(there, build);
+  assert.equal(here.currentDrafts().built.text, theirs.text);
+  here.page.letGo();
+  assert.equal(here.currentDrafts().built.text, newer.text);
+});
+
 test("a page that builds leaves another page its build, and the deck each is on is its own", async () => {
   const tab = await openTab();
   const other = { ...tab, page: tab.openDraftPage() };
@@ -584,6 +613,13 @@ test("Home's page script says what the store does, before and after it takes the
     );
     assert.equal(homeSays(), unsaved, `${name}, new`);
   }
+  // An unsaved draft that a tab on the older code has since replaced with a deck in the account.
+  kept.clear();
+  paste(await openTab(), PASTED);
+  keep(SAVED_DECK_KEY, decks.saved, -HOUR_MS);
+  assert.equal(homeSays(), false);
+  assert.equal(newestUnsaved((await openTab()).currentDrafts()), null);
+
   const tab = await openTab();
   clear(tab);
   assert.equal(homeSays(), false);

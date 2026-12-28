@@ -27,8 +27,8 @@ export interface DraftAccount {
   /** Its name in My decks; null in a draft kept before names were. */
   name: string | null;
   /**
-   * `open`: every change is written to it. `saved`: it holds these cards. `behind`: the deck changed since it was saved, and
-   * the next save goes into it.
+   * `open`: every change is written to it. `saved`: it holds these cards. `behind`: the deck changed since it was saved, so
+   * it is an unsaved deck again.
    */
   state: 'open' | 'saved' | 'behind';
 }
@@ -590,6 +590,12 @@ export function lastInRound(drafts: Drafts, unsavedOnly: boolean): DraftSlot | n
   const build = built !== null && playsRound(built) && goesOn(built) ? built : null;
   if (goesOn(pasted) && (!build || pasted!.changedAt > build.changedAt)) return 'pasted';
   return build && 'built';
+}
+
+/** What Home's Continue opens in its round: the unsaved deck Home shows, or else the one changed last. */
+export function offeredInRound(drafts: Drafts): DraftSlot | null {
+  const newest = newestUnsaved(drafts);
+  return newest && playsRound(newest.draft) ? newest.slot : lastInRound(drafts, true);
 }
 
 /** The name the player gave a deck, and whether it is private: a build and its edited list are one deck, and Private in either stands. */

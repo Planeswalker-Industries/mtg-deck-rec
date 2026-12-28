@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DeckId } from '../contract';
 import { draftsReducer, newestUnsaved, NO_DRAFTS, type DeckDraft } from './draft';
-import { MAX_DRAFT_CHARS, readDrafts, readOldDrafts, storableDrafts, type OldStored } from './draft-stored';
+import { MAX_DRAFT_CHARS, readDrafts, readOldDrafts, storableDrafts, withOldRound, type OldStored } from './draft-stored';
 import { builtDeckOf } from './ready-build';
 import { storedBuildSchema } from './stored-build';
 /*
@@ -215,11 +215,36 @@ describe('stored drafts', () => {
     const { built } = old({ build: builds.plain, round: rounds.built });
     const only = { ...NO_DRAFTS, built };
     const sizeOf = (draft: DeckDraft) => storableDrafts({ ...NO_DRAFTS, built: draft })!.length;
-    const fitted = (maxChars: number) => readDrafts(storableDrafts(only, maxChars), AT).built!;
+    const fitted = (maxChars: number) => readDrafts(storableDrafts(only, 'nothing', maxChars), AT).built!;
     expect(fitted(MAX_DRAFT_CHARS).round).not.toBeNull();
     const withoutRound = fitted(sizeOf({ ...built!, round: null }));
     expect(withoutRound.round).toBeNull();
     expect(withoutRound.build).not.toBeNull();
     expect(fitted(1)).toMatchObject({ round: null, build: null, deck: built!.deck, text: built!.text });
+    // A browser with less room than that asks for the same, one part at a time.
+    const trimmed = (trim: 'round' | 'build') => readDrafts(storableDrafts(only, trim), AT).built!;
+    expect(trimmed('round').round).toBeNull();
+    expect(trimmed('round').build).not.toBeNull();
+    expect(trimmed('build')).toMatchObject({ round: null, build: null, text: built!.text });
+  });
+});
+
+describe('a round an old tab went on with after its deck was taken over', () => {
+  const drafts = old({ build: builds.plain, deck: decks.pasted, round: rounds.pasted });
+  const later = (round: { savedAt: number; state: object }, savedAt: number) =>
+    JSON.stringify({ ...round, state: { ...round.state, adds: [] }, savedAt });
+
+  it('is taken up by the deck it was made on', () => {
+    const savedAt = AT.now - 1;
+    const pasted = withOldRound(drafts, later(rounds.pasted, savedAt), AT).pasted;
+    expect(pasted?.round?.state.adds).toEqual([]);
+    expect(pasted).toMatchObject({ changedAt: savedAt, deckId: drafts.pasted!.deckId });
+    expect(withOldRound(drafts, later(rounds.built, savedAt), AT).built?.round?.state.adds).toEqual([]);
+  });
+
+  it('is left when the draft was changed since, or it is of another deck', () => {
+    expect(withOldRound(drafts, later(rounds.pasted, drafts.pasted!.changedAt), AT)).toBe(drafts);
+    expect(withOldRound({ ...drafts, pasted: null }, later(rounds.pasted, AT.now), AT).built).toBe(drafts.built);
+    expect(withOldRound(drafts, null, AT)).toBe(drafts);
   });
 });

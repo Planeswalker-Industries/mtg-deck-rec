@@ -469,7 +469,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     setCopiesAttempt((n) => n + 1);
   }
   const owns = useCallback((cardId: CardId) => (copies?.get(cardId) ?? 0) > 0, [copies]);
-  /** The build whose round is on, by key, with the cards it bought: the round counts them as spent (T099). */
+  /** The build whose round is on, by key, with the cards it bought: the round counts them as spent. */
   const roundBuild = tool.build?.result ?? null;
   const built = useMemo(() => roundBuild && { key: deckKey(builtDeckOf(roundBuild)), cards: builtBuys(roundBuild) }, [roundBuild]);
   const journey = useDeckJourney({
@@ -734,7 +734,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       // The commander picker starts a new deck: the remembered one stays in storage for the decklist box, unoffered here.
       if (buildStart) restoreSkipped.current = true;
       // A fresh paste screen offers back only a deck this browser alone holds; a saved one waits in My decks.
-      else tool.restoreLastDeck({ unsavedOnly: !resumeRound });
+      else tool.restoreLastDeck({ unsavedOnly: !resumeRound, offered: continuing });
       return;
     }
 

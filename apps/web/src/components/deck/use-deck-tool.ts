@@ -34,10 +34,12 @@ import {
   deckWritesReducer,
   heldDeck,
   isAsBuilt,
+  isPutBack,
   isStale,
   lastInRound,
   listedPrintings,
   makeDeckId,
+  offeredInRound,
   phasesFor,
   placementIn,
   saveChoiceOf,
@@ -302,7 +304,7 @@ export function useDeckTool(
   const printingsOf = (deck: DeckInput) => deckPrintings(deck, listedPrintings(heldDeck(reading.now())?.lines ?? NO_LINES));
 
   const [cut, setCut] = useState<Async<CutResult>>({ status: "idle" });
-  /** The start forms' Bracket (T091: 3 until the player picks another), Tournament switch (v49) and budget. */
+  /** The start forms' Bracket (3 until the player picks another), Tournament switch (v49) and budget. */
   const form = useLiveReducer(changeForm, {
     bracket: initialBracket ?? DEFAULT_START_BRACKET,
     competitive: initialCompetitive,
@@ -324,10 +326,10 @@ export function useDeckTool(
    * write it too, rather than the deck the round started from. Another deck clears it; the same one analyzed again doesn't.
    */
   const roundSaved = useRef<{ deck: DeckInput; placement: DeckPlacement } | null>(null);
-  const openAccount = isRestored ? null : openAccountOf(draft);
+  const openAccount = isPutBack(reading.state) ? null : openAccountOf(draft);
   const openDeck: OpenDeck | null = openAccount && { ...openAccount, ...writes.state };
   /** The same as of this handler. A deck only put back in the box isn't open. */
-  const openNow = () => (reading.now().status === "restored" ? null : openAccountOf(draftNow()));
+  const openNow = () => (isPutBack(reading.now()) ? null : openAccountOf(draftNow()));
 
   /** The collection setting and the store the lists were last made with; null before there is a deck. */
   const madeWith = useRef<{ collection: string; store: PricedStore | undefined } | null>(null);
@@ -708,11 +710,12 @@ export function useDeckTool(
   /**
    * Puts the deck from the last visit back in the decklist box without analyzing it: opening the tool must not run an
    * old deck on its own. `unsavedOnly` (a fresh visit to the paste screen) passes over a deck saved to the account,
-   * which waits in My decks. Nothing happens when there is none, or the player has brought a deck since.
+   * which waits in My decks; `offered` is for Home's Continue, which showed the player one. Nothing happens when there is
+   * none, or the player has brought a deck since.
    */
-  function restoreLastDeck({ unsavedOnly = false }: { unsavedOnly?: boolean } = {}): void {
+  function restoreLastDeck({ unsavedOnly = false, offered = false }: { unsavedOnly?: boolean; offered?: boolean } = {}): void {
     const drafts = currentDrafts();
-    const at = lastInRound(drafts, unsavedOnly);
+    const at = offered ? offeredInRound(drafts) : lastInRound(drafts, unsavedOnly);
     const last = at && drafts[at];
     if (!last) return;
     if (reading.send({ type: "restored" }).status !== "restored") return;

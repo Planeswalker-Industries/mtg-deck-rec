@@ -166,7 +166,8 @@ the account (a deck saved or kept) comes in by `changeDrafts`.
 - **Two pages of one tab** (Next keeps a left page for Back): each has its own drafts (`openDraftPage`), and the browser has in each
   slot the one changed last.
 - **Late answers:** a request says which list, deck or settings it is for (`Asked`), and `stillFor` alone decides whether its answer lands.
-- **Before drafts:** the keys `last-deck`, `last-build` and `last-journey` are taken over at the first read and then removed (`readOldDrafts`).
+- **Before drafts:** the keys `last-deck`, `last-build` and `last-journey` are taken over at the first read and then removed (`readOldDrafts`); a round that a tab on
+  the older code wrote after that joins its deck at the next load (`withOldRound`).
 - **The deck tool** (`components/deck/use-deck-tool.ts`) works on the draft the player is on (`Drafts.on`): its settings, name,
   visibility, marks, round and open account deck are read from there. Before there is a deck, the start forms keep their own settings.
   My decks' import reads lists the same way with drafts of its own, which nothing keeps.

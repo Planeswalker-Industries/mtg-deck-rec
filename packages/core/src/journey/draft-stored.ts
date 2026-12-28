@@ -125,19 +125,29 @@ function storableDraft(draft: DeckDraft): string {
   return JSON.stringify({ ...kept, build: build && storableBuild(build) });
 }
 
-/** A draft within `maxChars`: without its round when it is over, then without its build. The deck always stays. */
-function fittedDraft(draft: DeckDraft, maxChars: number): string {
-  const whole = storableDraft(draft);
-  if (whole.length <= maxChars) return whole;
-  const withoutRound = storableDraft({ ...draft, round: null });
-  return withoutRound.length <= maxChars ? withoutRound : storableDraft({ ...draft, round: null, build: null });
+/** What can be left out of a stored draft, in turn: nothing, its round, its build too. The deck always stays. */
+export const DRAFT_TRIMS = ['nothing', 'round', 'build'] as const;
+export type DraftTrim = (typeof DRAFT_TRIMS)[number];
+const TRIMMED = { nothing: {}, round: { round: null }, build: { round: null, build: null } } satisfies Record<
+  DraftTrim,
+  Partial<DeckDraft>
+>;
+
+/** A draft within `maxChars`, with `trim` left out at least. */
+function fittedDraft(draft: DeckDraft, trim: DraftTrim, maxChars: number): string {
+  const tries = DRAFT_TRIMS.slice(DRAFT_TRIMS.indexOf(trim));
+  for (const next of tries) {
+    const json = storableDraft({ ...draft, ...TRIMMED[next] });
+    if (json.length <= maxChars) return json;
+  }
+  return storableDraft({ ...draft, ...TRIMMED.build });
 }
 
-/** The drafts as one stored value; null when there is nothing to keep. */
-export function storableDrafts(drafts: Drafts, maxChars = MAX_DRAFT_CHARS): string | null {
+/** The drafts as one stored value; null when there is nothing to keep. `trim`: what the browser has no room for. */
+export function storableDrafts(drafts: Drafts, trim: DraftTrim = 'nothing', maxChars = MAX_DRAFT_CHARS): string | null {
   const parts = DRAFT_SLOTS.flatMap((slot) => {
     const draft = drafts[slot];
-    return draft ? [`"${slot}":${fittedDraft(draft, maxChars)}`] : [];
+    return draft ? [`"${slot}":${fittedDraft(draft, trim, maxChars)}`] : [];
   });
   return parts.length > 0 ? `{"version":${STORED_DRAFTS_VERSION},${parts.join(',')}}` : null;
 }
@@ -216,11 +226,11 @@ function oldBuilt(json: string | null, at: ReadingAt, makeId: () => DeckId): Dec
   return builtDraft(build.data, { deckId: makeId(), version: 0 }, stored.data.savedAt);
 }
 
-function oldRound(json: string | null, at: ReadingAt): StoredRound | null {
+function oldRound(json: string | null, at: ReadingAt): (StoredRound & { savedAt: number }) | null {
   const value = parsedJson(json);
   const stored = oldRoundSchema.safeParse(value);
   const round = roundSchema.safeParse(value);
-  return stored.success && round.success && isFresh(stored.data.savedAt, at) ? round.data : null;
+  return stored.success && round.success && isFresh(stored.data.savedAt, at) ? { ...round.data, savedAt: stored.data.savedAt } : null;
 }
 
 /** Cards beside the main deck, which `deckKey` leaves out: a build has none. */
@@ -266,8 +276,9 @@ export function readOldDrafts(old: OldStored, at: ReadingAt, makeId: () => DeckI
     built = joined(built, pasted);
     pasted = null;
   }
-  const round = oldRound(old.round, at);
-  if (round) {
+  const kept = oldRound(old.round, at);
+  if (kept) {
+    const { savedAt: _savedAt, ...round } = kept;
     const onPasted = withRound(pasted, round);
     const onBuilt = onPasted ? null : withRound(built, round);
     if (onPasted) pasted = onPasted;
@@ -276,4 +287,20 @@ export function readOldDrafts(old: OldStored, at: ReadingAt, makeId: () => DeckI
     else if (pasted && pasted.deck === null) pasted = { ...pasted, round };
   }
   return numbered(built, pasted);
+}
+
+/**
+ * The drafts with a round kept the old way since they were made: a tab still running the code from before drafts goes on
+ * writing its round after another took its deck over.
+ */
+export function withOldRound(drafts: Drafts, json: string | null, at: ReadingAt): Drafts {
+  const kept = oldRound(json, at);
+  if (!kept) return drafts;
+  const { savedAt, ...round } = kept;
+  for (const slot of ['pasted', 'built'] as const) {
+    const draft = drafts[slot];
+    const joined = draft && savedAt > draft.changedAt ? withRound(draft, round) : null;
+    if (joined) return { ...drafts, [slot]: { ...joined, changedAt: savedAt } };
+  }
+  return drafts;
 }

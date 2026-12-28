@@ -24,7 +24,7 @@ export interface BuildRequest {
    */
   choices?: StatChoices;
   /**
-   * The player's budget (T091). With one the build holds unowned cards to it and fills the collection's gaps within it,
+   * The player's budget. With one the build holds unowned cards to it and fills the collection's gaps within it,
    * so the Ignore / Allow buying answers aren't asked.
    */
   budget?: DeckBudget;
@@ -87,7 +87,7 @@ export function buildDecklist(result: BuildResult): string {
 }
 
 /**
- * A build's picks as the app's cards (T135), and the upgrades picked on it as the player's: kept cards were the player's
+ * A build's picks as the app's cards, and the upgrades picked on it as the player's: kept cards were the player's
  * too, and basic lands are never marked.
  */
 export const builtPlacement = (result: BuildResult, upgrades: readonly JourneySwap[] = []): DeckPlacement =>
