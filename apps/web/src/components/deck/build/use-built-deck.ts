@@ -3,11 +3,19 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { OwnershipInput, StatChoices } from "@mtg/core/contract";
-import { builtDeckView, readyBuild, wantsBuiltAddress, type BuiltDeckAsk, type BuiltDeckView } from "@mtg/core/journey";
+import {
+  builtDeckView,
+  readyBuild,
+  wantsBuiltAddress,
+  type BuildRequest,
+  type BuiltDeckAsk,
+  type BuiltDeckView,
+  type ReadyBuild,
+} from "@mtg/core/journey";
 import { loadBuiltDeck, saveBuiltDeck } from "@/lib/built-deck";
 import { BUILD_DECK_HREF, START_BUILD, START_PARAM, START_SAVE } from "@/lib/constants";
 import { RESUME_BUILD, RESUME_PARAM } from "@/lib/pending-save";
-import type { BuildRequest, BuildState, ReadyBuild, useDeckBuild } from "./use-deck-build";
+import type { BuildState, useDeckBuild } from "./use-deck-build";
 
 /** A new address for the page on screen: the tool stays mounted and no history entry is added. */
 const replaceAddress = (url: string) => window.history.replaceState(null, "", url);

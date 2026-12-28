@@ -2,11 +2,21 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { BuildResult, CardId, ComboRef, DeckAnalysis, RecContext, StatChoices } from "@mtg/core/contract";
-import { deckKey, journeyReducer, startJourney, upgradeSwaps, withUpgrades, type JourneyAction, type JourneySwap } from "@mtg/core/journey";
+import {
+  buildCards,
+  builtDeckOf,
+  deckKey,
+  journeyReducer,
+  startJourney,
+  upgradeSwaps,
+  withUpgrades,
+  type JourneyAction,
+  type JourneySwap,
+  type ReadyBuild,
+} from "@mtg/core/journey";
 import { loadJourney } from "@/lib/saved-deck";
 import type { UpgradeRound } from "../journey/upgrades";
 import type { DeckJourney } from "../journey/use-deck-journey";
-import { buildCards, builtDeckOf, type ReadyBuild } from "./use-deck-build";
 
 const NO_PICKS: readonly JourneySwap[] = [];
 /** A built deck has no combo over its bracket for Deck stats to count against it. */

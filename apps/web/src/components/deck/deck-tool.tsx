@@ -24,7 +24,11 @@ import {
   CURVE_LINE,
   IDLE_SAVE_MENU,
   boughtDeck,
+  buildDecklist,
+  buildEntries,
   builtBuys,
+  builtDeckOf,
+  builtPlacement,
   builtRequest,
   deckBeforeUpgrades,
   deckKey,
@@ -55,6 +59,7 @@ import {
   type JourneyPhase,
   type JourneySwap,
   type NewDeck,
+  type ReadyBuild,
   type SaveMenuAction,
   type StatLine,
   type TakenBuild,
@@ -105,7 +110,7 @@ import { PopularCommanders, useOwnedPopular } from "./popular-commanders";
 import { TopDeckCredit } from "./topdeck-credit";
 import { BuildStart } from "./build/build-start";
 import { BuildView, OPENING_COPY } from "./build/build-view";
-import { buildDecklist, buildEntries, builtDeckOf, useDeckBuild, type ReadyBuild } from "./build/use-deck-build";
+import { useDeckBuild } from "./build/use-deck-build";
 import { useBuiltUpgrades } from "./build/use-built-upgrades";
 import { DeckStatsFooter, type StatsSheetView } from "./deck-stats/deck-stats-footer";
 import { DeckStatsRail } from "./deck-stats/deck-stats-rail";
@@ -244,16 +249,6 @@ function builtSaveChoice({ request, result }: ReadyBuild): { name: string | null
     isPrivate: savedAs?.isPublic === false || remembered?.isPrivate === true,
   };
 }
-
-/**
- * A build's picks as the app's cards (T135), and the upgrades picked on it as the player's: kept cards were the player's
- * too, and basic lands are never marked.
- */
-const builtPlacement = (result: BuildResult, upgrades: readonly JourneySwap[] = []): DeckPlacement =>
-  placementIn(
-    { appPlaced: builtBuys(result).map((c) => c.id), playerChosen: upgrades.map((swap) => swap.replacement.id) },
-    builtDeckOf(withUpgrades(result, upgrades)),
-  );
 
 type DeckToolProps = {
   prefill: CardSummary[] | null;

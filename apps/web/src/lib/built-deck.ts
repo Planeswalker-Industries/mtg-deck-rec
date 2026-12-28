@@ -1,10 +1,9 @@
 import type { CardId, CardSummary } from "@mtg/core/contract";
-import { deckBudgetSchema, MAX_DECK_NAME_CHARS, recContextSchema, statChoicesSchema } from "@mtg/core/schemas";
+import type { ReadyBuild } from "@mtg/core/journey";
+import { storableBuild, storedBuildSchema } from "@mtg/core/stored-build";
 import { z } from "zod";
-import type { ReadyBuild } from "@/components/deck/build/use-deck-build";
 import { BUILT_DECK_KEY, BUILT_DECK_VERSION, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
 import { clearSavedDeck, peekSavedDeck, updateSavedDeck, type SavedDeck } from "@/lib/saved-deck";
-import { storedCardSchema } from "@/lib/stored-card";
 
 /*
  * The built deck, kept in this browser beside the last pasted one (`saved-deck.ts`) until it is saved or a newer build
@@ -12,89 +11,15 @@ import { storedCardSchema } from "@/lib/stored-card";
  * is read where it lives when the deck comes back.
  */
 
-export type { ReadyBuild };
-
 /** A build is about 150 KB; one far past that isn't kept rather than crowd the deck and round out of the quota. */
 const MAX_BUILT_CHARS = 500_000;
 
-const bracket = z.literal([1, 2, 3, 4, 5]);
-const cardId = z.int().positive();
-const entry = z.looseObject({ cardId, quantity: z.int().positive(), section: z.string() });
-const category = z.enum(["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"]);
-const score = z.looseObject({
-  total: z.number(),
-  components: z.record(z.string(), z.number().nullable()),
-  effectiveWeights: z.record(z.string(), z.number()),
-});
-const owned = z.looseObject({ quantity: z.number() }).nullable();
-const commanders = z.array(storedCardSchema).min(1).max(2);
-const ids = z.array(cardId);
-
-const resultSchema = z.looseObject({
-  commanderKey: z.looseObject({ slug: z.string().nullable(), commanders, deckCount: z.number() }),
-  confidence: z.string(),
-  groups: z.array(
-    z.looseObject({
-      category,
-      cards: z.array(z.looseObject({ card: storedCardSchema, origin: z.enum(["kept", "pick", "fill"]), owned, score })),
-    }),
-  ),
-  basics: z.array(z.looseObject({ card: storedCardSchema, quantity: z.int().positive() })),
-  combos: z.array(z.looseObject({ card: storedCardSchema, url: z.string().startsWith("https://"), results: z.array(z.string()) })),
-  estimatedBracket: bracket,
-  bracketSignals: z.looseObject({
-    gameChangerCount: z.number(),
-    comboBracket: bracket.nullable(),
-    gameChangerCategoryIds: z.record(z.string(), ids),
-    massLandDenialIds: ids,
-    extraTurnIds: ids,
-  }),
-  shortfall: z.looseObject({ budgeted: z.boolean(), excludesGameChangers: z.boolean(), openSlots: z.number(), missingIds: ids }).optional(),
-  feasibility: z.looseObject({
-    slots: z.number(),
-    filled: z.number(),
-    filledByValue: z.number(),
-    open: z.number(),
-    collectionGaps: z.array(z.string()),
-  }),
-});
-
-const storedBuildSchema = z.object({
-  version: z.literal(BUILT_DECK_VERSION),
-  savedAt: z.number(),
-  fromCollection: z.boolean(),
-  request: z.object({
-    commanders,
-    bracket,
-    competitive: z.boolean().optional(),
-    kept: z.array(entry).optional(),
-    list: z.object({ entries: z.array(entry), cards: z.array(storedCardSchema) }).optional(),
-    choices: statChoicesSchema.optional(),
-    budget: deckBudgetSchema.optional(),
-    savedAs: z.object({ name: z.string().max(MAX_DECK_NAME_CHARS), isPublic: z.boolean() }).optional(),
-  }),
-  context: recContextSchema,
-  upgrade: z.object({ budget: deckBudgetSchema.nullable() }).optional(),
-  result: resultSchema,
-});
+const datedSchema = z.looseObject({ version: z.literal(BUILT_DECK_VERSION), savedAt: z.number() });
 
 /** Keeps the build, replacing the one kept before. */
 export function saveBuiltDeck(build: ReadyBuild): void {
-  const { request, context, result, fromCollection, upgrade } = build;
   try {
-    const json = JSON.stringify({
-      version: BUILT_DECK_VERSION,
-      savedAt: Date.now(),
-      fromCollection,
-      request: {
-        ...request,
-        ...(request.list ? { list: { entries: request.list.entries, cards: [...request.list.cards.values()] } } : {}),
-      },
-      // Thousands of owned ids, and stale by the next visit.
-      context: { ...context, ownership: null },
-      ...(upgrade ? { upgrade } : {}),
-      result,
-    });
+    const json = JSON.stringify({ version: BUILT_DECK_VERSION, savedAt: Date.now(), ...storableBuild(build) });
     if (json.length > MAX_BUILT_CHARS) localStorage.removeItem(BUILT_DECK_KEY);
     else localStorage.setItem(BUILT_DECK_KEY, json);
   } catch {
@@ -107,25 +32,14 @@ export function loadBuiltDeck(): (ReadyBuild & { savedAt: number }) | null {
   try {
     const stored = localStorage.getItem(BUILT_DECK_KEY);
     if (stored === null) return null;
-    const parsed = storedBuildSchema.safeParse(JSON.parse(stored));
-    if (!parsed.success || Date.now() - parsed.data.savedAt > SAVED_MAX_AGE_MS) {
+    const value: unknown = JSON.parse(stored);
+    const dated = datedSchema.safeParse(value);
+    const build = storedBuildSchema.safeParse(value);
+    if (!dated.success || !build.success || Date.now() - dated.data.savedAt > SAVED_MAX_AGE_MS) {
       clearBuiltDeck();
       return null;
     }
-    const { savedAt, fromCollection, request, context, upgrade, result } = parsed.data;
-    const list = request.list;
-    return {
-      savedAt,
-      fromCollection,
-      // The schema checked what the screens read; the rest of each contract type rides along as stored.
-      request: {
-        ...request,
-        ...(list ? { list: { entries: list.entries, cards: new Map(list.cards.map((card) => [card.id, card])) } } : {}),
-      } as ReadyBuild["request"],
-      context,
-      ...(upgrade ? { upgrade: { budget: upgrade.budget ?? null } } : {}),
-      result: result as unknown as ReadyBuild["result"],
-    };
+    return { ...build.data, savedAt: dated.data.savedAt };
   } catch {
     return null;
   }

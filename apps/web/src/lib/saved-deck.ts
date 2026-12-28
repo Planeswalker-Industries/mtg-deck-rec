@@ -10,9 +10,9 @@ import {
 } from "@mtg/core/journey";
 import { isDeckLinkSource } from "@mtg/core/parse";
 import { deckBudgetSchema, deckInputSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
+import { storedCommandersSchema } from "@mtg/core/stored-build";
 import type { ImportedFrom } from "@/lib/read-decklist";
 import { SAVED_DECK_DAYS, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
-import { storedCardSchema } from "@/lib/stored-card";
 
 export { SAVED_DECK_DAYS };
 
@@ -99,9 +99,6 @@ function readStored(): StoredDeck | null {
   }
 }
 
-/** The commanders Home draws: a deck has one or two. */
-const storedCommandersSchema = storedCardSchema.array().min(1).max(2);
-
 /** The remembered deck for the tool: one that can't be trusted any more is cleared, with its round. */
 export function loadSavedDeck(): SavedDeck | null {
   const deck = peekSavedDeck();
@@ -163,9 +160,7 @@ export function saveDeck(deck: SavedDeck): void {
  * saved deck, if there is one.
  */
 export function updateSavedDeck(
-  changes: Partial<
-    Pick<SavedDeck, "bracketOverride" | "competitive" | "deckName" | "isPublic" | "statChoices" | "budget" | "accountCode">
-  >,
+  changes: Partial<Pick<SavedDeck, "bracketOverride" | "competitive" | "deckName" | "isPublic" | "statChoices" | "budget" | "accountCode">>,
 ): void {
   const stored = loadSavedDeck();
   if (!stored) return;

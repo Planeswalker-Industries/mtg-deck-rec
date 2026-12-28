@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
 import type { CardId } from "@mtg/core/contract";
+import type { ReadyBuild } from "@mtg/core/journey";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
 import { TitledPlate } from "@/components/cards/titled-plate";
@@ -37,7 +38,7 @@ import {
 } from "./pick-up-places";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
-import { readUnsavedDeck, type ReadyBuild, type UnsavedDeck } from "@/lib/built-deck";
+import { readUnsavedDeck, type UnsavedDeck } from "@/lib/built-deck";
 import { displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
 import {
