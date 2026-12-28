@@ -2,7 +2,7 @@
 // Judges a sharded end-to-end run from its shards' JSON reports: every listed test ran in exactly one shard, only the
 // skips `testing/authorized-skips.json` names were skipped, and the suite is inside `testing/e2e-budget.json`.
 
-import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -171,7 +171,10 @@ function main(reports) {
     [...ledger.keys()],
     readRows(join(root, "testing/removed.jsonl")),
   );
+  // The database checks run on one of the shards, which leaves their result beside its own.
+  const database = dirs.map((dir) => join(reports, dir, "database-checks.txt")).filter(existsSync);
   const errors = [
+    ...(database.length === 1 ? [] : [`the database checks passed on ${database.length} shards, expected 1`]),
     ...(dirs.length === expected ? [] : [`${dirs.length} shard reports, expected ${expected}`]),
     ...inventoryProblems(lists, shards),
     ...skipProblems(tests, readJson(join(root, "testing/authorized-skips.json"))),
@@ -184,6 +187,7 @@ function main(reports) {
 
   const count = (status) => tests.filter((test) => test.status === status).length;
   const summary = [
+    ...database.map((path) => `**Database:** ${readFileSync(path, "utf8").trim()}\n`),
     `**End to end:** ${lists[0]?.length ?? 0} tests listed, ${new Set(tests.map((t) => t.id)).size} accounted for in ${dirs.length} shards (${shards.map((s) => s.length).join(" + ")}).`,
     `${count("expected")} passed, ${count("flaky")} passed on a retry, ${count("unexpected")} failed, ${count("skipped")} skipped.`,
     `${budget.spent.toFixed(0)} s of test time, ${budget.retries.toFixed(0)} s of it on retries; ${budget.paced.toFixed(0)} s at the usual pace (shards ran at ${budget.paces.map((pace) => pace.toFixed(2)).join(", ")}).`,

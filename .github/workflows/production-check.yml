@@ -10,15 +10,15 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: production-check
-  cancel-in-progress: true
-
 jobs:
   smoke:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    # On the job, not the workflow: every preview's deployment starts the workflow too, and would cancel a check under way.
+    concurrency:
+      group: production-check
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

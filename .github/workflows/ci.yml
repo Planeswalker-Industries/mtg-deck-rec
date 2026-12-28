@@ -160,6 +160,8 @@ jobs:
       - name: Database checks
         if: matrix.shard == 3
         run: yarn test:sql
+        env:
+          SQL_CHECKS_REPORT: apps/web/e2e-report/database-checks.txt
 
       # Needs the database: pages read their settings while they are built.
       - name: Build
