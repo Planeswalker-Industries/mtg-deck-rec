@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { UPGRADE_DECK_HREF } from "./src/lib/constants";
 
 // 31 days: public files keep their name only while their content stays the same; a changed image gets a new name.
 const IMAGE_CACHE_TTL_S = 2_678_400;
@@ -18,11 +17,10 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/admin/tickets": ["../../docs/tasks_open.md", "../../docs/tasks_closed.md"],
   },
-  // Before the filesystem, and after the proxy, which sees the visitor's address (and redirects a visitor's own /deck).
+  // Before the filesystem, and after the proxy, which sees the visitor's address.
   async rewrites() {
     return {
       beforeFiles: [
-        { source: UPGRADE_DECK_HREF, destination: "/deck" },
         // A section's sitemap is listed at the root (a sitemap may only list addresses under its own folder) and served
         // by app/sitemaps/[file]/route.ts (lib/server/sitemaps.ts, SITEMAP_FILE_PREFIX).
         { source: "/sitemap-:file", destination: "/sitemaps/:file" },

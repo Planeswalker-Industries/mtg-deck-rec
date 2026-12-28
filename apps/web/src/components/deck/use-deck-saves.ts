@@ -4,15 +4,18 @@ import { useRef, useState } from "react";
 import type { Route } from "next";
 import type { Bracket, DeckBudget, DeckId, DeckInput, StatChoices } from "@mtg/core/contract";
 import {
+  IDLE_SAVE_MENU,
   boughtDeck,
   earlierDeck,
   inTurns,
   keptDeck,
   newDeckFor,
   placementOf,
+  saveMenuReducer,
   type DeckPlacement,
   type DraftSlot,
   type NewDeck,
+  type SaveMenuAction,
 } from "@mtg/core/journey";
 import type { PendingSave } from "@mtg/core/parse";
 import { MAX_DECK_NAME_CHARS } from "@mtg/core/schemas";
@@ -46,8 +49,8 @@ export const savedDeckUrl = (code: string, slug?: string) =>
   `/decks/${slug ?? "deck"}/${code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route;
 
 /**
- * The new deck Buy (signed in, no deck open) or the Save sheet makes from the deck tool, on the built deck's page or in its
- * round: both write to the same one.
+ * What the deck tool's pages save: the new deck Buy (signed in, no deck open) or the Save sheet makes, on the built deck's
+ * page or in its round, both the same one; and where the open saved deck's Save menu stands.
  */
 export function useDeckSaves({ tool, journey, signedIn }: { tool: DeckTool; journey: DeckJourney; signedIn: boolean }) {
   /** For handlers: each save of it waits its turn (`inTurn`), then reads what the one before it left here. */
@@ -59,6 +62,18 @@ export function useDeckSaves({ tool, journey, signedIn }: { tool: DeckTool; jour
   /** What became of the newest Buy's save. */
   const [buySave, setBuySave] = useState<BuySave | null>(null);
   const buyPresses = useRef(0);
+
+  /**
+   * The open saved deck's Save menu: Save changes or Save as copy, one at a time. The open deck's own auto-saves are apart
+   * from it (`tool.openDeck`), as they may run while a copy is made.
+   */
+  const [menu, setMenu] = useState(IDLE_SAVE_MENU);
+  const sendMenu = (action: SaveMenuAction) => setMenu((now) => saveMenuReducer(now, action));
+  const [menuRound, setMenuRound] = useState(tool.round);
+  if (menuRound !== tool.round) {
+    setMenuRound(tool.round);
+    sendMenu({ type: "newRound" });
+  }
 
   /** The same as Buy says it, for the commanders it saved: another deck's Buy shows nothing. */
   function buySaveFor(commanders: string, slug?: string): BuySaveState {
@@ -120,6 +135,8 @@ export function useDeckSaves({ tool, journey, signedIn }: { tool: DeckTool; jour
     buySaveFor,
     writeBuyDeck,
     roundPlacement,
+    menu,
+    sendMenu,
     /**
      * Sent to sign in: a player who never finishes is offered the deck back, with the name they typed and, above all, their
      * choice of Private, so the sheet never comes back set to Public. The deck itself is in this browser already. Signing in

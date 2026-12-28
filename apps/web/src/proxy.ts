@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { isIndexLetter } from "@/lib/commander-letters";
-import { BUILD_DECK_HREF, BUILT_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, BUILT_DECK_HREF, ROUND_DECK_PARAM, ROUND_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { RESUME_BUILD, RESUME_PARAM } from "@/lib/save-return";
 import type { Database } from "@/lib/server/database.types";
 import { logError, type RequestFacts } from "@/lib/server/error-log";
@@ -20,15 +20,14 @@ import { createPublicClient, type PublicClient } from "@/lib/server/supabase";
  *   is not a platform admin gets a real 404. Neither can be done from the page, which streams.
  * - Shared collections: a link that isn't shared gets a real 404, and the owner's own link goes to /collection.
  * - The deck tool's old address, /deck, redirects permanently to Build or Upgrade, and `?resume=build` to the built deck's
- *   page.
+ *   page and Upgrade's `?deck=` to the round's.
  */
 export async function proxy(request: NextRequest) {
   const [, section, slug] = request.nextUrl.pathname.split("/");
 
   // The deck tool's old address (until T154): /deck?start=build was Build, the rest of /deck was Upgrade. Permanent,
   // with the rest of the query kept (?commander=, ?deck=, ?resume=), so bookmarks, indexed links and sign-in returns
-  // land on the new addresses. The proxy sees the visitor's address, before next.config.ts rewrites /upgrade to this
-  // page, so only a visitor's own /deck comes here. Saved decks are /decks, another section.
+  // land on the new addresses. Saved decks are /decks, another section.
   if (section === "deck" && slug === undefined) return legacyDeckToolRedirect(request);
   if (
     (section === "build" || section === "upgrade") &&
@@ -36,6 +35,7 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.searchParams.get(RESUME_PARAM) === RESUME_BUILD
   )
     return builtDeckRedirect(request);
+  if (section === "upgrade" && slug === undefined && request.nextUrl.searchParams.has(ROUND_DECK_PARAM)) return savedRoundRedirect(request);
 
   // A deck page a signed-out visitor cannot see should be a real 404, not a 200 with an empty shell, so its id
   // cannot be probed. Only for signed-out visitors: the anon client cannot tell a private deck from a missing one,
@@ -134,6 +134,13 @@ function builtDeckRedirect(request: NextRequest): NextResponse {
   const url = request.nextUrl.clone();
   url.pathname = BUILT_DECK_HREF;
   url.searchParams.delete(RESUME_PARAM);
+  return NextResponse.redirect(url);
+}
+
+/** A saved deck opened in its round, at the address it had while the form and the round were one page. */
+function savedRoundRedirect(request: NextRequest): NextResponse {
+  const url = request.nextUrl.clone();
+  url.pathname = ROUND_HREF;
   return NextResponse.redirect(url);
 }
 

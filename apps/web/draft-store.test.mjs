@@ -509,7 +509,7 @@ test("a page that lets go of its deck leaves it in the browser", async () => {
   const tab = await openTab();
   paste(tab, PASTED);
   const asked = ask(tab.page);
-  tab.page.letGo();
+  tab.page.letGo("pasted");
   assert.equal(tab.page.now().pasted, null);
   assert.equal(stillFor(tab.page.now(), asked), false);
   assert.equal(resume(tab).text, PASTED.text);
@@ -520,7 +520,7 @@ test("a deck let go of gives its place to the one another tab made since", async
   here.currentDrafts();
   there.currentDrafts();
   makeBuild(here, build);
-  here.page.letGo();
+  here.page.letGo("built");
   await aMoment();
   const theirs = makeBuild(there, otherBuild);
   assert.equal(here.currentDrafts().built.text, theirs.text);
@@ -529,7 +529,7 @@ test("a deck let go of gives its place to the one another tab made since", async
   await aMoment();
   const newer = makeBuild(there, build);
   assert.equal(here.currentDrafts().built.text, theirs.text);
-  here.page.letGo();
+  here.page.letGo("built");
   assert.equal(here.currentDrafts().built.text, newer.text);
 });
 

@@ -218,8 +218,8 @@ export interface DraftPage {
   take(slot: DraftSlot): Drafts;
   /** Puts this page's deck in the slot, where a save looks for the deck it is of. */
   claim(slot: DraftSlot): void;
-  /** Gives up the decks and what was asked for. The browser still keeps the decks. */
-  letGo(): void;
+  /** Gives up the slot's deck and what was asked for there, and is on neither. The browser still keeps the deck. */
+  letGo(slot: DraftSlot): void;
 }
 
 /** The page whose deck, or ask, each slot has. */
@@ -321,19 +321,17 @@ export function openDraftPage(): DraftPage {
       takeUp();
       if (hasDeck[slot]) put([slot], own());
     },
-    letGo() {
+    letGo(slot) {
       takeUp();
       on = null;
-      for (const slot of DRAFT_SLOTS) {
-        const next = draftsReducer(own(), { type: "givenUp", slot }, Date.now());
-        hasDeck[slot] = false;
-        if (inSlot[slot] === page) {
-          put([slot], next);
-          // Nobody here works on it any more, so what another tab made since stands in its place.
-          mine[slot] = false;
-          meet(slot, stored[slot]);
-        } else aside[slot] = null;
-      }
+      const next = draftsReducer(own(), { type: "givenUp", slot }, Date.now());
+      hasDeck[slot] = false;
+      if (inSlot[slot] === page) {
+        put([slot], next);
+        // Nobody here works on it any more, so what another tab made since stands in its place.
+        mine[slot] = false;
+        meet(slot, stored[slot]);
+      } else aside[slot] = null;
       changed();
     },
   };

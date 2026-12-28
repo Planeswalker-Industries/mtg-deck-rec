@@ -22,7 +22,7 @@ import {
 } from "@/lib/constants";
 import { formatDeckCount } from "@/lib/labels";
 import type { BuildPopular, PopularCommander } from "@/lib/server/commander-index";
-import { readCollectionMode } from "./use-deck-tool";
+import { readCollectionMode } from "./deck-context";
 
 /**
  * Fewer popular commanders owned than this and the section keeps the most-built list: fewer than two rows on a phone

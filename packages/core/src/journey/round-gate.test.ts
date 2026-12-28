@@ -13,9 +13,8 @@ const asked = run(AT_THE_FORM, ANALYZE);
 const bracket = run(asked, OVER_BRACKET);
 const checking = run(asked, { type: 'checkingBudget' });
 const budget = run(checking, OVER_BUDGET);
-const round = run(asked, { type: 'opened' });
 const fitting = run(AT_THE_FORM, { type: 'asked', asked: 'fit' }, { type: 'fitting' });
-const every: RoundGate[] = [AT_THE_FORM, asked, fitting, bracket, checking, budget, round];
+const every: RoundGate[] = [AT_THE_FORM, asked, fitting, bracket, checking, budget];
 
 describe('between the decklist box and its round', () => {
   it('remembers which of Analyze and Fit was asked, the last one asked', () => {
@@ -37,44 +36,34 @@ describe('between the decklist box and its round', () => {
   });
 
   it('warns about the budget only while it is being checked', () => {
-    for (const state of [asked, fitting, bracket, round]) expect(run(state, OVER_BUDGET)).toBe(state);
+    for (const state of [asked, fitting, bracket]) expect(run(state, OVER_BUDGET)).toBe(state);
   });
 
   it("goes back to the form alone on a warning's Cancel, at the field it was about", () => {
-    expect(run(bracket, { type: 'sentBack' })).toMatchObject({ status: 'form', round: 'held', focus: 'bracket' });
-    expect(run(budget, { type: 'sentBack' })).toMatchObject({ status: 'form', round: 'held', focus: 'budget' });
+    expect(run(bracket, { type: 'sentBack' })).toMatchObject({ status: 'form', focus: 'bracket' });
+    expect(run(budget, { type: 'sentBack' })).toMatchObject({ status: 'form', focus: 'budget' });
   });
 
   it('goes back to the form alone, at no field, when the collection could not be read', () => {
-    expect(run(fitting, { type: 'sentBack' })).toMatchObject({ status: 'form', round: 'held', focus: null });
+    expect(run(fitting, { type: 'sentBack' })).toMatchObject({ status: 'form', focus: null });
   });
 
-  it('keeps a held round held through another read, and one that is on screen under the form', () => {
-    const back = run(bracket, { type: 'sentBack' });
-    expect(run(back, ANALYZE)).toMatchObject({ round: 'held', focus: null });
-    expect(run(checking, ANALYZE)).toMatchObject({ status: 'form', round: 'held' });
-    expect(run(round, { type: 'edited' }, ANALYZE)).toMatchObject({ round: 'behind' });
+  it('is about no field any more once the list is asked for again', () => {
+    expect(run(bracket, { type: 'sentBack' }, ANALYZE)).toMatchObject({ focus: null });
   });
 
-  it('opens the deck that was read on Cancel, even one a warning held', () => {
-    for (const state of every) expect(run(state, { type: 'cancelled' })).toEqual({ status: 'round', opening: false });
+  it('is back at the start on Clear and once the round opens, from anywhere', () => {
+    for (const state of every) {
+      expect(run(state, { type: 'cleared' })).toEqual(AT_THE_FORM);
+      expect(run(state, { type: 'opened' })).toEqual(AT_THE_FORM);
+    }
   });
 
-  it('is back at the start on Clear, from anywhere', () => {
-    for (const state of every) expect(run(state, { type: 'cleared' })).toEqual(AT_THE_FORM);
-  });
-
-  it('opens straight from the built deck under a shuffle, once', () => {
-    const opening = run(AT_THE_FORM, { type: 'opened', opening: true });
-    expect(opening).toEqual({ status: 'round', opening: true });
-    const settled = run(opening, { type: 'settled' });
-    expect(settled).toEqual(round);
-    expect(run(settled, { type: 'settled' })).toBe(settled);
-  });
-
-  it("opens the round's list for editing with the round still under it", () => {
-    expect(run(round, { type: 'edited' })).toEqual(AT_THE_FORM);
-    expect(run(budget, { type: 'edited' })).toBe(budget);
+  it("says why a link's saved deck could not be opened, until another list is asked for", () => {
+    const refused = run(AT_THE_FORM, { type: 'refused', message: 'No.' });
+    expect(refused).toMatchObject({ status: 'form', refused: 'No.' });
+    expect(run(refused, { type: 'waved' })).toMatchObject({ refused: 'No.', waved: true });
+    expect(run(refused, ANALYZE)).toMatchObject({ refused: null });
   });
 
   it("carries Home's Save deck to the round through every wait and warning, and no further", () => {
@@ -85,7 +74,7 @@ describe('between the decklist box and its round', () => {
       state = run(state, step);
       expect(state).toMatchObject({ thenSave: true });
     }
-    expect(run(state, { type: 'opened' }, { type: 'edited' })).toMatchObject({ thenSave: false });
+    expect(run(state, { type: 'opened' })).toMatchObject({ thenSave: false });
     expect(run(state, { type: 'cleared' })).toMatchObject({ thenSave: false });
   });
 

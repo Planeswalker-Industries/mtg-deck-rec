@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import type { Bracket, CardSummary, DeckBudget } from "@mtg/core/contract";
+import type { CardSummary, DeckBudget } from "@mtg/core/contract";
 import { budgetForSetting, capBlocksSpend, ownedModeFor, ownedOnlyBudget } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { CollectionImportInPlace } from "@/components/collection/collection-import";
@@ -39,20 +39,11 @@ import { PopularCommanders, useOwnedPopular } from "../popular-commanders";
 import { SelectedCommander } from "../selected-commander";
 import { ShuffleDeck } from "../shuffle-deck";
 import { BracketRow, BudgetGroup } from "../start-settings";
-import type { CollectionMode } from "../use-deck-tool";
+import { changeStart, type CollectionMode } from "../deck-context";
 import { BuildStart } from "./build-start";
 import { BUILDING_COPY } from "./build-view";
 import { CommanderCostWarning } from "./commander-cost-warning";
 import { useCommanderCost } from "./use-commander-cost";
-
-/** What the build is asked for besides its commanders and what it draws on. */
-interface FormSettings {
-  bracket: Bracket;
-  competitive: boolean;
-  budget: DeckBudget | undefined;
-}
-
-const changeForm = (form: FormSettings, changes: Partial<FormSettings>): FormSettings => ({ ...form, ...changes });
 
 /** A new query for the form's address: nothing is loaded and no history entry is added. */
 const replaceAddress = (href: string) => window.history.replaceState(null, "", href);
@@ -109,7 +100,7 @@ function BuildForm({ prefill, popular, about, onOwnCommander }: BuildFormProps &
     amounts: params.get(BUILD_AMOUNTS_PARAM) === BUILD_AMOUNTS_OPEN,
   }));
   const { tool, deckBuild, source, setSource, collectionLoaded, collectionOn, copies, owns } = useDeckSession();
-  const form = useLiveReducer(changeForm, {
+  const form = useLiveReducer(changeStart, {
     bracket: asked.bracket ?? BUILD_DEFAULT_BRACKET,
     competitive: asked.competitive,
     budget: undefined,

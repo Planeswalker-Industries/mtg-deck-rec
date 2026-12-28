@@ -9,8 +9,6 @@ import type {
   DeckBudget,
   PricedStore,
   DeckInput,
-  OwnershipInput,
-  OwnershipMode,
   RecContext,
   ResolvedLine,
   Result,
@@ -19,19 +17,15 @@ import type {
   StatChoices,
   SwapResult,
 } from "@mtg/core/contract";
-import { defaultIncludeGameChangers, isTournament, needsCommanderPick } from "@mtg/core/commander";
+import { isTournament, needsCommanderPick } from "@mtg/core/commander";
 import { applyLineFixes, decklistOf, skippedLines, withCommanders, type LineFixes } from "@mtg/core/parse";
 import {
   DRAFT_SLOTS,
   NO_PLACEMENT,
-  NOTHING_WRITTEN,
   askedAbout,
   askedFor,
-  deckDiff,
-  deckKey,
   deckPrintings,
   deckSize,
-  deckWritesReducer,
   heldDeck,
   isAsBuilt,
   isPutBack,
@@ -41,7 +35,6 @@ import {
   makeDeckId,
   offeredInRound,
   phasesFor,
-  placementIn,
   saveChoiceOf,
   type Asked,
   type DeckDraft,
@@ -49,23 +42,34 @@ import {
   type DraftSettings,
   type DraftSlot,
   type OpenDeck,
-  type ReadAs,
-  type ReadDeck,
   type StoredRound,
 } from "@mtg/core/journey";
-import { budgetForSetting, requestBudget, settingForBudget } from "@mtg/core/scoring";
+import { budgetForSetting } from "@mtg/core/scoring";
 import { mockDecklistText } from "@mtg/core/mocks";
 import type { CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
 import { ANY_DEFAULT_BUDGET, readBudgetPref } from "@/lib/budget-prefs";
 import { requestStore, useRequestStore } from "@/lib/shown-prices";
 import { loadStorePrices } from "@/lib/store-prices";
-import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/collection-ownership";
-import { DEFAULT_START_BRACKET } from "@/lib/constants";
 import { currentDrafts, draftIdFor, openDraftPage, usePageDraft, usePageSlot } from "@/lib/draft-store";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
 import { useLiveReducer } from "@/lib/use-live-reducer";
-import { useDeckReading } from "./use-deck-reading";
+import {
+  budgetKey,
+  buildContext,
+  buyLinesOf,
+  changedOriginal,
+  changeStart,
+  collectionKey,
+  FRESH_START,
+  type CollectionMode,
+  type CollectionUse,
+  type ContextChange,
+  type StartForm,
+} from "./deck-context";
+import { useCollectionMode } from "./use-collection-mode";
+import { FAILED, SUPERSEDED, useDeckReading, type ListToRead, type SubmitOutcome } from "./use-deck-reading";
+import { useDeckWrites } from "./use-deck-writes";
 
 /** Mock mode's card pool only covers the mock sample, so real data gets a sample with play-rate data behind it. */
 const sampleDecklist = process.env.NEXT_PUBLIC_USE_MOCKS === "1" ? mockDecklistText : SAMPLE_DECKLIST;
@@ -85,161 +89,14 @@ const toAsync = <T>(r: Result<T>): Async<T> => (r.ok ? { status: "ready", data: 
  */
 const hasCutStep = (deck: DeckInput) => phasesFor(deckSize(deck)).includes("cut");
 
-/** A decklist that was read. */
-export interface SubmitRead {
-  status: "read";
-  /** Null until every line matched a card. */
-  analysis: DeckAnalysis | null;
-  lines: ResolvedLine[];
-  /** The bracket the round aims for, when the player or the start form set one; null while it is estimated. */
-  bracket: Bracket | null;
-}
-
-/**
- * What a submit came to. "superseded": Clear, Cancel or a newer read came before it landed, so it changed nothing and
- * nothing may follow from it.
- */
-export type SubmitOutcome = SubmitRead | { status: "failed" } | { status: "superseded" };
-
-const FAILED: SubmitOutcome = { status: "failed" };
-const SUPERSEDED: SubmitOutcome = { status: "superseded" };
-
-/** A list on its way into the draft, and what follows once it is read. */
-interface ListToRead {
-  text: string;
-  /** The draft it is to be: the pasted one, whatever the player edited it from, unless it is the build itself. */
-  slot?: DraftSlot;
-  /** What the list is to the draft, asked for once it is read: a setting changed meanwhile counts. */
-  how: () => ReadAs;
-  /** False asks for no cuts, for a list that goes on to a build rather than a round. */
-  recs?: boolean;
-  /** False skips writing it to the open account deck: it was just opened from there, or is written already. */
-  persist?: boolean;
-  /** The pasted lines skipped on the way to this text, which no longer has them; named once the deck is read. */
-  skipped?: readonly string[];
-  /** The site the list came from, when its text alone doesn't say. */
-  importedFrom?: ReadDeck["importedFrom"];
-  /** The tool wrote the list, so the box takes it even when it couldn't be read. */
-  written?: boolean;
-}
-
-/** `original` when `deck` differs from it (commanders or main deck), so a save only keeps an original that means something. */
-export function changedOriginal(original: DeckInput | null, deck: DeckInput): DeckInput | undefined {
-  if (!original) return undefined;
-  const sameCommanders = [...original.commanders].sort().join() === [...deck.commanders].sort().join();
-  const diff = deckDiff(original, deck);
-  return sameCommanders && diff.removed.length === 0 && diff.added.length === 0 ? undefined : original;
-}
-
 /** Steps of reloading recommendations after new play-rate data arrives. */
 export type RefreshStage = "rating" | "cuts" | "adds";
-
-/** A collection applied to suggestions: whose cards, and whether they are the only ones suggested or just come first. */
-interface CollectionUse {
-  ownership: OwnershipInput;
-  mode: OwnershipMode;
-}
 
 const NO_LINES: ResolvedLine[] = [];
 const NO_SKIPPED: readonly string[] = [];
 
 /** No choices: a deck starts with every Deck stats line counted and none opened to buying. */
 const NO_CHOICES: StatChoices = {};
-
-/** The lines the player opened to unowned cards, in a stable order. */
-const buyLinesOf = (choices: StatChoices): string[] =>
-  Object.entries(choices)
-    .filter(([, choice]) => choice === "buy")
-    .map(([line]) => line)
-    .sort();
-
-function buildContext(
-  analysis: DeckAnalysis,
-  settings: DraftSettings,
-  collection: CollectionUse | null,
-  store: PricedStore | undefined,
-): RecContext {
-  const bracket = settings.bracket ?? analysis.estimatedBracket;
-  const buyFor = buyLinesOf(settings.statChoices);
-  // The whole spend: the journey takes off what the round has spent when it asks (`withSpent`).
-  const budget = requestBudget(settings.budget ?? undefined);
-  return {
-    deck: analysis.deck,
-    bracket,
-    bracketSource: settings.bracket === null ? "inferred" : "user",
-    // Sent only where it is read: tournament play at bracket 5.
-    ...(isTournament(bracket, settings.competitive) ? { competitive: true } : {}),
-    includeGameChangers: defaultIncludeGameChangers(bracket),
-    ownership: collection?.ownership ?? null,
-    ...(collection ? { ownershipMode: collection.mode } : {}),
-    // Read only where suggestions keep to the collection; sent whenever the player opened a line.
-    ...(buyFor.length > 0 ? { buyFor } : {}),
-    ...(budget ? { budget } : {}),
-    ...(store ? { store } : {}),
-  };
-}
-
-/**
- * The collection setting a context carries, as one comparable value: when it changes under suggestions already on
- * screen (a collection that finished loading after the deck was analyzed), they were made without it.
- */
-function collectionKey(collection: CollectionUse | null): string {
-  if (!collection) return "off";
-  return `${ownershipInputKey(collection.ownership)}:${collection.mode}`;
-}
-
-/** What a collection does to suggestions: nothing, owned cards first, or owned cards only (`CollectionSetting`). */
-export type CollectionMode = "off" | OwnershipMode;
-
-/**
- * Why the settings suggestions are made with changed. A bracket change says what the bracket was, so a journey part
- * way through can check the deck against the new one and offer to go back.
- */
-export type ContextChange =
-  | { kind: "bracket"; previous: Bracket | null }
-  | { kind: "collection" }
-  | { kind: "playRates" }
-  | { kind: "budget" }
-  /** The player picked another store while a budget is set: its prices decide what the budget lets in. */
-  | { kind: "store" }
-  | { kind: "tournament" };
-
-/** Two budgets as one comparable value. */
-const budgetKey = (budget: DeckBudget | undefined) => `${budget?.cardCapUsd ?? ""}|${budget?.spendUsd ?? ""}`;
-
-/**
- * The player's last choice, remembered in this browser. The key predates "owned first", when "1" meant owned-only and
- * "0" meant off, so those values still read that way. With no choice yet, a collection puts owned cards first: it
- * changes the order without hiding anything, which is what someone who just imported one expects.
- */
-const COLLECTION_MODE_KEY = "mtg-deck-rec:owned-only";
-const STORED_MODE: Record<string, CollectionMode> = { "1": "only", "0": "off", first: "first", only: "only", off: "off" };
-
-export function readCollectionMode(): CollectionMode {
-  try {
-    const stored = typeof window === "undefined" ? null : localStorage.getItem(COLLECTION_MODE_KEY);
-    return (stored !== null && STORED_MODE[stored]) || "first";
-  } catch {
-    return "first";
-  }
-}
-
-function writeCollectionMode(mode: CollectionMode) {
-  try {
-    localStorage.setItem(COLLECTION_MODE_KEY, mode);
-  } catch {
-    // Storage is blocked; the choice just won't be remembered.
-  }
-}
-
-/** What the paste form asks of a deck there isn't one for yet. With a deck on screen, its draft has these. */
-interface FormSettings {
-  bracket: Bracket;
-  competitive: boolean;
-  budget: DeckBudget | undefined;
-}
-
-const changeForm = (form: FormSettings, changes: Partial<FormSettings>): FormSettings => ({ ...form, ...changes });
 
 /** The account deck a draft is written to; null when none is open. */
 function openAccountOf(draft: DeckDraft | null): { deckId: DeckDraft["deckId"]; code: string; name: string } | null {
@@ -283,27 +140,19 @@ export function useDeckTool(
 
   const [cut, setCut] = useState<Async<CutResult>>({ status: "idle" });
   /** The paste form's Bracket (3 until the player picks another), Tournament switch (v49) and budget. */
-  const form = useLiveReducer(changeForm, { bracket: DEFAULT_START_BRACKET, competitive: false, budget: undefined });
+  const form = useLiveReducer(changeStart, FRESH_START);
   /** What the form shows: the deck's settings, once there is a deck. A bracket still estimated shows the form's own. */
-  const shownWith = (deck: DeckDraft | null, asked: FormSettings): FormSettings =>
+  const shownWith = (deck: DeckDraft | null, asked: StartForm): StartForm =>
     deck ? { bracket: deck.bracket ?? asked.bracket, competitive: deck.competitive, budget: deck.budget ?? undefined } : asked;
   const shown = shownWith(draft, form.state);
 
-  /** How the writes to the open account deck go. */
-  const writes = useLiveReducer(deckWritesReducer, NOTHING_WRITTEN);
-  /** Numbers them, so an older one's answer is told from the newest's. */
-  const lastWrite = useRef(0);
-  /** The budget and the switch the open account deck has stored: an auto-save sends one only when it changed. */
-  const stored = useRef<{ budget: string; competitive: boolean }>({ budget: budgetKey(undefined), competitive: false });
-  /**
-   * The round's deck, once Buy, Save changes or the Save sheet stored it before the round was committed: later auto-saves
-   * write it too, rather than the deck the round started from. Another deck clears it; the same one analyzed again doesn't.
-   */
-  const roundSaved = useRef<{ deck: DeckInput; placement: DeckPlacement } | null>(null);
+  /** The account deck that is open, as of this handler. A deck only put back in the box isn't open. */
+  const openNow = () => (isPutBack(reading.now()) ? null : openAccountOf(draftNow()));
+  /** The writes to it. */
+  const writes = useDeckWrites({ openNow, draftNow, heldNow: () => heldDeck(reading.now()), printingsOf });
+  const { persist } = writes;
   const openAccount = isPutBack(reading.state) ? null : openAccountOf(draft);
   const openDeck: OpenDeck | null = openAccount && { ...openAccount, ...writes.state };
-  /** The same as of this handler. A deck only put back in the box isn't open. */
-  const openNow = () => (isPutBack(reading.now()) ? null : openAccountOf(draftNow()));
 
   /** The collection setting and the store the lists were last made with; null before there is a deck. */
   const madeWith = useRef<{ collection: string; store: PricedStore | undefined } | null>(null);
@@ -313,46 +162,16 @@ export function useDeckTool(
     contextChange.current = onContextChange;
   });
 
-  const [collectionMode, setCollectionMode] = useState<CollectionMode>(readCollectionMode);
-  /** The setting as of this handler: a budget and the setting can both change in one. */
-  const collectionModeRef = useRef<CollectionMode>(collectionMode);
-  function trackCollectionMode(mode: CollectionMode) {
-    collectionModeRef.current = mode;
-    setCollectionMode(mode);
-    writeCollectionMode(mode);
-  }
-  /**
-   * The collection applies on this visit even where the player last turned it off (a Discover result's Build link). Nothing
-   * is remembered until they change the setting themselves.
-   */
-  function applyCollection() {
-    if (collectionModeRef.current !== "off") return;
-    collectionModeRef.current = "first";
-    setCollectionMode("first");
-  }
-  /**
-   * Moves the collection setting to the one a budget asks for (`settingForBudget`, owner 2026-12-09): a $0 field is
-   * owned only, and any other budget lifts owned only to owned first. Returns the setting it leaves.
-   */
-  function followBudget(budget: DeckBudget | undefined): CollectionMode {
-    const setting = settingForBudget(budget, collectionModeRef.current);
-    if (setting !== collectionModeRef.current) trackCollectionMode(setting);
-    return setting;
-  }
-  const browserCollection = source.kind === "browser" ? source.collection : null;
-  const browserOwnership = useMemo(() => (browserCollection ? sessionOwnership(browserCollection) : null), [browserCollection]);
-  const hasCollection = source.kind === "browser" || source.kind === "account";
-  /**
-   * A collection mode needs a collection; without one the choice is kept but not applied. A browser collection sends
-   * its card ids and aligned quantities; an account collection is read on the server, with the open deck named so the copies it holds count
-   * as its own rather than as a conflict.
-   */
-  const ownershipFor = (mode: CollectionMode, open = openAccount): CollectionUse | null => {
-    if (mode === "off") return null;
-    if (browserOwnership) return { ownership: browserOwnership, mode };
-    if (source.kind !== "account") return null;
-    return { ownership: { kind: "account", ...(open ? { deckId: open.deckId } : {}) }, mode };
-  };
+  const {
+    mode: collectionMode,
+    modeNow,
+    choose: trackCollectionMode,
+    applyCollection,
+    followBudget,
+    hasCollection,
+    ownershipFor: ownershipWith,
+  } = useCollectionMode(source);
+  const ownershipFor = (mode: CollectionMode, open = openAccount) => ownershipWith(mode, open?.deckId ?? null);
   const ownership = ownershipFor(collectionMode);
   const ownershipKey = collectionKey(ownership);
 
@@ -437,54 +256,6 @@ export function useDeckTool(
   }, [store]);
 
   /**
-   * Writes the deck back to the account deck it was opened from.
-   *
-   * Only the cards and the bracket go: visibility is the deck page's to set, and save_deck deliberately leaves it
-   * alone, so auto-saving can never republish a deck its owner has hidden. A stale write's answer is dropped by its
-   * number, so the status is the last edit's rather than whichever request happens to land last. `bought`: Buy asked for
-   * it. Resolves to why the write failed, or null.
-   */
-  async function persist(deck: DeckAnalysis, bought = false): Promise<string | null> {
-    const open = openNow();
-    const now = draftNow();
-    if (!open || !now) return null;
-    const write = ++lastWrite.current;
-    writes.send({ type: "writing", write, bought });
-    const cards = roundSaved.current?.deck ?? deck.deck;
-    const original = changedOriginal(heldDeck(reading.now())?.origin ?? null, cards);
-    const { bracket, statChoices, competitive } = now;
-    const budget = now.budget ?? undefined;
-    // The budget goes only when it changed: an empty one clears the stored one. The switch the same way, so a save to a
-    // schema without it still lands. Both count as stored once sent, so a later save compares against them; a failed
-    // write puts the old value back.
-    const before = stored.current;
-    const sent = { budget: budgetKey(budget), competitive };
-    stored.current = sent;
-    const r = await getApis().actions.saveDeck({
-      deckId: open.deckId,
-      name: open.name,
-      deck: cards,
-      isPublic: true,
-      ...(bracket === null ? {} : { bracket }),
-      ...(original ? { original } : {}),
-      statChoices,
-      ...(before.budget === sent.budget ? {} : { budget: budget ?? {} }),
-      ...(before.competitive === competitive ? {} : { competitive }),
-      printings: printingsOf(cards),
-      ...placementIn(roundSaved.current?.placement ?? now.placement, cards),
-    });
-    if (!r.ok && openNow()?.deckId === open.deckId) {
-      const { budget: budgetNow, competitive: switchNow } = stored.current;
-      stored.current = {
-        budget: budgetNow === sent.budget ? before.budget : budgetNow,
-        competitive: switchNow === sent.competitive ? before.competitive : switchNow,
-      };
-    }
-    writes.send(r.ok ? { type: "written", write, saved: deckKey(cards) } : { type: "refused", write, message: r.error.message });
-    return r.ok ? null : r.error.message;
-  }
-
-  /**
    * Opens one of the signed-in player's saved decks and analyzes it, so editing carries on where they left off, the
    * round kept in this browser included.
    * Every later change is written back to the same deck; the read that opens it is not, since nothing has changed.
@@ -505,12 +276,11 @@ export function useDeckTool(
       how: { as: "opened", deckId, code: r.data.code, name, settings },
     });
     page.change({ type: "went", to: "pasted" });
-    stored.current = { budget: budgetKey(budget), competitive };
-    writes.send({ type: "opened" });
+    writes.opened({ has: { budget, competitive } });
     followBudget(budget);
     setText(deckText);
     const outcome = await readList({ text: deckText, how: () => ({ as: "again", letGo: false }), persist: false, written: true });
-    if (outcome.status === "read" && outcome.analysis) writes.send({ type: "read", saved: deckKey(outcome.analysis.deck) });
+    if (outcome.status === "read" && outcome.analysis) writes.matches(outcome.analysis.deck);
     return { ok: true, data: outcome };
   }
 
@@ -571,13 +341,13 @@ export function useDeckTool(
       },
     });
     setText(finalText);
-    roundSaved.current = null;
+    writes.forgetRoundDeck();
     if (!analyzed) {
       madeWith.current = null;
       setCut({ status: "idle" });
     } else {
       // As of this handler: opening a saved deck may have just moved the setting to its budget (`followBudget`).
-      const collection = ownershipFor(collectionModeRef.current, openNow());
+      const collection = ownershipFor(modeNow(), openNow());
       if (recs && !needsCommanderPick(analyzed.issues)) void loadCuts(contextFor(analyzed, landed, collection), collection);
       else {
         madeWith.current = { collection: collectionKey(collection), store: requestStore() };
@@ -705,6 +475,19 @@ export function useDeckTool(
   }
 
   /**
+   * Reads the deck this browser kept last in its round and goes on with it, as after a reload of the round's page. An account
+   * deck it was open as is opened again. Null when there is none.
+   */
+  function resumeRound(): Promise<Result<SubmitOutcome>> | null {
+    if (reading.now().status !== "restored") restoreLastDeck();
+    const last = draftNow();
+    if (reading.now().status !== "restored" || !last) return null;
+    if (last.account?.state === "open") return openSavedDeck(last.account.code);
+    followBudget(last.budget ?? undefined);
+    return readList({ text: last.text, slot: slotNow(), how: () => ({ as: "again", letGo: false }) }).then((data) => ({ ok: true, data }));
+  }
+
+  /**
    * Analyzes the current deck again and reloads cuts, then whatever builds on the tool, reporting each stage. Used
    * when a commander deck lookup has rebuilt the play-rate data. The deck is unchanged, so this is not a new round:
    * the journey keeps the player's choices. Each stage waits for both its work and the promise `onStage` returns, so
@@ -791,17 +574,32 @@ export function useDeckTool(
   /** Nothing is read, and the box is empty: the drafts are left alone. */
   function empty() {
     reading.send({ type: "cleared" });
-    writes.send({ type: "opened" });
+    writes.opened();
+    writes.forgetRoundDeck();
     madeWith.current = null;
-    roundSaved.current = null;
     setText("");
     setCut({ status: "idle" });
   }
 
-  /** The form's Cancel: back to the deck on screen, letting go of a list being read and of what waited on one. */
+  /**
+   * Puts the deck down for a form opened anew by a link. The browser keeps it, and the page of a deck that was built still
+   * has that one.
+   */
+  function putDown() {
+    reading.cancel();
+    takingBuild.current = null;
+    page.letGo("pasted");
+    form.send(FRESH_START);
+    empty();
+  }
+
+  /** Back to the deck that was read, letting go of a list being read and of what waited on one. */
   function cancelRead() {
     reading.cancel();
-    // A list read only to be fitted to the collection had no cuts asked for, and its round is on screen now.
+  }
+
+  /** The round's page is up: a list that was read only to be fitted to the collection had no cuts asked for. */
+  function askForCuts() {
     const deck = heldDeck(reading.now())?.analysis;
     const settings = draftNow();
     if (!deck || !settings || cut.status !== "idle" || !hasCutStep(deck.deck) || needsCommanderPick(deck.issues)) return;
@@ -898,7 +696,7 @@ export function useDeckTool(
   /** Stops editing the account deck but keeps the decklist on screen: Clear is what empties the tool. */
   function closeSavedDeck() {
     page.change({ type: "closed", slot: slotNow() });
-    writes.send({ type: "opened" });
+    writes.opened();
   }
 
   /**
@@ -933,7 +731,7 @@ export function useDeckTool(
    */
   function saveRoundDeck(deck: DeckInput, placement: DeckPlacement) {
     if (!analysis || !openNow()) return;
-    roundSaved.current = { deck, placement };
+    writes.keepRoundDeck({ deck, placement });
     void persist(analysis, true);
   }
 
@@ -943,13 +741,11 @@ export function useDeckTool(
    */
   async function saveRoundChanges(deck: DeckInput, placement: DeckPlacement): Promise<string | null> {
     if (!analysis || !openNow()) return null;
-    const before = roundSaved.current;
     // As for Buy: an auto-save on this deck, one that starts while this is on its way included, writes the saved deck and
     // not the one the round started from.
-    const saving = { deck, placement };
-    roundSaved.current = saving;
+    const takeBack = writes.keepRoundDeck({ deck, placement });
     const failure = await persist(analysis);
-    if (failure !== null && roundSaved.current === saving) roundSaved.current = before;
+    if (failure !== null) takeBack();
     return failure;
   }
 
@@ -962,10 +758,9 @@ export function useDeckTool(
     page.change({ type: "opened", slot: slotNow(), deckId, code, name });
     // The save that made it carried the budget and the switch, so the account deck has them.
     const { competitive, budget } = shownWith(draftNow(), form.now());
-    stored.current = { budget: budgetKey(budget), competitive };
+    writes.opened({ has: { budget, competitive }, saved: deck });
     // The analysis is still of the deck the round started from: later auto-saves write the deck just saved instead.
-    roundSaved.current = { deck, placement };
-    writes.send({ type: "opened", saved: deckKey(deck) });
+    writes.keepRoundDeck({ deck, placement });
   }
 
   /** Keeps the round's choices with the deck, so a reload or a saved deck opened again can pick the round up. */
@@ -979,6 +774,8 @@ export function useDeckTool(
     text,
     setText,
     loadSample: () => setText(sampleDecklist),
+    /** The box has the deck's own list again, whatever was typed over it. */
+    boxDeck: () => setText(heldDeck(reading.now())?.text ?? text),
     submit,
     submitFeatured,
     /** The page's drafts, for the build that is made on it (`useDeckBuild`). */
@@ -1014,6 +811,9 @@ export function useDeckTool(
     },
     keepRound,
     restoreLastDeck,
+    resumeRound,
+    putDown,
+    askForCuts,
     /** The last visit's deck put back in the box, until it is analyzed or cleared. */
     restoredDeck: isRestored ? draft : null,
     /** The round kept with the deck, which a new reading of it goes on with. */
@@ -1033,6 +833,9 @@ export function useDeckTool(
     /** The cards on screen, the same way. */
     askedAboutDeck: () => askedAbout(page.now(), slotNow(), "deck"),
     stillFor: (asked: Asked | null) => asked !== null && reading.stillFor(asked),
+    /** Whether there is a deck that was read, and whether there is nothing at all, as of this handler. */
+    holdsDeck: () => heldDeck(reading.now()) !== null,
+    isEmpty: () => reading.now().status === "empty",
     /** Whether a list is being read, as of this handler. */
     isReading: () => reading.now().status === "reading",
     /** Where reading the box stands; what it holds is spelled out below. */
@@ -1051,8 +854,6 @@ export function useDeckTool(
     analysis,
     /** Changes with each deck that is read, not with settings; null without one. */
     round: held?.version ?? null,
-    /** True when the decklist box no longer holds the text the analysis on screen was read from. */
-    stale: analysis !== null && isStale(reading.state, text),
     context,
     /** The player's own bracket choice; null while the bracket is estimated. */
     bracketOverride: draft?.bracket ?? null,

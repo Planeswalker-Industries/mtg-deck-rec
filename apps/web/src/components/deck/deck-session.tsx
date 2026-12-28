@@ -15,6 +15,7 @@ import { useCommanderLookup } from "./use-commander-lookup";
 import { useDeckPrintings } from "./use-deck-printings";
 import { useDeckSaves } from "./use-deck-saves";
 import { useDeckTool } from "./use-deck-tool";
+import { useFormVisits } from "./use-form-visits";
 
 /** A deck's commanders as one comparable value, to tell whether the deck lookup offer needs checking again. */
 export const commandersOf = (analysis: DeckAnalysis) => analysis.deck.commanders.join(",");
@@ -36,7 +37,7 @@ function useSessionState() {
   // The art each card shows (v51): the decklist's own printing, else the collection's.
   const printings = useDeckPrintings(source, tool.listed);
   const deckBuild = useDeckBuild(tool.drafts, tool.buildOwnership, tool.leaveBuild);
-  /** What stands between the decklist box and the round: what was asked of the list, the warnings and the waits. */
+  /** What stands between the paste form and the round: what was asked of the list, the warnings and the waits. */
   const gate = useLiveReducer(roundGateReducer, AT_THE_FORM);
 
   /**
@@ -104,12 +105,32 @@ function useSessionState() {
     if (lookupCheckedFor.current !== commandersOf(checked)) checkLookup(checked);
   }
 
-  /** Empties the tool: the decklist box, the deck and everything built on it. */
-  function clearAll() {
-    tool.clearDeck();
+  /** Nothing is on the form or its round any more; what said something about the deck there goes with it. */
+  function forgetRound() {
     lookup.reset();
     lookupCheckedFor.current = null;
     gate.send({ type: "cleared" });
+  }
+  /** Empties the tool: the decklist box, the deck and everything built on it. */
+  function clearAll() {
+    tool.clearDeck();
+    forgetRound();
+  }
+  const formVisits = useFormVisits();
+  /**
+   * The paste form came on screen, at the visit `id`. A link to it (the menu's, say) asks for a new deck: the one in the
+   * round is put down, and offered back as the last visit's is. The tool's own ways there (`own`), and Back, leave it.
+   * `offered`: Home showed the player the deck. `bringsDeck`: the link names one of its own.
+   */
+  function arriveAtForm(id: string, { own, offered, bringsDeck }: { own: boolean; offered: boolean; bringsDeck: boolean }) {
+    const came = formVisits.arrive(id);
+    if (came === "again") return;
+    if (came === "byLink" && !own && tool.holdsDeck()) {
+      tool.putDown();
+      forgetRound();
+    }
+    // A fresh form offers back only a deck this browser alone holds; a saved one waits in My decks.
+    if (!bringsDeck && tool.isEmpty()) tool.restoreLastDeck({ unsavedOnly: !own, offered });
   }
 
   const signedIn = source.kind === "account" || (source.kind !== "loading" && source.signedIn);
@@ -141,6 +162,9 @@ function useSessionState() {
     checkLookup,
     checkLookupOnce,
     clearAll,
+    openForm: formVisits.open,
+    leaveForm: formVisits.leave,
+    arriveAtForm,
     saves,
   };
 }

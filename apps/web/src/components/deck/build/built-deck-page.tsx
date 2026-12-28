@@ -9,7 +9,7 @@ import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { PageLoading } from "@/components/ui/page-loading";
 import { SHEET_STACK } from "@/components/ui/sheet";
 import { buildFormHref, buildImportHref } from "@/lib/build-return";
-import { BUILD_DECK_HREF, BUILT_DECK_HREF, START_PARAM, START_SAVE, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { BUILD_DECK_HREF, BUILT_DECK_HREF, ROUND_HREF, START_PARAM, START_SAVE } from "@/lib/constants";
 import { useOnScreen } from "@/lib/use-on-screen";
 import { useDeckSession } from "../deck-session";
 import { NewDeckSheet, type SheetStart } from "../new-deck-sheet";
@@ -127,8 +127,8 @@ export function BuiltDeckPage({ topdeck }: { topdeck: boolean }) {
     // A build asked for meanwhile has the screen, or the player went elsewhere: this round must not take it.
     if (!taken || readyBuild(deckBuild.now()) !== ready || !isOnScreen()) return;
     deckBuild.wentOn();
-    gate.send({ type: "opened", opening: true });
-    startLeaving(() => router.push(UPGRADE_DECK_HREF));
+    gate.send({ type: "opened" });
+    startLeaving(() => router.push(ROUND_HREF));
     session.checkLookupOnce(taken);
   }
 
@@ -167,7 +167,7 @@ export function BuiltDeckPage({ topdeck }: { topdeck: boolean }) {
           // the player asked whether to go on with it.
           tool.leaveBuild();
           gate.send({ type: "waved" });
-          router.push(UPGRADE_DECK_HREF);
+          session.openForm("list");
         }}
         // The picked commander stays, so the form opens on it with the amounts.
         onChangeBudget={() =>

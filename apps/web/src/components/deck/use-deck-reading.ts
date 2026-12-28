@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import type { Result } from "@mtg/core/contract";
+import type { Bracket, DeckAnalysis, ResolvedLine, Result } from "@mtg/core/contract";
 import {
   NO_DRAFTS,
   NOTHING_READ,
@@ -14,6 +14,8 @@ import {
   type DraftAction,
   type Drafts,
   type DraftSlot,
+  type ReadAs,
+  type ReadDeck,
 } from "@mtg/core/journey";
 import { readDecklist, type ReadDecklist } from "@/lib/read-decklist";
 import { useLiveReducer } from "@/lib/use-live-reducer";
@@ -28,6 +30,44 @@ export interface DraftsAccess {
 export interface AwaitedRead {
   asked: Asked;
   result: Result<ReadDecklist>;
+}
+
+/** A decklist that was read. */
+export interface SubmitRead {
+  status: "read";
+  /** Null until every line matched a card. */
+  analysis: DeckAnalysis | null;
+  lines: ResolvedLine[];
+  /** The bracket the round aims for, when the player or the start form set one; null while it is estimated. */
+  bracket: Bracket | null;
+}
+
+/**
+ * What a submit came to. "superseded": Clear, Cancel or a newer read came before it landed, so it changed nothing and
+ * nothing may follow from it.
+ */
+export type SubmitOutcome = SubmitRead | { status: "failed" } | { status: "superseded" };
+
+export const FAILED: SubmitOutcome = { status: "failed" };
+export const SUPERSEDED: SubmitOutcome = { status: "superseded" };
+
+/** A list on its way into the draft, and what follows once it is read. */
+export interface ListToRead {
+  text: string;
+  /** The draft it is to be: the pasted one, whatever the player edited it from, unless it is the build itself. */
+  slot?: DraftSlot;
+  /** What the list is to the draft, asked for once it is read: a setting changed meanwhile counts. */
+  how: () => ReadAs;
+  /** False asks for no cuts, for a list that goes on to a build rather than a round. */
+  recs?: boolean;
+  /** False skips writing it to the open account deck: it was just opened from there, or is written already. */
+  persist?: boolean;
+  /** The pasted lines skipped on the way to this text, which no longer has them; named once the deck is read. */
+  skipped?: readonly string[];
+  /** The site the list came from, when its text alone doesn't say. */
+  importedFrom?: ReadDeck["importedFrom"];
+  /** The tool wrote the list, so the box takes it even when it couldn't be read. */
+  written?: boolean;
 }
 
 /** Drafts for a box that is no deck in progress: nothing of them is kept, or shown anywhere else. */

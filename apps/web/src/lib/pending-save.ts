@@ -1,5 +1,5 @@
 import { readPendingSave, writePendingSave, type PendingSave } from "@mtg/core/parse";
-import { IMPORT_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { IMPORT_DECK_HREF, ROUND_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { pickedFromDiscover, rememberDiscoverPick } from "@/lib/discover-pick";
 import { RESUME_BUILD, RESUME_PARAM, RESUME_SAVE } from "@/lib/save-return";
 
@@ -15,7 +15,8 @@ export { RESUME_BUILD, RESUME_PARAM, RESUME_SAVE };
  * on, where any other fresh link to the tool starts a new deck.
  */
 export const RESUME_ROUND = "round";
-export const DECK_TOOL_RETURN_HREF = `/upgrade?${RESUME_PARAM}=${RESUME_ROUND}`;
+export const FORM_RETURN_HREF = `${UPGRADE_DECK_HREF}?${RESUME_PARAM}=${RESUME_ROUND}`;
+export const ROUND_RETURN_HREF = `${ROUND_HREF}?${RESUME_PARAM}=${RESUME_ROUND}`;
 
 const STORAGE_KEY = "mtg-deck-rec:pending-save";
 
