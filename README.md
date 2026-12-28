@@ -10,3 +10,5 @@ reorders the suggestions).
 - [`docs/styleguide.md`](docs/styleguide.md): the design system
 - [`docs/tasks_open.md`](docs/tasks_open.md): open work
 - [`deploy/README.md`](deploy/README.md): the VPS runbook
+
+Rehearsal C.
