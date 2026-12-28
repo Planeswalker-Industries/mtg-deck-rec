@@ -447,7 +447,7 @@ func (r *Runner) crawl(ctx context.Context, policy Policy, runID int64, summary 
 // Policy.RevisitNewDecks new decks the commander leads (stopping mid-page once it has), or the list ends (owner rule
 // 2026-12-28). The first deck under Policy.MinDeckViews ends the list. Policy.MaxPagesPerCommander and
 // Policy.MaxFetchesPerCommander bound either. A held deck is fetched again only when its listed update time moved, and
-// never counts.
+// never counts. So is a deck turned down lately, until its wait is over (Store.IneligibleDecks).
 //
 // A returned error fails the visit: a list page that errored or stopped looking like itself, or a deck page that
 // errored after the fetcher's retries. A block or a *storeError (a failed database call) also ends the run. The result
@@ -525,6 +525,11 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 		if err != nil {
 			return result, &storeError{what: "reading held decks", err: err}
 		}
+		// Remembering ineligible decks only saves requests, so a failure here costs those and not the run.
+		ineligible, err := r.store.IneligibleDecks(ctx, ids)
+		if err != nil {
+			r.log.Warn("reading ineligible decks; asking for them again", "source", r.src.Name(), "err", err)
+		}
 
 		for _, entry := range page.Entries {
 			// Most viewed first, so every deck after this one has too few views as well: the list ends here.
@@ -539,6 +544,12 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 				summary.SkippedUnchanged++
 				continue
 			}
+			// Turned down lately, and the list shows no edit since.
+			listedThen, wasIneligible := ineligible[entry.ID]
+			if wasIneligible && !entry.UpdatedAt.After(listedThen) {
+				summary.SkippedUnchanged++
+				continue
+			}
 			// Past page 1, a revisit stops as soon as it has its share; page 1 is always read whole.
 			if !firstVisit && pageNo > 1 && newDecks >= policy.RevisitNewDecks {
 				result.Outcome = OutcomeDone
@@ -550,8 +561,7 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 			}
 
 			// One commander must not be able to take a whole run. Only decks stored count, new or changed (owner,
-			// 2026-12-28): a deck that does not qualify is never held, so every visit asks for it again, and counting
-			// those would leave a deep list no room for new decks. MaxPagesPerCommander bounds the requests.
+			// 2026-12-28), so skipped decks never take the room of new ones on a deep list. MaxPagesPerCommander bounds the requests.
 			if result.Written >= policy.MaxFetchesPerCommander {
 				result.Outcome = OutcomeFetchCap
 				return result, nil
@@ -566,6 +576,9 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 				var unqualified *NotQualified
 				if errors.As(err, &unqualified) {
 					summary.SkippedUnqualified++
+					if err := r.store.SetIneligible(ctx, entry.ID, unqualified.Reason, entry.UpdatedAt); err != nil {
+						r.log.Warn("remembering an ineligible deck", "source", r.src.Name(), "deck", entry.ID, "err", err)
+					}
 					continue
 				}
 				// Gone since it was listed: deleted, made private, or its id retired in the minutes between.
@@ -609,6 +622,11 @@ func (r *Runner) visit(ctx context.Context, policy Policy, commander Commander, 
 			unresolved, err := r.store.UpsertDecks(ctx, []DeckRow{row})
 			if err != nil {
 				return result, &storeError{what: "writing deck", err: err}
+			}
+			if wasIneligible {
+				if err := r.store.SetIneligible(ctx, entry.ID, "", time.Time{}); err != nil {
+					r.log.Warn("forgetting an ineligible deck", "source", r.src.Name(), "deck", entry.ID, "err", err)
+				}
 			}
 			// Not stored: an id in it is not an oracle id at all. (A card the catalog merely lacks is stored raw; the
 			// collator holds the deck back from the corpus until it resolves.) Nothing is held for it, so the next
