@@ -122,6 +122,8 @@ function meet(slot: DraftSlot, theirs: DeckDraft | null): void {
       if (!here.account) renew(here.deckId);
       return;
     }
+    drafts = draftsReducer(drafts, { type: "met", slot, theirs }, Date.now());
+    return;
   } else {
     if (sameContent(here, theirs)) return;
     mine[slot] = false;
@@ -179,9 +181,14 @@ export function currentDrafts(): Drafts {
   return drafts;
 }
 
-/** Applies an action and returns the drafts after it, stored when a draft changed. */
+/** Applies an action and returns the drafts after it, stored when a draft changed. A page changes its own deck by `DraftPage`. */
 export function changeDrafts(action: DraftAction): Drafts {
   takeUp();
+  if (action.type === "asked" || action.type === "put") {
+    // Another deck takes the slot, and a page on the one before keeps its own.
+    inSlot[action.slot]?.setAside();
+    inSlot[action.slot] = null;
+  }
   const before = drafts;
   drafts = draftsReducer(before, action, Date.now());
   keep(before);
@@ -198,6 +205,99 @@ function onStorage(event: StorageEvent): void {
   if (event.key === DRAFTS_KEY || event.key === null) takeUp();
 }
 
+/**
+ * One page's deck in a slot. Next keeps a left page alive for Back, so a tab can have two pages on the deck tool, each with
+ * a deck of its own. The slot, and with it the browser, has the deck of the page that changed one last; the other page's
+ * waits here, with the list it asked for, until that page goes on with it.
+ */
+export interface DraftPage {
+  /** The drafts as this page has them: in its slot its own deck, and none until it has one. */
+  now(): Drafts;
+  /** The deck alone, for drawing: storage isn't looked at. */
+  shown(): DeckDraft | null;
+  /** `changeDrafts` for this page. A list it reads becomes its deck, and clearing the slot leaves it without one. */
+  change(action: DraftAction): Drafts;
+  /** Goes on with the deck that is in the slot, such as the last visit's. */
+  take(): void;
+  /** Puts this page's deck in the slot, where a save looks for the deck it is of. */
+  claim(): void;
+  /** Gives up the deck and what was asked for. The browser still keeps the deck. */
+  letGo(): void;
+}
+
+/** The page whose deck, or ask, each slot has. */
+const inSlot: Record<DraftSlot, { setAside: () => void } | null> = { built: null, pasted: null };
+
+export function openDraftPage(slot: DraftSlot): DraftPage {
+  let hasDeck = false;
+  /** This page's part of the slot while another page has it. */
+  let aside: { draft: DeckDraft | null; ask: Drafts["asks"][DraftSlot] } | null = null;
+  const page: { setAside: () => void } = {
+    setAside() {
+      aside = { draft: hasDeck ? drafts[slot] : null, ask: drafts.asks[slot] };
+    },
+  };
+
+  /** The drafts this page's changes are made on. Before it has a deck, a list it reads is held against the one kept there. */
+  function own(): Drafts {
+    if (inSlot[slot] === page) return drafts;
+    return { ...drafts, [slot]: hasDeck && aside ? aside.draft : drafts[slot], asks: { ...drafts.asks, [slot]: aside?.ask ?? null } };
+  }
+
+  /** Puts `next`, made from `own`, in the slot. */
+  function put(next: Drafts): Drafts {
+    const before = drafts;
+    if (inSlot[slot] !== page) {
+      inSlot[slot]?.setAside();
+      inSlot[slot] = page;
+      aside = null;
+    }
+    drafts = next;
+    keep(before);
+    return now();
+  }
+
+  const shown = () => (hasDeck ? own()[slot] : null);
+
+  function now(): Drafts {
+    takeUp();
+    return hasDeck ? own() : { ...own(), [slot]: null };
+  }
+
+  return {
+    now,
+    shown,
+    change(action) {
+      takeUp();
+      const mineNow = own();
+      const next = draftsReducer(mineNow, action, Date.now());
+      if (next === mineNow) return now();
+      if (action.type === "read") hasDeck = true;
+      if (!next[slot]) hasDeck = false;
+      return put(next);
+    },
+    take() {
+      takeUp();
+      const next = { ...drafts, asks: own().asks };
+      hasDeck = drafts[slot] !== null;
+      mine[slot] = true;
+      put(next);
+    },
+    claim() {
+      takeUp();
+      if (hasDeck) put(own());
+    },
+    letGo() {
+      takeUp();
+      const next = draftsReducer(own(), { type: "givenUp", slot }, Date.now());
+      hasDeck = false;
+      if (inSlot[slot] === page) put(next);
+      else aside = null;
+      changed();
+    },
+  };
+}
+
 function subscribe(listener: () => void): () => void {
   if (listeners.size === 0) window.addEventListener("storage", onStorage);
   listeners.add(listener);
@@ -208,13 +308,9 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** The drafts, for a component; none on the server and until this browser's are read. */
-export function useDrafts(): Drafts {
-  return useSyncExternalStore(
-    subscribe,
-    () => drafts,
-    () => NO_DRAFTS,
-  );
+/** A page's deck, for a component; none on the server. */
+export function usePageDraft(page: DraftPage): DeckDraft | null {
+  return useSyncExternalStore(subscribe, page.shown, () => null);
 }
 
 /**

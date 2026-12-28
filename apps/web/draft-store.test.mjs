@@ -36,7 +36,7 @@ registerHooks({
 
 const { DRAFTS_KEY, SAVED_DECK_KEY, BUILT_DECK_KEY, JOURNEY_KEY } = await import("./src/lib/deck-storage-keys.ts");
 const { markReturning, RETURNING_KEYS } = await import("./src/lib/home-returning.ts");
-const { deckKey, newestUnsaved, startJourney } = await import("@mtg/core/journey");
+const { askedAbout, askedFor, deckKey, DRAFT_SLOTS, makeDeckId, newestUnsaved, startJourney, stillFor } = await import("@mtg/core/journey");
 const { storableDrafts } = await import("@mtg/core/stored-drafts");
 const { storedBuildSchema } = await import("@mtg/core/stored-build");
 const OLD_KEYS = [SAVED_DECK_KEY, BUILT_DECK_KEY, JOURNEY_KEY];
@@ -49,7 +49,28 @@ async function openTab() {
     import(`./src/lib/saved-deck.ts${tab}`),
     import(`./src/lib/built-deck.ts${tab}`),
   ]);
-  return { ...store, ...pasted, ...built };
+  return { ...store, ...pasted, ...built, page: store.openDraftPage("pasted") };
+}
+
+const ask = (page) => askedFor(page.change({ type: "asked", slot: "pasted", deckId: makeDeckId() }), "pasted");
+/** The player pastes a list, or opens the saved deck with its `accountCode`, on the tab's page. */
+function paste({ page }, { accountCode, bracketOverride, competitive = false, budget = null, statChoices = {}, ...deck }) {
+  const { text, importedFrom, deck: cards = null, commanders = [] } = deck;
+  const settings = { bracket: bracketOverride, competitive, budget };
+  const how = accountCode
+    ? { as: "opened", deckId: makeDeckId(), code: accountCode, name: "Mine", settings: { ...settings, statChoices } }
+    : { as: "list", letGo: page.now().pasted?.account?.state !== "open", settings };
+  page.change({ type: "read", asked: ask(page), list: { text, importedFrom, deck: cards, commanders }, how });
+  set({ page }, { statChoices });
+  return page.now().pasted;
+}
+const set = ({ page }, settings) => page.change({ type: "set", slot: "pasted", settings });
+const keepRound = ({ page }, state) => page.change({ type: "round", slot: "pasted", state, bracket: 3 });
+const clear = ({ page }) => page.change({ type: "cleared", slots: DRAFT_SLOTS });
+/** The last visit's deck back on the tab's page. */
+function resume(tab) {
+  if (tab.lastPasted()) tab.page.take();
+  return tab.page.now().pasted;
 }
 
 const kept = new Map();
@@ -114,12 +135,12 @@ beforeEach(() => {
 
 test("a change is there for the next line, and for the next visit", async () => {
   const tab = await openTab();
-  tab.saveDeck(PASTED);
-  tab.updateSavedDeck({ bracketOverride: 5, budget: undefined });
+  paste(tab, PASTED);
+  set(tab, { bracket: 5, budget: null });
   const { pasted } = tab.currentDrafts();
   assert.equal(pasted.bracket, 5);
   assert.equal(pasted.budget, null);
-  assert.deepEqual(tab.loadSavedDeck().statChoices, PASTED.statChoices);
+  assert.deepEqual(resume(tab).statChoices, PASTED.statChoices);
   const next = (await openTab()).currentDrafts().pasted;
   assert.equal(next.deckId, pasted.deckId);
   assert.equal(next.bracket, 5);
@@ -128,28 +149,28 @@ test("a change is there for the next line, and for the next visit", async () => 
 test("with storage blocked the page goes on in memory", async () => {
   room = null;
   const tab = await openTab();
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   tab.saveBuiltDeck(build);
-  assert.equal(tab.loadSavedDeck().text, PASTED.text);
+  assert.equal(resume(tab).text, PASTED.text);
   assert.equal(deckKey(tab.currentDrafts().built.deck), deckKey(decks.taken.deck));
-  tab.discardRememberedDeck();
-  assert.equal(tab.loadSavedDeck(), null);
+  clear(tab);
+  assert.equal(resume(tab), null);
 });
 
 test("with storage full the round goes first, then the build, and the page keeps both", async () => {
   const tab = await openTab();
   tab.saveBuiltDeck(build);
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   room = kept.get(DRAFTS_KEY).length + 100;
   const state = { ...startJourney(PASTED.deck), adds: Array(200_000).fill(1) };
-  tab.saveJourney({ state, bracket: 3 });
+  keepRound(tab, state);
   assert.equal(tab.loadJourney({ base: PASTED.deck }).adds.length, 200_000);
   let next = (await openTab()).currentDrafts();
   assert.equal(next.pasted.round, null);
   assert.notEqual(next.built.build, null);
   // Room for the two lists alone.
   room = storableDrafts(tab.currentDrafts(), 0).length + 10;
-  tab.updateSavedDeck({ bracketOverride: 4 });
+  set(tab, { bracket: 4 });
   next = (await openTab()).currentDrafts();
   assert.equal(next.pasted.bracket, 4);
   assert.equal(next.built.build, null);
@@ -176,10 +197,10 @@ test("old values that couldn't be taken over stay for the next visit", async () 
   const before = new Map(kept);
   room = 0;
   const tab = await openTab();
-  assert.equal(tab.loadSavedDeck().text, decks.pasted.text);
+  assert.equal(resume(tab).text, decks.pasted.text);
   assert.deepEqual(kept, before);
   room = Infinity;
-  assert.equal((await openTab()).loadSavedDeck().text, decks.pasted.text);
+  assert.equal(resume(await openTab()).text, decks.pasted.text);
   assert.equal(kept.has(SAVED_DECK_KEY), false);
 });
 
@@ -196,16 +217,16 @@ test("taking them over in a nearly full browser ends with all of them", async ()
 
 test("a tab on the code from before drafts: only what it wrote since is news", async () => {
   const tab = await openTab();
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   keep(SAVED_DECK_KEY, decks.private);
-  assert.equal((await openTab()).loadSavedDeck().text, PASTED.text);
+  assert.equal(resume(await openTab()).text, PASTED.text);
   keep(SAVED_DECK_KEY, { ...decks.private, text: "newer" }, -1000);
-  assert.equal((await openTab()).loadSavedDeck().text, "newer");
+  assert.equal(resume(await openTab()).text, "newer");
 });
 
 test("what is past its days leaves the browser too", async () => {
   const tab = await openTab();
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   const value = JSON.parse(kept.get(DRAFTS_KEY));
   value.pasted.changedAt = 1;
   kept.set(DRAFTS_KEY, JSON.stringify(value));
@@ -215,44 +236,44 @@ test("what is past its days leaves the browser too", async () => {
 
 test("another tab's deck is taken up, told to whoever is reading, with a version of its own", async () => {
   const [here, there] = [await openTab(), await openTab()];
-  there.saveDeck(PASTED);
-  here.useDrafts();
+  paste(there, PASTED);
+  here.usePageDraft(here.page);
   const { version } = here.currentDrafts().pasted;
   globalThis.told = 0;
-  there.saveDeck({ ...PASTED, text: "theirs" });
+  paste(there, { ...PASTED, text: "theirs" });
   storageEvent();
   assert.equal(globalThis.told, 1);
   assert.equal(here.currentDrafts().pasted.text, "theirs");
   assert.ok(here.currentDrafts().pasted.version > version);
   storageEvent();
   assert.equal(globalThis.told, 1, "nothing new");
-  there.discardRememberedDeck();
+  clear(there);
   assert.equal(here.currentDrafts().pasted, null);
 });
 
 test("two tabs on two decks each keep theirs, and neither writes over the other's slot", async () => {
   const [here, there] = [await openTab(), await openTab()];
-  here.saveDeck(PASTED);
-  there.saveDeck(remembered(decks.taken, { text: "theirs" }));
-  assert.equal(here.loadSavedDeck().text, PASTED.text);
+  paste(here, PASTED);
+  paste(there, remembered(decks.taken, { text: "theirs" }));
+  assert.equal(resume(here).text, PASTED.text);
   // This tab's build is written beside the other's pasted deck.
   here.saveBuiltDeck(build);
   const next = (await openTab()).currentDrafts();
   assert.equal(next.pasted.text, "theirs");
   assert.notEqual(next.built, null);
-  assert.equal(here.loadSavedDeck().text, PASTED.text);
+  assert.equal(resume(here).text, PASTED.text);
   // Changed here last: it is what a reload finds.
-  here.updateSavedDeck({ bracketOverride: 1 });
-  assert.equal((await openTab()).loadSavedDeck().text, PASTED.text);
+  set(here, { bracket: 1 });
+  assert.equal(resume(await openTab()).text, PASTED.text);
 });
 
 test("one deck that two tabs went on from, each its own way, is two decks from then on", async () => {
   const here = await openTab();
-  here.saveDeck(PASTED);
+  paste(here, PASTED);
   const { deckId, version } = here.currentDrafts().pasted;
   await aMoment();
   const there = await openTab();
-  there.saveDeck(fewer(PASTED));
+  paste(there, fewer(PASTED));
   assert.equal(there.currentDrafts().pasted.deckId, deckId);
   const { pasted } = here.currentDrafts();
   assert.equal(pasted.text, PASTED.text);
@@ -266,27 +287,27 @@ test("a deck only brought to the screen isn't replaced by another tab's either",
   const [here, there] = [await openTab(), await openTab()];
   assert.notEqual(here.loadBuiltDeck(), null);
   const { deckId } = here.currentDrafts().built;
-  there.discardRememberedDeck();
+  clear(there);
   there.saveBuiltDeck(otherBuild);
   assert.equal(here.currentDrafts().built.deckId, deckId);
 });
 
 test("the deck this tab works on, saved from another one, is saved here too", async () => {
   const here = await openTab();
-  here.saveDeck(PASTED);
+  paste(here, PASTED);
   const { deckId } = here.currentDrafts().pasted;
   await aMoment();
   const there = await openTab();
   there.savingDraft(deckId)(answer(deckId));
   assert.equal(newestUnsaved(here.currentDrafts()), null);
-  assert.equal(here.loadSavedDeck().accountCode, "Zz9yXx8w");
+  assert.equal(resume(here).account.code, "Zz9yXx8w");
 });
 
 test("a save marks the draft it was sent for, not another for the same commanders", async () => {
   const tab = await openTab();
   tab.saveBuiltDeck(build);
   const own = remembered(decks.taken, { text: "my own list", deck: fewer(decks.taken).deck });
-  tab.saveDeck(own);
+  paste(tab, own);
   const { built, pasted } = tab.currentDrafts();
   assert.notEqual(built.deckId, pasted.deckId);
   assert.deepEqual(commandersOf(built), commandersOf(pasted));
@@ -304,7 +325,7 @@ test("a save marks the draft it was sent for, not another for the same commander
 test("a build and the copy its round is played on are saved as one", async () => {
   const tab = await openTab();
   tab.saveBuiltDeck(build);
-  tab.saveDeck(remembered(decks.taken));
+  tab.rememberBuild(build, { statChoices: {}, name: null, isPrivate: false });
   const { built, pasted } = tab.currentDrafts();
   assert.equal(pasted.deckId, built.deckId);
   tab.savingDraft(built.deckId)(answer(built.deckId));
@@ -313,10 +334,10 @@ test("a build and the copy its round is played on are saved as one", async () =>
 
 test("a deck whose cards changed while it was being saved is still unsaved, and its next save is another deck", async () => {
   const tab = await openTab();
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   const { deckId, deck } = tab.currentDrafts().pasted;
   const landed = tab.savingDraft(tab.draftIdFor("pasted", deck));
-  tab.saveDeck(fewer(PASTED));
+  paste(tab, fewer(PASTED));
   landed(answer(deckId));
   assert.equal(newestUnsaved(tab.currentDrafts()).slot, "pasted");
   const next = tab.draftIdFor("pasted", tab.currentDrafts().pasted.deck);
@@ -328,33 +349,109 @@ test("a deck whose cards changed while it was being saved is still unsaved, and 
 
 test("a deck sent through sign-in keeps its id for these cards alone, back on its list included", async () => {
   const tab = await openTab();
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   const { deckId } = tab.currentDrafts().pasted;
   const withRound = { ...PASTED.deck, cards: PASTED.deck.cards.slice(2) };
   tab.changeDrafts({ type: "sentToSignIn", deckId, deck: withRound });
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   assert.equal(tab.currentDrafts().pasted.deckId, deckId);
   assert.equal(tab.draftIdFor("pasted", withRound), deckId);
   assert.notEqual(tab.draftIdFor("pasted", PASTED.deck), deckId);
 });
 
-test("an account deck that was open and let go of doesn't make the next list look saved", async () => {
+test("an account deck that was open and let go of doesn't make the next list look saved, nor take it", async () => {
   const tab = await openTab();
-  tab.saveDeck({ ...PASTED, accountCode: "Ab3dEf9h" });
+  const open = paste(tab, { ...PASTED, accountCode: "Ab3dEf9h" });
   assert.equal(newestUnsaved(tab.currentDrafts()), null);
   assert.equal(tab.draftIdFor("pasted", PASTED.deck), null);
-  tab.saveDeck(fewer(PASTED));
+  // Another visit: the page hasn't opened that deck, so a list pasted there isn't written to it.
+  const next = await openTab();
+  assert.equal(next.page.now().pasted, null);
+  assert.notEqual(paste(next, fewer(PASTED)).deckId, open.deckId);
+  assert.equal(newestUnsaved(next.currentDrafts()).slot, "pasted");
+  // Closed on the page that has it.
+  tab.page.change({ type: "closed", slot: "pasted" });
+  assert.notEqual(paste(tab, fewer(PASTED)).deckId, open.deckId);
   assert.equal(newestUnsaved(tab.currentDrafts()).slot, "pasted");
+});
+
+/** Two pages of one tab, as Next keeps a left one for Back: the first on its deck, the second on another. */
+async function twoPages() {
+  const tab = await openTab();
+  const [first, second] = [tab, { ...tab, page: tab.openDraftPage("pasted") }];
+  paste(first, PASTED);
+  const lists = askedAbout(first.page.now(), "pasted", "lists");
+  assert.equal(second.page.now().pasted, null, "a new page starts without a deck");
+  paste(second, { ...remembered(decks.taken), text: "second" });
+  return { tab, first, second, lists };
+}
+
+test("a page that was left keeps its deck, and what it asked for still lands there", async () => {
+  const { tab, first, second, lists } = await twoPages();
+  assert.equal(tab.currentDrafts().pasted.text, "second");
+  assert.equal(first.page.now().pasted.text, PASTED.text);
+  assert.equal(stillFor(first.page.now(), lists), true);
+  assert.equal(stillFor(second.page.now(), lists), false);
+  // Shown again, its round is kept as it was: nothing changed, so the browser keeps the newer deck.
+  assert.equal((await openTab()).currentDrafts().pasted.text, "second");
+});
+
+test("a page that was left takes the browser's place back once its deck changes, and the other keeps its own", async () => {
+  const { tab, first, second } = await twoPages();
+  set(first, { bracket: 1 });
+  assert.equal(tab.currentDrafts().pasted.text, PASTED.text);
+  assert.equal((await openTab()).currentDrafts().pasted.bracket, 1);
+  assert.equal(second.page.now().pasted.text, "second");
+  // A save looks for the deck of the page it is pressed on.
+  second.page.claim();
+  const { deckId, deck } = second.page.now().pasted;
+  assert.equal(tab.draftIdFor("pasted", deck), deckId);
+  assert.equal(first.page.now().pasted.bracket, 1);
+});
+
+test("a list a left page was reading lands on that page, and Clear there leaves the other page alone", async () => {
+  const { first, second } = await twoPages();
+  const asked = ask(first.page);
+  const other = ask(second.page);
+  assert.equal(stillFor(first.page.now(), asked), true);
+  const { text, importedFrom, deck, commanders } = fewer(PASTED);
+  first.page.change({ type: "read", asked, list: { text, importedFrom, deck, commanders }, how: { as: "again", letGo: false } });
+  assert.equal(first.page.now().pasted.text, text);
+  assert.equal(stillFor(second.page.now(), other), true);
+  clear(first);
+  assert.equal(first.page.now().pasted, null);
+  assert.equal(second.page.now().pasted.text, "second");
+});
+
+test("a page that lets go of its deck leaves it in the browser", async () => {
+  const tab = await openTab();
+  paste(tab, PASTED);
+  const asked = ask(tab.page);
+  tab.page.letGo();
+  assert.equal(tab.page.now().pasted, null);
+  assert.equal(stillFor(tab.page.now(), asked), false);
+  assert.equal(resume(tab).text, PASTED.text);
+});
+
+test("a build kept for signing in doesn't take the deck of the page it was pressed on", async () => {
+  const tab = await openTab();
+  paste(tab, PASTED);
+  tab.saveBuiltDeck(build);
+  tab.rememberBuild(build, { statChoices: {}, name: "Quiet", isPrivate: true });
+  assert.equal(tab.page.now().pasted.text, PASTED.text);
+  const { built, pasted } = tab.currentDrafts();
+  assert.equal(pasted.deckId, built.deckId);
+  assert.deepEqual([pasted.name, pasted.isPrivate], ["Quiet", true]);
 });
 
 test("the round comes back for the deck it was made on, and for its account deck", async () => {
   const tab = await openTab();
-  tab.saveDeck(PASTED);
+  paste(tab, PASTED);
   const state = startJourney(PASTED.deck);
-  tab.saveJourney({ state, bracket: 3 });
+  keepRound(tab, state);
   // Saved from the round, the deck is open from then on.
-  tab.updateSavedDeck({ accountCode: "Ab3dEf9h" });
-  tab.saveJourney({ state, accountCode: "Ab3dEf9h", bracket: 3 });
+  tab.page.change({ type: "opened", slot: "pasted", ...answer(tab.page.now().pasted.deckId), code: "Ab3dEf9h" });
+  keepRound(tab, state);
   const next = await openTab();
   assert.notEqual(next.loadJourney({ base: PASTED.deck, accountCode: "Ab3dEf9h" }), null);
   assert.equal(next.loadJourney({ base: PASTED.deck, accountCode: "other" }), null);
@@ -370,7 +467,7 @@ test("Private said in a round stands for the built deck, taken over from before 
   assert.deepEqual(tab.rememberedSaveChoice(ids), { name: "Quiet", isPrivate: true });
   assert.equal(tab.rememberedSaveChoice([-1]), null);
   // The round's page asks for the deck where it always did.
-  assert.equal(tab.loadSavedDeck().text, decks.taken.text);
+  assert.equal(resume(tab).text, decks.taken.text);
 });
 
 test("Home's page script says what the store does, before and after it takes the old values over", async () => {
@@ -395,7 +492,7 @@ test("Home's page script says what the store does, before and after it takes the
     assert.equal(homeSays(), unsaved, `${name}, new`);
   }
   const tab = await openTab();
-  tab.discardRememberedDeck();
+  clear(tab);
   assert.equal(homeSays(), false);
   tab.saveBuiltDeck(build);
   assert.equal(homeSays(), true);

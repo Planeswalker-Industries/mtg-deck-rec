@@ -1,5 +1,5 @@
 import type { Bracket, CardId, CardSummary, DeckBudget, DeckId, DeckInput, StatChoices } from '../contract';
-import { NO_PLACEMENT, placementIn, type DeckPlacement } from './app-placed';
+import { appListed, NO_PLACEMENT, placementIn, type DeckPlacement } from './app-placed';
 import { deckKey, type JourneyState } from './journey';
 import type { ReadDeck } from './reading';
 import { buildDecklist, builtDeckOf, builtPlacement, type ReadyBuild } from './ready-build';
@@ -129,12 +129,27 @@ export interface DraftList {
   commanders: readonly CardSummary[];
 }
 
+interface MayLetGo {
+  /**
+   * The page doesn't have an account deck open. One the draft still has open, from another visit, is let go of: this is
+   * another deck, and must not be written to that one.
+   */
+  letGo: boolean;
+}
+
 /** What a list that was read is to the draft in its slot. */
 export type ReadAs =
-  /** The player's own list. With the same commanders it is the same deck, edited; with others, a new one. */
-  | { as: 'list'; settings: Omit<DraftSettings, 'statChoices'> }
+  /**
+   * The player's own list. With the same commanders it is the same deck, edited; with others, a new one. `appListed`: a
+   * featured deck, which the player took whole, so every card is the app's.
+   */
+  | ({ as: 'list'; settings: Omit<DraftSettings, 'statChoices'>; appListed?: boolean } & MayLetGo)
   /** The draft's own text once more, as after a reload: only what the cards read as can differ. */
-  | { as: 'again' }
+  | ({ as: 'again' } & MayLetGo)
+  /** The draft's list with the lines that matched nothing fixed or skipped: the same deck unless it names other commanders. */
+  | { as: 'mended' }
+  /** The build, copied into the pasted slot for its round. */
+  | { as: 'taken'; settings: DraftSettings; name: string | null; isPrivate: boolean; placement: DeckPlacement }
   /** A round's result: the same deck with other cards. */
   | { as: 'result'; placement: DeckPlacement }
   /** One of the player's saved decks. */
@@ -149,7 +164,8 @@ export type DraftAction =
   | { type: 'built'; asked: Asked; build: ReadyBuild }
   /** Fix Now put cards into the build. `deckId`: for when the deck they went into was kept. */
   | { type: 'improved'; build: ReadyBuild; deckId: DeckId }
-  | { type: 'set'; slot: DraftSlot; settings: Partial<DraftSettings> }
+  /** `listsStand`: the lists come out the same with it, as with the Tournament switch below bracket 5. */
+  | { type: 'set'; slot: DraftSlot; settings: Partial<DraftSettings>; listsStand?: boolean }
   /** Something kept elsewhere changed what the lists are made with: the collection, the store, newer play rates. */
   | { type: 'relisted'; slot: DraftSlot }
   | { type: 'named'; slot: DraftSlot; name: string | null; isPrivate: boolean }
@@ -168,6 +184,12 @@ export type DraftAction =
     }
   /** A save of these cards was sent through sign-in, to be finished there. */
   | { type: 'sentToSignIn'; deckId: DeckId; deck: DeckInput }
+  /** Every change is written to this account deck from here on: the round was just saved as it, or it got another name. */
+  | { type: 'opened'; slot: DraftSlot; deckId: DeckId; code: string; name: string }
+  /** The open account deck was closed: it stays as it is, and other cards are another deck. */
+  | { type: 'closed'; slot: DraftSlot }
+  /** Another tab changed the deck this one is working on. What it is called and where it is kept is news here; the rest isn't. */
+  | { type: 'met'; slot: DraftSlot; theirs: DeckDraft }
   /** Its deck was kept and other cards are to be saved (`savesInto`): from here on it is another deck. */
   | { type: 'renewed'; slot: DraftSlot; deckId: DeckId }
   /** A draft from outside, such as another tab's, as it comes and with its own date; null when that has none. */
@@ -219,8 +241,13 @@ export function roundOn(
   return state && { ...round, state };
 }
 
+const openCode = ({ account }: DeckDraft): string | undefined => (account?.state === 'open' ? account.code : undefined);
+
 /** The draft after a list was read into its slot; null when the list belongs to a draft that isn't there. */
-function afterRead(held: DeckDraft | null, ask: DraftAsk, list: DraftList, how: ReadAs, at: number): DeckDraft | null {
+function afterRead(drafts: Drafts, slot: DraftSlot, ask: DraftAsk, list: DraftList, how: ReadAs, at: number): DeckDraft | null {
+  const { built, [slot]: there } = drafts;
+  const letsGo = (how.as === 'list' || how.as === 'again') && how.letGo && there?.account?.state === 'open';
+  const held = there && letsGo ? { ...there, deckId: ask.deckId, account: null, keptFor: null } : there;
   const { text, importedFrom, deck } = list;
   const read = { text, importedFrom, deck, version: ask.version, listings: 0, changedAt: at };
   switch (how.as) {
@@ -229,7 +256,8 @@ function afterRead(held: DeckDraft | null, ask: DraftAsk, list: DraftList, how: 
       const open = held?.account?.state === 'open';
       const same = held !== null && mayBeOf(held, list.commanders);
       const commanders = list.commanders.length === 0 && held && (same || open) ? held.commanders : list.commanders;
-      const placement = !held || !same ? NO_PLACEMENT : deck ? placementIn(held.placement, deck) : held.placement;
+      const kept = !held || !same ? NO_PLACEMENT : deck ? placementIn(held.placement, deck) : held.placement;
+      const placement = how.appListed ? appListed(deck) : kept;
       const next = { ...read, ...settings, commanders, placement, build: null, name: null, round: null };
       // An open account deck takes whatever list the player puts in the box.
       if (held && open) {
@@ -243,11 +271,36 @@ function afterRead(held: DeckDraft | null, ask: DraftAsk, list: DraftList, how: 
       if (!held) return null;
       const commanders = list.commanders.length > 0 ? list.commanders : held.commanders;
       // A line that matches nothing for now says nothing about the round, nor does a deck not known before.
-      const round = deck ? roundOn(held.round, deck, held.bracket) : held.round;
+      const round = deck ? roundOn(held.round, deck, held.bracket, openCode(held)) : held.round;
       const account = held.deck && deck ? accountWith(held, deck) : held.account;
       // The same cards are the same deck: what was asked about it still holds.
       const version = sameDeck(held.deck, deck) ? held.version : ask.version;
       return { ...held, text, importedFrom: importedFrom ?? held.importedFrom, deck, commanders, round, account, version, changedAt: at };
+    }
+    case 'mended': {
+      if (!held) return null;
+      const { bracket, competitive, budget, account } = held;
+      const asList = { as: 'list', settings: { bracket, competitive, budget }, letGo: false } as const;
+      const next = afterRead(drafts, slot, ask, list, asList, at);
+      if (!next || (account?.state !== 'open' && !mayBeOf(held, list.commanders))) return next;
+      const round = deck ? roundOn(held.round, deck, bracket, openCode(held)) : held.round;
+      return { ...next, name: held.name, statChoices: held.statChoices, round };
+    }
+    case 'taken': {
+      const { settings, name, isPrivate, placement } = how;
+      const own = built && sameDeck(built.deck, deck) ? identityWith(built, deck, ask.deckId) : null;
+      return {
+        ...read,
+        ...settings,
+        ...(own ?? { deckId: ask.deckId, account: null, keptFor: null }),
+        commanders: list.commanders,
+        build: null,
+        name,
+        isPrivate,
+        placement: deck ? placementIn(placement, deck) : placement,
+        // A round already played on this very build, before a reload say, goes on.
+        round: roundOn(held?.round ?? null, deck, settings.bracket) ?? roundOn(built?.round ?? null, deck, settings.bracket),
+      };
     }
     case 'result': {
       if (!held) return null;
@@ -265,7 +318,8 @@ function afterRead(held: DeckDraft | null, ask: DraftAsk, list: DraftList, how: 
         name: null,
         isPrivate: false,
         placement: NO_PLACEMENT,
-        round: roundOn(held?.round ?? null, deck, settings.bracket, code),
+        // Not read yet, its list can't tell whether the round is this deck's: the reading that follows does.
+        round: deck ? roundOn(held?.round ?? null, deck, settings.bracket, code) : (held?.round ?? null),
         account: { code, name, state: 'open' },
         keptFor: null,
       };
@@ -348,8 +402,10 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
       const { slot } = action.asked;
       const ask = drafts.asks[slot];
       if (!ask || action.asked.of !== 'ask' || !stillFor(drafts, action.asked)) return drafts;
-      const held = drafts[slot];
-      const draft = action.type === 'built' ? afterBuild(held, ask, action.build, at) : afterRead(held, ask, action.list, action.how, at);
+      const draft =
+        action.type === 'built'
+          ? afterBuild(drafts[slot], ask, action.build, at)
+          : afterRead(drafts, slot, ask, action.list, action.how, at);
       return draft ? { ...drafts, [slot]: draft } : drafts;
     }
     case 'improved': {
@@ -377,7 +433,7 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
         (draft) => {
           const next = { ...draft, ...action.settings };
           const changed = (Object.keys(action.settings) as (keyof DraftSettings)[]).some((key) => !sameValue(next[key], draft[key]));
-          return changed ? { ...next, listings: draft.listings + 1 } : draft;
+          return changed ? { ...next, listings: action.listsStand ? draft.listings : draft.listings + 1 } : draft;
         },
         at,
       );
@@ -401,8 +457,8 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
         drafts,
         action.slot,
         (draft) => {
-          const { round, account } = draft;
-          const accountCode = account?.state === 'open' ? account.code : undefined;
+          const { round } = draft;
+          const accountCode = openCode(draft);
           if (round?.state === state && round.bracket === bracket && round.accountCode === accountCode) return draft;
           return { ...draft, round: { state, bracket, accountCode } };
         },
@@ -438,6 +494,40 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
             at,
           ),
         drafts,
+      );
+    }
+    case 'opened': {
+      const { deckId, code, name } = action;
+      return withDraft(drafts, action.slot, (draft) => ({ ...draft, deckId, account: { code, name, state: 'open' }, keptFor: null }), at);
+    }
+    case 'closed':
+      return withDraft(
+        drafts,
+        action.slot,
+        (draft) =>
+          draft.account?.state === 'open'
+            ? // '' is no deck's key: with its cards unknown, nothing goes into it.
+              { ...draft, account: { ...draft.account, state: 'saved' }, keptFor: draft.deck ? deckKey(draft.deck) : '' }
+            : draft,
+        at,
+      );
+    case 'met': {
+      const { name, isPrivate, account, keptFor, changedAt } = action.theirs;
+      return withDraft(
+        drafts,
+        action.slot,
+        (draft) => {
+          if (draft.account?.state === 'open') return draft;
+          // Open there, it is written to from there alone.
+          return {
+            ...draft,
+            name,
+            isPrivate,
+            keptFor,
+            account: account?.state === 'open' ? { ...account, state: 'saved' } : (account ?? draft.account),
+          };
+        },
+        changedAt,
       );
     }
     case 'renewed':

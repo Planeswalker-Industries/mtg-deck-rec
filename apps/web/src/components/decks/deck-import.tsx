@@ -25,7 +25,7 @@ import { DecklistInput, useDecklistInput } from "@/components/deck/decklist-inpu
 import { LineFixList } from "@/components/deck/line-fix-list";
 import { ResolutionIssues } from "@/components/deck/resolution-issues";
 import { ShuffleDeck } from "@/components/deck/shuffle-deck";
-import { useDeckReading } from "@/components/deck/use-deck-reading";
+import { useDeckReading, useOwnDrafts } from "@/components/deck/use-deck-reading";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
 import { suggestedDeckName } from "@/components/decks/save-deck-sheet";
 import { Button } from "@/components/ui/button";
@@ -62,12 +62,13 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
   const router = useRouter();
   const [text, setText] = useState("");
   const decklist = useDecklistInput(text, setText);
-  const reading = useDeckReading();
+  const drafts = useOwnDrafts();
+  const reading = useDeckReading(drafts);
   const deck = heldDeck(reading.state);
   const isReading = reading.state.status === "reading";
   const readError = reading.state.status === "failed" ? reading.state.message : null;
-  /** Counts readings, so the lines to fix and the commander picker start afresh with each. */
-  const { round } = reading.state;
+  /** Another with each reading, so the lines to fix and the commander picker start afresh. */
+  const version = deck?.version;
   /** The id the list just read is saved under, however often Save is pressed: it stays one deck. */
   const deckId = useRef<DeckId | null>(null);
   const [editing, setEditing] = useState(true);
@@ -92,10 +93,10 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
     setSaveError(null);
     const awaited = await reading.read(list);
     if (!awaited) return false;
-    const { request, result: r } = awaited;
+    const { asked, result: r } = awaited;
     if (!r.ok || r.data.lines.length === 0) {
       const message = r.ok ? "No cards found. Paste one card per line, like 1 Sol Ring." : r.error.message;
-      reading.send({ type: "failed", request, message });
+      reading.send({ type: "failed", message });
       return false;
     }
     const { text: readText, lines, analysis: analyzed, leftOut } = r.data;
@@ -103,8 +104,8 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
     deckId.current = makeDeckId();
     reading.send({
       type: "landed",
-      request,
       deck: {
+        version: asked.version,
         text: readText,
         lines,
         analysis: analyzed,
@@ -218,6 +219,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
                   variant="ghost"
                   onClick={() => {
                     setText("");
+                    drafts.change({ type: "cleared", slots: ["pasted"] });
                     reading.send({ type: "cleared" });
                   }}
                 >
@@ -231,7 +233,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       {isReading && <ShuffleDeck label="Reading your decklist" />}
       {editing && unmatched.length > 0 && (
         <LineFixList
-          key={round}
+          key={version}
           lines={unmatched}
           onSettled={settleLines}
           outdated={text !== deck?.text}
@@ -240,7 +242,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       )}
       {picking && (
         <CommanderPick
-          key={round}
+          key={version}
           candidates={analysis.commanderCandidates ?? []}
           issues={analysis.issues}
           onPick={pickCommanders}
@@ -255,7 +257,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
       {confirming && deck && (
         <>
           <ConfirmDeck
-            key={round}
+            key={version}
             deck={{ ...deck, analysis }}
             name={typedName ?? suggestedDeckName(analysis)}
             onName={setTypedName}

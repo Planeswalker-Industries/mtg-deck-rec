@@ -38,7 +38,9 @@ const list = (commander: CardSummary, ids: number[]): DraftList => ({
   commanders: [commander],
 });
 const UNMATCHED: DraftList = { text: '1 Sol Rnig', importedFrom: null, deck: null, commanders: [] };
-const PLAYERS: ReadAs = { as: 'list', settings: { bracket: 3, competitive: false, budget: null } };
+const PLAYERS: ReadAs = { as: 'list', letGo: false, settings: { bracket: 3, competitive: false, budget: null } };
+const AGAIN: ReadAs = { as: 'again', letGo: false };
+const MENDED: ReadAs = { as: 'mended' };
 const OPENED: ReadAs = {
   as: 'opened',
   deckId: THIRD,
@@ -118,6 +120,13 @@ describe('versions', () => {
       expect(pastedOf(next)).toMatchObject({ version: pastedOf(drafts).version, listings: pastedOf(drafts).listings + 1 });
       drafts = next;
     }
+  });
+
+  it('stay, both of them, with a setting the lists are not made with', () => {
+    const lists = about(PASTED, 'pasted', 'lists');
+    const changed = act(PASTED, { type: 'set', slot: 'pasted', settings: { competitive: true }, listsStand: true });
+    expect(pastedOf(changed).competitive).toBe(true);
+    expect(stillFor(changed, lists)).toBe(true);
   });
 
   it('raise neither count for a name, a round or a save', () => {
@@ -239,10 +248,110 @@ describe('a list the player brings', () => {
     expect(pastedOf(read(typo, list(BETA, [5]), { id: THIRD }))).toMatchObject({ deckId: THIRD, isPrivate: false });
   });
 
+  it('is not written to an account deck this page has not opened', () => {
+    const open = read(NO_DRAFTS, list(ALPHA, [5]), { how: OPENED });
+    for (const how of [
+      { ...PLAYERS, letGo: true },
+      { ...AGAIN, letGo: true },
+    ] as ReadAs[]) {
+      expect(pastedOf(read(open, list(ALPHA, [5]), { id: SECOND, how }))).toMatchObject({ deckId: SECOND, account: null });
+    }
+  });
+
+  it("marks a featured deck as the app's, whatever was there", () => {
+    const featured: ReadAs = { ...PLAYERS, letGo: true, appListed: true };
+    expect(pastedOf(read(secret, list(ALPHA, [6, 8]), { how: featured })).placement).toEqual({ appPlaced: [6, 8], playerChosen: [] });
+  });
+
   it('is written to the account deck that is open, whatever its commanders', () => {
     const open = read(NO_DRAFTS, list(ALPHA, [5]), { how: OPENED });
     const next = pastedOf(read(open, list(BETA, [6]), { id: SECOND }));
     expect(next).toMatchObject({ deckId: THIRD, account: { code: 'Ab3dEf9h', state: 'open' }, statChoices: { ramp: 'ignore' } });
+  });
+});
+
+describe('a list whose unmatched lines were mended', () => {
+  const answered = act(PASTED, { type: 'set', slot: 'pasted', settings: { statChoices: { ramp: 'ignore' }, bracket: 4 } });
+  const named = act(answered, { type: 'named', slot: 'pasted', name: 'Secret', isPrivate: true });
+  /** The last visit's list, a line of which matches nothing any more. */
+  const typo = read(named, UNMATCHED, { how: AGAIN });
+
+  it('is the same deck: its id, name, Private, settings and choices', () => {
+    const mended = pastedOf(read(typo, list(ALPHA, [5, 6]), { id: SECOND, how: MENDED }));
+    expect(mended).toMatchObject({ deckId: FIRST, name: 'Secret', isPrivate: true, bracket: 4, statChoices: { ramp: 'ignore' } });
+    expect(mended.version).toBeGreaterThan(pastedOf(typo).version);
+  });
+
+  it('is another deck when it names other commanders', () => {
+    const other = pastedOf(read(typo, list(BETA, [5]), { id: SECOND, how: MENDED }));
+    expect(other).toMatchObject({ deckId: SECOND, name: null, isPrivate: false, statChoices: {} });
+  });
+
+  it("goes on with the round when it is the deck that was played, and stays an open deck's", () => {
+    const state = journeyReducer(startJourney(pastedOf(PASTED).deck!), { type: 'declineAdd', cardId: 9 as CardId });
+    const open = read(NO_DRAFTS, list(ALPHA, [5, 6, 7]), { how: OPENED });
+    const played = act(open, { type: 'round', slot: 'pasted', state, bracket: 4 });
+    const mended = pastedOf(read(read(played, UNMATCHED, { how: AGAIN }), list(ALPHA, [5, 6, 7]), { how: MENDED }));
+    expect(mended).toMatchObject({ deckId: THIRD, account: { state: 'open' }, round: { state: { declinedAdds: [9] } } });
+  });
+});
+
+describe('an account deck', () => {
+  it('opened before its list is read keeps the round until then, and only its own', () => {
+    const state = journeyReducer(startJourney(pastedOf(PASTED).deck!), { type: 'declineAdd', cardId: 9 as CardId });
+    const unread: DraftList = { ...list(ALPHA, [5, 6, 7]), deck: null, commanders: [] };
+    const played = act(PASTED, { type: 'round', slot: 'pasted', state, bracket: 3 });
+    const elses = read(read(played, unread, { how: OPENED }), list(ALPHA, [5, 6, 7]), { how: AGAIN });
+    expect(pastedOf(elses)).toMatchObject({ round: null, account: { state: 'open' }, budget: { spendUsd: 50 } });
+    const open = act(read(NO_DRAFTS, list(ALPHA, [5, 6, 7]), { how: OPENED }), { type: 'round', slot: 'pasted', state, bracket: 4 });
+    const own = read(read(open, unread, { how: OPENED }), list(ALPHA, [5, 6, 7]), { how: AGAIN });
+    expect(pastedOf(own).round?.state.declinedAdds).toEqual([9]);
+  });
+
+  it('is open once a round is saved as it, with its lists left alone', () => {
+    const lists = about(PASTED, 'pasted', 'lists');
+    const open = act(PASTED, { type: 'opened', slot: 'pasted', deckId: SECOND, code: 'Ab3dEf9h', name: 'Mine' });
+    expect(pastedOf(open)).toMatchObject({ deckId: SECOND, account: { code: 'Ab3dEf9h', name: 'Mine', state: 'open' }, keptFor: null });
+    expect(stillFor(open, lists)).toBe(true);
+  });
+
+  it('that was closed is in the account as it is, and other cards are another deck', () => {
+    const closed = act(read(NO_DRAFTS, list(ALPHA, [5]), { how: OPENED }), { type: 'closed', slot: 'pasted' });
+    expect(newestUnsaved(closed)).toBeNull();
+    expect(pastedOf(read(closed, list(ALPHA, [6]), { id: SECOND }))).toMatchObject({ deckId: SECOND, account: null });
+    expect(act(closed, { type: 'closed', slot: 'pasted' })).toBe(closed);
+  });
+});
+
+describe('a build taken into the round', () => {
+  const taken = (over: Partial<Extract<ReadAs, { as: 'taken' }>> = {}): ReadAs => ({
+    as: 'taken',
+    settings: { bracket: 3, competitive: false, budget: { spendUsd: 200 }, statChoices: {} },
+    name: null,
+    isPrivate: false,
+    placement: { appPlaced: [], playerChosen: [] },
+    ...over,
+  });
+  const { text, deck, commanders } = builtOf(BUILT);
+  const copy: DraftList = { text, importedFrom: null, deck, commanders };
+
+  it('is the same deck as the build, in the account when that is', () => {
+    expect(pastedOf(read(BUILT, copy, { id: SECOND, how: taken() }))).toMatchObject({ deckId: FIRST, build: null, account: null });
+    const bought = read(save(BUILT, 'built'), copy, { id: SECOND, how: taken({ name: 'Quiet', isPrivate: true }) });
+    expect(pastedOf(bought)).toMatchObject({ deckId: FIRST, account: { state: 'saved' }, name: 'Quiet', isPrivate: true });
+  });
+
+  it('is a new deck beside a build of other cards, whatever was pasted', () => {
+    const open = read(make(NO_DRAFTS, otherBuild), copy, { id: THIRD, how: OPENED });
+    expect(pastedOf(read(open, copy, { id: SECOND, how: taken() }))).toMatchObject({ deckId: SECOND, account: null });
+  });
+
+  it('goes on with the round played on it before', () => {
+    const state = journeyReducer(startJourney(deck!), { type: 'declineAdd', cardId: 9 as CardId });
+    const played = act(read(BUILT, copy, { how: taken() }), { type: 'round', slot: 'pasted', state, bracket: 3 });
+    expect(pastedOf(read(played, copy, { how: taken() })).round?.state.declinedAdds).toEqual([9]);
+    const before = act(BUILT, { type: 'round', slot: 'built', state, bracket: 3 });
+    expect(pastedOf(read(before, copy, { how: taken() })).round?.state.declinedAdds).toEqual([9]);
   });
 });
 
@@ -251,17 +360,17 @@ describe('the same list read again', () => {
   const playing = act(PASTED, { type: 'round', slot: 'pasted', state, bracket: 3 });
 
   it('keeps the deck, its version and its round', () => {
-    const again = pastedOf(read(playing, list(ALPHA, [7, 6, 5]), { how: { as: 'again' } }));
+    const again = pastedOf(read(playing, list(ALPHA, [7, 6, 5]), { how: AGAIN }));
     expect(again).toMatchObject({ deckId: FIRST, version: pastedOf(playing).version, round: { state: { declinedAdds: [9] } } });
   });
 
   it('drops the round when the cards read otherwise, but not when a line matched nothing', () => {
-    expect(pastedOf(read(playing, list(ALPHA, [5, 6]), { how: { as: 'again' } })).round).toBeNull();
-    expect(pastedOf(read(playing, UNMATCHED, { how: { as: 'again' } })).round).not.toBeNull();
+    expect(pastedOf(read(playing, list(ALPHA, [5, 6]), { how: AGAIN })).round).toBeNull();
+    expect(pastedOf(read(playing, UNMATCHED, { how: AGAIN })).round).not.toBeNull();
   });
 
   it('changes nothing without a draft', () => {
-    expect(read(NO_DRAFTS, list(ALPHA, [5]), { how: { as: 'again' } }).pasted).toBeNull();
+    expect(read(NO_DRAFTS, list(ALPHA, [5]), { how: AGAIN }).pasted).toBeNull();
   });
 
   it('gives an opened saved deck only the round made on it', () => {
@@ -370,6 +479,17 @@ describe('a draft from another tab', () => {
     expect(pastedOf(taken)).toMatchObject({ deckId: SECOND, changedAt: T0 + 5 });
     expect(pastedOf(taken).version).toBeGreaterThan(pastedOf(PASTED).version);
     expect(stillFor(taken, lists)).toBe(false);
+  });
+
+  it('of the deck this tab works on brings what it is called and where it is kept, and nothing else', () => {
+    const lists = about(PASTED, 'pasted', 'lists');
+    const account = { code: 'Ab3dEf9h', name: 'Mine', state: 'open' as const };
+    const theirs = { ...pastedOf(PASTED), bracket: 5 as const, name: 'Quiet', isPrivate: true, account, changedAt: T0 + 5 };
+    const met = act(PASTED, { type: 'met', slot: 'pasted', theirs }, T0 + 9);
+    expect(pastedOf(met)).toMatchObject({ bracket: 3, name: 'Quiet', isPrivate: true, account: { state: 'saved' }, changedAt: T0 + 5 });
+    expect(stillFor(met, lists)).toBe(true);
+    const open = read(NO_DRAFTS, list(ALPHA, [5]), { how: OPENED });
+    expect(act(open, { type: 'met', slot: 'pasted', theirs })).toBe(open);
   });
 
   it('can be none', () => {

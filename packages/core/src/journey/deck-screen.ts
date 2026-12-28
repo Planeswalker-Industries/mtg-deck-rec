@@ -33,7 +33,7 @@ export function deckScreen({
   /** The start the address names. */
   page: 'build' | 'upgrade';
   built: BuiltDeckView;
-  reading: DeckReading<{ text: string }>;
+  reading: DeckReading;
   gate: RoundGate;
 }): DeckScreen {
   if (built === 'shown') return { name: 'builtDeck' };

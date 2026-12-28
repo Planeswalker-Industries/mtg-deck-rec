@@ -1,5 +1,5 @@
 import type { CardId } from "@mtg/core/contract";
-import { askedFor, DRAFT_SLOTS, isUnsaved, makeDeckId, sameCommanders, type ReadyBuild } from "@mtg/core/journey";
+import { askedFor, isUnsaved, makeDeckId, sameCommanders, type ReadyBuild } from "@mtg/core/journey";
 import { changeDrafts, currentDrafts, holdDraft } from "@/lib/draft-store";
 
 /*
@@ -42,9 +42,4 @@ export function rememberedSaveChoice(commanderIds: readonly CardId[]): { name: s
   );
   if (kept.length === 0) return null;
   return { name: kept.find((draft) => draft.name !== null)?.name ?? null, isPrivate: kept.some((draft) => draft.isPrivate) };
-}
-
-/** The player cleared the deck: nothing of theirs stays remembered, the built one included (/privacy names Clear). */
-export function discardRememberedDeck(): void {
-  changeDrafts({ type: "cleared", slots: DRAFT_SLOTS });
 }
