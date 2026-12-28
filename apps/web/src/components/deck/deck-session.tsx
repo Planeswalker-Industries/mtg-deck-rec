@@ -129,7 +129,7 @@ function useSessionState() {
    * `bringsDeck`: the link names one of its own.
    */
   function arriveAtForm(id: string, { own, bringsDeck }: { own: boolean; bringsDeck: boolean }) {
-    const came = formVisits.arrive(id);
+    const came = formVisits.arrive(id, tool.holdsDeck());
     if (came === "again") return;
     if (came === "byLink" && !own && tool.holdsDeck()) {
       tool.putDown();

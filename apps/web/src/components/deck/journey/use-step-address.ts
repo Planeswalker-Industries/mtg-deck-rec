@@ -24,7 +24,10 @@ export function useStepAddress({ state, address }: Pick<DeckJourney, "state" | "
   const phase = state?.phase ?? null;
   const { round, opened } = address;
   const now = useRef({ phase, address });
-  /** The round as it stood when its address was last brought up to date; null before that, when the address leads. */
+  /**
+   * The round as it stood when its address was last brought up to date; null before that, when the address leads (unless
+   * the round `leads`).
+   */
   const agreed = useRef<{ phase: JourneyPhase; round: number | null; opened: number } | null>(null);
 
   function agree() {
@@ -32,12 +35,12 @@ export function useStepAddress({ state, address }: Pick<DeckJourney, "state" | "
     // While an overlay's entry lies over the page's, nothing is written: Back has to come out at the step under it. The
     // address may also be another page's already, as this one is left.
     if (phase === null || !isPageEntry() || window.location.pathname !== ROUND_HREF) return;
-    const { round, opened, follow } = address;
+    const { round, opened, leads, follow } = address;
     const before = agreed.current;
     agreed.current = { phase, round, opened };
     const named = new URLSearchParams(window.location.search).get(STEP_PARAM);
     if (named === stepName(phase)) return;
-    const hasMoved = before !== null && (before.phase !== phase || before.round !== round);
+    const hasMoved = before === null ? leads : before.phase !== phase || before.round !== round;
     // The step it leads to is drawn next, and agrees with the address then.
     if (!hasMoved && follow(named)) return;
     const href = roundAddressWith((params) => params.set(STEP_PARAM, stepName(phase)));

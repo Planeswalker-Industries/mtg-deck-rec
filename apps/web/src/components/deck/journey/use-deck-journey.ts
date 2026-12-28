@@ -687,11 +687,18 @@ export function useDeckJourney({
    * nothing. Cut keeps the way on shut while the deck is over 100.
    */
   function canOpen(phase: JourneyPhase): boolean {
+    // No Swap step without something on it: a pair to decide or a swap to change.
+    if (phase === "replace" && state?.phase !== "replace" && !swaps.canOpen) return false;
+    return canReach(phase);
+  }
+
+  /** `canOpen` for an address: Back to a Swap whose pairs are still on the way (after a reload) waits for them there. */
+  const canFollow = (phase: JourneyPhase) => !(phase === "replace" && swaps.isEmpty) && canReach(phase);
+
+  function canReach(phase: JourneyPhase): boolean {
     if (!state || !phases.includes(phase)) return false;
     const at = phases.indexOf(state.phase);
     const to = phases.indexOf(phase);
-    // No Swap step without something on it: a pair to decide or a swap to change.
-    if (phase === "replace" && state.phase !== "replace" && !swaps.canOpen) return false;
     if (to <= at) return true;
     if (state.phase === "cut" && cutsOwed > 0) return false;
     if (to === at + 1) return true;
@@ -713,7 +720,7 @@ export function useDeckJourney({
   /** Goes to the step the address names, as Back and Forward change it. False when the round stays on its own. */
   function followAddress(name: string | null): boolean {
     if (!state) return false;
-    const phase = addressedPhase(name, { phase: state.phase, reached: state.reached, phases }, canOpen);
+    const phase = addressedPhase(name, { phase: state.phase, reached: state.reached, phases }, canFollow);
     if (phase === state.phase || askBeforeLeavingShort(phase)) return false;
     return moveTo(phase, ...(state.phase === "cut" ? pendingCuts : [])) !== null;
   }
@@ -740,8 +747,16 @@ export function useDeckJourney({
     dispatch: (...actions: JourneyAction[]) => void apply(...actions),
     goTo,
     moveTo,
-    /** The round, for its address (`useStepAddress`): how many steps were opened in it, and the way to the one it names. */
-    address: { round: current?.id ?? null, opened: current?.opened ?? 0, follow: followAddress },
+    /**
+     * The round, for its address (`useStepAddress`): how many steps were opened in it, whether its own step goes before the
+     * one the address names, and the way to that one.
+     */
+    address: {
+      round: current?.id ?? null,
+      opened: current?.opened ?? 0,
+      leads: current?.leadsAddress ?? false,
+      follow: followAddress,
+    },
     /** The steps this round runs, in order. */
     phases,
     /** The current step's own way on. */

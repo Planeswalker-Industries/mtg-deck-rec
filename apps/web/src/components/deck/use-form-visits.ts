@@ -34,14 +34,17 @@ export function useFormVisits() {
       if (visit === "sentBack" || visit === "asks") router.replace(UPGRADE_DECK_HREF);
       else router.push(UPGRADE_DECK_HREF);
     },
-    /** The form came on screen. `again`: an entry there was already, by Back or Forward. `id`: Next's for the page. */
-    arrive(id: string): "again" | "byTool" | "byLink" {
+    /**
+     * The form came on screen. `again`: an entry there was already, by Back or Forward; one from before a reload counts once
+     * the tool `holdsDeck` again, as its round did the reload. `id`: Next's for the page.
+     */
+    arrive(id: string, holdsDeck: boolean): "again" | "byTool" | "byLink" {
       const visit = sent.current;
       sent.current = null;
       const isFirst = seen.current.size === 0;
       const isMarked = markNow() !== undefined;
       // An enlarged card's entry lies over the form's without its mark.
-      const isAgain = visit === null && !isFirst && (isMarked || seen.current.has(id));
+      const isAgain = visit === null && (isFirst ? isMarked && holdsDeck : isMarked || seen.current.has(id));
       seen.current.add(id);
       if (!isMarked) {
         window.history.replaceState({ ...window.history.state, [VISIT_KEY]: visit === null ? REACHED : MARKS[visit] }, "");

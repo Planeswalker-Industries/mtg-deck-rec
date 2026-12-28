@@ -17,7 +17,7 @@ import { ErrorText } from "@/components/ui/error-text";
 import { PageHero } from "@/components/ui/page-hero";
 import { SHEET_STACK } from "@/components/ui/sheet";
 import { getApis } from "@/lib/api/client";
-import { BUILD_COMMANDER_PARAM, BUILT_DECK_HREF, ROUND_HREF, TEXT_LINK } from "@/lib/constants";
+import { BUILD_COMMANDER_PARAM, BUILT_DECK_HREF, ROUND_HREF, savedRoundHref, TEXT_LINK } from "@/lib/constants";
 import { collectionCounts } from "@/lib/deck-collection";
 import { FEATURED_DECKS } from "@/lib/featured-decks";
 import { LINK_SITES_TEXT } from "@/lib/import-guides";
@@ -39,8 +39,6 @@ import { useRoundStart } from "./use-round-start";
 /** Basic lands' type lines start so ("Basic Land", "Basic Snow Land"): a fitted list keeps them, as every player owns them. */
 const BASIC_TYPE_PREFIX = "Basic ";
 
-const COLLECTION_IMPORT_HREF = `/collection/import?next=${encodeURIComponent(FORM_RETURN_HREF)}` as Route;
-
 /**
  * The page at /upgrade: the decklist box, with what stands between a list and its round (the lines that matched no card and
  * the two warnings). The round is on a page of its own, whose pencil opens this one on its list. `about`: how the tool works
@@ -61,6 +59,9 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
   /** The built deck's page is on its way, for a list fitted to the collection. */
   const [building, startBuilding] = useTransition();
   const leaving = round.leaving || building;
+  /** An open saved deck comes back as itself, not as a list. */
+  const returnHref = openDeck ? savedRoundHref(openDeck.code) : FORM_RETURN_HREF;
+  const importHref = `/collection/import?next=${encodeURIComponent(returnHref)}` as Route;
   const decklist = useDecklistInput(tool.text, tool.setText);
   const form = useRef<HTMLFormElement>(null);
   const bracketSelect = useRef<HTMLButtonElement>(null);
@@ -194,11 +195,11 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
         }
       >
         <div className="flex flex-col gap-4">
-          {/* The tour waits for the collection, which decides what its budget step lights. */}
-          {collectionLoaded && !collectionRefreshing && <PageTour id="deck-start" afterFirstDeck />}
+          {/* The tour waits for the collection, which decides what its budget step lights, and for a list's lines to be settled. */}
+          {collectionLoaded && !collectionRefreshing && tool.unresolvedLines.length === 0 && <PageTour id="deck-start" afterFirstDeck />}
           {tool.collectionMode === null && source.kind === "none" && (
             <p className="text-sm text-muted-foreground">
-              <Link href={COLLECTION_IMPORT_HREF} className={cn(TEXT_LINK, "font-semibold")}>
+              <Link href={importHref} className={cn(TEXT_LINK, "font-semibold")}>
                 Import your collection
               </Link>
             </p>
@@ -219,7 +220,7 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
                 competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
                 budget={tool.budget}
                 onBudget={tool.changeBudget}
-                importHref={tool.collectionMode === null ? COLLECTION_IMPORT_HREF : null}
+                importHref={tool.collectionMode === null ? importHref : null}
                 bracketRef={bracketSelect}
                 /*
                  * "Use my collection". Off sets the collection aside; on applies it (T091): owned cards only at a $0 budget,

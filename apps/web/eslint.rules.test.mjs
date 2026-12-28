@@ -41,7 +41,7 @@ const FIRES = [
   ["src/proxy.ts", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
   ["src/lib/server/share-plate.tsx", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
   ["src/app/sitemap.ts", 'export function f() { console.error("x"); }', "no-restricted-properties", "logError"],
-  ["src/app/deck/page.tsx", 'export const dynamic = "force-dynamic";', "no-restricted-syntax", "Suspense"],
+  ["src/app/decks/page.tsx", 'export const dynamic = "force-dynamic";', "no-restricted-syntax", "Suspense"],
   ["src/components/x.tsx", 'export const X = () => <p className="text-[13px]">a</p>;', "no-restricted-syntax", "type scale"],
   ["src/components/x.tsx", 'export const c = ["md:text-[0.8rem]"];', "no-restricted-syntax", "type scale"],
   ["src/components/x.tsx", "export const c = (n) => `font-bold text-[${n}px]`;", "no-restricted-syntax", "type scale"],

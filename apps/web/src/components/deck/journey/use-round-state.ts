@@ -5,6 +5,7 @@ import type { Bracket, CardSummary, DeckAnalysis } from "@mtg/core/contract";
 import {
   deckKey,
   journeyReducer,
+  madeAtAnotherBracket,
   pushUndo,
   resumedRound,
   startJourney,
@@ -22,6 +23,8 @@ export interface Round {
   past: JourneyState[];
   /** Counts the steps opened this round that Back returns from (`useStepAddress`); one the round moved to by itself isn't. */
   opened: number;
+  /** Resumed at another bracket and not moved since: it stands where that put it, whatever step the address names. */
+  leadsAddress: boolean;
 }
 
 /** The round `useDeckJourney` works on: started or resumed for each deck, and changed by the player's choices. */
@@ -52,7 +55,14 @@ export function useRoundState({
   if (analysis && roundId !== null && round?.id !== roundId) {
     const stored = resume && resumedRound(resume, { base: analysis.deck, accountCode, bracket });
     const bought = built !== null && built.key === deckKey(analysis.deck) ? [...built.cards] : [];
-    current = { id: roundId, analysis, state: stored ?? startJourney(analysis.deck, bought), past: [], opened: 0 };
+    current = {
+      id: roundId,
+      analysis,
+      state: stored ?? startJourney(analysis.deck, bought),
+      past: [],
+      opened: 0,
+      leadsAddress: resume !== null && stored !== null && madeAtAnotherBracket(resume, bracket),
+    };
     setRound(current);
   } else if (analysis && round && round.analysis !== analysis) {
     current = { ...round, analysis };
@@ -86,7 +96,7 @@ export function useRoundState({
     const from = latest.current ?? current;
     if (!from) return null;
     const next = actions.reduce(journeyReducer, from.state);
-    put({ ...from, state: next, past: pushUndo(from.past, from.state, next, actions) });
+    put({ ...from, state: next, past: pushUndo(from.past, from.state, next, actions), leadsAddress: false });
     return next;
   }
 
