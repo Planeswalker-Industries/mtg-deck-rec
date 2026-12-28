@@ -42,6 +42,8 @@ func (source) ParseDeck(body []byte, id string) (crawl.Deck, error) { return Par
 // the ceiling. The fetcher still doubles its interval on a 429 up to RequestIntervalMax and returns here after
 // PaceRecoverRequests clean responses; this base just leaves room before Archidekt pushes back.
 //
+// Only decks with 100 views or more are taken (owner, 2026-12-28).
+//
 // Everything else (run length, pages and fetches per commander) is the engine's.
 func Defaults() crawl.Defaults {
 	return crawl.Defaults{
@@ -49,6 +51,7 @@ func Defaults() crawl.Defaults {
 		RequestJitter:   500 * time.Millisecond,
 		BackoffStart:    5 * time.Second,
 		BackoffMax:      5 * time.Minute,
+		MinDeckViews:    100,
 	}
 }
 

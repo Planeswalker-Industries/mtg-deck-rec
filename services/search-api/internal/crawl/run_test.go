@@ -49,8 +49,16 @@ func (s fakeSource) ParseList(body []byte) (ListPage, error) {
 		case strings.HasPrefix(line, "<"):
 			return ListPage{}, &ShapeError{What: "deck list", Detail: "not a list"}
 		}
+		line, views, _ := strings.Cut(line, "#")
 		id, listed, _ := strings.Cut(line, "@")
 		entry := Entry{ID: id}
+		if views != "" {
+			n, err := strconv.Atoi(views)
+			if err != nil {
+				return ListPage{}, err
+			}
+			entry.Views = n
+		}
 		if listed != "" {
 			t, err := time.Parse(time.RFC3339, listed)
 			if err != nil {
@@ -585,8 +593,8 @@ func TestAFailedTicketWriteDoesNotStopTheRun(t *testing.T) {
 	}
 }
 
-// A revisit grows a commander's sample (owner rule 2026-10-05): page 1, then on until it has fetched its share of new
-// or changed decks. It stops mid-page once it has, so the share also bounds a revisit's requests.
+// A revisit grows a commander's sample (owner rule 2026-12-28): page 1, then on until it has stored its share of new
+// decks. It stops mid-page once it has.
 func TestARevisitReadsOnUntilItsShareOfNewDecks(t *testing.T) {
 	store := newStore(revisit(liesa))
 	store.policy.RevisitNewDecks = 3
@@ -649,6 +657,63 @@ func TestUnchangedDecksDoNotCountTowardTheShare(t *testing.T) {
 	}
 	if visit.Outcome != OutcomeExhausted {
 		t.Fatalf("the list ran out before the share: %+v", visit)
+	}
+}
+
+// A held deck that changed is refreshed and does not count toward the share, however many of them there are.
+func TestChangedDecksDoNotCountTowardTheShare(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.RevisitNewDecks = 1
+	sept1 := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC)
+	store.held = map[string]HeldDeck{
+		"111": {Hash: contentHash([]string{liesa.OracleID}, map[string]int{"old": 1}), ListedUpdatedAt: sept1},
+	}
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111@2026-09-10T00:00:00Z\n" + moreMarker + "\n"),
+		src.ListURL(liesa.Name, 2): []byte("222\n333\n" + moreMarker + "\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+	}}
+	run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeDone || visit.Written != 2 || getter.requests[src.DeckURL("333")] != 0 {
+		t.Fatalf("one refreshed and one new deck, then done: %+v", visit)
+	}
+}
+
+// The list runs most viewed first, so the first deck under the floor ends it: nothing after it is fetched, no further
+// page is read, and the commander waits as one whose list ran out.
+func TestTheViewFloorEndsTheList(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.MinDeckViews = 100
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("111#250\n222#100\n333#99\n444#3\n" + moreMarker + "\n"),
+		src.DeckURL("111"):         ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):         ledBy(liesa.OracleID, "bbb"),
+	}}
+	run(t, store, getter)
+	visit := store.visits[liesa.CardID]
+	if visit.Outcome != OutcomeExhausted || visit.Listed != 2 || visit.Counted != 2 {
+		t.Fatalf("visit: %+v", visit)
+	}
+	if getter.requests[src.DeckURL("333")] != 0 || getter.requests[src.ListURL(liesa.Name, 2)] != 0 {
+		t.Fatal("the visit went past the view floor")
+	}
+}
+
+// Decks that do not qualify are requests too: a list full of them must not run past the cap.
+func TestUnqualifiedDecksCountTowardTheFetchCap(t *testing.T) {
+	store := newStore(revisit(liesa))
+	store.policy.MaxFetchesPerCommander = 2
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1): []byte("bad-1\nbad-2\nbad-3\n" + moreMarker + "\n"),
+		src.DeckURL("bad-1"):       []byte("{}"),
+		src.DeckURL("bad-2"):       []byte("{}"),
+		src.DeckURL("bad-3"):       []byte("{}"),
+	}}
+	run(t, store, getter)
+	if visit := store.visits[liesa.CardID]; visit.Outcome != OutcomeFetchCap || getter.requests[src.DeckURL("bad-3")] != 0 {
+		t.Fatalf("visit: %+v", visit)
 	}
 }
 

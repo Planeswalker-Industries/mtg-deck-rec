@@ -53,12 +53,18 @@ func TestPolicyRevisitNewDecks(t *testing.T) {
 	if p.RevisitNewDecks != fallbackRevisitNewDecks {
 		t.Fatalf("fallback share: %d", p.RevisitNewDecks)
 	}
-	p, err = ParsePolicy(json.RawMessage(`{"revisitNewDecks": 40}`), Defaults{})
+	p, err = ParsePolicy(json.RawMessage(`{"revisitNewDecks": 40}`), Defaults{MinDeckViews: 100})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p.RevisitNewDecks != 40 {
 		t.Fatalf("share from the row: %d", p.RevisitNewDecks)
+	}
+	if p.MinDeckViews != 100 {
+		t.Fatalf("the source's view floor: %d", p.MinDeckViews)
+	}
+	if p, err = ParsePolicy(json.RawMessage(`{"minDeckViews": 30}`), Defaults{MinDeckViews: 100}); err != nil || p.MinDeckViews != 30 {
+		t.Fatalf("view floor from the row: %d %v", p.MinDeckViews, err)
 	}
 }
 

@@ -44,18 +44,38 @@ func TestParseListFromLiveFixture(t *testing.T) {
 		t.Fatalf("got %d entries, want 6", len(entries))
 	}
 	// The fixture's first deck is the one the crawl would hit first.
-	if entries[0].ID != "26657848" {
+	if entries[0].ID != "22698906" {
 		t.Fatalf("first id: %s", entries[0].ID)
 	}
 	if entries[1].ID == "" {
 		t.Fatal("ids should not be empty")
 	}
 	// The listed update time is what lets a revisit step over a held deck without fetching it.
-	if want := time.Date(2026, 9, 22, 2, 18, 27, 69947000, time.UTC); !entries[0].UpdatedAt.Equal(want) {
+	if want := time.Date(2026, 5, 18, 19, 9, 15, 692138000, time.UTC); !entries[0].UpdatedAt.Equal(want) {
 		t.Fatalf("listed update time: %v, want %v", entries[0].UpdatedAt, want)
 	}
-	if !page.HasNext {
-		t.Fatal("the fixture names a next page")
+	// The view count is what ends a commander's list at the crawl's floor.
+	if entries[0].Views != 141 || entries[5].Views != 43 {
+		t.Fatalf("views: %d and %d, want 141 and 43", entries[0].Views, entries[5].Views)
+	}
+	if page.HasNext {
+		t.Fatal("the fixture is a commander's last page")
+	}
+}
+
+func TestParseListSeesTheNextPage(t *testing.T) {
+	page, err := ParseList([]byte(`{"count":61,"next":"http://archidekt.com/api/decks/v3/?page=2","results":[{"id":1,"viewCount":0}]}`))
+	if err != nil || !page.HasNext {
+		t.Fatalf("want a next page: %+v %v", page, err)
+	}
+}
+
+// Read as 0 views, a list that lost its counts would end every commander's list at its first deck without an error.
+func TestParseListRejectsAResultWithoutAViewCount(t *testing.T) {
+	_, err := ParseList([]byte(`{"count":1,"next":null,"results":[{"id":1}]}`))
+	var shape *crawl.ShapeError
+	if !errors.As(err, &shape) {
+		t.Fatalf("want a ShapeError, got %v", err)
 	}
 }
 

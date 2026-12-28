@@ -25,14 +25,17 @@ type Policy struct {
 	RunDuration time.Duration
 	// FirstVisitPages is how many list pages a commander's first visit reads.
 	FirstVisitPages int
-	// RevisitNewDecks is how a revisit grows a commander's sample (owner rule 2026-10-05). A revisit reads page 1 whole,
-	// fetching every deck that is new or whose listed update time moved; if fewer than this many were fetched, it
-	// reads on, page by page, until this many were or the list ends. Every deck fetched because it was new or changed
-	// counts, whichever commander leads it, so this also bounds a revisit's deck requests past page 1.
+	// RevisitNewDecks is how a revisit grows a commander's sample (owner rule 2026-12-28). A revisit reads page 1 whole,
+	// then reads on, page by page, until it has stored this many decks the corpus did not hold that the commander
+	// leads, or the list ends. A held deck that changed is refreshed on the way and does not count;
+	// MaxFetchesPerCommander bounds the requests.
 	RevisitNewDecks int
+	// MinDeckViews is the fewest views a deck needs to be fetched. The list runs most viewed first, so the first deck
+	// under it ends the commander's list. 0 takes every deck.
+	MinDeckViews int
 	// MaxPagesPerCommander is the absolute ceiling on one visit's pages, whatever the two settings above ask for.
 	MaxPagesPerCommander int
-	// MaxFetchesPerCommander caps the deck fetches one visit may make. The page cap alone does not bound the work: at
+	// MaxFetchesPerCommander caps the deck fetches one visit may make, decks that do not qualify included. The page cap alone does not bound the work: at
 	// 60 decks a page, forty pages is 2,400 fetches, which at the polite pace is hours - one commander could take a
 	// whole run.
 	MaxFetchesPerCommander int
@@ -57,6 +60,7 @@ type Defaults struct {
 	RunDuration              time.Duration
 	FirstVisitPages          int
 	RevisitNewDecks          int
+	MinDeckViews             int
 	MaxPagesPerCommander     int
 	MaxFetchesPerCommander   int
 	RequestIntervalMax       time.Duration
@@ -73,10 +77,9 @@ const (
 	// One page (up to 60 decks on Archidekt) gives every commander a small base before any gets more (owner decision
 	// 2026-10-01); later visits grow it.
 	fallbackFirstVisitPages = 1
-	// 25 new or changed decks a revisit (owner rule 2026-10-05). Page 1 alone, the rule before it (2026-10-03), grew a
-	// sample only as decks entered the top 60 by views: no commander passed 93 decks. The 350-new-decks target before
-	// that walked pages hunting decks that were not there; 25, counting every deck fetched, stays small.
-	fallbackRevisitNewDecks = 25
+	// 50 new decks a revisit (owner, 2026-12-28). The 25 before it counted changed decks too, and those were a third of
+	// what a run stored.
+	fallbackRevisitNewDecks = 50
 	// 120 fetches is two pages' worth: enough for a visit that wants to grow a commander's sample, far short of the
 	// hours a 40-page walk costs.
 	fallbackMaxFetchesPerCommander = 120
@@ -103,6 +106,7 @@ func (d Defaults) Policy() Policy {
 		RunDuration:              orDuration(d.RunDuration, fallbackRunDuration),
 		FirstVisitPages:          orInt(d.FirstVisitPages, fallbackFirstVisitPages),
 		RevisitNewDecks:          orInt(d.RevisitNewDecks, fallbackRevisitNewDecks),
+		MinDeckViews:             d.MinDeckViews,
 		MaxPagesPerCommander:     orInt(d.MaxPagesPerCommander, fallbackMaxPagesPerCommander),
 		MaxFetchesPerCommander:   orInt(d.MaxFetchesPerCommander, fallbackMaxFetchesPerCommander),
 		RequestIntervalMax:       orDuration(d.RequestIntervalMax, fallbackRequestIntervalMax),
@@ -140,6 +144,7 @@ func ParsePolicy(raw json.RawMessage, d Defaults) (Policy, error) {
 		RunMinutes               int `json:"runMinutes"`
 		FirstVisitPages          int `json:"firstVisitPages"`
 		RevisitNewDecks          int `json:"revisitNewDecks"`
+		MinDeckViews             int `json:"minDeckViews"`
 		MaxFetchesPerCommander   int `json:"maxFetchesPerCommander"`
 		RequestIntervalMaxMs     int `json:"requestIntervalMaxMs"`
 		PaceRecoverRequests      int `json:"paceRecoverRequests"`
@@ -156,6 +161,7 @@ func ParsePolicy(raw json.RawMessage, d Defaults) (Policy, error) {
 	p.RunDuration = orDuration(time.Duration(fields.RunMinutes)*time.Minute, p.RunDuration)
 	p.FirstVisitPages = orInt(fields.FirstVisitPages, p.FirstVisitPages)
 	p.RevisitNewDecks = orInt(fields.RevisitNewDecks, p.RevisitNewDecks)
+	p.MinDeckViews = orInt(fields.MinDeckViews, p.MinDeckViews)
 	p.MaxFetchesPerCommander = orInt(fields.MaxFetchesPerCommander, p.MaxFetchesPerCommander)
 	p.RequestIntervalMax = orDuration(time.Duration(fields.RequestIntervalMaxMs)*time.Millisecond, p.RequestIntervalMax)
 	p.PaceRecoverRequests = orInt(fields.PaceRecoverRequests, p.PaceRecoverRequests)
