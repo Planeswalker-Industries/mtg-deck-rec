@@ -154,23 +154,29 @@ own routes (below).
 
 ## What the browser remembers about a deck
 
-| Store (`localStorage`) | Holds | Written by | Read by |
-| --- | --- | --- | --- |
-| `last-deck` (`lib/saved-deck.ts`) | The decklist, its settings, and for Home the deck as read and its commanders | the deck tool | the paste screen, Home |
-| `last-journey` (same file) | The round's choices | the journey | a resumed round |
-| `last-build` (`lib/built-deck.ts`) | The built deck as its page shows it, without the collection; validated on read, retired by a new `BUILT_DECK_VERSION` | `use-built-deck.ts` | the built page, Home |
+The deck in progress is up to two drafts (`DeckDraft`, `packages/core/src/journey/draft.ts`): the last deck built and the last one
+pasted, each with an id from its start, its settings, name and visibility, and its round. `lib/draft-store.ts` keeps them in
+memory and under one `localStorage` key, `spellchasm:drafts`; every write goes through its `changeDrafts`.
 
-A deck saved to the account drops the built one and marks `last-deck` with its code (`markDeckSaved`, from `saveDeck` in
-`lib/api/real.ts`); Clear drops both. A player sent from the Save sheet to sign in keeps the name they typed and their
-choice of Private with both (`SavedDeck.deckName`/`isPublic`, `BuildRequest.savedAs`): the sheet opens on them again, and
-Buy's save honours Private.
+- **Reading:** `currentDrafts` for a handler, with the change made a line before in it; `useDrafts` for a component. With storage blocked
+  or full the page goes on in memory; short of room, the round is left out of storage first, then the build, never the list.
+- **Two tabs:** a tab takes up what another wrote, except into a slot it is working on. Changed last is what a reload finds.
+- **Before drafts:** the keys `last-deck`, `last-build` and `last-journey` are taken over at the first read and then removed (`readOldDrafts`).
+- **The deck tool** still goes through a thin layer: `lib/saved-deck.ts` (the pasted draft and the round) and `lib/built-deck.ts` (the built
+  one). Tune deck writes the build into the pasted slot too, under the same id.
+- **Home** offers the newer unsaved draft (`newestUnsaved`).
+
+A new deck is saved under its draft's id (`draftIdFor`), and `saveDeck` in `lib/api/real.ts` marks the draft with that id as the
+account's (`savingDraft`): neither Home nor the built page's address offers it again. Clear drops both drafts. A player sent from the Save sheet to
+sign in keeps the name they typed and their choice of Private with the draft: the sheet opens on them again, and Buy's save
+honours Private.
 
 The built deck has its own address, `?resume=build`, and Tune deck adds a history entry for the round, so Back and a
 reload show the built deck (`components/deck/build/use-built-deck.ts`). The built page's Upgrades are picks in that same
 round. They start closed, and are read at once from the build alone (`useUpgradeRound`); the first pick takes the built deck
 into the deck tool behind the page, and the page reads the picks back (`use-built-upgrades.ts`, `withUpgrades`), so
 Review, Swap, Finish, Save and Buy share one list. Links may ask the tool for more on arrival:
-`resume=deck` (read `last-deck` and open its round), `start=build` (build the linked commander at once) and `start=save`
+`resume=deck` (read the pasted draft and open its round), `start=build` (build the linked commander at once) and `start=save`
 (open saving).
 
 The build start sends the `build` request ahead of the press too, when a commander to be bought may not leave enough of
@@ -221,7 +227,7 @@ asks `searchCardIds` and narrows the cards it already holds (`use-code-search.ts
 | `formats/commander/` | Commander rules: colour identity, eligibility, partners and companions, brackets, deck validation |
 | `parse/` | Decklist and collection parsers and exporters for each site and file format. `deck-links.ts` says what a pasted link is (`shareLink`) and holds the sites decks are fetched from (`DECK_SITES`), each with its reader; the web app's `lib/server/share-import.ts` makes the request. `pending-save.ts` is a new deck's save, sent at once or kept in the browser through sign-in, with the deck's id |
 | `scoring/` | Ranking for every step (`rank.ts`), Build (`build.ts`), the commanders a collection suits (`discover.ts`), learned and EASE scores, budgets, stat targets, the evaluation metrics |
-| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder), the states of reading a decklist (`reading.ts`: a read Clear, Cancel or a newer read replaced changes nothing) and of saving from the deck tool (`saves.ts`: the open deck and its Save menu; `new-deck.ts`: a new deck's id, made before its first save, which deck a later save goes into, and saves taking turns), of the built deck (`built-deck.ts`; its request, cards and decklist, `ready-build.ts`), of the deck in progress as one draft (`draft.ts`: the built slot and the pasted one, their ids and versions, and `stillFor`, which says whether an answer may still land; `draft-stored.ts`, imported as `@mtg/core/stored-drafts`: how a browser keeps them, and reading the three keys above; the deck tool doesn't use either yet), of what comes between a read and its round (`round-gate.ts`: the warnings and the waits) and of a save or copy finished after sign-in (`sign-in-return.ts`), which screen the deck tool shows from them (`deck-screen.ts`), and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
+| `journey/` | The deck journey's state (Fix, room, mana base, deck stats, Assemble, the builder), the states of reading a decklist (`reading.ts`: a read Clear, Cancel or a newer read replaced changes nothing) and of saving from the deck tool (`saves.ts`: the open deck and its Save menu; `new-deck.ts`: a new deck's id, made before its first save, which deck a later save goes into, and saves taking turns), of the built deck (`built-deck.ts`; its request, cards and decklist, `ready-build.ts`), of the deck in progress as one draft (`draft.ts`: the built slot and the pasted one, their ids and versions, and `stillFor`, which says whether an answer may still land; `draft-stored.ts`, imported as `@mtg/core/stored-drafts`: how a browser keeps them, and reading the three older keys), of what comes between a read and its round (`round-gate.ts`: the warnings and the waits) and of a save or copy finished after sign-in (`sign-in-return.ts`), which screen the deck tool shows from them (`deck-screen.ts`), and the words for a change: what it means, Review's verdict and issues, removal coverage (mass removal told apart by kind from rules text, `sweepers.ts`), Deck impact, comparison sentences, why a correction's card is part of its problem (`correction-reason.ts`). Phase `fix` is Review on screen, phase `review` is Finish |
 | `account/` | Where a page stands with the account behind a preference the browser also keeps (`handshake.ts`), shared by the store and the tours |
 | `collection/` | Ownership, availability, coverage and shortfall against a collection; where each card being edited stands (`card-edits.ts`) |
 | `search/` | The search API client, documents and aliases, and the code-search parser (`query.ts`) |

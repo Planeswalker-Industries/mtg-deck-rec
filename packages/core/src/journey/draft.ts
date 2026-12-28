@@ -156,14 +156,22 @@ export type DraftAction =
   /** `bracket`: the one the round's suggestions are asked for at. */
   | { type: 'round'; slot: DraftSlot; state: JourneyState; bracket: Bracket | undefined }
   /**
-   * A save landed. `saves`: the id it was sent with. `version`: the deck it was sent for. `kept`: the cards the
-   * Save sheet kept; null from Buy.
+   * A save landed. `saves`: the id it was sent with. `versions`: those the drafts with that id had then, a build's and that
+   * of the copy its round is played on. `kept`: the cards the Save sheet kept; null from Buy.
    */
-  | { type: 'saved'; saves: DeckId; version: number; answer: { deckId: DeckId; code: string; name: string }; kept: DeckInput | null }
+  | {
+      type: 'saved';
+      saves: DeckId;
+      versions: readonly number[];
+      answer: { deckId: DeckId; code: string; name: string };
+      kept: DeckInput | null;
+    }
   /** A save of these cards was sent through sign-in, to be finished there. */
   | { type: 'sentToSignIn'; deckId: DeckId; deck: DeckInput }
   /** Its deck was kept and other cards are to be saved (`savesInto`): from here on it is another deck. */
   | { type: 'renewed'; slot: DraftSlot; deckId: DeckId }
+  /** A draft from outside, such as another tab's, as it comes and with its own date; null when that has none. */
+  | { type: 'put'; slot: DraftSlot; draft: DeckDraft | null }
   /** The player cleared it; both, from the deck tool's Clear. */
   | { type: 'cleared'; slots: readonly DraftSlot[] }
   | { type: 'went'; to: DraftSlot | null };
@@ -177,7 +185,7 @@ export function sameCommanders(a: readonly CardId[], b: readonly CardId[]): bool
 }
 
 /** Whether these commanders may be the draft's. Unknown on either side, nothing says they aren't. */
-const mayBeOf = (draft: DeckDraft, commanders: readonly CardSummary[]): boolean =>
+export const mayBeOf = (draft: DeckDraft, commanders: readonly CardSummary[]): boolean =>
   draft.commanders.length === 0 || commanders.length === 0 || sameCommanders(idsOf(draft.commanders), idsOf(commanders));
 
 export const sameDeck = (a: DeckInput | null, b: DeckInput | null): boolean => a !== null && b !== null && deckKey(a) === deckKey(b);
@@ -190,9 +198,12 @@ export const savesInto = (draft: DeckDraft, deck: DeckInput | null): boolean =>
 const accountWith = ({ account, deck: before }: DeckDraft, deck: DeckInput | null): DraftAccount | null =>
   account?.state === 'saved' && !sameDeck(before, deck) ? { ...account, state: 'behind' } : account;
 
-/** What a draft that goes on with other cards keeps of its deck, and what one that can't begins with. */
-const identityWith = (held: DeckDraft, deck: DeckInput | null, fresh: DeckId): Pick<DeckDraft, 'deckId' | 'account' | 'keptFor'> =>
-  savesInto(held, deck)
+/**
+ * What a draft that goes on as `deck` keeps of its deck, and what one that can't begins with. The cards it had are the same
+ * deck even when the Save sheet kept them with a round's changes in.
+ */
+export const identityWith = (held: DeckDraft, deck: DeckInput | null, fresh: DeckId): Pick<DeckDraft, 'deckId' | 'account' | 'keptFor'> =>
+  savesInto(held, deck) || sameDeck(held.deck, deck)
     ? { deckId: held.deckId, account: accountWith(held, deck), keptFor: held.keptFor }
     : { deckId: fresh, account: null, keptFor: null };
 
@@ -305,6 +316,8 @@ function afterBuild(held: DeckDraft | null, ask: DraftAsk, build: ReadyBuild, at
   return {
     ...made,
     ...identityWith(held, made.deck, ask.deckId),
+    // The same cards again go on with the choices made on them.
+    round: roundOn(held.round, made.deck, made.bracket),
     name: made.name ?? held.name,
     isPrivate: made.isPrivate || held.isPrivate,
   };
@@ -388,14 +401,16 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
         drafts,
         action.slot,
         (draft) => {
-          if (draft.round?.state === state && draft.round.bracket === bracket) return draft;
-          return { ...draft, round: { state, bracket, accountCode: draft.account?.state === 'open' ? draft.account.code : undefined } };
+          const { round, account } = draft;
+          const accountCode = account?.state === 'open' ? account.code : undefined;
+          if (round?.state === state && round.bracket === bracket && round.accountCode === accountCode) return draft;
+          return { ...draft, round: { state, bracket, accountCode } };
         },
         at,
       );
     }
     case 'saved': {
-      const { saves, version, answer, kept } = action;
+      const { saves, versions, answer, kept } = action;
       const { deckId, code, name } = answer;
       return DRAFT_SLOTS.reduce(
         (now, slot) =>
@@ -404,7 +419,7 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
             slot,
             (draft) => {
               if (draft.deckId !== saves) return draft;
-              const state = draft.account?.state === 'open' ? 'open' : draft.version === version ? 'saved' : 'behind';
+              const state = draft.account?.state === 'open' ? 'open' : versions.includes(draft.version) ? 'saved' : 'behind';
               return { ...draft, deckId, account: { code, name, state }, keptFor: kept ? deckKey(kept) : draft.keptFor };
             },
             at,
@@ -427,6 +442,12 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
     }
     case 'renewed':
       return withDraft(drafts, action.slot, (draft) => ({ ...draft, deckId: action.deckId, account: null, keptFor: null }), at);
+    case 'put': {
+      const { slot, draft } = action;
+      if (!draft) return drafts[slot] ? { ...drafts, [slot]: null } : drafts;
+      const version = drafts.clock + 1;
+      return { ...drafts, clock: version, [slot]: { ...draft, version, listings: 0 } };
+    }
     case 'cleared': {
       if (action.slots.every((slot) => !drafts[slot] && !drafts.asks[slot])) return drafts;
       const gone = Object.fromEntries(action.slots.map((slot) => [slot, null]));

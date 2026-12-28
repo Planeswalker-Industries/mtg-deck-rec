@@ -5,8 +5,8 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
-import type { CardId } from "@mtg/core/contract";
-import type { ReadyBuild } from "@mtg/core/journey";
+import type { CardId, CardSummary } from "@mtg/core/contract";
+import { newestUnsaved, sameCommanders, type DeckDraft, type ReadyBuild } from "@mtg/core/journey";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
 import { TitledPlate } from "@/components/cards/titled-plate";
@@ -38,9 +38,9 @@ import {
 } from "./pick-up-places";
 import { STORE_NAMES } from "@/lib/affiliate";
 import { callAction } from "@/lib/api/call-action";
-import { readUnsavedDeck, type UnsavedDeck } from "@/lib/built-deck";
 import { displayName } from "@/lib/cards";
 import { collectionCounts } from "@/lib/deck-collection";
+import { currentDrafts } from "@/lib/draft-store";
 import {
   ACTION_PAIR,
   BUILD_DECK_HREF,
@@ -63,6 +63,26 @@ import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
 
 /** A saved deck has no round. */
 const NO_ROUND: readonly CardId[] = [];
+
+/**
+ * The deck in this browser that isn't in an account: the built one or the pasted one, whichever is newer. `build` also comes
+ * with a pasted deck for a build's commanders (one taken into a round), for what its cards cost to buy without a collection.
+ */
+type UnsavedDeck = { kind: "build"; draft: DeckDraft; build: ReadyBuild } | { kind: "deck"; draft: DeckDraft; build: ReadyBuild | null };
+
+const idsOf = (cards: readonly CardSummary[]) => cards.map((card) => card.id);
+
+function readUnsavedDeck(): UnsavedDeck | null {
+  const drafts = currentDrafts();
+  const { built } = drafts;
+  const build = built?.build ?? null;
+  // A build too large to keep left only its list, which the built page can't show.
+  const newest = newestUnsaved(build ? drafts : { ...drafts, built: null });
+  if (!newest) return null;
+  const { slot, draft } = newest;
+  if (slot === "built" && build) return { kind: "build", draft, build };
+  return { kind: "deck", draft, build: built && sameCommanders(idsOf(built.commanders), idsOf(draft.commanders)) ? build : null };
+}
 
 /** A built deck's cards to buy, counted as the built page counts them. */
 function useBuildToBuy(build: ReadyBuild | null): number | null {
@@ -94,7 +114,7 @@ function useBuildToBuy(build: ReadyBuild | null): number | null {
  */
 function useToBuy(unsaved: UnsavedDeck): number | null {
   const { source } = useCollectionSource();
-  const pasted = unsaved.kind === "deck" ? (unsaved.deck.deck ?? null) : null;
+  const pasted = unsaved.kind === "deck" ? unsaved.draft.deck : null;
   const coverage = useDeckCoverage(pasted, source, undefined, true);
   const noCollection = source.kind === "none";
   const fromBuild = useBuildToBuy(unsaved.kind === "build" || noCollection ? unsaved.build : null);
@@ -108,12 +128,13 @@ function useToBuy(unsaved: UnsavedDeck): number | null {
 /** The deck only this browser holds: its commander's art, that it isn't saved, and the two ways on. */
 function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boolean }) {
   const toBuy = useToBuy(unsaved);
-  const name = unsaved.name ?? unsaved.commanders.map(displayName).join(" and ");
+  const commanders = [...unsaved.draft.commanders];
+  const name = unsaved.draft.name ?? commanders.map(displayName).join(" and ");
   const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
   const href = `${page}?${RESUME_PARAM}=${resume}`;
   return (
     <div className={alone ? UNSAVED_ALONE : UNSAVED_LAYOUT}>
-      <TitledPlate commanders={unsaved.commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />
+      <TitledPlate commanders={commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />
       <div className="@container flex flex-col gap-4">
         <p className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <DeckState state={{ is: "unsaved" }} lead />

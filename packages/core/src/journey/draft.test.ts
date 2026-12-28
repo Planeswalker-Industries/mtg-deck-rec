@@ -76,7 +76,7 @@ const save = (drafts: Drafts, slot: DraftSlot, kept: DeckInput | null = null, an
   return act(drafts, {
     type: 'saved',
     saves: deckId,
-    version,
+    versions: [version],
     answer: { deckId: answerId ?? deckId, code: 'Zz9yXx8w', name: 'Kept' },
     kept,
   });
@@ -145,7 +145,7 @@ describe('versions', () => {
       { type: 'cleared', slots: ['built'] },
       { type: 'went', to: null },
       { type: 'sentToSignIn', deckId: THIRD, deck: deckOf(ALPHA, [5]) },
-      { type: 'saved', saves: THIRD, version: 1, answer: { deckId: THIRD, code: 'x', name: 'x' }, kept: null },
+      { type: 'saved', saves: THIRD, versions: [1], answer: { deckId: THIRD, code: 'x', name: 'x' }, kept: null },
     ];
     for (const action of still) expect(act(PASTED, action, T0 + 1), action.type).toBe(PASTED);
   });
@@ -272,7 +272,24 @@ describe('the same list read again', () => {
   });
 });
 
+it('a round goes with the account deck from when that is open, though no choice was made since', () => {
+  const state = startJourney(pastedOf(PASTED).deck!);
+  const round: DraftAction = { type: 'round', slot: 'pasted', state, bracket: 3 };
+  const playing = act(PASTED, round);
+  const account = { code: 'Ab3dEf9h', name: 'Mine', state: 'open' as const };
+  const open = act(playing, { type: 'put', slot: 'pasted', draft: { ...pastedOf(playing), account } });
+  expect(pastedOf(open).round?.accountCode).toBeUndefined();
+  expect(pastedOf(act(open, round)).round?.accountCode).toBe('Ab3dEf9h');
+});
+
 describe('a build', () => {
+  it('of the same cards goes on with its round, one of others starts over', () => {
+    const state = journeyReducer(startJourney(builtOf(BUILT).deck!), { type: 'declineAdd', cardId: 9 as CardId });
+    const playing = act(BUILT, { type: 'round', slot: 'built', state, bracket: 3 });
+    expect(builtOf(make(playing, build, SECOND)).round?.state.declinedAdds).toEqual([9]);
+    expect(builtOf(make(playing, otherBuild, SECOND)).round).toBeNull();
+  });
+
   it('and a pasted deck leave each other alone', () => {
     const both = make(PASTED, build, SECOND);
     expect(both.pasted).toBe(PASTED.pasted);
@@ -312,7 +329,26 @@ describe('saves', () => {
     const { version } = pastedOf(PASTED);
     const changed = read(PASTED, list(ALPHA, [5]));
     const answer = { deckId: FIRST, code: 'Zz9yXx8w', name: 'Kept' };
-    expect(pastedOf(act(changed, { type: 'saved', saves: FIRST, version, answer, kept: null })).account?.state).toBe('behind');
+    expect(pastedOf(act(changed, { type: 'saved', saves: FIRST, versions: [version], answer, kept: null })).account?.state).toBe('behind');
+  });
+
+  it('take a build and the copy its round is played on', () => {
+    const { text, deck, commanders } = builtOf(BUILT);
+    const copy = { ...builtOf(BUILT), build: null };
+    const both = act(BUILT, { type: 'put', slot: 'pasted', draft: copy });
+    expect(pastedOf(both)).toMatchObject({ text, deck, commanders, deckId: FIRST });
+    const versions = [builtOf(both).version, pastedOf(both).version];
+    const answer = { deckId: FIRST, code: 'Zz9yXx8w', name: 'Kept' };
+    const saved = act(both, { type: 'saved', saves: FIRST, versions, answer, kept: null });
+    expect([builtOf(saved).account?.state, pastedOf(saved).account?.state]).toEqual(['saved', 'saved']);
+  });
+
+  it("kept with a round's changes leave the deck the round began on what it was", () => {
+    const away = act(PASTED, { type: 'sentToSignIn', deckId: FIRST, deck: deckOf(ALPHA, [5, 6, 8]) });
+    const again = pastedOf(read(away, list(ALPHA, [5, 6, 7]), { id: SECOND }));
+    expect(again.deckId).toBe(FIRST);
+    expect(again.keptFor).toBe(pastedOf(away).keptFor);
+    expect(pastedOf(read(away, list(ALPHA, [5, 6]), { id: SECOND }))).toMatchObject({ deckId: SECOND, keptFor: null });
   });
 
   it('of other cards than the Save sheet kept need a deck of their own', () => {
@@ -323,6 +359,22 @@ describe('saves', () => {
     expect(savesInto(pastedOf(kept), deckOf(ALPHA, [5]))).toBe(false);
     const renewed = pastedOf(act(kept, { type: 'renewed', slot: 'pasted', deckId: SECOND }));
     expect(renewed).toMatchObject({ deckId: SECOND, account: null, keptFor: null });
+  });
+});
+
+describe('a draft from another tab', () => {
+  it('comes with its date and a version of its own, so nothing asked before lands on it', () => {
+    const lists = about(PASTED, 'pasted', 'lists');
+    const theirs = { ...pastedOf(PASTED), deckId: SECOND, changedAt: T0 + 5 };
+    const taken = act(PASTED, { type: 'put', slot: 'pasted', draft: theirs }, T0 + 9);
+    expect(pastedOf(taken)).toMatchObject({ deckId: SECOND, changedAt: T0 + 5 });
+    expect(pastedOf(taken).version).toBeGreaterThan(pastedOf(PASTED).version);
+    expect(stillFor(taken, lists)).toBe(false);
+  });
+
+  it('can be none', () => {
+    expect(act(PASTED, { type: 'put', slot: 'pasted', draft: null }).pasted).toBeNull();
+    expect(act(PASTED, { type: 'put', slot: 'built', draft: null })).toBe(PASTED);
   });
 });
 

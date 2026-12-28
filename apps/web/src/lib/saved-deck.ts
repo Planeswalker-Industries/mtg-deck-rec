@@ -1,27 +1,34 @@
 import type { Bracket, CardSummary, DeckBudget, DeckInput, StatChoices } from "@mtg/core/contract";
 import {
-  JOURNEY_PHASES,
-  isDeckPlacement,
+  identityWith,
+  makeDeckId,
+  mayBeOf,
+  NO_PLACEMENT,
   resumedRound,
+  sameDeck,
+  type DeckDraft,
   type DeckPlacement,
+  type DraftSettings,
   type JourneyState,
   type OpenedDeck,
   type StoredRound,
 } from "@mtg/core/journey";
-import { isDeckLinkSource } from "@mtg/core/parse";
-import { deckBudgetSchema, deckInputSchema, MAX_DECK_NAME_CHARS, statChoicesSchema } from "@mtg/core/schemas";
-import { storedCommandersSchema } from "@mtg/core/stored-build";
+import { MAX_DECKLIST_CHARS } from "@mtg/core/schemas";
+import { displayName } from "@/lib/cards";
+import { changeDrafts, currentDrafts, holdDraft } from "@/lib/draft-store";
 import type { ImportedFrom } from "@/lib/read-decklist";
-import { SAVED_DECK_DAYS, SAVED_DECK_KEY, SAVED_MAX_AGE_MS } from "@/lib/deck-storage-keys";
 
-export { SAVED_DECK_DAYS };
+/*
+ * The pasted draft (`draft-store.ts`) as the deck tool reads and writes it: a whole remembered deck at a time, and its
+ * round apart from it.
+ */
 
 /** The deck from the player's last visit, kept in this browser only, so the tool opens where they left off. */
 export interface SavedDeck {
   text: string;
   bracketOverride: Bracket | null;
   importedFrom: ImportedFrom | null;
-  /** The deck's commanders by name, for asking whether to carry on with it. Absent in decks remembered before it was kept. */
+  /** The deck's commanders by name; null while its list names none. */
   commanderName?: string | null;
   /** A name the player gave a deck not saved to an account yet; null keeps the commanders' names. */
   deckName?: string | null;
@@ -34,9 +41,9 @@ export interface SavedDeck {
   statChoices?: StatChoices;
   /** The player's budget (T091), until the deck is saved to an account. */
   budget?: DeckBudget;
-  /** The Tournament (cEDH) switch (v49), read only at bracket 5. Absent in decks remembered before it. */
+  /** The Tournament (cEDH) switch (v49), read only at bracket 5. */
   competitive?: boolean;
-  /** Who placed the deck's cards (T135), as the tool knew when it was remembered; absent in decks remembered before it. */
+  /** Who placed the deck's cards (T135), as the tool knew when it was remembered. */
   placement?: DeckPlacement;
   /**
    * The account deck this one is, once saved there or opened from there; absent for a deck only this browser holds.
@@ -44,115 +51,80 @@ export interface SavedDeck {
    */
   accountCode?: string;
   /**
-   * The deck as it was read, and its commanders as cards: what Home shows an unsaved deck with. Absent in decks
-   * remembered before they were kept, and for a list whose lines didn't all match a card.
+   * The deck as it was read, and its commanders as cards: what Home shows an unsaved deck with. Absent for a list whose
+   * lines didn't all match a card.
    */
   deck?: DeckInput;
   commanders?: CardSummary[];
-  /** When the browser last wrote it; set by the store, ignored on a write. */
-  savedAt?: number;
 }
 
-interface StoredDeck extends SavedDeck {
-  savedAt: number;
-}
-
-const MAX_TEXT_CHARS = 20_000;
-/** Deck codes are 8 to 32 letters and digits (`openSavedDeckInputSchema`); anything longer isn't one. */
-const MAX_DECK_CODE_CHARS = 32;
-
-/** An optional text field: absent, null, or a string no longer than `max`. */
-const isOptionalText = (value: unknown, max: number) =>
-  value === undefined || value === null || (typeof value === "string" && value.length <= max);
-
-const isBracket = (value: unknown): value is Bracket => value === 1 || value === 2 || value === 3 || value === 4 || value === 5;
-
-function readStored(): StoredDeck | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(SAVED_DECK_KEY) ?? "null");
-    if (typeof value !== "object" || value === null) return null;
-    const v = value as Record<string, unknown>;
-    const imported = v.importedFrom;
-    const importedOk =
-      imported === null ||
-      (typeof imported === "object" &&
-        imported !== undefined &&
-        isDeckLinkSource((imported as Record<string, unknown>).source) &&
-        typeof (imported as Record<string, unknown>).url === "string");
-    const valid =
-      typeof v.text === "string" &&
-      v.text.length <= MAX_TEXT_CHARS &&
-      typeof v.savedAt === "number" &&
-      Date.now() - v.savedAt <= SAVED_MAX_AGE_MS &&
-      (v.bracketOverride === null || isBracket(v.bracketOverride)) &&
-      isOptionalText(v.commanderName, MAX_TEXT_CHARS) &&
-      isOptionalText(v.deckName, MAX_DECK_NAME_CHARS) &&
-      (v.statChoices === undefined || statChoicesSchema.safeParse(v.statChoices).success) &&
-      (v.budget === undefined || deckBudgetSchema.safeParse(v.budget).success) &&
-      (v.competitive === undefined || typeof v.competitive === "boolean") &&
-      (v.placement === undefined || isDeckPlacement(v.placement)) &&
-      (v.accountCode === undefined || (typeof v.accountCode === "string" && v.accountCode.length <= MAX_DECK_CODE_CHARS)) &&
-      importedOk;
-    return valid ? (v as unknown as StoredDeck) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The remembered deck for the tool: one that can't be trusted any more is cleared, with its round. */
+/** The remembered deck for the tool, which works on it from here on. */
 export function loadSavedDeck(): SavedDeck | null {
-  const deck = peekSavedDeck();
-  if (!deck) clearSavedDeck();
-  return deck;
-}
-
-/** The remembered deck, leaving the browser's storage as it is: for those who only look. */
-export function peekSavedDeck(): SavedDeck | null {
-  const stored = readStored();
-  if (!stored) return null;
-  const {
-    text,
-    bracketOverride,
-    importedFrom,
-    commanderName = null,
-    deckName = null,
-    statChoices,
-    budget,
-    competitive,
-    placement,
-    accountCode,
-    isPublic,
-    savedAt,
-  } = stored;
-  // Extras for Home: a bad one is dropped rather than costing the player the deck itself.
-  const deck = deckInputSchema.safeParse(stored.deck);
-  const commanders = storedCommandersSchema.safeParse(stored.commanders);
+  const { pasted, built } = currentDrafts();
+  // A build whose round was under way before there were drafts: that round's page asks for the deck here.
+  const draft = pasted ?? (built?.round ? built : null);
+  if (!draft) return null;
+  holdDraft(draft === pasted ? "pasted" : "built");
+  const { text, bracket, importedFrom, commanders, name, isPrivate, statChoices, budget, competitive, placement, account, deck } = draft;
   return {
     text,
-    bracketOverride,
+    bracketOverride: bracket,
     importedFrom,
-    commanderName,
-    deckName,
-    ...(statChoices ? { statChoices } : {}),
+    commanderName: commanders.length > 0 ? commanders.map(displayName).join(" and ") : null,
+    deckName: name,
+    statChoices,
     ...(budget ? { budget } : {}),
-    ...(competitive === undefined ? {} : { competitive }),
-    ...(placement ? { placement } : {}),
-    ...(accountCode ? { accountCode } : {}),
-    // Anything but a plain yes stays private, as a save waiting on sign-in does.
-    ...(isPublic === undefined || isPublic === true ? {} : { isPublic: false }),
-    ...(deck.success ? { deck: deck.data } : {}),
-    ...(commanders.success ? { commanders: commanders.data } : {}),
-    savedAt,
+    competitive,
+    placement,
+    ...(account && account.state !== "behind" ? { accountCode: account.code } : {}),
+    ...(isPrivate ? { isPublic: false } : {}),
+    ...(deck ? { deck } : {}),
+    ...(commanders.length > 0 ? { commanders: [...commanders] } : {}),
   };
 }
 
+/** Which deck a remembered one is: the draft it goes on from, the build it is a copy of, or a new one. */
+function identityOf(deck: SavedDeck): Pick<DeckDraft, "deckId" | "account" | "keptFor"> {
+  const { built, pasted } = currentDrafts();
+  const cards = deck.deck ?? null;
+  if (deck.accountCode !== undefined) return openIn(pasted, deck.accountCode);
+  if (built && deck.importedFrom === null && sameDeck(built.deck, cards)) return identityWith(built, cards, makeDeckId());
+  // An account deck that was open and isn't any more was let go of: what comes now is another deck.
+  if (pasted && pasted.account?.state !== "open" && mayBeOf(pasted, deck.commanders ?? []))
+    return identityWith(pasted, cards, makeDeckId());
+  return { deckId: makeDeckId(), account: null, keptFor: null };
+}
+
+/** The draft as the account deck with this code, which every change is written to. The tool names the deck by its code alone. */
+function openIn(held: DeckDraft | null, code: string): Pick<DeckDraft, "deckId" | "account" | "keptFor"> {
+  const same = held?.account?.code === code ? held : null;
+  return { deckId: same?.deckId ?? makeDeckId(), account: { code, name: same?.account?.name ?? null, state: "open" }, keptFor: null };
+}
+
 export function saveDeck(deck: SavedDeck): void {
-  if (deck.text.length > MAX_TEXT_CHARS) return;
-  try {
-    localStorage.setItem(SAVED_DECK_KEY, JSON.stringify({ ...deck, savedAt: Date.now() } satisfies StoredDeck));
-  } catch {
-    // Storage is blocked or full. Remembering the deck is only a convenience.
-  }
+  if (deck.text.length > MAX_DECKLIST_CHARS) return;
+  const { pasted } = currentDrafts();
+  const draft: DeckDraft = {
+    ...identityOf(deck),
+    version: 0,
+    listings: 0,
+    text: deck.text,
+    importedFrom: deck.importedFrom,
+    deck: deck.deck ?? null,
+    commanders: deck.commanders ?? [],
+    build: null,
+    bracket: deck.bracketOverride,
+    competitive: deck.competitive ?? false,
+    budget: deck.budget ?? null,
+    statChoices: deck.statChoices ?? {},
+    name: deck.deckName ?? null,
+    isPrivate: deck.isPublic === false,
+    placement: deck.placement ?? NO_PLACEMENT,
+    // The round on the deck being read again; whether it is this deck's is asked when it is picked up (`loadJourney`).
+    round: pasted?.round ?? null,
+    changedAt: Date.now(),
+  };
+  changeDrafts({ type: "put", slot: "pasted", draft });
 }
 
 /**
@@ -162,84 +134,38 @@ export function saveDeck(deck: SavedDeck): void {
 export function updateSavedDeck(
   changes: Partial<Pick<SavedDeck, "bracketOverride" | "competitive" | "deckName" | "isPublic" | "statChoices" | "budget" | "accountCode">>,
 ): void {
-  const stored = loadSavedDeck();
-  if (!stored) return;
-  const next: SavedDeck = { ...stored, ...changes };
-  // No budget is no key: JSON would drop an undefined one anyway, but the read checks only what is there.
-  if (next.budget === undefined) delete next.budget;
-  saveDeck(next);
-}
-
-export function clearSavedDeck(): void {
-  try {
-    localStorage.removeItem(SAVED_DECK_KEY);
-  } catch {
-    // Storage is blocked; there's nothing saved to clear.
+  const { pasted } = currentDrafts();
+  if (!pasted) return;
+  const settings: Partial<DraftSettings> = {
+    ...(changes.bracketOverride === undefined ? {} : { bracket: changes.bracketOverride }),
+    ...(changes.competitive === undefined ? {} : { competitive: changes.competitive }),
+    ...(changes.statChoices === undefined ? {} : { statChoices: changes.statChoices }),
+    // Undefined takes the budget away.
+    ...("budget" in changes ? { budget: changes.budget ?? null } : {}),
+  };
+  if (Object.keys(settings).length > 0) changeDrafts({ type: "set", slot: "pasted", settings });
+  const { deckName: name = pasted.name, isPublic } = changes;
+  changeDrafts({ type: "named", slot: "pasted", name, isPrivate: isPublic === undefined ? pasted.isPrivate : !isPublic });
+  const held = currentDrafts().pasted;
+  if (changes.accountCode !== undefined && held) {
+    changeDrafts({ type: "put", slot: "pasted", draft: { ...held, ...openIn(held, changes.accountCode), changedAt: Date.now() } });
   }
-  clearJourney();
-}
-
-const JOURNEY_KEY = "mtg-deck-rec:last-journey";
-/** A round's choices are tens of kilobytes; one past this isn't kept rather than push the deck out of the quota. */
-const MAX_JOURNEY_CHARS = 500_000;
-
-interface StoredJourney extends StoredRound {
-  savedAt: number;
-}
-
-/** The round's lists of choices; each must be an array in a stored journey. */
-const LIST_FIELDS = ["cuts", "kept", "adds", "declinedAdds", "swaps", "keptInReplace", "declinedSwaps", "fixes", "declinedFixes"] as const;
-
-function isStoredJourney(value: unknown): value is StoredJourney {
-  if (typeof value !== "object" || value === null) return false;
-  const { state, savedAt, accountCode, bracket } = value as Record<string, unknown>;
-  if (typeof savedAt !== "number" || typeof state !== "object" || state === null) return false;
-  if (accountCode !== undefined && (typeof accountCode !== "string" || accountCode.length > MAX_DECK_CODE_CHARS)) return false;
-  if (bracket !== undefined && !isBracket(bracket)) return false;
-  const s = state as Record<string, unknown>;
-  const base = s.base as Record<string, unknown> | null | undefined;
-  return (
-    JOURNEY_PHASES.includes(s.phase as never) &&
-    JOURNEY_PHASES.includes(s.reached as never) &&
-    typeof base === "object" &&
-    base !== null &&
-    Array.isArray(base.commanders) &&
-    Array.isArray(base.cards) &&
-    LIST_FIELDS.every((field) => Array.isArray(s[field]))
-  );
 }
 
 /**
- * Keeps the round's choices in this browser, so a refresh or a saved deck opened again can pick the round up. One round
- * is kept: the latest.
+ * Keeps the round's choices with the deck they are made on, so a refresh or a saved deck opened again can pick the round up.
+ * The draft itself says which account deck that is.
  */
-export function saveJourney(round: StoredRound): void {
-  try {
-    const json = JSON.stringify({ ...round, savedAt: Date.now() } satisfies StoredJourney);
-    if (json.length > MAX_JOURNEY_CHARS) localStorage.removeItem(JOURNEY_KEY);
-    else localStorage.setItem(JOURNEY_KEY, json);
-  } catch {
-    // Storage is blocked or full; a refresh will start the round over.
-  }
+export function saveJourney({ state, bracket }: StoredRound): void {
+  changeDrafts({ type: "round", slot: "pasted", state, bracket });
 }
 
-/** The stored round to carry on with for the deck being opened, or null when none was kept for it (`resumedRound`). */
+/** The kept round to carry on with for the deck being opened, or null when none was kept for it (`resumedRound`). */
 export function loadJourney(deck: OpenedDeck): JourneyState | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(JOURNEY_KEY) ?? "null");
-    if (!isStoredJourney(value) || Date.now() - value.savedAt > SAVED_MAX_AGE_MS) return null;
-    // Rounds stored before T099 have no built cards: nothing was bought before them.
-    const state: JourneyState = Array.isArray(value.state.bought) ? value.state : { ...value.state, bought: [] };
-    return resumedRound({ ...value, state }, deck);
-  } catch {
-    return null;
+  const { pasted, built } = currentDrafts();
+  for (const draft of [pasted, built]) {
+    const state = draft?.round && resumedRound(draft.round, deck);
+    if (state) return state;
   }
-}
-
-export function clearJourney(): void {
-  try {
-    localStorage.removeItem(JOURNEY_KEY);
-  } catch {
-    // Storage is blocked; there's nothing stored to clear.
-  }
+  return null;
 }

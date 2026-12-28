@@ -13,6 +13,7 @@ import {
   type Page,
   type Request,
 } from "./fixtures";
+import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { mailpit, signIn } from "./mailpit";
 
 /*
@@ -30,8 +31,6 @@ test.skip(!process.env.E2E_LOCAL_DATA, "the sample deck's rule breaks and weaker
 const WAIT_MS = 60_000;
 /** A Commander deck's cards, commander included. */
 const DECK_SIZE = 100;
-/** Where the round's choices are kept in the browser (lib/saved-deck.ts). */
-const JOURNEY_KEY = "mtg-deck-rec:last-journey";
 
 /** Cards by front-face name, with their copies: the same for a decklist, an export and a button's label. */
 type Cards = Record<string, number>;
@@ -240,7 +239,22 @@ async function swapState(page: Page) {
   };
 }
 
-const storedRound = (page: Page) => page.evaluate((key) => localStorage.getItem(key), JOURNEY_KEY);
+/** The round's choices as this browser keeps them, with the pasted deck they are made on. */
+const storedRound = (page: Page) =>
+  page.evaluate((key) => {
+    const round = JSON.parse(localStorage.getItem(key) ?? "null")?.pasted?.round;
+    return round ? JSON.stringify(round) : null;
+  }, DRAFTS_KEY);
+/** Puts another round in its place, for the next load to find. */
+const storeRound = (page: Page, round: unknown) =>
+  page.evaluate(
+    ([key, json]) => {
+      const drafts = JSON.parse(localStorage.getItem(key!)!);
+      drafts.pasted.round = JSON.parse(json!);
+      localStorage.setItem(key!, JSON.stringify(drafts));
+    },
+    [DRAFTS_KEY, JSON.stringify(round)],
+  );
 
 test("Save from Review stores the deck on screen, with the correction made there", async ({ page, request }) => {
   test.setTimeout(240_000);
@@ -406,10 +420,7 @@ test("a round from before a bracket change lands on Review, and another deck of 
 
   // The deck opens at its own bracket; a round made at another keeps its choices and shows Review first.
   const kept = JSON.parse((await storedRound(page))!);
-  await page.evaluate(
-    ([key, json]) => localStorage.setItem(key!, json!),
-    [JOURNEY_KEY, JSON.stringify({ ...kept, bracket: kept.bracket === 5 ? 4 : 5 })],
-  );
+  await storeRound(page, { ...kept, bracket: kept.bracket === 5 ? 4 : 5 });
   await page.reload();
   await expectRound(page, "Review");
   expect(JSON.parse((await storedRound(page))!).state.swaps).toEqual(kept.state.swaps);
@@ -643,7 +654,7 @@ test("a round stored before this build loads on each of its phases", async ({ pa
     if (phase === "review") old.state.reached = phase;
     delete old.state.bought;
     delete old.bracket;
-    await page.evaluate(([key, json]) => localStorage.setItem(key!, json!), [JOURNEY_KEY, JSON.stringify(old)]);
+    await storeRound(page, old);
     await page.reload();
     await resume(page);
     await expect(currentStep(page)).toHaveText(step);

@@ -40,9 +40,21 @@ export function earlierDeck(made: NewDeck | null, deck: DeckInput): NewDeck | nu
   return made.onlyFor === null || made.onlyFor === deckKey(deck) ? made : null;
 }
 
-/** The same, with a new id when there is none to go into. */
-export const newDeckFor = (made: NewDeck | null, deck: DeckInput, makeId: () => DeckId = makeDeckId): NewDeck =>
-  earlierDeck(made, deck) ?? { deckId: makeId(), commanders: commandersKey(deck), onlyFor: null, saved: null };
+/**
+ * The same, with an id when there is none to go into. `draftId`: the id of the draft these cards are, or null when they are
+ * none; asked only for a deck no save has made yet.
+ */
+export function newDeckFor(
+  made: NewDeck | null,
+  deck: DeckInput,
+  draftId: () => DeckId | null = () => null,
+  makeId: () => DeckId = makeDeckId,
+): NewDeck {
+  const earlier = earlierDeck(made, deck);
+  if (earlier && (earlier.saved || earlier.onlyFor !== null)) return earlier;
+  const deckId = draftId() ?? earlier?.deckId ?? makeId();
+  return earlier?.deckId === deckId ? earlier : { deckId, commanders: commandersKey(deck), onlyFor: null, saved: null };
+}
 
 /** Buy's save landed. The id in the answer is the deck's from here on; an answer for a deck since replaced changes nothing. */
 export const boughtDeck = (made: NewDeck | null, sent: DeckId, answer: { deckId: DeckId; name: string; code: string }): NewDeck | null =>

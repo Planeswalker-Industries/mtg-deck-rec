@@ -1,4 +1,5 @@
 import { DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page } from "./fixtures";
+import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { mailpit, signIn } from "./mailpit";
 
 /*
@@ -98,7 +99,7 @@ test("Clear and Cancel let go of a list still being read", async ({ page }) => {
   await page.waitForTimeout(SETTLE_MS);
   await expect(box(page)).toHaveValue("");
   await expect(steps(page)).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem("mtg-deck-rec:last-deck"))).toBeNull();
+  expect(await page.evaluate((key) => localStorage.getItem(key), DRAFTS_KEY)).toBeNull();
 });
 
 test("Buy pressed twice before its save lands makes one deck", async ({ page, request }) => {

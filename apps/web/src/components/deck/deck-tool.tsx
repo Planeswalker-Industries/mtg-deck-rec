@@ -55,6 +55,7 @@ import {
   withSpent,
   withUpgrades,
   type DeckPlacement,
+  type DraftSlot,
   type GatedDeck,
   type JourneyPhase,
   type JourneySwap,
@@ -164,6 +165,7 @@ import { countCommanderPick } from "@/lib/steps";
 import { DECK_TOOL_RETURN_HREF, RESUME_DECK, RESUME_PARAM, RESUME_ROUND, RESUME_SAVE, takePendingSave } from "@/lib/pending-save";
 import { useBuiltDeck, useBuiltDeckAt, useSaveOnArrival } from "./build/use-built-deck";
 import { rememberedSaveChoice, saveBuiltDeck } from "@/lib/built-deck";
+import { changeDrafts, draftIdFor } from "@/lib/draft-store";
 import { useLiveReducer } from "@/lib/use-live-reducer";
 import { useSignInReturn } from "@/lib/use-sign-in-return";
 import { ErrorText } from "@/components/ui/error-text";
@@ -433,8 +435,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    */
   const newDeck = useRef<NewDeck | null>(null);
   const [saveInTurn] = useState(inTurns);
-  /** The deck a save of these cards goes into, remembered for the next one. */
-  const saveInto = (deck: DeckInput) => (newDeck.current = newDeckFor(newDeck.current, deck));
+  /** The deck a save of these cards goes into, remembered for the next one. `slot`: the draft they are, the built or the round's. */
+  const saveInto = (deck: DeckInput, slot: DraftSlot) =>
+    (newDeck.current = newDeckFor(newDeck.current, deck, () => draftIdFor(slot, deck)));
   /** What My decks calls the deck a save of these cards goes into, and its code there; null before a save landed. */
   const earlierSave = (deck: DeckInput | null | undefined) => (deck ? (earlierDeck(newDeck.current, deck)?.saved ?? null) : null);
   /** What became of the newest Buy's save. */
@@ -821,8 +824,6 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
       if (!r.ok) return r.error.message;
       newDeck.current = keptDeck(pending.deck, r.data.deckId, { name: pending.name, code: r.data.code });
-      // The remembered deck is this one now, saved: a fresh paste screen leaves it in My decks.
-      updateSavedDeck({ accountCode: r.data.code });
       router.replace(`/decks/deck/${r.data.code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route);
       return null;
     },
@@ -1390,8 +1391,13 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     // Signing in finishes this save, perhaps in another tab: another build here must not go into its deck.
     newDeck.current = keptDeck(deck, deckId, null);
     if (saveSheet?.from === "round") tool.keepSaveChoice(name, isPublic);
-    if (saveSheet?.from !== "built" || !ready) return;
-    const { request, result, upgrade } = ready;
+    if (saveSheet?.from === "built" && ready) rememberBuiltChoice(ready, saveSheet.statChoices, { name, isPublic });
+    changeDrafts({ type: "sentToSignIn", deckId, deck });
+  }
+
+  /** The built deck's half of it. */
+  function rememberBuiltChoice(build: ReadyBuild, statChoices: StatChoices, { name, isPublic }: { name: string; isPublic: boolean }) {
+    const { request, result, upgrade } = build;
     const budget = upgrade?.budget ?? request.budget;
     rememberDeck({
       text: buildDecklist(result),
@@ -1400,7 +1406,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       commanderName: deckNameFor(result.commanderKey.commanders),
       deckName: name,
       ...(isPublic ? {} : { isPublic }),
-      statChoices: saveSheet.statChoices,
+      statChoices,
       ...(budget ? { budget } : {}),
       competitive: request.competitive ?? false,
       placement: builtPlacement(result),
@@ -1480,7 +1486,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   async function saveForBuy(built?: BuiltForBuy) {
     if (!signedIn) return;
     if (built) {
-      await writeBuyDeck(built.commanders, built.name, {
+      await writeBuyDeck("built", built.commanders, built.name, {
         deck: built.deck,
         ...(built.isPrivate ? { isPublic: false } : {}),
         bracket: built.bracket,
@@ -1498,7 +1504,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       tool.saveRoundDeck(deck, roundPlacement());
       return;
     }
-    await writeBuyDeck(commandersOf(analysis), tool.deckName ?? suggestedDeckName(analysis), {
+    await writeBuyDeck("pasted", commandersOf(analysis), tool.deckName ?? suggestedDeckName(analysis), {
       deck,
       ...(tool.keptPrivate() ? { isPublic: false } : {}),
       ...(tool.bracketOverride === null ? {} : { bracket: tool.bracketOverride }),
@@ -1512,6 +1518,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
 
   /** Saves Buy's deck: a new one, or the one an earlier Buy saved for the same commanders (keeping its name). */
   async function writeBuyDeck(
+    slot: DraftSlot,
     commanders: string,
     fallbackName: string,
     fields: {
@@ -1529,7 +1536,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     setBuySave({ commanders, status: "saving" });
     const { placement, ...rest } = fields;
     const result = await saveInTurn(async () => {
-      const { deckId, saved } = saveInto(fields.deck);
+      const { deckId, saved } = saveInto(fields.deck, slot);
       const name = saved?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
       const answer = await getApis().actions.saveDeck({
         deckId,
@@ -2121,7 +2128,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             defaultPrivate={saveSheet.isPrivate}
             collection={source}
             saveInTurn={saveInTurn}
-            deckIdFor={(deck) => saveInto(deck).deckId}
+            deckIdFor={(deck) => saveInto(deck, saveSheet.from === "built" ? "built" : "pasted").deckId}
             onSaved={onSheetSaved}
             onSignIn={rememberForSignIn}
             onClose={() => setSaveSheet(null)}

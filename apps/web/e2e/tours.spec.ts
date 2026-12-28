@@ -1,5 +1,5 @@
 import { TOURS_ENABLED_KEY, TOURS_SEEN_KEY, TOURS_SYNCED_KEY } from "../src/lib/constants";
-import { BUILT_DECK_KEY } from "../src/lib/deck-storage-keys";
+import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { MAX_TOUR_STEPS } from "../src/lib/tours";
 import {
   CUT_CARD,
@@ -121,7 +121,7 @@ const help = (page: Page) => page.getByRole("button", { name: "Show the tutorial
  * A browser that has had a deck, so a page may start its own tour. The built deck's key, which neither start page reads
  * on arrival.
  */
-const withADeck = (page: Page) => page.addInitScript((key) => localStorage.setItem(key, "{}"), BUILT_DECK_KEY);
+const withADeck = (page: Page) => page.addInitScript((key) => localStorage.setItem(key, "{}"), DRAFTS_KEY);
 
 /** The build start's tour, which only the help control runs. The box is waited for, so the page is ready to be pressed. */
 async function openBuildStartTour(page: Page) {

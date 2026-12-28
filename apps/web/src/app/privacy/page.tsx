@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { BROWSER_COLLECTION_DAYS, TEXT_LINK, PAGE_TITLE, SECTION_TITLE, SUPPORT_URL } from "@/lib/constants";
 import { FEEDBACK_LINK_REL } from "@/lib/feedback";
-import { SAVED_DECK_DAYS } from "@/lib/saved-deck";
+import { SAVED_DECK_DAYS } from "@/lib/deck-storage-keys";
 import { Sheet } from "@/components/ui/sheet";
 
 export const metadata: Metadata = {
@@ -57,11 +57,11 @@ export default function PrivacyPage() {
             provider stores with the account. We also keep the display name you choose, and when you signed up and last signed in.
           </Item>
           <Item term="The store you buy from">
-            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and every price and budget
-            comes from it: with your account if you are signed in, otherwise in your browser. Until you pick one, every price, budget and
-            Buy is TCGplayer&apos;s. Stores have different prices, so the store you pick can change what your budget builds. If two stores
-            give you different decks, it&apos;s because we&apos;re getting you the most for your money at each one. Our goal is ALWAYS to
-            build you the best deck possible, and what we earn NEVER has a say.
+            When you pick a store in a Buy button&apos;s list, we remember it so Buy opens on it next time and every price and budget comes
+            from it: with your account if you are signed in, otherwise in your browser. Until you pick one, every price, budget and Buy is
+            TCGplayer&apos;s. Stores have different prices, so the store you pick can change what your budget builds. If two stores give you
+            different decks, it&apos;s because we&apos;re getting you the most for your money at each one. Our goal is ALWAYS to build you
+            the best deck possible, and what we earn NEVER has a say.
           </Item>
           <Item term="Tutorials you have seen">
             Which tutorials you finished or skipped, and whether you turned them off, so they don&apos;t come back: with your account if you
@@ -190,8 +190,8 @@ export default function PrivacyPage() {
           copy your decklist and shop anywhere you like.
         </p>
         <p>
-          Profits NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate
-          high power demand cards from their overpriced collector&apos;s counterparts. We use prices to influence deck power, NEVER profits.
+          Profits NEVER influence whether or not we show a card to users. The lowest cost pricing is accounted for to separate high power
+          demand cards from their overpriced collector&apos;s counterparts. We use prices to influence deck power, NEVER profits.
         </p>
       </Section>
 
