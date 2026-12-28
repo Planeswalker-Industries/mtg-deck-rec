@@ -28,6 +28,7 @@ export default defineConfig({
   testIgnore: smoke ? undefined : "smoke/**",
   // CI splits the tests, not the files, over its shards, two at a time on each: a runner's four threads carry no more.
   fullyParallel: true,
+  forbidOnly: Boolean(process.env.CI),
   workers: process.env.CI ? 2 : 1,
   retries: process.env.CI ? 1 : 0,
   // `scripts/e2e-report.mjs` reads the JSON of every shard.

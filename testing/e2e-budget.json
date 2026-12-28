@@ -1,6 +1,6 @@
 {
-  "suiteSeconds": { "warn": 900, "fail": 1100 },
-  "testSeconds": { "warn": 20, "fail": 40 },
   "compareFromMs": 1000,
-  "paceWarn": 1.5
+  "paceWarn": 1.5,
+  "paced": { "suiteSeconds": { "warn": 740, "fail": 890 }, "testSeconds": { "warn": 15, "fail": 30 } },
+  "absolute": { "suiteSeconds": { "warn": 980, "fail": 1310 }, "testSeconds": { "warn": 30, "fail": 60 } }
 }

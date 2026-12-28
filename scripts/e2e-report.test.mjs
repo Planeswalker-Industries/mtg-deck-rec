@@ -1,17 +1,18 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { budgetReport, inventoryProblems, readTests, referenceTimes, skipProblems } from "./e2e-report.mjs";
+import { budgetReport, inventoryProblems, ledgerProblems, ledgerTimes, readTests, skipProblems } from "./e2e-report.mjs";
 
 const test = (name, status = "expected", ms = 1000, reason = status === "skipped" ? "needs cards" : "") => ({
   id: name,
   name,
   status,
   ms,
+  spentMs: ms,
   reason,
 });
 
 describe("readTests", () => {
-  it("names a test by its file and every title above it, and takes the last try's time", () => {
+  it("names a test by its file and every title above it, and keeps its last try and all its tries apart", () => {
     const spec = (title, extra) => ({ title, id: title, file: "a.spec.ts", tests: [{ status: "expected", results: [], ...extra }] });
     const report = {
       suites: [
@@ -30,10 +31,10 @@ describe("readTests", () => {
       ],
     };
     assert.deepEqual(
-      readTests(report).map(({ name, status, ms, reason }) => ({ name, status, ms, reason })),
+      readTests(report).map(({ name, status, ms, spentMs, reason }) => ({ name, status, ms, spentMs, reason })),
       [
-        { name: "a.spec.ts › plain", status: "flaky", ms: 4, reason: "" },
-        { name: "a.spec.ts › by touch › swipes", status: "skipped", ms: 0, reason: "why" },
+        { name: "a.spec.ts › plain", status: "flaky", ms: 4, spentMs: 13, reason: "" },
+        { name: "a.spec.ts › by touch › swipes", status: "skipped", ms: 0, spentMs: 0, reason: "why" },
       ],
     );
   });
@@ -87,37 +88,85 @@ describe("skipProblems", () => {
   });
 });
 
+describe("ledgerProblems", () => {
+  it("names a test deleted or renamed in the suite, and lists a new one without failing", () => {
+    const { errors, news } = ledgerProblems(["a", "new"], ["a", "gone"], []);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /gone$/);
+    assert.equal(news.length, 1);
+  });
+
+  it("refuses a removal that names no proof", () => {
+    const row = { id: "T0001", test: "x" };
+    assert.equal(ledgerProblems(["a"], ["a"], [row, { ...row, provenBy: " " }]).errors.length, 2);
+    assert.deepEqual(ledgerProblems(["a"], ["a"], [{ ...row, provenBy: "T0002 fails on the same break" }]).errors, []);
+  });
+});
+
 describe("budgetReport", () => {
-  const budget = { compareFromMs: 500, paceWarn: 1.5, suiteSeconds: { warn: 12, fail: 15 }, testSeconds: { warn: 6, fail: 10 } };
+  const budget = {
+    compareFromMs: 500,
+    paceWarn: 1.5,
+    paced: { suiteSeconds: { warn: 12, fail: 15 }, testSeconds: { warn: 6, fail: 10 } },
+    absolute: { suiteSeconds: { warn: 30, fail: 35 }, testSeconds: { warn: 20, fail: 25 } },
+  };
   const names = ["a", "b", "c", "d", "e"];
   const reference = new Map(names.map((name) => [name, 2000]));
   const run = (factor, ...more) => [...names.map((name) => test(name, "expected", 2000 * factor)), ...more];
 
   it("passes the usual run, and the same run on a runner twice as slow, which it mentions", () => {
-    assert.deepEqual(budgetReport(run(1), reference, budget).errors, []);
-    const slow = budgetReport(run(2), reference, budget);
-    assert.equal(slow.total, 10);
+    assert.deepEqual(budgetReport([run(1)], reference, budget).errors, []);
+    const slow = budgetReport([run(2)], reference, budget);
+    assert.deepEqual([slow.spent, slow.paced], [20, 10]);
     assert.deepEqual(slow.errors, []);
     assert.equal(slow.warnings.length, 1);
   });
 
+  it("gives each shard its own pace, so one slow runner of three is forgiven", () => {
+    const [a, b, c, d, e] = run(1);
+    const slow = { ...e, ms: 6000, spentMs: 6000 };
+    const report = budgetReport([[a, b], [c, d], [slow]], reference, budget);
+    assert.deepEqual(report.paces, [1, 1, 3]);
+    assert.equal(report.paced, 10);
+  });
+
   it("fails tests added past the limit, however slow the runner", () => {
     const added = (factor) => run(factor, test("x", "expected", 3000 * factor), test("y", "expected", 3000 * factor));
-    assert.equal(budgetReport(added(1), reference, budget).errors.length, 1);
-    assert.equal(budgetReport(added(2), reference, budget).errors.length, 1);
+    assert.equal(budgetReport([added(1)], reference, budget).errors.length, 1);
+    assert.equal(budgetReport([added(2)], reference, budget).errors.length, 1);
+  });
+
+  it("fails the whole suite slowing down, which the pace alone would forgive", () => {
+    const { errors } = budgetReport([run(4)], reference, budget);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /as spent/);
+  });
+
+  it("charges the suite for every try, and a test only for its last", () => {
+    const retried = { ...test("a", "flaky", 2000), spentMs: 13_000 };
+    const report = budgetReport([[retried, ...run(1).slice(1)]], reference, budget);
+    assert.deepEqual([report.spent, report.retries, report.paces], [21, 11, [1]]);
+    assert.equal(report.errors.length, 1);
+    assert.match(report.errors[0], /^all end-to-end tests/);
   });
 
   it("warns, then fails, on one long test, and never credits a fast runner", () => {
-    assert.equal(budgetReport([test("a", "expected", 7000)], new Map(), budget).warnings.length, 1);
-    assert.equal(budgetReport([test("a", "expected", 11_000)], new Map(), budget).errors.length, 1);
-    assert.equal(budgetReport(run(0.5), reference, budget).pace, 1);
+    assert.equal(budgetReport([[test("a", "expected", 7000)]], new Map(), budget).warnings.length, 1);
+    assert.equal(budgetReport([[test("a", "expected", 11_000)]], new Map(), budget).errors.length, 1);
+    assert.deepEqual(budgetReport([run(0.5)], reference, budget).paces, [1]);
   });
 });
 
-it("referenceTimes reads the ledger's end-to-end rows by test name", () => {
+it("ledgerTimes names a row as a report does, with or without a time", () => {
   const rows = [
     { file: "apps/web/e2e/a.spec.ts", test: "x", costMs: 5 },
     { file: "apps/web/e2e/a.spec.ts", test: "skipped" },
   ];
-  assert.deepEqual([...referenceTimes(rows.map((row) => JSON.stringify(row)).join("\n"))], [["a.spec.ts › x", 5]]);
+  assert.deepEqual(
+    [...ledgerTimes(rows)],
+    [
+      ["a.spec.ts › x", 5],
+      ["a.spec.ts › skipped", undefined],
+    ],
+  );
 });

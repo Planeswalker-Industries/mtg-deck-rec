@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import { REUSE_MAX_AGE_HOURS, reuseProblems, runCost, verdictProblems } from "./ci-run.mjs";
 
 const NOW = Date.parse("2026-12-28T20:00:00Z");
+const LATER = "2026-12-28T21:00:00Z";
 const candidate = { tree: "abc", image: "ubuntu24/20261220.1" };
 const proof = () => ({
   record: { version: 1, full: true, tree: "abc", images: ["ubuntu24/20261220.1"], runId: 7, at: "2026-12-28T18:00:00Z" },
@@ -64,8 +65,13 @@ describe("verdictProblems", () => {
   });
 
   it("passes a reused run only when nothing ran", () => {
-    assert.deepEqual(verdictProblems(needs({ plan: "success", unit: "skipped", e2e: "skipped" }), true), []);
-    assert.equal(verdictProblems(needs({ plan: "success", unit: "skipped", e2e: "failure" }), true).length, 1);
+    assert.deepEqual(verdictProblems(needs({ plan: "success", unit: "skipped", e2e: "skipped" }), true, LATER, NOW), []);
+    assert.equal(verdictProblems(needs({ plan: "success", unit: "skipped", e2e: "failure" }), true, LATER, NOW).length, 1);
+  });
+
+  it("refuses a reused result whose proof has aged out, or has no date", () => {
+    const reused = needs({ plan: "success", unit: "skipped" });
+    for (const until of ["2026-12-28T19:59:59Z", "", undefined]) assert.equal(verdictProblems(reused, true, until, NOW).length, 1);
   });
 
   it("fails when the plan failed or there is nothing to judge", () => {

@@ -42,10 +42,12 @@ export function reuseProblems(candidate, { record, run, runTree }, now) {
 }
 
 /** What is wrong with a run, from each job's result: everything ran and passed, or nothing ran because a proof was reused. */
-export function verdictProblems(needs, reused) {
+export function verdictProblems(needs, reused, until, now) {
   const { plan, ...work } = needs;
   if (plan?.result !== "success") return [`plan: ${plan?.result ?? "missing"}`];
   if (Object.keys(work).length === 0) return ["no jobs to judge"];
+  // A re-run of this job alone keeps the plan's old answer, so the proof's age is asked again.
+  if (reused && !(now <= Date.parse(until))) return ["the reused result has aged out: run every job again"];
   const wanted = reused ? "skipped" : "success";
   return Object.entries(work)
     .filter(([, job]) => job.result !== wanted)
@@ -93,7 +95,8 @@ function findReusable(repo, candidate) {
     const record = JSON.parse(readFileSync(join(dir, "record.json"), "utf8"));
     const runTree = api(`repos/${repo}/git/commits/${raw.head_sha}`).tree.sha;
     const problems = reuseProblems(candidate, { record, run, runTree }, Date.now());
-    if (problems.length === 0) return raw;
+    if (problems.length === 0)
+      return { url: raw.html_url, until: new Date(Date.parse(record.at) + REUSE_MAX_AGE_HOURS * HOUR_MS).toISOString() };
     say(`Run ${run.id} can't be reused: ${problems.join("; ")}.`);
   }
   return null;
@@ -113,10 +116,11 @@ const COMMANDS = {
     }
     say(
       run
-        ? `Tree \`${candidate.tree}\` passed a full run on the same runner image: ${run.html_url}. Nothing runs again.`
+        ? `Tree \`${candidate.tree}\` passed a full run on the same runner image: ${run.url}. Nothing runs again.`
         : `Full run of tree \`${candidate.tree}\`.`,
     );
     output("reuse", Boolean(run));
+    output("until", run?.until ?? "");
   },
   image() {
     const image = imageOf(process.env);
@@ -127,7 +131,7 @@ const COMMANDS = {
     output("image", image);
   },
   verdict() {
-    const problems = verdictProblems(JSON.parse(process.env.NEEDS), process.env.REUSED === "true");
+    const problems = verdictProblems(JSON.parse(process.env.NEEDS), process.env.REUSED === "true", process.env.REUSED_UNTIL, Date.now());
     for (const problem of problems) console.log(`::error::${problem}`);
     if (problems.length > 0) process.exitCode = 1;
   },

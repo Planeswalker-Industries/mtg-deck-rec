@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       reuse: ${{ steps.plan.outputs.reuse }}
+      until: ${{ steps.plan.outputs.until }}
     steps:
       - uses: actions/checkout@v4
       - id: plan
@@ -218,7 +219,11 @@ jobs:
         run: docker build -t mtg-search-api:ci .
 
   # The one verdict on a run, and the check `main` requires. It always runs: a skipped required check counts as passed.
+  #
+  # A pull request into another branch tests its merge with that branch, and a check stays with the commit when the pull
+  # request is pointed at main afterwards. So such a run reports under another name, which main doesn't accept.
   checks:
+    name: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && format('checks (into {0})', github.base_ref) || 'checks' }}
     needs: [plan, static, e2e, search-api]
     if: always()
     runs-on: ubuntu-latest
@@ -227,6 +232,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       NEEDS: ${{ toJSON(needs) }}
       REUSED: ${{ needs.plan.outputs.reuse }}
+      REUSED_UNTIL: ${{ needs.plan.outputs.until }}
     steps:
       - uses: actions/checkout@v4
 

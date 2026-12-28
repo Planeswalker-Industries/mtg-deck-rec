@@ -44,6 +44,10 @@ describe("reconcile", () => {
   });
 });
 
+it("reconcile never gives an id again that a removed test had", () => {
+  assert.equal(reconcile([row("T0001", "x")], [found("x"), found("y")], [row("T0002", "gone")]).added[0].id, "T0003");
+});
+
 it("numberRepeats keeps two tests of one name apart", () => {
   assert.deepEqual(
     numberRepeats([found("x"), found("x"), found("y")]).map((t) => t.test),

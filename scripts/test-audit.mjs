@@ -6,7 +6,8 @@
 //   yarn test:audit --e2e <dir>        takes end-to-end times from CI reports: gh run download <run> -p "e2e-report-*" -D <dir>
 //
 // A row's judgement (guarantees, value, disposition, why) is written by people and kept; only its cost and the list of
-// rows come from here. Ids are given once and never reused, since rows name each other by them.
+// rows come from here. A test that went moves to `testing/removed.jsonl`, where `provenBy` must say what showed it safe to
+// drop, or its new name's id. Ids are given once and never reused, since rows name each other by them.
 
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +19,8 @@ import { readTests } from "./e2e-report.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LEDGER = "testing/ledger";
+/** Rows of tests that went, each with the proof that let it go (`provenBy`): their ids stay taken. */
+const REMOVED = "testing/removed.jsonl";
 /** A cost on record stands until the new one is this many times off and by this much: less is the machine's noise. */
 const COST_CHANGE_RATIO = 2;
 const COST_CHANGE_MS = 200;
@@ -44,9 +47,9 @@ function costToKeep(known, found) {
 }
 
 /** The ledger brought up to `found`: `{ rows, added, removed }`. A test found without a cost keeps the one on record. */
-export function reconcile(ledger, found) {
+export function reconcile(ledger, found, gone = []) {
   const known = new Map(ledger.map((row) => [keyOf(row), row]));
-  let next = Math.max(0, ...ledger.map((row) => Number(row.id.slice(1)))) + 1;
+  let next = Math.max(0, ...[...ledger, ...gone].map((row) => Number(row.id.slice(1)))) + 1;
   const added = [];
   const rows = found.map(({ layer, file, test, costMs }) => {
     const row = known.get(keyOf({ file, test }));
@@ -102,7 +105,10 @@ const repoPath = (path) => relative(root, path).replaceAll("\\", "/");
 async function vitest(layer, workspace) {
   const out = join(mkdtempSync(join(tmpdir(), "audit-")), "report.json");
   await run("yarn", ["vitest", "run", "--reporter=json", `--outputFile=${out}`], join(root, workspace));
-  return JSON.parse(readFileSync(out, "utf8")).testResults.flatMap((file) =>
+  const files = JSON.parse(readFileSync(out, "utf8")).testResults;
+  const broken = files.find((file) => file.assertionResults.length === 0);
+  if (broken) throw new Error(`${repoPath(broken.name)} could not be loaded.`);
+  return files.flatMap((file) =>
     file.assertionResults.map((t) => ({
       layer,
       file: repoPath(file.name),
@@ -139,11 +145,14 @@ async function nodeTests(layer, dir) {
 }
 
 async function goTests() {
-  const lines = await run("go", ["test", "-json", "./..."], join(root, "services/search-api"));
-  return lines
+  const events = (await run("go", ["test", "-json", "./..."], join(root, "services/search-api")))
     .split("\n")
-    .filter(Boolean)
-    .map((line) => JSON.parse(line))
+    .filter((line) => line.startsWith("{"))
+    .map((line) => JSON.parse(line));
+  const tested = new Set(events.filter((event) => event.Test).map((event) => event.Package));
+  const broken = events.find((event) => event.Action === "fail" && !tested.has(event.Package ?? event.ImportPath));
+  if (broken) throw new Error(`${broken.Package ?? broken.ImportPath} does not build.`);
+  return events
     .filter((event) => event.Test && ["pass", "fail", "skip"].includes(event.Action))
     .map((event) => ({
       layer: "unit-go",
@@ -163,7 +172,9 @@ async function playwright(reports) {
         (error, stdout) => (error && !stdout ? fail(error) : done(stdout)),
       ),
     );
-    return readTests(JSON.parse(out));
+    const report = JSON.parse(out);
+    if (report.errors?.length > 0) throw new Error(`Playwright could not list the tests: ${report.errors[0].message}`);
+    return readTests(report);
   };
   const costs = new Map(
     (reports ? readdirSync(reports) : [])
@@ -193,7 +204,14 @@ const readLedger = () =>
       .map((line) => ({ ...JSON.parse(line), layer: basename(name, ".jsonl") })),
   );
 
-function writeLedger(rows) {
+const readRemoved = () =>
+  readFileSync(join(root, REMOVED), "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+
+function writeLedger(rows, gone) {
+  writeFileSync(join(root, REMOVED), gone.map((row) => `${JSON.stringify(row)}\n`).join(""));
   for (const layer of new Set(rows.map((row) => row.layer))) {
     // By id, not by the order the suites finished in, so that a diff shows only what changed.
     const lines = rows
@@ -216,12 +234,13 @@ async function main() {
     sqlTests(),
   ]);
   for (const layer of layers) if (layer.length === 0) throw new Error("A suite listed no tests, so nothing was compared.");
-  const { rows, added, removed } = reconcile(readLedger(), numberRepeats(layers.flat()));
+  const gone = readRemoved();
+  const { rows, added, removed } = reconcile(readLedger(), numberRepeats(layers.flat()), gone);
   for (const row of added) console.log(`new      ${row.id} ${keyOf(row)}`);
   for (const row of removed) console.log(`gone     ${row.id} ${keyOf(row)}`);
   const unreviewed = rows.filter((row) => row.disposition === "unreviewed").length;
   console.log(`${rows.length} tests: ${added.length} new, ${removed.length} gone, ${unreviewed} without a judgement.`);
-  if (values.write) writeLedger(rows);
+  if (values.write) writeLedger(rows, [...gone, ...removed.map((row) => ({ ...row, provenBy: "" }))]);
   else if (added.length + removed.length > 0) process.exitCode = 1;
 }
 
