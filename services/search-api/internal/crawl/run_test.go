@@ -739,6 +739,30 @@ func TestAVisitStopsAtTheFetchCap(t *testing.T) {
 	}
 }
 
+// The fetch cap ends one commander's visit, not the run: the next commander in line gets its own full allowance.
+func TestTheRunMovesOnAfterTheFetchCap(t *testing.T) {
+	second := Commander{CardID: 4, OracleID: "oc-second", Name: "Next In Line"}
+	store := newStore(revisit(liesa), revisit(second))
+	store.policy.RevisitNewDecks = 100
+	store.policy.MaxFetchesPerCommander = 2
+	getter := &fakeGetter{pages: map[string][]byte{
+		src.ListURL(liesa.Name, 1):  []byte("111\n222\n333\n" + moreMarker + "\n"),
+		src.DeckURL("111"):          ledBy(liesa.OracleID, "aaa"),
+		src.DeckURL("222"):          ledBy(liesa.OracleID, "bbb"),
+		src.ListURL(second.Name, 1): []byte("444\n555\n666\n" + moreMarker + "\n"),
+		src.DeckURL("444"):          ledBy(second.OracleID, "ccc"),
+		src.DeckURL("555"):          ledBy(second.OracleID, "ddd"),
+	}}
+	res := run(t, store, getter)
+	a, b := store.visits[liesa.CardID], store.visits[second.CardID]
+	if a.Outcome != OutcomeFetchCap || a.Fetched != 2 || b.Outcome != OutcomeFetchCap || b.Fetched != 2 {
+		t.Fatalf("each commander should get its own cap: %+v %+v", a, b)
+	}
+	if res.Summary.State != "succeeded" || res.Summary.CommandersVisited != 2 {
+		t.Fatalf("the cap should not end the run: %+v", res.Summary)
+	}
+}
+
 // Where the source pushed back, not just that it did. A count is a number; "Liesa, Forgotten Archangel page 1" is
 // where to look.
 func TestARunRecordsWhereItWasThrottled(t *testing.T) {
