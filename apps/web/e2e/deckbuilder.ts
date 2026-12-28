@@ -1,4 +1,4 @@
-import { dismissLookup, expect, fillDecklist, saveFromRound, DECK_PAGE_URL, type Page } from "./fixtures";
+import { dismissLookup, expect, fillDecklist, pickSampleDeck, saveFromRound, DECK_PAGE_URL, type Page } from "./fixtures";
 import { signIn } from "./mailpit";
 
 /** Tailwind's `lg` breakpoint, where the deckbuilder shows search beside the deck instead of its own tab. */
@@ -11,7 +11,7 @@ export async function openDeckbuilder(page: Page, decklist?: string) {
   await signIn(page, page.request, `builder-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@test.invalid`, "/decks");
   await page.goto("/upgrade");
   if (decklist) await fillDecklist(page, decklist);
-  else await page.getByRole("button", { name: "Use sample deck" }).click();
+  else await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   // On the real catalog a short list can read above the chosen bracket, which asks first.

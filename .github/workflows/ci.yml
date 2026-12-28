@@ -17,7 +17,6 @@ permissions:
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
-  SHARDS: 3
 
 jobs:
   # A release carries code develop has already validated in full. When the merge candidate's git tree and the runner
@@ -83,8 +82,11 @@ jobs:
       - name: Unit tests
         run: yarn test
 
-  # Each shard is a whole copy of the app on its own empty database. `checks` proves that together they ran every test.
+  # Each lane is a whole copy of the app on its own database. Three share the tests that a build with mock
+  # recommendations can run, on an empty catalog. The fourth has a build without mocks, on the cards `e2e/seed.sql` holds,
+  # and runs what saves to an account. `checks` proves that together they ran every test once.
   e2e:
+    name: e2e (${{ matrix.shard }})
     needs: plan
     if: needs.plan.outputs.reuse != 'true'
     runs-on: ubuntu-latest
@@ -92,7 +94,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        include:
+          - { shard: "1", lane: mocks, part: 1/3 }
+          - { shard: "2", lane: mocks, part: 2/3 }
+          - { shard: "3", lane: mocks, part: 3/3 }
+          - { shard: account, lane: account, part: 1/1 }
+    env:
+      E2E_LANE: ${{ matrix.lane }}
     steps:
       - uses: actions/checkout@v4
 
@@ -150,15 +158,25 @@ jobs:
             | sed -n 's/^API_URL=/NEXT_PUBLIC_SUPABASE_URL=/p; s/^PUBLISHABLE_KEY=/NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=/p; s/^MAILPIT_URL=/E2E_MAILPIT_URL=/p' \
             | tr -d '"' >> "$GITHUB_ENV"
           echo "RATE_LIMIT_SALT=ci-only-not-secret" >> "$GITHUB_ENV"
-          # The catalog is empty here, so the deck tool runs on mock recommendations; routes, proxy and pages stay real.
-          echo "NEXT_PUBLIC_USE_MOCKS=1" >> "$GITHUB_ENV"
+          if [ "$E2E_LANE" = mocks ]; then
+            # The catalog is empty here, so the deck tool runs on mock recommendations; routes, proxy and pages stay real.
+            echo "NEXT_PUBLIC_USE_MOCKS=1" >> "$GITHUB_ENV"
+          else
+            supabase status -o env | sed -n 's/^SECRET_KEY=/SUPABASE_SECRET_KEY=/p' | tr -d '"' >> "$GITHUB_ENV"
+            echo "E2E_LOCAL_DATA=1" >> "$GITHUB_ENV"
+            echo "E2E_SEEDED=1" >> "$GITHUB_ENV"
+          fi
           # Every store on, as production runs, so e2e covers the Buy store list. Placeholders, not the owner's codes.
           echo "NEXT_PUBLIC_MANAPOOL_REF=ci-ref" >> "$GITHUB_ENV"
           echo "NEXT_PUBLIC_CARDKINGDOM_PARTNER=ci-partner" >> "$GITHUB_ENV"
 
+      - name: Seed the catalog
+        if: matrix.lane == 'account'
+        run: docker exec -i supabase_db_mtg_deck_rec psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 < apps/web/e2e/seed.sql
+
       # On the shard with the fewest tests to run. Each check rolls back, so the tests after it meet the same database.
       - name: Database checks
-        if: matrix.shard == 3
+        if: matrix.shard == '3'
         run: yarn test:sql
         env:
           SQL_CHECKS_REPORT: apps/web/e2e-report/database-checks.txt
@@ -169,8 +187,8 @@ jobs:
 
       - name: End-to-end tests
         run: |
-          yarn workspace @mtg/web exec playwright test --list --reporter=json > apps/web/e2e-report/list.json
-          yarn workspace @mtg/web e2e --shard=${{ matrix.shard }}/${{ env.SHARDS }}
+          E2E_LANE= yarn workspace @mtg/web exec playwright test --list --reporter=json > apps/web/e2e-report/list.json
+          yarn workspace @mtg/web e2e --shard=${{ matrix.part }}
 
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
@@ -257,6 +275,8 @@ jobs:
       - name: Every end-to-end test accounted for
         if: needs.plan.outputs.reuse != 'true' && needs.e2e.result != 'skipped'
         run: node scripts/e2e-report.mjs e2e-reports
+        env:
+          SHARDS: 4
 
       - name: Every job passed
         if: always()

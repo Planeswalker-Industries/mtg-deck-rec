@@ -1,6 +1,24 @@
 {
   "compareFromMs": 1000,
   "paceWarn": 1.75,
-  "paced": { "suiteSeconds": { "warn": 740, "fail": 890 }, "testSeconds": { "warn": 15, "fail": 30 } },
-  "absolute": { "suiteSeconds": { "warn": 980, "fail": 1310 }, "testSeconds": { "warn": 30, "fail": 60 } }
+  "paced": {
+    "suiteSeconds": {
+      "warn": 1200,
+      "fail": 1450
+    },
+    "testSeconds": {
+      "warn": 15,
+      "fail": 30
+    }
+  },
+  "absolute": {
+    "suiteSeconds": {
+      "warn": 1500,
+      "fail": 2000
+    },
+    "testSeconds": {
+      "warn": 30,
+      "fail": 60
+    }
+  }
 }
