@@ -3,9 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
-import type { CardId } from "@mtg/core/contract";
+import type { CardId, DeckId } from "@mtg/core/contract";
 import { needsCommanderPick } from "@mtg/core/commander";
-import { deckPrintings, deckSize, heldDeck, listedPrintings, type ReadDeck } from "@mtg/core/journey";
+import { deckPrintings, deckSize, heldDeck, listedPrintings, makeDeckId, type ReadDeck } from "@mtg/core/journey";
 import {
   applyLineFixes,
   decklistOf,
@@ -68,6 +68,8 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
   const readError = reading.state.status === "failed" ? reading.state.message : null;
   /** Counts readings, so the lines to fix and the commander picker start afresh with each. */
   const { round } = reading.state;
+  /** The id the list just read is saved under, however often Save is pressed: it stays one deck. */
+  const deckId = useRef<DeckId | null>(null);
   const [editing, setEditing] = useState(true);
   const [saving, setSaving] = useState(false);
   const busy = isReading || saving;
@@ -98,6 +100,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
     }
     const { text: readText, lines, analysis: analyzed, leftOut } = r.data;
     setText(readText);
+    deckId.current = makeDeckId();
     reading.send({
       type: "landed",
       request,
@@ -147,7 +150,8 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
     const name = (typedName ?? suggestedDeckName(analysis)).trim();
     if (!name) return;
     const printings = deckPrintings(analysis.deck, listedPrintings(deck.lines));
-    const pending: PendingSave = { name, deck: analysis.deck, isPublic, bracket: null, printings };
+    deckId.current ??= makeDeckId();
+    const pending: PendingSave = { deckId: deckId.current, name, deck: analysis.deck, isPublic, bracket: null, printings };
     if (!signedIn) {
       signInFor(pending);
       return;

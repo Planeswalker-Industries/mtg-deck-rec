@@ -185,8 +185,9 @@ export const realActions: ActionsApi = {
   setCollectionArt: (input) => callAction(() => setCollectionArtAction(input)),
   saveDeck: async (input) => {
     const result = await callAction(() => saveDeckAction(input));
-    // Here, so that every screen's save counts once it is stored; a save over an open deck is an edit, not a new deck.
-    if (result.ok && !input.deckId) {
+    // Here, so that every screen's save counts once it is stored; a save over an open deck is an edit, not a new deck. A
+    // new deck sent twice counts once: `countStep` counts a step once per browser session.
+    if (result.ok && input.isNew) {
       countStep("deck_saved", { fromDiscovery: pickedFromDiscover(input.deck.commanders) });
       // Here for the same reason: a deck just saved is no longer one this browser alone holds (Home, the built page).
       markDeckSaved(input.deck.commanders, result.data.code);

@@ -1204,8 +1204,6 @@ export type Database = {
           edhrec_role_profile: Json | null
           has_sources: boolean
           similar_key_ids: number[] | null
-          similar_tag_counts: number[] | null
-          similar_tag_slots: number | null
           similar_weights: number[] | null
           tag_counts: number[] | null
           tag_slots: number | null
@@ -1221,8 +1219,6 @@ export type Database = {
           edhrec_role_profile?: Json | null
           has_sources: boolean
           similar_key_ids?: number[] | null
-          similar_tag_counts?: number[] | null
-          similar_tag_slots?: number | null
           similar_weights?: number[] | null
           tag_counts?: number[] | null
           tag_slots?: number | null
@@ -1238,8 +1234,6 @@ export type Database = {
           edhrec_role_profile?: Json | null
           has_sources?: boolean
           similar_key_ids?: number[] | null
-          similar_tag_counts?: number[] | null
-          similar_tag_slots?: number | null
           similar_weights?: number[] | null
           tag_counts?: number[] | null
           tag_slots?: number | null
@@ -3456,6 +3450,19 @@ export type Database = {
         Returns: Json
       }
       crawl_used_today: { Args: { p_source: string }; Returns: number }
+      create_deck: {
+        Args: {
+          p_bracket?: number
+          p_budget?: Json
+          p_cards?: Json
+          p_competitive?: boolean
+          p_deck_id: string
+          p_is_public: boolean
+          p_name?: string
+          p_stat_choices?: Json
+        }
+        Returns: string
+      }
       deck_build_info: { Args: { p_deck_id: string }; Returns: Json }
       deck_ease_payload: {
         Args: { p_deck: number[]; p_key: number; p_mask: number }
@@ -3563,7 +3570,11 @@ export type Database = {
         Returns: undefined
       }
       record_step: {
-        Args: { p_from_discovery: boolean; p_signed_in: boolean; p_step: string }
+        Args: {
+          p_from_discovery: boolean
+          p_signed_in: boolean
+          p_step: string
+        }
         Returns: undefined
       }
       rename_deck: {
@@ -3617,7 +3628,10 @@ export type Database = {
         Args: { p_cards: Json; p_deck_id: string }
         Returns: boolean
       }
-      search_card_ids: { Args: { p_store?: string; p_tree: Json }; Returns: number[] }
+      search_card_ids: {
+        Args: { p_store?: string; p_tree: Json }
+        Returns: number[]
+      }
       search_cards: {
         Args: { p_commander_only?: boolean; p_limit?: number; p_query: string }
         Returns: {

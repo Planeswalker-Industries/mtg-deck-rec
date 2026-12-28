@@ -398,6 +398,17 @@ describe('fix, buyFor and stat choices (v35)', () => {
     );
   });
 
+  it('takes a new deck only with the id made for it (v65)', () => {
+    const deck = { name: 'Deck', deck: { commanders: [1], cards: [] }, isPublic: true };
+    const deckId = '6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b';
+    const made = parseInput(saveDeckInputSchema, { ...deck, deckId, isNew: true });
+    expect(made.ok && made.data).toMatchObject({ deckId, isNew: true });
+    expect(parseInput(saveDeckInputSchema, { ...deck, isNew: true }).ok).toBe(false);
+    expect(parseInput(saveDeckInputSchema, { ...deck, deckId, isNew: false }).ok).toBe(false);
+    const open = parseInput(saveDeckInputSchema, { ...deck, deckId });
+    expect(open.ok && 'isNew' in open.data).toBe(false);
+  });
+
   it("takes the app's and the player's cards only from the deck, never one card in both (v54)", () => {
     const deck = { name: 'Deck', deck: { commanders: [1], cards: [{ cardId: 2, quantity: 1, section: 'main' }] }, isPublic: true };
     const marked = parseInput(saveDeckInputSchema, { ...deck, appPlaced: [2] });

@@ -20,7 +20,7 @@ import { pickRecentDecks } from "@/lib/recent-decks";
 import { fetchCardsById, toCardSummary } from "./cards";
 import type { createAuthClient } from "./auth";
 import { logError } from "./error-log";
-import type { PublicClient } from "./supabase";
+import { NO_SUCH_FUNCTION, type PublicClient } from "./supabase";
 
 /** The cookie-backed client; row-level security scopes every read here to the signed-in user. */
 type AuthClient = Awaited<ReturnType<typeof createAuthClient>>;
@@ -303,25 +303,26 @@ async function loadStatChoices(db: AuthClient, deckId: string): Promise<StatChoi
   return parsed.success ? parsed.data : {};
 }
 
-export async function saveDeck(
-  db: AuthClient,
-  input: {
-    deckId?: DeckId;
-    name: string;
-    deck: DeckInput;
-    isPublic: boolean;
-    bracket?: Bracket;
-    competitive?: boolean;
-    original?: DeckInput;
-    statChoices?: StatChoices;
-    budget?: DeckBudget;
-    printings?: DeckPrinting[];
-    appPlaced?: CardId[];
-    playerChosen?: CardId[];
-  },
-): Promise<{ deckId: DeckId; code: string }> {
-  const { data, error } = await db.rpc("save_deck", {
-    p_deck_id: input.deckId ?? undefined,
+interface DeckSave {
+  deckId?: DeckId;
+  /** `deckId` is a new deck's, made by the browser. */
+  isNew?: true;
+  name: string;
+  deck: DeckInput;
+  isPublic: boolean;
+  bracket?: Bracket;
+  competitive?: boolean;
+  original?: DeckInput;
+  statChoices?: StatChoices;
+  budget?: DeckBudget;
+  printings?: DeckPrinting[];
+  appPlaced?: CardId[];
+  playerChosen?: CardId[];
+}
+
+/** Stores the deck and its visibility, and returns its id. */
+async function storeDeck(db: AuthClient, input: DeckSave): Promise<DeckId> {
+  const fields = {
     p_name: input.name,
     // With the list's printings every row says which it names (null for none); save_deck picks the rest's. The rows of
     // the app's cards and the player's own say which they are; the rest keep their stored marks.
@@ -333,21 +334,42 @@ export async function saveDeck(
     ...(input.budget === undefined ? {} : { p_budget: { ...input.budget } }),
     // The switch the same way: absent keeps the stored one.
     ...(input.competitive === undefined ? {} : { p_competitive: input.competitive }),
-  });
+  };
+
+  if (input.isNew && input.deckId !== undefined) {
+    const { data, error } = await db.rpc("create_deck", { ...fields, p_deck_id: input.deckId, p_is_public: input.isPublic });
+    if (!error) return data as DeckId;
+    if (error.code !== NO_SUCH_FUNCTION) rethrow(error.message);
+  }
+
+  const save = (deckId?: DeckId) => db.rpc("save_deck", { ...fields, p_deck_id: deckId });
+  let made = input.deckId === undefined;
+  let { data, error } = await save(input.deckId);
+  // Here `isNew` means a database without create_deck. The id is there when the browser took it from an earlier answer;
+  // otherwise the database makes one, as for a deck sent without an id.
+  if (input.isNew && !made && error?.message.includes("DECK_NOT_FOUND")) {
+    made = true;
+    ({ data, error } = await save());
+  }
   if (error) rethrow(error.message);
-  const deckId = data as string;
+  const deckId = data as DeckId;
 
   // Visibility is its own call: save_deck deliberately does not touch it, so re-saving a deck can never
   // republish one the owner has hidden.
-  if (input.deckId === undefined && !input.isPublic) {
+  if (!input.isPublic && (made || input.isNew)) {
     try {
-      await setDeckVisibility(db, deckId as DeckId, false);
+      await setDeckVisibility(db, deckId, false);
     } catch (err) {
       // The player asked for a private deck and is told the save failed: a public one must not stay behind.
-      await deleteDeck(db, deckId as DeckId);
+      if (made) await deleteDeck(db, deckId);
       throw err;
     }
   }
+  return deckId;
+}
+
+export async function saveDeck(db: AuthClient, input: DeckSave): Promise<{ deckId: DeckId; code: string }> {
+  const deckId = await storeDeck(db, input);
 
   // Written once per deck; the function leaves an existing original alone.
   if (input.original) {
@@ -359,7 +381,7 @@ export async function saveDeck(
   const { data: row, error: codeError } = await db.from("decks").select("code").eq("id", deckId).maybeSingle();
   if (codeError) throw new Error(`Reading the saved deck failed: ${codeError.message}`);
   if (!row) throw new DeckRefused("DECK_NOT_FOUND");
-  return { deckId: deckId as DeckId, code: row.code };
+  return { deckId, code: row.code };
 }
 
 export async function renameDeck(db: AuthClient, deckId: DeckId, name: string): Promise<void> {

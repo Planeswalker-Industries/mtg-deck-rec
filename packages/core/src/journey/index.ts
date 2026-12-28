@@ -2,6 +2,7 @@ export * from './journey';
 export * from './resume';
 export * from './reading';
 export * from './saves';
+export * from './new-deck';
 export * from './built-deck';
 export * from './round-gate';
 export * from './deck-screen';

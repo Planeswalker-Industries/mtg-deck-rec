@@ -23,16 +23,20 @@ import {
   BRACKET_LINE,
   CURVE_LINE,
   IDLE_SAVE_MENU,
+  boughtDeck,
   builtBuys,
   builtRequest,
   deckBeforeUpgrades,
   deckKey,
   deckScreen,
+  earlierDeck,
   finishedReport,
   hasUnsavedChanges,
   howToTake,
+  inTurns,
+  keptDeck,
   missingSpendUsd,
-  newDeckBuyStatus,
+  newDeckFor,
   placementIn,
   placementOf,
   readyBuild,
@@ -50,6 +54,7 @@ import {
   type GatedDeck,
   type JourneyPhase,
   type JourneySwap,
+  type NewDeck,
   type SaveMenuAction,
   type StatLine,
   type TakenBuild,
@@ -126,7 +131,6 @@ import { useDeckGroups } from "./use-deck-groups";
 import { CommanderPick } from "./commander-pick";
 import { SelectedCommander } from "./selected-commander";
 import { useDeckTool, type SubmitRead } from "./use-deck-tool";
-import { useNewDeckSaves } from "./use-new-deck-saves";
 import { useDeckCoverage } from "./use-deck-coverage";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { partnerFieldLabel } from "@/lib/labels";
@@ -205,6 +209,9 @@ const hasViews = (phase: JourneyPhase) => phase !== "fix" && phase !== "review";
 const commandersOf = (analysis: DeckAnalysis) => analysis.deck.commanders.join(",");
 /** A build's commanders the same way, so the deck its Buy saved is the one the round's Buy and Save write to. */
 const builtCommandersOf = (build: ReadyBuild) => build.result.commanderKey.commanders.map((c) => c.id).join(",");
+
+/** What became of Buy's save of a new deck, and the commanders it was for. */
+type BuySave = { commanders: string } & ({ status: "saving" } | { status: "saved"; code: string } | { status: "error"; message: string });
 
 /** What the built page's Buy saves (T102): the built deck, its commanders key and name, and the build's settings. */
 interface BuiltForBuy {
@@ -426,17 +433,22 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   const sendSaveMenu = (action: SaveMenuAction) => setSaveMenu((menu) => saveMenuReducer(menu, action));
   const savingChanges = saveMenu.status === "saving" && saveMenu.action === "changes";
   /**
-   * The new deck Buy (signed in, no deck open) or the Save sheet makes from this page, the built page's or the round's. A
-   * later press writes to it rather than save another while the commanders stay the same, and waits for it while it is
-   * being made. One the Save sheet saved takes only its own cards again, so another build never overwrites it.
+   * The new deck Buy (signed in, no deck open) or the Save sheet makes from this page, the built page's or the round's
+   * (`NewDeck`). For handlers: each save of it waits its turn (`saveInTurn`), then reads what the one before it left here.
    */
-  const newDeck = useNewDeckSaves();
-  /** The deck already saved from this page that a save of `deck` goes into, or null. */
-  const earlierSave = (commanders: string, deck: DeckInput | undefined) => newDeck.made(commanders, deck ? deckKey(deck) : null);
-  /** What became of the last Buy's save, for the commanders it saved: another deck's Buy shows nothing. */
+  const newDeck = useRef<NewDeck | null>(null);
+  const [saveInTurn] = useState(inTurns);
+  /** The deck a save of these cards goes into, remembered for the next one. */
+  const saveInto = (deck: DeckInput) => (newDeck.current = newDeckFor(newDeck.current, deck));
+  /** What My decks calls the deck a save of these cards goes into, and its code there; null before a save landed. */
+  const earlierSave = (deck: DeckInput | null | undefined) => (deck ? (earlierDeck(newDeck.current, deck)?.saved ?? null) : null);
+  /** What became of the newest Buy's save. */
+  const [buySave, setBuySave] = useState<BuySave | null>(null);
+  const buyPresses = useRef(0);
+  /** The same as Buy says it, for the commanders it saved: another deck's Buy shows nothing. */
   function buySaveFor(commanders: string, slug?: string): BuySaveState {
-    const buy = newDeckBuyStatus(newDeck.state, commanders);
-    return buy.status === "saved" ? { status: "saved", href: editorUrl(buy.code, slug) } : buy;
+    if (buySave?.commanders !== commanders) return { status: "idle" };
+    return buySave.status === "saved" ? { status: "saved", href: editorUrl(buySave.code, slug) } : buySave;
   }
   const [copyRound, setCopyRound] = useState(tool.round);
   if (copyRound !== tool.round) {
@@ -454,7 +466,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * deck's Save deck with the answers its lines took.
    */
   const [saveSheet, setSaveSheet] = useState<
-    ({ name: string; isPrivate: boolean; commanders: string } & ({ from: "round" } | { from: "built"; statChoices: StatChoices })) | null
+    ({ name: string; isPrivate: boolean } & ({ from: "round" } | { from: "built"; statChoices: StatChoices })) | null
   >(null);
   /** The space beside the round's buttons that each step's `StepStatus` renders into. */
   const [statusSlot, setStatusSlot] = useState<HTMLElement | null>(null);
@@ -813,6 +825,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     run: async (pending: PendingSave) => {
       const r = await getApis().actions.saveDeck(pendingSaveInput(pending));
       if (!r.ok) return r.error.message;
+      newDeck.current = keptDeck(pending.deck, r.data.deckId, { name: pending.name, code: r.data.code });
       // The remembered deck is this one now, saved: a fresh paste screen leaves it in My decks.
       updateSavedDeck({ accountCode: r.data.code });
       router.replace(`/decks/deck/${r.data.code}?${DECK_SAVED_PARAM}=${DECK_SAVED_VALUE}` as Route);
@@ -1107,7 +1120,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     checkLookup(analyzed);
     if (before.status !== "round" && before.thenSave) {
       const name = tool.restoredDeck?.deckName ?? tool.deckName ?? suggestedDeckName(analyzed);
-      setSaveSheet({ from: "round", commanders: commandersOf(analyzed), name, isPrivate: tool.keptPrivate() });
+      setSaveSheet({ from: "round", name, isPrivate: tool.keptPrivate() });
     }
   }
 
@@ -1208,7 +1221,7 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
     );
     if (outcome.status !== "read" || !outcome.analysis) return null;
     // Buy on the built page saved it already: the deck the tool just remembered is that one, not an unsaved one.
-    const bought = earlierSave(builtCommandersOf(build), builtDeckOf(result));
+    const bought = earlierSave(builtDeckOf(result));
     if (bought) updateSavedDeck({ accountCode: bought.code });
     return outcome.analysis;
   }
@@ -1329,20 +1342,18 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** The round's Save on a deck that isn't saved yet: the sheet, over the step the player is on. */
   function openRoundSave() {
     if (!analysis) return;
-    const commanders = commandersOf(analysis);
-    const name = earlierSave(commanders, journey.deck ?? undefined)?.name ?? tool.deckName ?? suggestedDeckName(analysis);
-    setSaveSheet({ from: "round", commanders, name, isPrivate: tool.keptPrivate() });
+    const name = earlierSave(journey.deck)?.name ?? tool.deckName ?? suggestedDeckName(analysis);
+    setSaveSheet({ from: "round", name, isPrivate: tool.keptPrivate() });
   }
 
   /** The built page's Save deck: the same sheet, over the built deck. */
   function openBuiltSave(statChoices: StatChoices) {
     if (!ready) return;
-    const commanders = builtCommandersOf(ready);
     const { result } = ready;
     const deck = builtDeckOf(withUpgrades(result, builtUpgrades.picks));
     const choice = builtSaveChoice(ready);
-    const name = earlierSave(commanders, deck)?.name ?? choice.name ?? deckNameFor(result.commanderKey.commanders);
-    setSaveSheet({ from: "built", commanders, name, isPrivate: choice.isPrivate, statChoices });
+    const name = earlierSave(deck)?.name ?? choice.name ?? deckNameFor(result.commanderKey.commanders);
+    setSaveSheet({ from: "built", name, isPrivate: choice.isPrivate, statChoices });
   }
 
   /** What the sheet saves, as the page holds it when Save is pressed. */
@@ -1380,7 +1391,9 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * choice of Private, so the sheet never comes back set to Public. A built deck is also the deck this browser remembers;
    * a round is kept in this browser as it goes.
    */
-  function rememberForSignIn({ name, isPublic }: PendingSave) {
+  function rememberForSignIn({ deckId, deck, name, isPublic }: PendingSave) {
+    // Signing in finishes this save, perhaps in another tab: another build here must not go into its deck.
+    newDeck.current = keptDeck(deck, deckId, null);
     if (saveSheet?.from === "round") tool.keepSaveChoice(name, isPublic);
     if (saveSheet?.from !== "built" || !ready) return;
     const { request, result, upgrade } = ready;
@@ -1407,6 +1420,10 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
   /** The sheet's save landed: the player goes to the deck's page. */
   function onSheetSaved(saved: SavedFromSheet, written: SheetDeck) {
     if (!saveSheet) return;
+    const { deckId, name, code } = saved;
+    newDeck.current = keptDeck(written.deck, deckId, { name, code });
+    // What Buy says stays true only of the deck its save went into.
+    setBuySave((buy) => (buy?.status === "saved" && buy.code === code ? buy : null));
     // The round goes on in the deck just saved. A built deck's is kept in `newDeck`, for a later Buy or Save of it.
     if (saveSheet.from === "round") tool.trackSavedDeck(saved, written.deck, written.placement ?? roundPlacement());
     setSaveSheet(null);
@@ -1462,8 +1479,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
    * Every Buy (T102): a signed-in player's deck is saved to My Decks as the cart opens (owner, 2026-11-18). From the
    * built page (`built`) that is the built deck itself, before any analysis, with the built list as its original. In
    * the round an open deck takes the round's deck as an auto-save; otherwise the first press saves a new deck (public, as
-   * every new deck is) and later presses, the built page's included, update it, waiting for the first to land. The round
-   * goes on either way. Signed out, nothing is saved.
+   * every new deck is) and later presses, the built page's included, update it. The round goes on either way. Signed out,
+   * nothing is saved.
    */
   async function saveForBuy(built?: BuiltForBuy) {
     if (!signedIn) return;
@@ -1513,19 +1530,29 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
       placement: DeckPlacement;
     },
   ) {
-    const asked = { by: "buy", commanders, deck: deckKey(fields.deck), content: JSON.stringify(fields) } as const;
-    await newDeck.save(asked, async (earlier) => {
-      const name = earlier?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
-      const { placement, ...rest } = fields;
-      const result = await getApis().actions.saveDeck({
-        ...(earlier ? { deckId: earlier.deckId } : {}),
+    const press = ++buyPresses.current;
+    setBuySave({ commanders, status: "saving" });
+    const { placement, ...rest } = fields;
+    const result = await saveInTurn(async () => {
+      const { deckId, saved } = saveInto(fields.deck);
+      const name = saved?.name ?? fallbackName.slice(0, MAX_DECK_NAME_CHARS);
+      const answer = await getApis().actions.saveDeck({
+        deckId,
+        // Once this page knows it is in My decks, a Buy is an edit of it, which never changes who can see it: the player
+        // may have since.
+        ...(saved ? {} : { isNew: true }),
         name,
         isPublic: true,
         ...rest,
         ...placement,
       });
-      return result.ok ? { ok: true, data: { deckId: result.data.deckId, code: result.data.code, name } } : result;
+      if (answer.ok) newDeck.current = boughtDeck(newDeck.current, deckId, { ...answer.data, name });
+      return answer;
     });
+    if (buyPresses.current !== press) return;
+    setBuySave(
+      result.ok ? { commanders, status: "saved", code: result.data.code } : { commanders, status: "error", message: result.error.message },
+    );
   }
 
   /** The built page's Buy: the deck it shows, with the answers its lines took. */
@@ -2098,7 +2125,8 @@ function DeckToolSession({ prefill, popular, topdeck, about }: DeckToolProps) {
             defaultName={saveSheet.name}
             defaultPrivate={saveSheet.isPrivate}
             collection={source}
-            save={(deck, write) => newDeck.save({ by: "sheet", commanders: saveSheet.commanders, deck: deckKey(deck) }, write)}
+            saveInTurn={saveInTurn}
+            deckIdFor={(deck) => saveInto(deck).deckId}
             onSaved={onSheetSaved}
             onSignIn={rememberForSignIn}
             onClose={() => setSaveSheet(null)}
