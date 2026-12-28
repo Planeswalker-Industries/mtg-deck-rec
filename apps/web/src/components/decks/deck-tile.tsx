@@ -23,7 +23,7 @@ import { cn } from "cn";
 import { COLOR_NAMES, ColorIdentity } from "@/components/deck/color-identity";
 import { ExpandIcon } from "@/components/ui/expand-icon";
 import { displayName } from "@/lib/cards";
-import { SECTION_TITLE, FOCUS_RING, CARD_CORNERS } from "@/lib/constants";
+import { SECTION_TITLE, FOCUS_RING, CARD_CORNERS, savedRoundHref } from "@/lib/constants";
 
 /** The deck stack photo (public/decks/deck-stack.webp, resized from the owner's deck_preview.png) at its pixel size. */
 const STACK = { src: "/decks/deck-stack.webp", width: 720, height: 679 } as const;
@@ -209,7 +209,7 @@ export function DeckTile({
       label: "Upgrade",
       aria: `Upgrade ${deck.name} in the deck tool`,
       icon: WandSparkles,
-      href: `/upgrade?deck=${deck.code}` as Route,
+      href: savedRoundHref(deck.code),
     },
     { key: "open", label: "Open", aria: `Open ${deck.name}`, icon: BookOpen, href },
     { key: "edit", label: "Edit", aria: `Edit ${deck.name}`, icon: SquarePen, href: `${href}/edit` as Route },

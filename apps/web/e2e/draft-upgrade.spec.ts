@@ -209,7 +209,7 @@ test("a built and a pasted deck both come back: Home offers the newer, and the o
   await signIn(page, request, `upgrade-${Date.now()}@test.invalid`, "/");
   await comeBack(page, { deck: decks.pasted, build: builds.plain, round: rounds.pasted }, "/");
   await page.getByRole("link", { name: "Continue", exact: true }).click({ timeout: WAIT_MS });
-  await expect(page).toHaveURL(/\/build\?resume=build$/);
+  await expect(page).toHaveURL(/\/build\/deck$/);
   await expect(builtDeck(page).getByRole("heading", { name: "Lurrus of the Dream-Den" })).toBeVisible({ timeout: WAIT_MS });
   await expectTakenOver(page, ["built", "pasted"]);
 

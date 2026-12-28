@@ -1,7 +1,7 @@
 import { readPendingSave, writePendingSave, type PendingSave } from "@mtg/core/parse";
-import { IMPORT_DECK_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { ROUND_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { pickedFromDiscover, rememberDiscoverPick } from "@/lib/discover-pick";
-import { RESUME_PARAM, RESUME_SAVE } from "@/lib/save-return";
+import { RESUME_PARAM, RESUME_ROUND, toFinishSave } from "@/lib/save-return";
 
 /*
  * A deck a signed-out player asked to save, kept in this browser while they sign in (`PendingSave`). The page they saved
@@ -9,21 +9,17 @@ import { RESUME_PARAM, RESUME_SAVE } from "@/lib/save-return";
  * stash: a browser collection moves to the account on its own at sign-in.
  */
 
-export { RESUME_PARAM, RESUME_SAVE };
-/**
- * Back from a trip the deck tool sent the player on (importing their collection): the deck they were working on carries
- * on, where any other fresh link to the tool starts a new deck.
- */
-export const RESUME_ROUND = "round";
-export const DECK_TOOL_RETURN_HREF = `/upgrade?${RESUME_PARAM}=${RESUME_ROUND}`;
+/** The ways back to the deck tool from a collection import: to the list, and to the round. */
+export const FORM_RETURN_HREF = `${UPGRADE_DECK_HREF}?${RESUME_PARAM}=${RESUME_ROUND}`;
+export const ROUND_RETURN_HREF = `${ROUND_HREF}?${RESUME_PARAM}=${RESUME_ROUND}`;
 
 const STORAGE_KEY = "mtg-deck-rec:pending-save";
 
-/** The pages that finish a save after sign-in. */
-type SavePage = typeof UPGRADE_DECK_HREF | typeof IMPORT_DECK_HREF;
-
-/** Keeps the save for after sign-in and returns the sign-in page's address, which comes back to `page` to finish it. */
-export function signInToSave(save: PendingSave, page: SavePage): string {
+/**
+ * Keeps the save for after sign-in and returns the sign-in page's address, which comes back to `page` to finish it: one of
+ * the deck tool's, or My decks' import.
+ */
+export function signInToSave(save: PendingSave, page: string): string {
   try {
     // A sign-in link may come back in another tab, which knows nothing of this one's pick.
     const fromDiscovery = pickedFromDiscover(save.deck.commanders);
@@ -31,7 +27,7 @@ export function signInToSave(save: PendingSave, page: SavePage): string {
   } catch {
     // Storage is blocked: the player signs in and saves again by hand.
   }
-  return `/sign-in?next=${encodeURIComponent(`${page}?${RESUME_PARAM}=${RESUME_SAVE}`)}`;
+  return `/sign-in?next=${encodeURIComponent(toFinishSave(page))}`;
 }
 
 /** The stashed save, once; it is cleared as it is read, so a reload can't save the deck twice. */
@@ -46,8 +42,3 @@ export function takePendingSave(): PendingSave | null {
     return null;
   }
 }
-
-/** The built deck's own address once it is built (`?resume=build`), so a reload and Back show it rather than the form. */
-export const RESUME_BUILD = "build";
-/** Home's Continue on a deck only this browser holds: it is read and its round opens, with no question first. */
-export const RESUME_DECK = "deck";

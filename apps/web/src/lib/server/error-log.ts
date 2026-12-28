@@ -66,7 +66,7 @@ export interface RequestFacts {
   pagePath?: string;
   userId?: string;
   method?: string;
-  /** The route file, for a failure the framework caught: /app/deck/page, /api/recs/swap/route. */
+  /** The route file, for a failure the framework caught: /app/decks/page, /api/recs/swap/route. */
   route?: string;
   /** 'render', 'route', 'action' or 'proxy', for a failure the framework caught. */
   routeType?: string;

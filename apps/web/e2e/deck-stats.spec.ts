@@ -7,6 +7,7 @@ import {
   openCorrection,
   openReview,
   openSwap,
+  pickSampleDeck,
   swapNothingLeft,
   test,
   type Locator,
@@ -33,7 +34,7 @@ const LAYOUT_SLACK_PX = 1;
 
 async function analyzeSample(page: Page) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may have no play data, which offers a deck lookup. Not needed here.

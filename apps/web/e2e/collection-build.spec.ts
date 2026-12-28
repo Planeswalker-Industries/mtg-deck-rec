@@ -182,10 +182,6 @@ test("a collection build asks about each gap: Allow buying adds cards to buy, Ig
   };
   await ignoredLine();
   await page.reload();
-  await page
-    .getByRole("dialog", { name: /^Continue with / })
-    .getByRole("button", { name: "Yes" })
-    .click();
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
   await ignoredLine();
 });
@@ -360,7 +356,7 @@ test("a built deck shows its bracket estimate, and a card's score on tap", async
   await expect(zoom).toBeHidden();
 });
 
-test("a refresh after Tune deck offers the deck back with its choices", async ({ page }) => {
+test("a refresh after Tune deck stays on the round with its choices", async ({ page }) => {
   await page.goto("/build");
   await page.getByRole("combobox", { name: "Commander", exact: true }).fill("Chulane");
   await page
@@ -375,8 +371,7 @@ test("a refresh after Tune deck offers the deck back with its choices", async ({
 
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
-  await expect(page).toHaveURL(/\/upgrade$/);
-  const ask = page.getByRole("dialog", { name: /^Continue with / });
+  await expect(page).toHaveURL(/\/upgrade\/deck\?step=\w+$/);
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   if ((await steps.getByRole("button").first().innerText()).trim() !== "Add") {
     // The real catalog's build is a full deck, so its round has no Add: the choice to bring back is a swap.
@@ -389,7 +384,6 @@ test("a refresh after Tune deck offers the deck back with its choices", async ({
     const swaps = recs.getByRole("list", { name: "Swaps picked" }).getByRole("button");
     await expect(swaps).toHaveCount(1);
     await page.reload();
-    await ask.getByRole("button", { name: "Yes" }).click();
     await expect(swaps).toHaveCount(1, { timeout: RECS_WAIT_MS });
     return;
   }
@@ -428,7 +422,6 @@ test("a refresh after Tune deck offers the deck back with its choices", async ({
   await addCount();
 
   await page.reload();
-  await ask.getByRole("button", { name: "Yes" }).click();
   await addCount();
 });
 
@@ -537,7 +530,7 @@ test("an upgrade picked on the built page is in the deck there, on Finish and af
   await expect(box).toBeVisible({ timeout: RECS_WAIT_MS });
   // Picking it stays on the built page.
   await box.check();
-  await expect(page).toHaveURL(/\/build\?resume=build$/);
+  await expect(page).toHaveURL(/\/build\/deck$/);
   await expect(built.getByRole("heading", { name: /^You own \d+ of \d+ cards$/ })).toBeVisible();
   await expect(built.getByText("Kodama's Reach is in your deck")).toBeVisible();
   await expect(built.getByRole("link", { name: /^Buy/ })).toHaveCount(1);
@@ -559,6 +552,9 @@ test("an upgrade picked on the built page is in the deck there, on Finish and af
 
   // Unticked there, it is out of the built deck too.
   await onFinish.uncheck();
+  // Back goes to Review, then to the built deck.
+  await page.goBack();
+  await expect(page).toHaveURL(/\?step=review$/);
   await page.goBack();
   await expect(built.getByRole("heading", { name: /^You own all \d+ cards$/ })).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(built.getByText("Kodama's Reach is in your deck")).toHaveCount(0);

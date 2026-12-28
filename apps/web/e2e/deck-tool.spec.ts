@@ -1,5 +1,15 @@
 import { BUILD_POPULAR_TILES } from "../src/lib/constants";
-import { clearBuildBudget, expect, fillDecklist, keepShortBuild, openSaveSheet, openSwap, test, type Page } from "./fixtures";
+import {
+  clearBuildBudget,
+  expect,
+  fillDecklist,
+  keepShortBuild,
+  openSaveSheet,
+  openSwap,
+  pickSampleDeck,
+  test,
+  type Page,
+} from "./fixtures";
 
 /** One try at the first budget value waits this long for its error before filling again. */
 const BUDGET_TRY_MS = 1_000;
@@ -58,8 +68,9 @@ test("a line that matches no card is fixed with a tap or skipped, and the skippe
     .click({ timeout: 3_000 })
     .catch(() => undefined);
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
-  await page.getByText("1 line skipped", { exact: true }).click();
-  await expect(page.getByText("1 Qzxwvk", { exact: true })).toBeVisible();
+  // The form stays in the document, hidden, with the same note.
+  await page.getByText("1 line skipped", { exact: true }).filter({ visible: true }).click();
+  await expect(page.getByText("1 Qzxwvk", { exact: true }).filter({ visible: true })).toBeVisible();
 });
 
 test("skipping a commander nobody can read asks for one instead of taking the next card", async ({ page }) => {
@@ -68,12 +79,12 @@ test("skipping a commander nobody can read asks for one instead of taking the ne
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page.getByRole("button", { name: "Skip all" }).click({ timeout: 60_000 });
   await expect(page.getByRole("region", { name: "Pick your commander" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("2 lines skipped", { exact: true })).toBeVisible();
+  await expect(page.getByText("2 lines skipped", { exact: true }).filter({ visible: true })).toBeVisible();
 });
 
 test("Save opens a sheet over the round, and Back from sign-in leaves its Save ready", async ({ page }) => {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
@@ -105,7 +116,7 @@ test("Save opens a sheet over the round, and Back from sign-in leaves its Save r
 
 test("analyzes the sample deck, which opens the upgrade journey", async ({ page }) => {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
 
   const recs = page.getByRole("region", { name: "Recommendations" });
@@ -117,7 +128,7 @@ test("analyzes the sample deck, which opens the upgrade journey", async ({ page 
 
 test("puts the last decklist back in the box without analyzing it, and remembers the list view", async ({ page }) => {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
@@ -133,9 +144,9 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   if (!opensOnAdd) await openSwap(page);
   await recs.getByRole("button", { name: "Show as a list" }).click();
 
-  // A reload brings the deck back into the box and asks whether to carry on: opening the tool never analyzes an old
-  // deck by itself. Waving the question away leaves the deck in the box.
-  await page.reload();
+  // A new visit to the form has the deck in the box and asks whether to carry on: the form never analyzes an old deck by
+  // itself. Waving the question away leaves the deck in the box.
+  await page.goto("/upgrade");
   const resume = page.getByRole("dialog", { name: /^Continue with .+\?$/ });
   await expect(resume).toBeVisible({ timeout: 30_000 });
   await page.keyboard.press("Escape");
@@ -176,7 +187,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
 
 test("asks whether to carry on with the last deck: yes analyzes it, no starts a new one", async ({ page }) => {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
@@ -205,7 +216,7 @@ test("asks whether to carry on with the last deck: yes analyzes it, no starts a 
 
 test("renames a deck from its name in the deck bar, and remembers the name for the next visit", async ({ page }) => {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
@@ -228,6 +239,8 @@ test("renames a deck from its name in the deck bar, and remembers the name for t
   await expect(recs.getByRole("button", { name: "Rename deck: Kitchen Table Brew" })).toBeVisible();
 
   await page.reload();
+  await expect(recs.getByRole("button", { name: "Rename deck: Kitchen Table Brew" })).toBeVisible({ timeout: 60_000 });
+  await page.goto("/upgrade");
   await expect(page.getByRole("dialog", { name: "Continue with Kitchen Table Brew?" })).toBeVisible({ timeout: 30_000 });
 });
 
@@ -485,12 +498,12 @@ test("a built deck survives Back from its round and a reload", async ({ page }) 
   await page.getByRole("button", { name: "Build deck" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   await expect(built).toBeVisible({ timeout: 90_000 });
-  await expect(page).toHaveURL(/\/build\?resume=build$/);
+  await expect(page).toHaveURL(/\/build\/deck$/);
 
   await built.getByRole("button", { name: "Tune deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 90_000 });
-  await expect(page).toHaveURL(/\/upgrade$/);
+  await expect(page).toHaveURL(/\/upgrade\/deck\?step=\w+$/);
   await page.goBack();
   await expect(built).toBeVisible();
   await expect(recs).toBeHidden();
@@ -503,7 +516,10 @@ test("a built deck survives Back from its round and a reload", async ({ page }) 
   // Changing commander is back to the form, and stays there over a reload.
   await built.getByRole("button", { name: "Change commander" }).click();
   await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/build$/);
+  await expect(page).toHaveURL(/\/build\?/);
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Commander", exact: true })).toBeVisible();
+  await expect(built).toHaveCount(0);
 });
 
 test("commander page builds its commander", async ({ page }) => {
@@ -612,26 +628,14 @@ test("an unknown commander slug leaves the picker empty", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Build deck" })).toBeDisabled();
 });
 
-test("the old /deck addresses redirect to Build and Upgrade, keeping the rest of the query", async ({ request }) => {
-  const redirectOf = async (path: string) => {
-    const res = await request.get(path, { maxRedirects: 0 });
-    const to = new URL(res.headers()["location"] ?? "", "http://localhost");
-    return { status: res.status(), to: to.pathname + to.search };
-  };
-  expect(await redirectOf("/deck?start=build&commander=liesa-forgotten-archangel")).toEqual({
-    status: 308,
-    to: "/build?commander=liesa-forgotten-archangel",
-  });
-  expect(await redirectOf("/deck?start=build")).toEqual({ status: 308, to: "/build" });
-  expect(await redirectOf("/deck?deck=abc12345")).toEqual({ status: 308, to: "/upgrade?deck=abc12345" });
-  expect(await redirectOf("/deck")).toEqual({ status: 308, to: "/upgrade" });
-});
-
 test("the tool pages are canonical to the bare page; only a visitor's own state is noindex", async ({ page }) => {
-  for (const path of ["/build", "/upgrade"]) {
+  for (const [path, about] of [
+    ["/build", "#build-about"],
+    ["/upgrade", "#tool-about"],
+  ] as const) {
     await page.goto(path);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", new RegExp(`${path}$`));
-    await expect(page.locator("#tool-about")).toHaveText(/^How does the /);
+    await expect(page.locator(about)).toHaveText(/^How does the /);
     expect(await page.locator('meta[name="robots"]').count(), path).toBe(0);
   }
   // A commander page's build link: the canonical alone, so the link's words count for /build.
@@ -652,7 +656,7 @@ test("fits a pasted list to the collection: owned cards stay, the rest comes fro
   await expect(page.getByRole("region", { name: "Saved collection" })).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Fit it to my collection" }).click();
   const built = page.getByRole("region", { name: "Your built deck" });
   // Three owned cards leave the build short, and its popup covers the page it says so on.
@@ -662,13 +666,13 @@ test("fits a pasted list to the collection: owned cards stay, the rest comes fro
   // Sol Ring is in the sample list but not the collection, so it goes out.
   await expect(built.getByRole("list", { name: "Cards from the list you don't own" }).getByText("Sol Ring", { exact: true })).toBeVisible();
   await built.getByRole("button", { name: "Back to the list" }).click();
-  await expect(page.getByLabel("Decklist")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Decklist" })).toBeVisible();
 });
 
 test("a full deck has nothing to add or cut: the round opens on Review", async ({ page }) => {
   test.skip(!process.env.E2E_LOCAL_DATA, "The 100-card sample deck is the real catalog's (E2E_LOCAL_DATA)");
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
     .getByRole("dialog")
@@ -807,7 +811,7 @@ test("the start form's budget validates", async ({ page }) => {
   // $0 a card with money to spend lets nothing be bought: Max per card goes red and Analyze waits until it is fixed.
   const spend = page.getByRole("textbox", { name: "Max to spend" });
   const capError = page.getByText("Max per card is $0, so nothing can be bought. Raise it or leave it blank.");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await perCard.fill("0");
   await spend.fill("650");
   await expect(capError).toBeVisible();
@@ -822,7 +826,7 @@ test("the start form's budget validates", async ({ page }) => {
 /** Pastes the sample (estimated Bracket 3), asks for Bracket 2 and analyzes. */
 async function analyzeAtBracketTwo(page: Page) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("combobox", { name: "Bracket" }).click();
   await page.getByRole("option", { name: "2 Battlecruiser" }).click();
   await page.getByRole("button", { name: "Analyze deck" }).click();
@@ -855,7 +859,7 @@ test("Proceed continues to the round", async ({ page }) => {
 
 test("a fresh link to Upgrade a Deck opens the paste screen, offering the unsaved deck back", async ({ page }) => {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
 

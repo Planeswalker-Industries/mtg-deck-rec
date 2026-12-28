@@ -190,7 +190,7 @@ export function ReplacePhase({
     ) : null;
 
   // A sitting that dealt nothing had nothing to deal, not a player who has seen every card. Either way Swap moves on to
-  // Finish by itself (`StepDone`).
+  // Finish by itself (`StepDone`); one that had nothing to deal gives Finish its place in the history.
   const noSwaps = nothingDealt === journey.replace.version && open.length > 0;
   const nothingLeft = (
     <StepDone
@@ -200,7 +200,7 @@ export function ReplacePhase({
           ? "Nothing to swap."
           : "That's every card worth a second look."
       }
-      onNext={toReview}
+      onNext={noSwaps ? () => journey.moveTo("review") : toReview}
     />
   );
 

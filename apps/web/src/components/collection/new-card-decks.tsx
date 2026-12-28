@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import type { Route } from "next";
 import { decksToOffer, gameChangerRoom, NEW_CARD_SWAPS_SHOWN, type NewCards } from "@mtg/core/collection";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { keptCards, playedUpgrades, roleSurplus } from "@mtg/core/shop";
@@ -16,7 +15,7 @@ import { callAction } from "@/lib/api/call-action";
 import { useCardTagsRequest } from "@/lib/card-tags";
 import { commanderShortName, displayName } from "@/lib/cards";
 import { reportClientError } from "@/lib/client-error-report";
-import { LABEL_TITLE, SUBSECTION_TITLE } from "@/lib/constants";
+import { LABEL_TITLE, SUBSECTION_TITLE, savedRoundHref } from "@/lib/constants";
 import { checkDeckForNewCards, type NewCardCheck, type NewCardRead } from "@/lib/new-card-check";
 
 /**
@@ -204,7 +203,7 @@ function Swaps({
       )}
       {upgrades.length > 0 && (
         <div>
-          <Link href={`/upgrade?deck=${encodeURIComponent(code)}` as Route} className={buttonVariants({ variant: "outline" })}>
+          <Link href={savedRoundHref(code)} className={buttonVariants({ variant: "outline" })}>
             Open in Upgrade
           </Link>
         </div>

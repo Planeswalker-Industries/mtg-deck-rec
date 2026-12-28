@@ -8,7 +8,7 @@ import { ChevronRight, LoaderCircle } from "lucide-react";
 import { cn } from "cn";
 import { bringClear } from "@/lib/bring-clear";
 import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
-import type { SwapOffer } from "../journey/use-deck-journey";
+import type { SwapOffer } from "../journey/journey-lists";
 import type { Finder } from "./find-button";
 import { Fundamentals, type CardsFor } from "./fundamentals";
 import { HardToCast, listedHardToCast } from "./hard-to-cast";

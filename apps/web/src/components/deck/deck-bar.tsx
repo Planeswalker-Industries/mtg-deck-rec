@@ -18,7 +18,7 @@ import { DECK_BAR_HEIGHT_VAR, DECK_NAME_TITLE, PHONE_HIT_AREA, TEXT_LINK, FOCUS_
 import { BRACKETS, bracketLabel, collectionModeLabel } from "@/lib/labels";
 import { ColorIdentity } from "./color-identity";
 import { TournamentSwitch } from "./start-settings";
-import type { CollectionMode } from "./use-deck-tool";
+import type { CollectionMode } from "./deck-context";
 import { ErrorText } from "@/components/ui/error-text";
 import { OpenDeckError, OpenDeckMenu } from "@/components/decks/open-deck-bar";
 

@@ -1,4 +1,13 @@
-import { closeCollectionFilters, expect, openCollectionFilters, test, saveFromRound, toggleInWheel, type Page } from "./fixtures";
+import {
+  closeCollectionFilters,
+  expect,
+  openCollectionFilters,
+  test,
+  saveFromRound,
+  toggleInWheel,
+  type Page,
+  pickSampleDeck,
+} from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** A saved deck's own page, by its address. */
@@ -33,7 +42,7 @@ test("the owner saves the sample deck", async ({ page, request }) => {
   test.setTimeout(LONG_TEST_MS);
   await signIn(page, request, ownerEmail, "/decks");
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await page
     .getByRole("dialog")

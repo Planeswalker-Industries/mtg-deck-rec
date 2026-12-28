@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 /**
  * A reducer whose state a handler can read back at once: what it has just sent, or what changed while it waited for a
@@ -17,5 +17,7 @@ export function useLiveReducer<State, Action>(reducer: (state: State, action: Ac
     return latest.current;
   }
 
-  return { state, now: () => latest.current, send };
+  const now = useCallback(() => latest.current, []);
+
+  return { state, now, send };
 }

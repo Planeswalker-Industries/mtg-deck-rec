@@ -14,7 +14,8 @@ import { XIcon } from "lucide-react";
  * centred column at most `max-w-xl` wide; callers add their padding and height cap only.
  *
  * `closeOnBack`: the browser's Back button closes the drawer instead of leaving the page. For card previews and panels
- * like Deck stats, not for drawers that ask something (save, confirm) or hold links (see `useCloseOnBack`).
+ * like Deck stats, and a sheet that goes on to another page by `leaveSheet`; not for drawers that hold links (see
+ * `useCloseOnBack`).
  */
 function Drawer({
   closeOnBack = false,

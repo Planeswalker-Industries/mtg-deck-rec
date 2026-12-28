@@ -43,21 +43,21 @@ import { collectionCounts } from "@/lib/deck-collection";
 import { currentDrafts } from "@/lib/draft-store";
 import {
   ACTION_PAIR,
-  BUILD_DECK_HREF,
+  BUILT_DECK_HREF,
   FOCUS_RING,
   PHONE_HIT_AREA,
+  ROUND_HREF,
   SEAL_BUTTON,
   SEAL_OUTLINE_BUTTON,
   SECTION_TITLE,
   START_PARAM,
   START_SAVE,
   TEXT_LINK,
-  UPGRADE_DECK_HREF,
 } from "@/lib/constants";
 import { asOfSuffix, formatUsd } from "@/lib/format";
 import { HOME_GIVE_UP_MS, hasSessionCookie, writeHomeDeckCount } from "@/lib/home-returning";
-import { RESUME_BUILD, RESUME_DECK, RESUME_PARAM } from "@/lib/pending-save";
 import { readRecentDeckCodes } from "@/lib/recent-decks";
+import { RESUME_DECK, RESUME_PARAM } from "@/lib/save-return";
 import { useGaveUp } from "@/lib/use-gave-up";
 import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
 
@@ -127,8 +127,8 @@ function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boo
   const toBuy = useToBuy(unsaved);
   const commanders = [...unsaved.draft.commanders];
   const name = unsaved.draft.name ?? commanders.map(displayName).join(" and ");
-  const [page, resume] = unsaved.kind === "build" ? [BUILD_DECK_HREF, RESUME_BUILD] : [UPGRADE_DECK_HREF, RESUME_DECK];
-  const href = `${page}?${RESUME_PARAM}=${resume}`;
+  const [page, query]: [Route, Record<string, string>] =
+    unsaved.kind === "build" ? [BUILT_DECK_HREF, {}] : [ROUND_HREF, { [RESUME_PARAM]: RESUME_DECK }];
   return (
     <div className={alone ? UNSAVED_ALONE : UNSAVED_LAYOUT}>
       <TitledPlate commanders={commanders} title={name} priority className={alone ? "" : UNSAVED_PLATE} copyClassName="h-full" />
@@ -142,10 +142,10 @@ function Unsaved({ unsaved, alone = false }: { unsaved: UnsavedDeck; alone?: boo
           )}
         </p>
         <div className={ACTION_PAIR}>
-          <Link href={href as Route} className={SEAL_BUTTON}>
+          <Link href={{ pathname: page, query }} className={SEAL_BUTTON}>
             Continue
           </Link>
-          <Link href={`${href}&${START_PARAM}=${START_SAVE}` as Route} className={SEAL_OUTLINE_BUTTON}>
+          <Link href={{ pathname: page, query: { ...query, [START_PARAM]: START_SAVE } }} className={SEAL_OUTLINE_BUTTON}>
             Save deck
           </Link>
         </div>

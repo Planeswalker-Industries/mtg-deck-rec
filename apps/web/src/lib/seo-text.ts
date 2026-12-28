@@ -116,3 +116,13 @@ export function cardDescription(o: {
     top ? [`Most played with ${top.names}.`, "The commanders that play it most."] : [],
   ]);
 }
+
+/** The build start, and the built deck's page, whose address says nothing of its own to a visitor. */
+export const BUILD_TITLE = "Commander (EDH) Deck Builder for Any Commander";
+export const BUILD_DESCRIPTION =
+  "Build an MTG Commander deck around any commander, at your bracket and budget. Picks follow what real EDH decks play, and can come from cards you own.";
+
+/** The paste form, and the round's page, the same way. */
+export const UPGRADE_TITLE = "Commander Deck Upgrade Tool: Add, Cut & Swap";
+export const UPGRADE_DESCRIPTION =
+  "Paste a Magic: The Gathering Commander decklist for cards to add, cut and swap, ranked by what real EDH decks play. Use cards you own, find lower-cost swaps.";

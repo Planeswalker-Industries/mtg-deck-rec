@@ -80,8 +80,8 @@ test("signed in, an unsaved deck takes How it works' place and nothing else's", 
   await page.goto("/");
   const section = pickUp(page);
   await expect(section.getByText("Not saved")).toBeVisible();
-  await expect(section.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/build?resume=build");
-  await expect(section.getByRole("link", { name: "Save deck" })).toHaveAttribute("href", "/build?resume=build&start=save");
+  await expect(section.getByRole("link", { name: "Continue", exact: true })).toHaveAttribute("href", "/build/deck");
+  await expect(section.getByRole("link", { name: "Save deck" })).toHaveAttribute("href", "/build/deck?start=save");
   await expect(howItWorks(page)).toHaveCount(0);
   await expect(page.getByRole("heading", { level: 1, name: "Build better decks. Spend less." })).toBeVisible();
   await expect(page.getByRole("region", { name: "Commanders & Decks" })).toBeVisible();

@@ -1,5 +1,8 @@
+import type { Route } from "next";
 import type { Bracket, CardSummary } from "@mtg/core/contract";
 import {
+  BUILD_AMOUNTS_OPEN,
+  BUILD_AMOUNTS_PARAM,
   BUILD_BRACKET_PARAM,
   BUILD_CEDH_ON,
   BUILD_CEDH_PARAM,
@@ -10,27 +13,45 @@ import {
 } from "@/lib/constants";
 
 /*
- * The way back to the build start through the collection import: the address carries the commander, the Bracket and that
- * the build is from the player's cards, so the form comes back as they left it.
+ * The build start's address with its settings in it: the way back through the collection import, the built page's ways back
+ * to the form, and what the form leaves in its own address as it builds. The form comes back as they left it.
  */
 
 /** What joins a pair's card slugs in its commander key's slug, as the worker writes it. */
 const PAIR_SLUG_JOIN = "--";
 
-/** The build start's address for a build from the collection with these settings. No commanders, no pick to carry. */
-export function buildReturnHref(commanders: readonly Pick<CardSummary, "id" | "slug">[], bracket: Bracket, competitive: boolean): string {
-  const query = new URLSearchParams();
-  // A pair's key lists its cards in card id order.
-  const slug = [...commanders]
+/** Commanders as an address names them. A pair's key lists its cards in card id order. */
+export const commanderSlugOf = (commanders: readonly Pick<CardSummary, "id" | "slug">[]): string =>
+  [...commanders]
     .sort((a, b) => a.id - b.id)
     .map((c) => c.slug)
     .join(PAIR_SLUG_JOIN);
+
+export interface BuildFormSettings {
+  /** None, no pick to carry. */
+  commanders: readonly Pick<CardSummary, "id" | "slug">[];
+  bracket: Bracket;
+  competitive: boolean;
+  /** The build is from the player's collection, whatever "Use my collection" was left at. */
+  fromCollection: boolean;
+  /** The amounts are open to be changed. */
+  amounts?: boolean;
+}
+
+export function buildFormHref({ commanders, bracket, competitive, fromCollection, amounts = false }: BuildFormSettings): Route {
+  const query = new URLSearchParams();
+  const slug = commanderSlugOf(commanders);
   if (slug) query.set(BUILD_COMMANDER_PARAM, slug);
-  query.set(BUILD_COLLECTION_PARAM, BUILD_COLLECTION_ON);
+  if (fromCollection) query.set(BUILD_COLLECTION_PARAM, BUILD_COLLECTION_ON);
   query.set(BUILD_BRACKET_PARAM, String(bracket));
   if (competitive) query.set(BUILD_CEDH_PARAM, BUILD_CEDH_ON);
-  return `${BUILD_DECK_HREF}?${query}`;
+  if (amounts) query.set(BUILD_AMOUNTS_PARAM, BUILD_AMOUNTS_OPEN);
+  return `${BUILD_DECK_HREF}?${query}` as Route;
 }
+
+/** The collection import that comes back to the form, to build from the cards it brings in. */
+export const buildImportHref = (settings: Omit<BuildFormSettings, "fromCollection" | "amounts">) =>
+  `/collection/import?next=${encodeURIComponent(buildFormHref({ ...settings, fromCollection: true }))}` as Route;
 
 /** The commander slug a return address names: null for any other address, "" for a build start with no commander. */
 export function buildReturnSlug(next: string): string | null {

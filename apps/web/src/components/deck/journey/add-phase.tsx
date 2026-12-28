@@ -24,7 +24,8 @@ import { NextBar, PhaseIntro, StepStatus } from "./journey-stepper";
 import { StepDone } from "./step-done";
 import { SingleSwipe, SwipeDone } from "./single-swipe";
 import { AddsCounter, SlotTray } from "./slot-tray";
-import type { AddFilter, DeckJourney } from "./use-deck-journey";
+import type { AddFilter } from "./journey-lists";
+import type { DeckJourney } from "./use-deck-journey";
 
 /** How many suggestions the list view shows at once; the rest follow as these are added or skipped. */
 const LIST_SUGGESTIONS = 18;

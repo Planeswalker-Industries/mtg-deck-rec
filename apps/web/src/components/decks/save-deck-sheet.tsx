@@ -19,7 +19,8 @@ import { getApis } from "@/lib/api/client";
 import { displayName } from "@/lib/cards";
 import { addShortfallToCollection, collectionCounts } from "@/lib/deck-collection";
 import { signInToSave } from "@/lib/pending-save";
-import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, UPGRADE_DECK_HREF } from "@/lib/constants";
+import { leaveSheet } from "@/lib/close-on-back";
+import { ACTION_STACK, SEAL_BUTTON, SEAL_OUTLINE_BUTTON } from "@/lib/constants";
 import { ErrorText } from "@/components/ui/error-text";
 import { BuyButtons } from "@/components/decks/buy-buttons";
 import { VisibilityChoice } from "@/components/decks/deck-visibility";
@@ -68,6 +69,7 @@ export function SaveDeckSheet({
   saveInTurn,
   deckIdFor,
   onSaved,
+  returnTo,
   onSignIn,
   onClose,
 }: {
@@ -84,6 +86,8 @@ export function SaveDeckSheet({
   /** The id these cards are saved under: a new deck's, the same at every press, or that of the one an earlier Buy or Save made. */
   deckIdFor: (deck: DeckInput) => DeckId;
   onSaved: (saved: SavedFromSheet, deck: SheetDeck) => void;
+  /** The page that finishes the save of a signed-out player, once they are signed in. */
+  returnTo: () => string;
   /** Runs as a signed-out player is sent to sign in, with what they asked to save. */
   onSignIn?: ((save: PendingSave) => void) | undefined;
   onClose: () => void;
@@ -106,7 +110,7 @@ export function SaveDeckSheet({
   /** Keeps the deck for after sign-in and goes there. */
   function signIn(save: PendingSave) {
     onSignIn?.(save);
-    router.push(signInToSave(save, UPGRADE_DECK_HREF) as Route);
+    leaveSheet(router, signInToSave(save, returnTo()) as Route);
   }
 
   /** A new deck, or the one saved from this page before: Private hides that one too, even while a Buy is still making it. */
@@ -192,7 +196,7 @@ export function SaveDeckSheet({
   const missingCards = confirm?.shortfall.reduce((total, { missing }) => total + missing, 0) ?? 0;
 
   return (
-    <Drawer open onOpenChange={(next) => !next && !busy && onClose()}>
+    <Drawer closeOnBack open onOpenChange={(next) => !next && !busy && onClose()}>
       <DrawerContent
         side="bottom"
         paper

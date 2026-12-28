@@ -104,6 +104,7 @@ function DeckImportSession({ signedIn, resumeSave }: { signedIn: boolean; resume
     deckId.current = makeDeckId();
     reading.send({
       type: "landed",
+      slot: "pasted",
       deck: {
         version: asked.version,
         text: readText,

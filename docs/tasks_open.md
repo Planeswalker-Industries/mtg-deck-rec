@@ -1,6 +1,6 @@
 # Open tasks
 
-Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T170. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
+Open work, most important first: the order is the priority. Importance is what a ticket does for players' experience and for affiliate conversions. A ticket holds only what is left to do. No checked boxes, state snapshots or history: git has those. A closed ticket becomes one sentence in [`tasks_closed.md`](tasks_closed.md). Ids are never reused; the next new id is T171. The admin panel's Tickets screen (`/admin/tickets`) reads both files, so keep the shapes below.
 
 - **Now**: in progress or next up.
 - **Next**: ready, after Now.
@@ -10,18 +10,6 @@ Open work, most important first: the order is the priority. Importance is what a
 A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is left as `- [ ]` items or a short paragraph.
 
 ## Now
-
-### T169: A faster, simpler deck tool
-
-Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
-
-- [ ] The old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them), a release after hosted has the new ones
-- [ ] **`/build` and `/build/deck`** are two pages
-- [ ] **`/upgrade` and `/upgrade/deck`** are two pages; Edit decklist opens the paste page on its own
-- [ ] The step is in the address, and Back goes to the step before
-- [ ] Old links and sign-in emails land on the new pages
-- [ ] Sprint end: review, end-to-end tests, the tours walked, pull request
-- [ ] 30 days after the draft is released, the reader of the old browser values goes (`readOldDrafts`, `withOldRound`, their fixture, `draft-upgrade.spec.ts` and the old keys): all it could read has expired
 
 ### T162: Shorter tutorials, kept with the account
 
@@ -176,3 +164,4 @@ Scoring · Left by T163 (2026-12-26), measured on the rebuild test's development
 - **T151** The bracket check's fallback curve (found by T132, 2026-12-17): when a commander's bracket group is too small for its own targets, `--bracket-builds` aims and grades at the commander's own curve, unblended, where the site blends it toward typical decks (`targetsOf` against `servedTargetsOf` in `eval-bracket-builds.ts`). Read the site's lines there too and take a new Build checklist baseline; the 50 most-decked commanders barely move, the smaller-commander strata do.
 - **T150** A strength proxy from a rules engine run as an outside tool (Forge; check the licence first), beside T132's deck-health checks.
 - **T021** Retune `app_config.corpus.partnerPoolWeight` (0.25, set on 4 pairs) when more pair data exists, through `eval:holdout`.
+- **T170** What the one-draft deck tool left behind (from T169): a release after hosted has the newer reads, the old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them; the owner approves the drop); 30 days after the draft is released, the reader of the old browser values goes (`readOldDrafts`, `withOldRound`, their fixture, `draft-upgrade.spec.ts` and the old keys), as all it could read has expired.

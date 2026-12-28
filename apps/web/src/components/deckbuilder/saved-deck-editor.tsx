@@ -16,7 +16,7 @@ import { SavedDeckCoverage } from "@/components/decks/saved-deck-coverage";
 import { Toast, ToastRegion } from "@/components/ui/toast";
 import { ArtPortraitHeader } from "@/components/ui/art-portrait-header";
 import { plateCards } from "@/components/cards/commander-plate";
-import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, FOCUS_RING } from "@/lib/constants";
+import { SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, FOCUS_RING, savedRoundHref } from "@/lib/constants";
 import { displayName } from "@/lib/cards";
 import { useRequestStore } from "@/lib/shown-prices";
 import { cn } from "cn";
@@ -303,7 +303,7 @@ export function SavedDeckEditor({
         <SavedDeckCoverage deck={liveDeck} deckId={deckId} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Link href={{ pathname: "/upgrade", query: { deck: code } }} className={SEAL_BUTTON}>
+        <Link href={savedRoundHref(code)} className={SEAL_BUTTON}>
           Upgrade this deck
         </Link>
         <Link href={`/decks/${commanderSlug}/${code}` as Route} className={SEAL_OUTLINE_BUTTON}>
