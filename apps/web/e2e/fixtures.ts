@@ -1,6 +1,23 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 
 export * from "@playwright/test";
+
+/** One grey pixel, which the page stretches to a card. */
+const CARD_IMAGE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==", "base64");
+
+/** On the account lane no card image is asked of Scryfall: those specs are about saves, and a slow image host held them up. */
+export const test =
+  process.env.E2E_SEEDED === "1"
+    ? base.extend<{ cardImages: void }>({
+        cardImages: [
+          async ({ context }, use) => {
+            await context.route("https://cards.scryfall.io/**", (route) => route.fulfill({ contentType: "image/png", body: CARD_IMAGE }));
+            await use();
+          },
+          { auto: true },
+        ],
+      })
+    : base;
 
 /** The cards every test deck runs beside its commander: one is off-colour (Lightning Bolt), so it breaks a rule. */
 export const SPELLS = [

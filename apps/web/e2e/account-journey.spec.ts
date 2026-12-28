@@ -34,10 +34,17 @@ const DECK = {
 };
 const [COMMANDER, ...REST] = Object.keys(DECK) as (keyof typeof DECK)[];
 const LIST = ["Commander", `1 ${COMMANDER}`, "", "Deck", ...REST.map((name) => `${DECK[name]} ${name}`)].join("\n");
-/** As the database gives them back: by name. */
-const STORED = Object.fromEntries(Object.entries(DECK).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** As the database gives them back: by board and name. */
+const STORED = Object.fromEntries(
+  Object.entries(DECK)
+    .map(([name, quantity]) => [`${name === COMMANDER ? "commander" : "main"} ${name}`, quantity] as const)
+    .sort(([a], [b]) => (a < b ? -1 : 1)),
+);
 /** The deck without these cards. */
-const without = (...names: string[]) => Object.fromEntries(Object.entries(STORED).filter(([name]) => !names.includes(name)));
+const without = (...names: string[]) =>
+  Object.fromEntries(Object.entries(STORED).filter(([key]) => !names.some((name) => key === `main ${name}`)));
+
+const DECK_NAME = "Account journey";
 
 const newEmail = (who: string) => `journey-${who}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@test.invalid`;
 
@@ -57,6 +64,7 @@ async function saveNewDeck(page: Page, email: string, { isPrivate = false } = {}
   await signIn(page, page.request, email, "/decks");
   await openRound(page);
   const sheet = await openSaveSheet(page);
+  await sheet.getByRole("textbox", { name: "Name" }).fill(DECK_NAME);
   if (isPrivate) await sheet.getByRole("button", { name: "Private", exact: true }).click();
   await saveButton(sheet).click();
   await page.waitForURL(DECK_PAGE_URL, { timeout: WAIT_MS });
@@ -72,7 +80,7 @@ async function openEditor(page: Page, deckPath: string) {
 
 /** The server action that writes a deck. */
 const isSave = (request: Request) =>
-  request.method() === "POST" && Boolean(request.headers()["next-action"]) && (request.postData() ?? "").includes('"deck":');
+  request.method() === "POST" && Boolean(request.headers()["next-action"]) && (request.postData() ?? "").includes('"isPublic":');
 
 const otherDevice = async (from: BrowserContext) => (await from.browser()!.newContext()).newPage();
 
@@ -82,7 +90,7 @@ test("a deck saved on one device is on another, card for card, and an edit there
   const [saved, ...others] = await decksOf(email);
   expect(others).toEqual([]);
   // Every card was the player's own choice, so none is marked as the app's: those marks decide what counts as played.
-  expect(saved).toEqual({ code: path.split("/").at(-1), isPublic: false, cards: STORED, commanders: [COMMANDER], placedByApp: [] });
+  expect(saved).toEqual({ code: path.split("/").at(-1), name: DECK_NAME, isPublic: false, cards: STORED, placedByApp: [] });
 
   const second = await otherDevice(context);
   await signIn(second, second.request, email, "/decks");
@@ -112,6 +120,8 @@ test("another signed-in player reaches no part of a private deck, and can't edit
     const text = await hidden.text();
     for (const secret of ["Phyrexian Arena", owner]) expect(text, page).not.toContain(secret);
   }
+  // A picture says nothing in text, so it must not be there at all.
+  expect((await other.request.get(`${path}/opengraph-image`)).status()).toBe(404);
   await other.goto(path);
   await expect(other.getByRole("heading", { name: "Page not found" })).toBeVisible({ timeout: WAIT_MS });
 
@@ -124,6 +134,7 @@ test("another signed-in player reaches no part of a private deck, and can't edit
   expect(shared.status()).toBe(200);
   expect(await shared.text()).toContain("Phyrexian Arena");
   await other.goto(`${path}/edit`);
+  await expect(other.getByRole("heading", { name: "Page not found" })).toBeVisible({ timeout: WAIT_MS });
   await expect(other.getByRole("button", { name: /^Remove / })).toHaveCount(0);
   await other.context().close();
   expect((await decksOf(owner))[0]!.cards).toEqual(STORED);
@@ -195,8 +206,19 @@ test("an edit still waiting to be written when the player leaves the deckbuilder
   const email = newEmail("leaving");
   const path = await saveNewDeck(page, email);
   const list = await openEditor(page, path);
-  await list.getByRole("button", { name: "Remove Arcane Signet" }).click();
-  await page.getByRole("link", { name: "SpellChasm" }).first().click();
+  const saves: number[] = [];
+  page.on("request", (request) => {
+    if (isSave(request)) saves.push(Date.now());
+  });
+  // Both presses in one go, well inside the pause before an edit is written, so that it is leaving that writes this one.
+  await list.getByRole("button", { name: "Remove Arcane Signet" }).evaluate((remove: HTMLElement) => {
+    const home = [...document.querySelectorAll<HTMLElement>('a[href="/"]')].find(
+      (link) => link.textContent?.includes("SpellChasm") || link.querySelector("img"),
+    );
+    remove.click();
+    home?.click();
+  });
   await page.waitForURL((url) => url.pathname === "/");
   await expectStored(email, "Arcane Signet", false);
+  expect(saves).toHaveLength(1);
 });

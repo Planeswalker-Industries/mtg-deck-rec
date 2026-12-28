@@ -162,7 +162,10 @@ jobs:
             # The catalog is empty here, so the deck tool runs on mock recommendations; routes, proxy and pages stay real.
             echo "NEXT_PUBLIC_USE_MOCKS=1" >> "$GITHUB_ENV"
           else
-            supabase status -o env | sed -n 's/^SECRET_KEY=/SUPABASE_SECRET_KEY=/p' | tr -d '"' >> "$GITHUB_ENV"
+            # This run's throwaway database's own key; masked all the same, so that no log teaches anyone to print one.
+            key=$(supabase status -o env | sed -n 's/^SECRET_KEY=//p' | tr -d '"')
+            echo "::add-mask::$key"
+            echo "SUPABASE_SECRET_KEY=$key" >> "$GITHUB_ENV"
             echo "E2E_LOCAL_DATA=1" >> "$GITHUB_ENV"
             echo "E2E_SEEDED=1" >> "$GITHUB_ENV"
           fi

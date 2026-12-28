@@ -116,7 +116,7 @@ const sum = (values) => values.reduce((total, value) => total + value, 0);
  * `absolute`: the seconds as spent. A slowdown of the whole app looks like a slow runner to the first, so this one
  * doesn't forgive it, and leaves room only for the spread real runners have shown.
  */
-export function budgetReport(shards, reference, budget) {
+export function budgetReport(shards, reference, budget, lane = "") {
   const errors = [];
   const warnings = [];
   const judge = (value, limit, what) => {
@@ -137,8 +137,8 @@ export function budgetReport(shards, reference, budget) {
     return { pace, spent, paced: spent / pace, retries: sum(ran.map((test) => test.spentMs - test.ms)) / 1000 };
   });
   const total = (key) => sum(costs.map((cost) => cost[key]));
-  judge(total("paced"), budget.paced.suiteSeconds, "all end-to-end tests at the usual pace");
-  judge(total("spent"), budget.absolute.suiteSeconds, "all end-to-end tests as spent, whatever the runners");
+  judge(total("paced"), budget.paced.suiteSeconds, `${lane} end-to-end tests at the usual pace`.trim());
+  judge(total("spent"), budget.absolute.suiteSeconds, `${lane} end-to-end tests as spent, whatever the runners`.trim());
   return {
     paces: costs.map((cost) => cost.pace),
     spent: total("spent"),
@@ -165,7 +165,19 @@ function main(reports) {
   const shards = dirs.map((dir) => readTests(readJson(join(reports, dir, "report.json"))));
   const tests = shards.flat();
   const ledger = ledgerTimes(readRows(join(root, "testing/ledger/e2e.jsonl")));
-  const budget = budgetReport(shards, ledger, readJson(join(root, "testing/e2e-budget.json")));
+  // Each lane has its own, or the one could grow into the other's share.
+  const { lanes, ...rules } = readJson(join(root, "testing/e2e-budget.json"));
+  const laneOf = (dir) => (dir.endsWith("account") ? "account" : "mocks");
+  const budgets = Object.entries(lanes).map(([lane, limits]) => ({
+    lane,
+    ...budgetReport(
+      shards.filter((_, i) => laneOf(dirs[i]) === lane),
+      ledger,
+      { ...rules, ...limits },
+      lane,
+    ),
+  }));
+  const budget = { errors: budgets.flatMap((b) => b.errors), warnings: budgets.flatMap((b) => b.warnings) };
   const audit = ledgerProblems(
     (lists[0] ?? []).map((test) => test.name),
     [...ledger.keys()],
@@ -190,7 +202,10 @@ function main(reports) {
     ...database.map((path) => `**Database:** ${readFileSync(path, "utf8").trim()}\n`),
     `**End to end:** ${lists[0]?.length ?? 0} tests listed, ${new Set(tests.map((t) => t.id)).size} accounted for in ${dirs.length} shards (${shards.map((s) => s.length).join(" + ")}).`,
     `${count("expected")} passed, ${count("flaky")} passed on a retry, ${count("unexpected")} failed, ${count("skipped")} skipped.`,
-    `${budget.spent.toFixed(0)} s of test time, ${budget.retries.toFixed(0)} s of it on retries; ${budget.paced.toFixed(0)} s at the usual pace (shards ran at ${budget.paces.map((pace) => pace.toFixed(2)).join(", ")}).`,
+    ...budgets.map(
+      (b) =>
+        `${b.lane}: ${b.spent.toFixed(0)} s of test time, ${b.retries.toFixed(0)} s of it on retries; ${b.paced.toFixed(0)} s at the usual pace (ran at ${b.paces.map((pace) => pace.toFixed(2)).join(", ")}).`,
+    ),
     ...[...errors, ...flaky, ...audit.news, ...budget.warnings].map((text) => `- ${text}`),
   ].join("\n");
   console.log(summary);

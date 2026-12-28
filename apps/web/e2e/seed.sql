@@ -322,8 +322,8 @@ where not a.is_basic_land and not b.is_basic_land;
 drop table fits, play, weak;
 analyze public.cards, public.card_stats, public.card_substitutes, public.commander_card_scores;
 
--- Every test comes from one address, so together they would run into limits meant for one visitor. The limits have checks
--- of their own.
+-- Every test comes from one address, so together they would run into limits meant for one visitor. No spec
+-- that runs on this seed is about a limit.
 update public.app_config
 set value = (select jsonb_object_agg(e.key, e.value || '{"limit": 100000}') from jsonb_each(value) e)
 where key = 'rate_limits';
