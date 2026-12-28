@@ -9,7 +9,7 @@ import {
   type Page,
   pickSampleDeck,
 } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /** How long the deck lookup gets to open here, where the round behind it is still loading. */
 const SLOW_LOOKUP_MS = 10_000;
@@ -27,7 +27,7 @@ const foundCards = (page: Page) => page.locator('ul[aria-label] button[aria-pres
 const missingCards = (page: Page) => page.locator('ul[aria-label] button[aria-pressed="false"]');
 
 // Saving a deck needs an account, so these run only where the local mail catcher is up. One deck runs through them all.
-test.skip(!mailpit, "set E2E_MAILPIT_URL to run the Assemble checks");
+test.skip(!realSaves, NEEDS_REAL_SAVES);
 test.describe.configure({ mode: "serial" });
 
 const ownerEmail = `assemble-${Date.now()}@test.invalid`;

@@ -1,5 +1,5 @@
 import { expect, test } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import { mailpit, NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /**
  * Feedback reports (T077): the footer link carries the page it was pressed on, a signed-out visitor is asked to sign
@@ -22,7 +22,7 @@ test("the footer's Send feedback carries the page, and signed out asks to sign i
 });
 
 test("a player's report reaches the admin list and can be resolved", async ({ page, request, browser }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(120_000);
 
   const message = `e2e feedback ${Date.now()}`;
@@ -55,7 +55,7 @@ test("a player's report reaches the admin list and can be resolved", async ({ pa
 });
 
 test("an admin's reply reaches the player by email, with their report quoted", async ({ page, request, browser }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(120_000);
 
   const stamp = Date.now();

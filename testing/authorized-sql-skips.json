@@ -1,0 +1,22 @@
+[
+  {
+    "reason": "Reads rankings, play rates or scores, which the small fixture doesn't hold.",
+    "unlock": "Filler cards with commander stats, scores, substitutes and combos in supabase/tests/fixtures.",
+    "tests": [
+      "bracket-bands",
+      "bracket-power",
+      "bracket-rules",
+      "build",
+      "build-parts",
+      "card-grade",
+      "cedh-band",
+      "collection-commanders",
+      "collection-mode",
+      "ease",
+      "home_showcase",
+      "serving",
+      "swap-pools",
+      "swap-ranks"
+    ]
+  }
+]

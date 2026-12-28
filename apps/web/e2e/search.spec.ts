@@ -1,6 +1,6 @@
 import { openCardSearch } from "./deckbuilder";
 import { closeCollectionFilters, expect, openCollectionFilters, test, type Page } from "./fixtures";
-import { mailpit } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves } from "./mailpit";
 
 /** A box filled before the page has hydrated reaches nothing, so fill until its answer shows. */
 async function fillUntil(fill: () => Promise<void>, shows: () => Promise<void>) {
@@ -161,7 +161,7 @@ test("My Collection narrows by a search code", async ({ page }) => {
 
 test("the Deckbuilder's card box reads a code, and keeps it after an add", async ({ page }) => {
   // The Deckbuilder is a saved deck's Edit, so this needs an account.
-  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the deckbuilder checks");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(120_000);
   const { search } = await openCardSearch(page);
   const box = search.getByRole("searchbox", { name: "Card name" });

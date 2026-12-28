@@ -88,7 +88,8 @@ test("blocked storage still renders the switch", async ({ page, request }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    // Vercel serves the analytics script itself, so anywhere else it is a 404 the page rightly ignores.
+    if (message.type() === "error" && !message.location().url.includes("/_vercel/")) errors.push(message.text());
   });
   await page.reload();
 

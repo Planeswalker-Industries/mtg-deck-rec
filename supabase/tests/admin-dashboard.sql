@@ -130,6 +130,8 @@ select chk('switched off, nothing is collected', (select count(*) = 0 from publi
 update public.app_config set value = value || '{"enabled": true}'::jsonb where key = 'admin_alerts';
 delete from public.admin_alerts_sent where kind in ('crawl_late', 'sync_late');
 update crawl.runs set started_at = started_at - interval '1 year' where source = 'archidekt';
+-- A database that never crawled has no earlier run to be late after.
+insert into crawl.runs (source, state, started_at) values ('archidekt', 'succeeded', now() - interval '1 year');
 update public.sync_runs set started_at = started_at - interval '1 year'
  where job in ('scryfall_catalog', 'scryfall_printings', 'oracle_tags', 'spellbook_combos');
 

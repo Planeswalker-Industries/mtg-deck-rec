@@ -1,7 +1,10 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 
-/** The local Supabase mail catcher (Mailpit), e.g. E2E_MAILPIT_URL=http://127.0.0.1:56324. CI doesn't run it. */
+/** The local Supabase mail catcher (Mailpit), e.g. E2E_MAILPIT_URL=http://127.0.0.1:56324. */
 export const mailpit = process.env.E2E_MAILPIT_URL;
+/** For a test that signs in and then saves: a mock build signs in for real, but keeps saves in the page. */
+export const realSaves = Boolean(mailpit) && process.env.NEXT_PUBLIC_USE_MOCKS !== "1";
+export const NEEDS_REAL_SAVES = "saves to an account, which needs a mail catcher and a build without mocks";
 
 /** How many times to look for the sign-in email, a second apart. */
 const MAIL_TRIES = 30;
@@ -11,7 +14,7 @@ const INBOX_PAGE = 200;
 
 /**
  * The local Supabase project the app runs against. The app reads it from `.env.local`; the test runner doesn't, so it
- * loads that file here (variables already set win). CI has no `.env.local`, and the tests that need this skip there.
+ * loads that file here (variables already set win). CI has no `.env.local` and sets them itself.
  */
 function supabaseEnv(): { url: string; key: string } {
   try {

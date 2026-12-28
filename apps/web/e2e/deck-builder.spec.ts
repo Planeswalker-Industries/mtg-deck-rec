@@ -1,13 +1,13 @@
 import { openCardSearch, openDeckbuilder } from "./deckbuilder";
 import { deckWith, expect, test } from "./fixtures";
-import { mailpit } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves } from "./mailpit";
 
 /*
  * The deckbuilder: a saved deck's Edit. Saving needs an account, so these run only where the local mail catcher is up,
  * not in CI: its mock build writes no saved deck to open. What CI covers is the logic under it, the deck edits and the
  * undo history (`builder.test.ts`, `history.test.ts` in @mtg/core).
  */
-test.skip(!mailpit, "set E2E_MAILPIT_URL to run the deckbuilder checks");
+test.skip(!realSaves, NEEDS_REAL_SAVES);
 
 /** Past the deckbuilder's save debounce and the re-read of the deck after it. */
 const AUTO_SAVE_WAIT_MS = 3_000;
