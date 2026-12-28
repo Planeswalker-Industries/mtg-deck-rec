@@ -27,7 +27,7 @@ yarn workspace @mtg/worker cli            # lists every job; plain cli is always
 
 supabase start | supabase migration up | supabase db reset
 supabase gen types typescript --local     # → apps/web/src/lib/server/database.types.ts, UTF-8 without BOM, LF
-docker exec -i supabase_db_mtg_deck_rec psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 -q < supabase/tests/<file>.sql   # psql isn't installed
+yarn test:sql [name]                      # supabase/tests on the local database; each rolls back, and CI runs them on an empty one
 ```
 
 - After a set release, `update public.substitute_targets set tags_hash = '';` makes the worker rebuild every substitute list.
@@ -44,7 +44,7 @@ docker exec -i supabase_db_mtg_deck_rec psql -X -U postgres -d postgres -v ON_ER
 - **A deck's address carries its random `decks.code` alone**, never anything from its name, not even beside the code.
 - **Tokens and emblems are for the collection only**: decks, search and recommendations never show one.
 - **`rec_events` log a player's own one-by-one choices**, never automated picks. A new kind needs a stated gain for recommendations at small storage cost.
-- **Tests**: prove a rule at the lowest level that can hold it; the browser is for what only a browser shows. A test is removed only once a deliberate break shows another one catches it. A new e2e skip goes in `testing/authorized-skips.json` with its reason and what unlocks it.
+- **Tests**: prove a rule at the lowest level that can hold it; the browser is for what only a browser shows. A test is removed only once a deliberate break shows another one catches it. A new e2e skip goes in `testing/authorized-skips.json` (a database check in `authorized-sql-skips.json`) with its reason and what unlocks it.
 - **Named constants**, unit in the name (`SWIPE_COOLDOWN_MS`), one line on why that value. 0, 1, -1, indices and Tailwind classes need none.
 - Code that lost or isn't shipping goes to the gitignored `experiments/<topic>/`, whole files at their repo paths, with a README of what was measured and why it stopped.
 

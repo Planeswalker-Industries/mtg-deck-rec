@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { CRAWLER_UA, headMeta } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
 const SYNC_WAIT_MS = 30_000;
@@ -11,7 +11,7 @@ test("a shared collection is read-only to others, sends its owner home and 404s 
   browser,
   context,
 }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(120_000);
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
 

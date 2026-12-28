@@ -17,7 +17,7 @@ import {
   type Page,
   pickSampleDeck,
 } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /** How long the deck lookup gets to open here, where the round behind it is still loading. */
 const SLOW_LOOKUP_MS = 10_000;
@@ -47,9 +47,11 @@ async function expectEditor(page: Page) {
 }
 
 // Saving needs an account, so these run only where the local mail catcher is up.
-test.skip(!mailpit, "set E2E_MAILPIT_URL to run the saved deck checks");
+/** On the tests that never sign in, so they run on any build. */
+const SIGNED_OUT = { tag: "@signed-out" };
+test.beforeEach(({}, info) => test.skip(!realSaves && !info.tags.includes(SIGNED_OUT.tag), NEEDS_REAL_SAVES));
 
-test("signed out, the deck list asks you to sign in", async ({ page }) => {
+test("signed out, the deck list asks you to sign in", SIGNED_OUT, async ({ page }) => {
   await page.goto("/decks");
   await page.waitForURL(/\/sign-in/);
   expect(new URL(page.url()).searchParams.get("next")).toBe("/decks");
@@ -316,7 +318,7 @@ test("saving a journey's result keeps the original, which the deck page compares
   await expect(page.getByRole("article").getByText("Lightning Bolt").filter({ visible: true }).first()).toBeVisible();
 });
 
-test("signed out, the deckbuilder asks you to sign in", async ({ page }) => {
+test("signed out, the deckbuilder asks you to sign in", SIGNED_OUT, async ({ page }) => {
   await page.goto("/decks/some-commander/abcdefgh1234/edit");
   await page.waitForURL(/\/sign-in/);
   expect(new URL(page.url()).searchParams.get("next")).toBe("/decks/some-commander/abcdefgh1234/edit");

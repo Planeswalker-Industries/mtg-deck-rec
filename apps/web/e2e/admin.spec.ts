@@ -1,6 +1,9 @@
 import { expect, test } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
+// One after another: the signed-in ones share the seeded admin's inbox, and each empties it before asking for a code.
+test.describe.configure({ mode: "default" });
+
 /**
  * The admin area's guard, from outside. The three answers it can give are the point: a redirect when signed out, a
  * real 404 for a signed-in visitor who isn't a platform admin, and the app itself for one who is.

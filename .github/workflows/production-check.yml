@@ -1,0 +1,46 @@
+name: Production check
+
+# Reads the live site after each production deploy: the main pages load without errors, unknown addresses are real 404s,
+# and nothing is written (apps/web/e2e/smoke). It can't stop a release, only say at once that one went wrong; Vercel's
+# Instant Rollback takes it back. GitHub starts this from the copy on the default branch.
+on:
+  deployment_status:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'Production')
+    # On the job, not the workflow: every preview's deployment starts the workflow too, and would cancel a check under way.
+    concurrency:
+      group: production-check
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # The deployed commit, so its own expectations are checked.
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install
+        run: |
+          corepack enable
+          yarn install --immutable
+          yarn workspace @mtg/web exec playwright install --with-deps chromium
+
+      - name: Read the live site
+        run: yarn workspace @mtg/web smoke
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: production-check-traces
+          path: apps/web/test-results
+          retention-days: 7

@@ -1,5 +1,5 @@
 import { FORESTS_TO_100, deckWith, expect, fillDecklist, test, type Page } from "./fixtures";
-import { clearInbox, latestSignInTokenHash, mailpit, signIn } from "./mailpit";
+import { clearInbox, latestSignInTokenHash, NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /** Reading a deck on a cold server takes a while. */
 const READ_WAIT_MS = 60_000;
@@ -111,7 +111,7 @@ test("a list with no commander asks for one before the confirm screen", async ({
 });
 
 test("signed in, My decks imports a deck, which saves private to its own page", async ({ page, request }) => {
-  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the saved deck checks");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   await signIn(page, request, `import-${Date.now()}@test.invalid`, "/decks");
   await page.getByRole("link", { name: "Import a deck" }).click();
   await page.waitForURL("**/decks/import");
@@ -132,7 +132,7 @@ test("signed in, My decks imports a deck, which saves private to its own page", 
 });
 
 test("a private deck saved signed out is still private after sign-in, on its own page", async ({ page, request }) => {
-  test.skip(!mailpit, "set E2E_MAILPIT_URL to run the saved deck checks");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   const email = `import-out-${Date.now()}@test.invalid`;
   await importList(page, deckWith(FORESTS_TO_100));
   await confirmation(page).getByRole("button", { name: "Private" }).click({ timeout: READ_WAIT_MS });

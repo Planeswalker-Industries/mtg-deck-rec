@@ -1,7 +1,7 @@
 [
   {
-    "reason": "needs the local mail catcher (E2E_MAILPIT_URL)",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
+    "reason": "saves to an account, which needs a mail catcher and a build without mocks",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
     "tests": [
       "account-collection.spec.ts › signed in, Cards I own imports into the account inside the build form, and the commander stays",
       "account-collection.spec.ts › a collection imported before signing in moves to the account and drives owned-only suggestions",
@@ -9,53 +9,12 @@
       "account-collection.spec.ts › an old browser sync cannot restore rows after an explicit account replacement",
       "account-collection.spec.ts › a failed move to the account says so, keeps the browser copy, and the next visit finishes it",
       "account-collection.spec.ts › Upload a collection's return: an account with a collection goes straight back, an empty one stays to import",
-      "admin.spec.ts › a platform admin switches a tag off and back on, and reads the sync history",
-      "admin.spec.ts › resolving a ticket keeps the list as it was, and Undo takes it back",
       "collection-sharing.spec.ts › a shared collection is read-only to others, sends its owner home and 404s once unshared",
-      "errors.spec.ts › a browser error opens a ticket an admin can read and resolve",
-      "feedback.spec.ts › a player's report reaches the admin list and can be resolved",
-      "feedback.spec.ts › an admin's reply reaches the player by email, with their report quoted",
-      "tours.spec.ts › turning tutorials on clears the seen list"
-    ]
-  },
-  {
-    "reason": "needs the local mail catcher (E2E_MAILPIT_URL)",
-    "unlock": "Run the mail catcher in CI: these pass on the mock build with one.",
-    "tests": [
-      "admin.spec.ts › a signed-in visitor who isn't an admin gets a real 404",
-      "admin.spec.ts › a platform admin works through accounts: sorts them, reads one in full, renames it",
-      "admin.spec.ts › the console works on a phone: a list, its record, Back, and every screen behind More",
-      "card-animations.spec.ts › the Card animations switch defaults on, turns off and stays off",
-      "sign-in.spec.ts › signs in and signs out",
-      "sign-in.spec.ts › a save's link opened in another browser says where the deck is, and leaves the code to be used",
-      "tours.spec.ts › the Tutorials switch defaults on and turns off"
-    ]
-  },
-  {
-    "reason": "needs the local mail catcher (E2E_MAILPIT_URL)",
-    "unlock": "Run the mail catcher in CI and leave out the console error of the analytics script, which only Vercel serves.",
-    "tests": ["tours.spec.ts › blocked storage still renders the switch"]
-  },
-  {
-    "reason": "uses a catalog printing with both finishes",
-    "unlock": "A build that reads a seeded catalog.",
-    "tests": ["collection-foil.spec.ts › a chosen finish survives a reload when both copies share the same printing"]
-  },
-  {
-    "reason": "set E2E_MAILPIT_URL to run the Assemble checks",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
-    "tests": [
       "deck-assemble.spec.ts › the owner saves the sample deck",
       "deck-assemble.spec.ts › signed out, Assemble filters the deck, keeps found cards across a reload, and Hide found hides them",
       "deck-assemble.spec.ts › signed in, finding every card marks the deck built",
       "deck-assemble.spec.ts › another player's Edit makes a copy whose Changelog links the original",
-      "deck-assemble.spec.ts › another player's BUILT! makes their own built copy and opens it"
-    ]
-  },
-  {
-    "reason": "set E2E_MAILPIT_URL to run the deckbuilder checks",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
-    "tests": [
+      "deck-assemble.spec.ts › another player's BUILT! makes their own built copy and opens it",
       "deck-builder.spec.ts › the deckbuilder swaps a card for a replacement",
       "deck-builder.spec.ts › deck history restores removed cards, respects text undo, and forgets a discarded branch",
       "deck-builder.spec.ts › an undo after the edit was saved still restores the card, and the history survives",
@@ -65,31 +24,34 @@
       "deck-builder.spec.ts › basic land shortcuts stay legible without symbols and follow the commander's colours",
       "deck-builder.spec.ts › the deckbuilder's land buttons add a basic land in the commander's colours",
       "deck-builder.spec.ts › the deckbuilder search shows nothing once the name box is emptied, and Clear empties it",
-      "search.spec.ts › the Deckbuilder's card box reads a code, and keeps it after an add"
-    ]
-  },
-  {
-    "reason": "set E2E_MAILPIT_URL to run the saved deck checks",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
-    "tests": [
       "deck-import.spec.ts › signed in, My decks imports a deck, which saves private to its own page",
       "deck-import.spec.ts › a private deck saved signed out is still private after sign-in, on its own page",
+      "feedback.spec.ts › a player's report reaches the admin list and can be resolved",
+      "feedback.spec.ts › an admin's reply reaches the player by email, with their report quoted",
       "saved-decks.spec.ts › saves a deck, the deckbuilder saves every change, and the list copies and deletes",
       "saved-decks.spec.ts › a saved deck has its own page, and hiding it keeps strangers out",
       "saved-decks.spec.ts › reopens a saved deck in the tool, and edits go back to it",
       "saved-decks.spec.ts › saving a journey's result keeps the original, which the deck page compares and restores",
       "saved-decks.spec.ts › saving asks to add the cards the collection lacks, and explicit add adds them",
       "saved-decks.spec.ts › a saved deck shows its owner's collection coverage in its deckbuilder, not on its page",
-      "saved-decks.spec.ts › a saved deck page offers its missing cards to buy"
+      "saved-decks.spec.ts › a saved deck page offers its missing cards to buy",
+      "search.spec.ts › the Deckbuilder's card box reads a code, and keeps it after an add"
     ]
   },
   {
-    "reason": "set E2E_MAILPIT_URL to run the saved deck checks",
-    "unlock": "Drop the file-level skip for this test: it never signs in.",
-    "tests": [
-      "saved-decks.spec.ts › signed out, the deck list asks you to sign in",
-      "saved-decks.spec.ts › signed out, the deckbuilder asks you to sign in"
-    ]
+    "reason": "needs the local catalog's tags (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": ["admin.spec.ts › a platform admin switches a tag off and back on, and reads the sync history"]
+  },
+  {
+    "reason": "needs a local database with error tickets (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": ["admin.spec.ts › resolving a ticket keeps the list as it was, and Undo takes it back"]
+  },
+  {
+    "reason": "uses a catalog printing with both finishes",
+    "unlock": "A build that reads a seeded catalog.",
+    "tests": ["collection-foil.spec.ts › a chosen finish survives a reload when both copies share the same printing"]
   },
   {
     "reason": "Swap doesn't deal Counterspell in this data, so there's nothing to hold back",
@@ -98,7 +60,7 @@
   },
   {
     "reason": "mock answers never leave the browser, so there is nothing to hold back (E2E_LOCAL_DATA)",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
     "tests": [
       "deck-tool-races.spec.ts › Clear and Cancel let go of a list still being read",
       "deck-tool-races.spec.ts › Buy pressed twice before its save lands makes one deck",
@@ -150,12 +112,9 @@
     "tests": ["deck-tool.spec.ts › a commander dearer than the limit is said before Build, with a sum that fills the deck"]
   },
   {
-    "reason": "set E2E_MAILPIT_URL to run the signed-in homepage",
-    "unlock": "Run the mail catcher in CI: these pass on the mock build with one.",
-    "tests": [
-      "draft-upgrade.spec.ts › a built and a pasted deck both come back: Home offers the newer, and the other waits on its own page",
-      "home.spec.ts › signed in, an unsaved deck takes How it works' place and nothing else's"
-    ]
+    "reason": "the mock APIs don't send reports",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
+    "tests": ["errors.spec.ts › a browser error opens a ticket an admin can read and resolve"]
   },
   {
     "reason": "needs the synced catalog and deck corpus",
@@ -168,8 +127,8 @@
     "tests": ["recs-api.spec.ts › hands Fix its pool for a real deck"]
   },
   {
-    "reason": "set E2E_MAILPIT_URL to run the round's account checks",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
+    "reason": "the sample deck's rule breaks and weaker fits are the real catalog's (E2E_LOCAL_DATA)",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
     "tests": [
       "round-account.spec.ts › Save from Review stores the deck on screen, with the correction made there",
       "round-account.spec.ts › Save from Swap stores a swap made there, and a later swap goes into the same deck",
@@ -210,7 +169,7 @@
   },
   {
     "reason": "needs E2E_MAILPIT_URL and E2E_LOCAL_DATA=1 (a build without mocks)",
-    "unlock": "The mail catcher, and a build whose actions are real, on a few seeded cards.",
+    "unlock": "A build whose actions are real, on a few seeded cards.",
     "tests": [
       "tours.spec.ts › tours follow the account › a tour finished signed out goes to the account, and stays away on another device",
       "tours.spec.ts › tours follow the account › the switch turned off on one device is off on another",

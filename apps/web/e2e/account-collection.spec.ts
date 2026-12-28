@@ -8,7 +8,7 @@ import {
   type Route,
   pickSampleDeck,
 } from "./fixtures";
-import { mailpit, signIn } from "./mailpit";
+import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
 const SYNC_WAIT_MS = 30_000;
@@ -36,7 +36,7 @@ const hasBrowserCopy = (page: Page) =>
   );
 
 test("signed in, Cards I own imports into the account inside the build form, and the commander stays", async ({ page, request }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.skip(!process.env.E2E_LOCAL_DATA, "account imports match against the real catalog (E2E_LOCAL_DATA)");
   await signIn(page, request, `build-start-${Date.now()}@test.local`, "/build");
   const from = page.getByRole("group", { name: "Build from" });
@@ -65,7 +65,7 @@ test("signed in, Cards I own imports into the account inside the build form, and
 });
 
 test("a collection imported before signing in moves to the account and drives owned-only suggestions", async ({ page, request }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(180_000);
   const summary = page.getByRole("region", { name: "Saved collection" });
   const copies = summary.locator("dd").nth(1);
@@ -110,7 +110,7 @@ test("a collection imported before signing in moves to the account and drives ow
 });
 
 test("edits an account collection by hand, and the edits stay", async ({ page, request }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   await signIn(page, request, `e2e-edit-collection-${Date.now()}@example.com`, "/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill("2 Sol Ring");
   await page.getByRole("button", { name: /Import collection|Replace collection/ }).click();
@@ -132,7 +132,7 @@ test("edits an account collection by hand, and the edits stay", async ({ page, r
 });
 
 test("an old browser sync cannot restore rows after an explicit account replacement", async ({ page, context, request }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
   await page.goto("/collection/import");
   await page.getByLabel("Collection import", { exact: true }).fill(`${STALE_BROWSER_COPIES} Sol Ring`);
@@ -199,7 +199,7 @@ test("an old browser sync cannot restore rows after an explicit account replacem
 });
 
 test("a failed move to the account says so, keeps the browser copy, and the next visit finishes it", async ({ page, request }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
   const summary = page.getByRole("region", { name: "Saved collection" });
   await page.goto("/collection/import");
@@ -230,7 +230,7 @@ test("Upload a collection's return: an account with a collection goes straight b
   page,
   request,
 }) => {
-  test.skip(!mailpit, "needs the local mail catcher (E2E_MAILPIT_URL)");
+  test.skip(!realSaves, NEEDS_REAL_SAVES);
   test.setTimeout(SYNC_TEST_TIMEOUT_MS);
   const returnPath = `/collection/import?next=${encodeURIComponent("/upgrade")}&ifEmpty=1`;
 
