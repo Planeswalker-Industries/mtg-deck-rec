@@ -1,4 +1,4 @@
-import { clearCollectionFromPage, expect, finishCollectionEdits, test, type Page, type Route } from "./fixtures";
+import { clearCollectionFromPage, expect, finishCollectionEdits, test, type Page, type Route, pickSampleDeck } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
@@ -75,7 +75,7 @@ test("a collection imported before signing in moves to the account and drives ow
   await expect(summary.getByText(/Saved to your account/)).toBeVisible({ timeout: 30_000 });
 
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });

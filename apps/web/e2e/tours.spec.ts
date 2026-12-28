@@ -20,6 +20,7 @@ import {
   openSaveSheet,
   test,
   type Page,
+  pickSampleDeck,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
@@ -409,7 +410,7 @@ const ADD_FIRST = "Welcome to ADD!";
 async function openAddTour(page: Page) {
   await openDeckStartTour(page);
   await tour(page).getByRole("button", { name: "Skip" }).click();
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
   // The round opens straight on its step's tour: no tour of the journey itself comes first.
   await expect(tour(page)).toContainText(ADD_FIRST, { timeout: PAGE_WAIT_MS });

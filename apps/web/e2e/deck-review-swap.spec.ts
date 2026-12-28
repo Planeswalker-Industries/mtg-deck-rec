@@ -813,10 +813,6 @@ test("Explore swaps goes to Swap, Finish deck to Finish, and a reload on Review 
   await steps(recs).getByRole("button", { name: "Review" }).click();
   await openCorrection(page);
   await page.reload();
-  await page
-    .getByRole("dialog", { name: /^Continue with / })
-    .getByRole("button", { name: "Yes" })
-    .click();
   await expect(reviewHeadline(page)).toBeVisible({ timeout: RECS_WAIT_MS });
   await expect(currentStep(recs)).toHaveText("Review");
   await expect(recs.getByRole("region", FIX_MOVE)).toHaveCount(0);
@@ -1175,7 +1171,8 @@ test("under a phone's round only wood shows above the docked bar: no help sheet,
   const about = page.locator("#tool-about");
   await expect(about).toBeVisible();
   await swapAt100(page);
-  await expect(about).toHaveCount(0);
+  // The form stays in the document, hidden, while the round is a page of its own.
+  await expect(about).toBeHidden();
   // Scrolled until the header is gone and the deck bar meets the top of the window, as a player holds it.
   const footer = page.getByRole("contentinfo");
   await page.evaluate(() => window.scrollTo(0, document.querySelector("[data-under-shroud]")!.getBoundingClientRect().top));

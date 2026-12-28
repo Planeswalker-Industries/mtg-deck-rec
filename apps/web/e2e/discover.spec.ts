@@ -76,7 +76,7 @@ test("a new visitor goes from home through an import and a match to a built deck
   }
   // It builds at once, and the built deck takes its own address.
   await expect(page.getByRole("region", { name: "Your built deck" })).toBeVisible({ timeout: BUILD_WAIT_MS });
-  await expect(page).toHaveURL(/\/build\?resume=build$/);
+  await expect(page).toHaveURL(/\/build\/deck$/);
 
   expect(steps).toEqual([
     "discover_opened",

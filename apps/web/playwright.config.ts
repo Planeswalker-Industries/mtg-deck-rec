@@ -17,6 +17,11 @@ const SMOKE_USER_AGENT = `${USER_AGENT} ${devices["Desktop Chrome"].userAgent}`;
  * (migrations only, no catalog) and runs these on the production server. Locally, point E2E_BASE_URL at a running
  * server (uses the installed Chrome); add E2E_LOCAL_DATA=1 when its database has the synced catalog and deck corpus,
  * which enables the checks that need real cards.
+ *
+ * Which build a spec needs: most need the mock one, and deck-journey, deck-review-swap, deck-stats, collection-build and
+ * tours fail on the real catalog whatever the code. round-account, saved-decks, sign-in and deck-tool-races need the real
+ * catalog, on a plain build with E2E_LOCAL_DATA=1 and E2E_MAILPIT_URL: CI skips them, so run them by hand for a change to
+ * the deck tool. Runs side by side each take their own E2E_PORT and --output.
  */
 export default defineConfig({
   testDir: smoke ? "./e2e/smoke" : "./e2e",

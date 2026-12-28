@@ -41,6 +41,14 @@ export async function fillDecklist(page: Page, text: string, button = "Analyze d
   }).toPass();
 }
 
+/** Presses "Use sample deck" until it takes: like a fill, a press that lands before the tool has hydrated is dropped. */
+export async function pickSampleDeck(page: Page) {
+  await expect(async () => {
+    await page.getByRole("button", { name: "Use sample deck" }).click();
+    await expect(page.getByRole("button", { name: "Analyze deck", exact: true })).toBeEnabled({ timeout: FILL_SETTLE_MS });
+  }).toPass();
+}
+
 /**
  * Facebook's link-preview crawler. Next streams a dynamic page's metadata into the body for browsers and blocks on it
  * only for crawlers it knows, so the head a share preview reads is the one this user agent gets.

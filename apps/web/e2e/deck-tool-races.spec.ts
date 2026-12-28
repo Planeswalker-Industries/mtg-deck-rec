@@ -1,4 +1,4 @@
-import { DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page } from "./fixtures";
+import { DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page, pickSampleDeck } from "./fixtures";
 import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { mailpit, signIn } from "./mailpit";
 
@@ -37,7 +37,7 @@ const box = (page: Page) => page.locator("#decklist");
 
 async function analyzeSample(page: Page) {
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   await expect(box(page)).not.toHaveValue("");
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await dismissLookup(page);
@@ -82,7 +82,7 @@ test("Clear and Cancel let go of a list still being read", async ({ page }) => {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect.poll(() => forCancel.seen.held).toBe(1);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(box(page)).toHaveCount(0);
+  await expect(box(page)).toBeHidden();
   forCancel.release();
   await page.waitForTimeout(SETTLE_MS);
   await page.getByRole("button", { name: "Edit decklist" }).click();

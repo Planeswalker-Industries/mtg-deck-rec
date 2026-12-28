@@ -12,9 +12,10 @@ import {
   DECK_PAGE_URL,
   type Page,
   type Request,
+  pickSampleDeck,
 } from "./fixtures";
 import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
-import { mailpit, signIn } from "./mailpit";
+import { latestSignInCode, mailpit, signIn } from "./mailpit";
 
 /*
  * The round against an account (T158): what Save stores from Review and Swap, what Undo and Start over leave around a
@@ -29,6 +30,8 @@ test.skip(!process.env.E2E_LOCAL_DATA, "the sample deck's rule breaks and weaker
 
 /** Recommendations on a cold server take a while. */
 const WAIT_MS = 60_000;
+/** A page that takes its time, on a slow connection. */
+const SLOW_PAGE_MS = 2_500;
 /** A Commander deck's cards, commander included. */
 const DECK_SIZE = 100;
 
@@ -90,7 +93,7 @@ async function dismissLookup(page: Page) {
 async function startRound(page: Page, request: Parameters<typeof signIn>[1], who: string) {
   await signIn(page, request, `round-${who}-${Date.now()}@test.invalid`, "/decks");
   await page.goto("/upgrade");
-  await page.getByRole("button", { name: "Use sample deck" }).click();
+  await pickSampleDeck(page);
   const box = page.locator("#decklist");
   await expect(box).not.toHaveValue("");
   const original = cardsOf(await box.inputValue());
@@ -183,7 +186,7 @@ function countSaves(page: Page) {
 }
 
 /** A saved deck opened again in the tool lands on its round, without the paste screen's question on top. */
-async function expectRound(page: Page, step: "Review" | "Swap") {
+async function expectRound(page: Page, step: "Review" | "Swap" | "Finish") {
   await dismissLookup(page);
   await expect(steps(page)).toBeVisible({ timeout: WAIT_MS });
   await expect(currentStep(page)).toHaveText(step);
@@ -338,6 +341,52 @@ test("Undo and Start over before a save are what gets saved; after one, the roun
   await control(page, "Start over").click();
   await page.getByRole("dialog", { name: "Start this round over?" }).getByRole("button", { name: "Start over" }).click();
   expect(await stored(page, url)).toEqual(saved);
+  await expectDeckCount(page, 1);
+});
+
+test("Save changes from Swap lands on the deck's page, however long that page takes", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  const original = await startRound(page, request, "slow");
+  const url = await saveNew(page, `Slow page e2e ${Date.now()}`);
+  await openSaved(page, url);
+  await openSwap(page);
+  const move = await swapDealt(page);
+  // The saved round starts over on its first step meanwhile, which changes the address of the page being left.
+  await page.route(/\/decks\/[^/]+\/[^/?]+\?.*_rsc=/, async (route) => {
+    await new Promise((go) => setTimeout(go, SLOW_PAGE_MS));
+    await route.continue();
+  });
+  await saveChanges(page);
+  expect(await stored(page, url)).toEqual(after(original, move));
+  // Back is the round over the saved deck, on its first step.
+  await page.goBack();
+  await expect(currentStep(page)).toHaveText("Review", { timeout: WAIT_MS });
+  await expect(page).toHaveURL(/step=review$/);
+});
+
+test("signed out, Save on Swap goes through the emailed code to the saved deck's page", async ({ page, request }) => {
+  test.setTimeout(240_000);
+  await page.goto("/upgrade");
+  await pickSampleDeck(page);
+  const original = cardsOf(await page.locator("#decklist").inputValue());
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  await dismissLookup(page);
+  await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
+  await openSwap(page);
+  const move = await swapDealt(page);
+  const sheet = await openSaveSheet(page);
+  await sheet.getByRole("textbox", { name: "Name" }).fill(`By code e2e ${Date.now()}`);
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+
+  await page.waitForURL(/\/sign-in/);
+  const email = `round-code-${Date.now()}@test.invalid`;
+  await page.getByLabel("Email").fill(email);
+  await page.getByRole("button", { name: "Email me a code" }).click();
+  await expect(page.getByText(/We sent a 6-digit code/)).toBeVisible({ timeout: WAIT_MS });
+  await page.getByRole("textbox", { name: "Code" }).fill(await latestSignInCode(request, email));
+  await page.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL(DECK_PAGE_URL, { timeout: WAIT_MS });
+  expect(await stored(page, page.url().split("?")[0]!)).toEqual(after(original, move));
   await expectDeckCount(page, 1);
 });
 
@@ -530,7 +579,7 @@ test("an open saved deck says its changes are unsaved, and asks before a link le
   expect((await stay.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await page.keyboard.press("Enter");
   await expect(ask).toBeHidden();
-  await expect(page).toHaveURL(/\/upgrade\?deck=/);
+  await expect(page).toHaveURL(/\/upgrade\/deck\?deck=/);
   // The focus goes back to what opened the menu the link was in.
   await expect(mark).toBeFocused();
 
@@ -540,7 +589,7 @@ test("an open saved deck says its changes are unsaved, and asks before a link le
   await expect(stay).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(ask).toBeHidden();
-  await expect(page).toHaveURL(/\/upgrade\?deck=/);
+  await expect(page).toHaveURL(/\/upgrade\/deck\?deck=/);
   await expect(mark).toBeFocused();
 
   // Undone to what is saved, it says so again and leaving asks nothing.
@@ -559,16 +608,14 @@ test("a reload or a visit elsewhere brings the round back on its step, with its 
   const correction = await correct(page);
   const reviewed = await overview(page);
   await page.reload();
-  await resume(page);
-  await expect(currentStep(page)).toHaveText("Review");
+  await expectRound(page, "Review");
   expect(await overview(page)).toEqual(reviewed);
 
   // During a correction: the pair isn't stored, so the round comes back on the overview it was opened from.
   const choices = await storedRound(page);
   await openCorrection(page, "Find a replacement");
   await page.reload();
-  await resume(page);
-  await expect(currentStep(page)).toHaveText("Review");
+  await expectRound(page, "Review");
   await expect(recsOf(page).getByRole("region", FIX_MOVE)).toHaveCount(0);
   expect(await overview(page)).toEqual(reviewed);
   expect(JSON.parse((await storedRound(page))!).state).toEqual(JSON.parse(choices!).state);
@@ -579,8 +626,7 @@ test("a reload or a visit elsewhere brings the round back on its step, with its 
   await expect(progress(page, 1, 1)).toBeVisible();
   const swapping = await swapState(page);
   await page.reload();
-  await resume(page);
-  await expect(currentStep(page)).toHaveText("Swap");
+  await expectRound(page, "Swap");
   await expect(progress(page, 1, 1)).toBeVisible({ timeout: WAIT_MS });
   expect(await swapState(page)).toEqual(swapping);
 
@@ -623,8 +669,7 @@ test("a card kept on Swap stays decided after a reload", async ({ page, request 
   await expect(keepButton(page)).toBeVisible({ timeout: WAIT_MS });
   const dealt = await keepButton(page).getAttribute("aria-label");
   await page.reload();
-  await resume(page);
-  await expect(currentStep(page)).toHaveText("Swap");
+  await expectRound(page, "Swap");
   await expect(progress(page, 1, 0)).toBeVisible({ timeout: WAIT_MS });
   await expect(keepButton(page)).toHaveAttribute("aria-label", dealt!);
   // The choices come back; the history Undo steps through isn't stored.
@@ -691,9 +736,9 @@ test("a round stored before this build loads on each of its phases", async ({ pa
     delete old.state.bought;
     delete old.bracket;
     await storeRound(page, old);
-    await page.reload();
-    await resume(page);
-    await expect(currentStep(page)).toHaveText(step);
+    // Without the step the last one left in the address, which would lead.
+    await page.goto("/upgrade/deck");
+    await expectRound(page, step);
     if (phase === "fix") await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
     if (phase === "replace") {
       await expect(progress(page, 1, 1)).toBeVisible({ timeout: WAIT_MS });
