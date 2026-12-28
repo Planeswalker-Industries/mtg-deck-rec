@@ -28,10 +28,7 @@ export interface BuildRequest {
    * so the Ignore / Allow buying answers aren't asked.
    */
   budget?: DeckBudget;
-  /**
-   * The name and visibility the player gave the Save sheet before being sent to sign in, kept with the build so a save
-   * given up there comes back as they set it.
-   */
+  /** The Save sheet's name and visibility, in builds kept before drafts were: a draft has them itself. */
   savedAs?: { name: string; isPublic: boolean };
 }
 

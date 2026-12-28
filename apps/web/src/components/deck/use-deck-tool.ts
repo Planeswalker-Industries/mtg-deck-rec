@@ -33,15 +33,19 @@ import {
   deckSize,
   deckWritesReducer,
   heldDeck,
+  isAsBuilt,
   isStale,
+  lastInRound,
   listedPrintings,
   makeDeckId,
   phasesFor,
   placementIn,
+  saveChoiceOf,
   type Asked,
   type DeckDraft,
   type DeckPlacement,
   type DraftSettings,
+  type DraftSlot,
   type OpenDeck,
   type ReadAs,
   type ReadDeck,
@@ -56,9 +60,8 @@ import { requestStore, useRequestStore } from "@/lib/shown-prices";
 import { loadStorePrices } from "@/lib/store-prices";
 import { ownershipKey as ownershipInputKey, sessionOwnership } from "@/lib/collection-ownership";
 import { DEFAULT_START_BRACKET } from "@/lib/constants";
-import { draftIdFor, openDraftPage, usePageDraft } from "@/lib/draft-store";
+import { currentDrafts, draftIdFor, openDraftPage, usePageDraft, usePageSlot } from "@/lib/draft-store";
 import { SAMPLE_DECKLIST } from "@/lib/sample-deck";
-import { lastPasted } from "@/lib/saved-deck";
 import { useLiveReducer } from "@/lib/use-live-reducer";
 import { useDeckReading } from "./use-deck-reading";
 
@@ -102,6 +105,8 @@ const SUPERSEDED: SubmitOutcome = { status: "superseded" };
 /** A list on its way into the draft, and what follows once it is read. */
 interface ListToRead {
   text: string;
+  /** The draft it is to be: the pasted one, whatever the player edited it from, unless it is the build itself. */
+  slot?: DraftSlot;
   /** What the list is to the draft, asked for once it is read: a setting changed meanwhile counts. */
   how: () => ReadAs;
   /** False asks for no cuts, for a list that goes on to a build rather than a round. */
@@ -246,12 +251,9 @@ function openAccountOf(draft: DeckDraft | null): { deckId: DeckDraft["deckId"]; 
   return { deckId: draft.deckId, code: account.code, name: account.name };
 }
 
-/** Whether the account has the draft as it is, so it waits in My decks. */
-const isInAccount = ({ account }: DeckDraft) => account !== null && account.state !== "behind";
-
 /**
- * State for the deck tool. The deck itself, its settings, its name and what the account has of it are the pasted draft
- * (`DraftPage`): handlers read it as it stands, and every request says what it was made for, so an answer that comes too
+ * State for the deck tool. The deck itself, its settings, its name and what the account has of it are the draft the player is
+ * on, a build's once its round is taken and the pasted one otherwise (`DraftPage`): handlers read it as it stands, and every request says what it was made for, so an answer that comes too
  * late is told by `stillFor`. Requests fire from event handlers (not effects), except when the collection arrives after the
  * deck was analyzed.
  *
@@ -281,10 +283,12 @@ export function useDeckTool(
   } = {},
 ) {
   const [text, setText] = useState("");
-  const [page] = useState(() => openDraftPage("pasted"));
-  const draft = usePageDraft(page);
-  /** The draft as of this handler. */
-  const draftNow = () => page.now().pasted;
+  const [page] = useState(openDraftPage);
+  const slot = usePageSlot(page) ?? "pasted";
+  const draft = usePageDraft(page, slot);
+  /** The slot the player is on, and the draft in it, as of this handler. */
+  const slotNow = (): DraftSlot => page.on() ?? "pasted";
+  const draftNow = () => page.now()[slotNow()];
   /** The deck the box was read as, or is being read as. */
   const reading = useDeckReading(page);
   const held = heldDeck(reading.state);
@@ -378,7 +382,7 @@ export function useDeckTool(
 
   /** Loads the cut list for a deck with a Cut step; for any other, records the settings and leaves the cut state idle. */
   async function loadCuts(ctx: RecContext, collection: CollectionUse | null) {
-    const asked = askedAbout(page.now(), "pasted", "lists");
+    const asked = askedAbout(page.now(), slotNow(), "lists");
     madeWith.current = { collection: collectionKey(collection), store: ctx.store };
     if (!asked || !hasCutStep(ctx.deck)) {
       setCut({ status: "idle" });
@@ -404,7 +408,7 @@ export function useDeckTool(
 
   /** The same once something the draft doesn't hold changed, so lists still on their way are dropped here. */
   function relist(deck: DeckAnalysis, collection: CollectionUse | null, change: ContextChange) {
-    page.change({ type: "relisted", slot: "pasted" });
+    page.change({ type: "relisted", slot: slotNow() });
     reload(deck, collection, change);
   }
 
@@ -428,7 +432,7 @@ export function useDeckTool(
    */
   useEffect(() => {
     if (!analysis || needsCommanderPick(analysis.issues) || !madeWith.current || madeWith.current.store === store) return;
-    const asked = askedAbout(page.now(), "pasted", "deck");
+    const asked = askedAbout(page.now(), slotNow(), "deck");
     if (!asked) return;
     if (!draftNow()?.budget) {
       madeWith.current = { ...madeWith.current, store };
@@ -518,6 +522,7 @@ export function useDeckTool(
       list: { text: deckText, importedFrom: null, deck: null, commanders: [] },
       how: { as: "opened", deckId, code: r.data.code, name, settings },
     });
+    page.change({ type: "went", to: "pasted" });
     stored.current = { budget: budgetKey(budget), competitive };
     writes.send({ type: "opened" });
     followBudget(budget);
@@ -533,6 +538,7 @@ export function useDeckTool(
    */
   async function readList({
     text: list,
+    slot: into = "pasted",
     how,
     recs = true,
     persist: writeBack = true,
@@ -540,7 +546,7 @@ export function useDeckTool(
     importedFrom = null,
     written = false,
   }: ListToRead): Promise<SubmitOutcome> {
-    const awaited = await reading.read(list);
+    const awaited = await reading.read(list, into);
     if (!awaited) return SUPERSEDED;
     const { asked, result: r } = awaited;
     if (!r.ok) {
@@ -551,8 +557,6 @@ export function useDeckTool(
     const { text: finalText, lines: readLines, analysis: analyzed, leftOut } = r.data;
     const commanders = analyzed?.commanderKey.commanders ?? [];
     const as = how();
-    // Picking the last deck back up: the collection setting follows its budget, as opening a saved deck does.
-    if (as.as === "again") followBudget(draftNow()?.budget ?? undefined);
     const landed = page.change({
       type: "read",
       asked,
@@ -564,12 +568,13 @@ export function useDeckTool(
         commanders,
       },
       how: as,
-    }).pasted;
+    })[into];
     // The draft it was a reading of is gone.
     if (!landed) {
       reading.cancel();
       return SUPERSEDED;
     }
+    page.change({ type: "went", to: into });
     reading.send({
       type: "landed",
       deck: {
@@ -579,7 +584,6 @@ export function useDeckTool(
         analysis: analyzed,
         importedFrom: landed.importedFrom,
         skipped: [...skippedNow, ...leftOut],
-        resumed: landed.round !== null,
         // A round's result still has the deck the player brought as its original.
         origin: as.as === "result" ? (heldDeck(reading.now())?.origin ?? null) : (analyzed?.deck ?? null),
       },
@@ -605,18 +609,30 @@ export function useDeckTool(
 
   /**
    * Reads the decklist box. The deck from the last visit, and one that couldn't be read the time before, is that same deck
-   * while the box still holds its exact text: its choices and its round go on. An edited list is the player's new one.
-   * `recs: false`: see `ListToRead`.
+   * while the box still holds its exact text: its choices and its round go on. An edited list is the player's new one, and
+   * so is a build's that is read to be fitted (`recs: false`, see `ListToRead`): the build that comes of it takes its place.
    */
   function submit({ recs = true }: { recs?: boolean } = {}): Promise<SubmitOutcome> {
     const now = draftNow();
-    const isAgain = now !== null && heldDeck(reading.now()) === null && now.text === text;
+    const at = slotNow();
+    const isAgain = now !== null && heldDeck(reading.now()) === null && now.text === text && (recs || at === "pasted");
     const letGo = openNow() === null;
+    if (!isAgain) return readList({ text, recs, how: () => ({ as: "list", ...editedFrom(), letGo, settings: formSettings() }) });
     return readList({
       text,
       recs,
-      how: () => (isAgain ? { as: "again", letGo } : { as: "list", letGo, settings: formSettings() }),
+      slot: at,
+      how: () => {
+        // The collection setting follows the deck's budget, as opening a saved deck does.
+        followBudget(draftNow()?.budget ?? undefined);
+        return { as: "again", letGo };
+      },
     });
+  }
+
+  /** What a list the player changed was edited from: the build, while its round is on. */
+  function editedFrom(): { from?: DraftSlot } {
+    return slotNow() === "built" ? { from: "built" } : {};
   }
 
   /** What the form asks of the list in the box, as of this handler. */
@@ -633,9 +649,61 @@ export function useDeckTool(
       how: () => ({ as: "list", letGo: true, appListed: true, settings: { ...formSettings(), bracket: null } }),
     });
 
-  /** Takes a build into the tool as a deck of its own, for its round. `build`: what the tool knows of it. */
-  const submitBuild = (list: string, build: Omit<Extract<ReadAs, { as: "taken" }>, "as">): Promise<SubmitOutcome> =>
-    readList({ text: list, written: true, how: () => ({ as: "taken", ...build }) });
+  /** The build being read into its round. */
+  const takingBuild = useRef<{ asked: Asked | null; read: Promise<DeckAnalysis | null> } | null>(null);
+
+  /**
+   * Goes over to the built deck's round, behind its page: the round Upgrades picks into, and Tune deck opens. A build whose
+   * round is on already is not read again, and a second taker waits for the reading under way. It is a deck of its own, so an
+   * open account deck is let go first rather than overwritten. `asBuilt`: at the bracket it was built at, which its page
+   * shows. Resolves to the deck as analyzed, or null when it couldn't be read or the player left it meanwhile.
+   */
+  function takeBuild({ asBuilt = false }: { asBuilt?: boolean } = {}): Promise<DeckAnalysis | null> {
+    const { built } = page.now();
+    if (!built?.build) return Promise.resolve(null);
+    const { build } = built;
+    const { bracket } = build.request;
+    const moves = asBuilt && built.bracket !== bracket;
+    const taking = takingBuild.current;
+    if (taking?.asked && reading.stillFor(taking.asked)) return taking.read;
+    const onIt = slotNow() === "built" && isAsBuilt(built) ? (heldDeck(reading.now())?.analysis ?? null) : null;
+    if (onIt) {
+      if (moves) changeBracket(bracket);
+      return Promise.resolve(onIt);
+    }
+    if (openNow()) closeSavedDeck();
+    // Its round was saved and gone on from: that deck keeps its cards, and the build is another one.
+    if (page.now().built?.account?.state === "open") page.change({ type: "closed", slot: "built" });
+    if (!isAsBuilt(built)) {
+      const asked = askedFor(page.change({ type: "asked", slot: "built", deckId: makeDeckId() }), "built");
+      if (asked) page.change({ type: "built", asked, build });
+    }
+    if (moves) page.change({ type: "set", slot: "built", settings: { bracket } });
+    const { text: list } = page.now().built ?? built;
+    const read = readList({ text: list, slot: "built", written: true, persist: false, how: () => ({ as: "again", letGo: false }) }).then(
+      (outcome) => {
+        if (takingBuild.current?.read === read) takingBuild.current = null;
+        return outcome.status === "read" ? outcome.analysis : null;
+      },
+    );
+    takingBuild.current = { asked: askedFor(page.now(), "built"), read };
+    return read;
+  }
+
+  /**
+   * Off the built deck's round, which the browser keeps with the build: other cards are about to take its place, or the
+   * player goes back to the list it was fitted to, which is in the box again, unread.
+   */
+  function leaveBuild() {
+    if (takingBuild.current) reading.cancel();
+    takingBuild.current = null;
+    if (slotNow() !== "built") return;
+    const { pasted } = page.change({ type: "went", to: "pasted" });
+    empty();
+    if (!pasted) return;
+    reading.send({ type: "restored" });
+    setText(pasted.text);
+  }
 
   /**
    * Puts the deck from the last visit back in the decklist box without analyzing it: opening the tool must not run an
@@ -643,10 +711,13 @@ export function useDeckTool(
    * which waits in My decks. Nothing happens when there is none, or the player has brought a deck since.
    */
   function restoreLastDeck({ unsavedOnly = false }: { unsavedOnly?: boolean } = {}): void {
-    const last = lastPasted();
-    if (!last || (unsavedOnly && isInAccount(last))) return;
+    const drafts = currentDrafts();
+    const at = lastInRound(drafts, unsavedOnly);
+    const last = at && drafts[at];
+    if (!last) return;
     if (reading.send({ type: "restored" }).status !== "restored") return;
-    page.take();
+    page.take(at);
+    page.change({ type: "went", to: at });
     setText(last.text);
   }
 
@@ -658,8 +729,8 @@ export function useDeckTool(
    * deck or it failed.
    */
   async function refreshRecommendations(onStage: (stage: RefreshStage) => Promise<void>): Promise<DeckAnalysis | null> {
-    const aboutDeck = askedAbout(page.now(), "pasted", "deck");
-    const aboutLists = askedAbout(page.now(), "pasted", "lists");
+    const aboutDeck = askedAbout(page.now(), slotNow(), "deck");
+    const aboutLists = askedAbout(page.now(), slotNow(), "lists");
     if (!analysis || !aboutDeck || !aboutLists) return null;
     const { actions, recs } = getApis();
     const [analyzed] = await Promise.all([actions.analyzeDeck({ deck: analysis.deck }), onStage("rating")]);
@@ -670,8 +741,8 @@ export function useDeckTool(
     // The player changed a setting meanwhile, which asked for its own lists.
     const settings = draftNow();
     if (!settings || !reading.stillFor(aboutLists)) return analyzed.data;
-    page.change({ type: "relisted", slot: "pasted" });
-    const asked = askedAbout(page.now(), "pasted", "lists");
+    page.change({ type: "relisted", slot: slotNow() });
+    const asked = askedAbout(page.now(), slotNow(), "lists");
     const ctx = contextFor(analyzed.data, settings, ownership);
     madeWith.current = { collection: ownershipKey, store: ctx.store };
     // A deck with no Cut step still shows the "cuts" stage; it only asks for no cut list.
@@ -689,7 +760,7 @@ export function useDeckTool(
    * the player's settings. `placement`: who placed the result's cards.
    */
   const commitText = (nextText: string, placement: DeckPlacement): Promise<SubmitOutcome> =>
-    readList({ text: nextText, how: () => ({ as: "result", placement }), persist: false, written: true });
+    readList({ text: nextText, slot: slotNow(), how: () => ({ as: "result", placement }), persist: false, written: true });
 
   /**
    * The commander picker's answer (T138): the analysed lines with `picked` leading the deck, written back to the box and
@@ -699,7 +770,7 @@ export function useDeckTool(
     const letGo = openNow() === null;
     return readList({
       text: decklistOf(withCommanders(lines, picked)),
-      how: () => ({ as: "list", letGo, settings: { ...formSettings(), bracket: draftNow()?.bracket ?? null } }),
+      how: () => ({ as: "list", ...editedFrom(), letGo, settings: { ...formSettings(), bracket: draftNow()?.bracket ?? null } }),
       skipped,
       importedFrom: held?.importedFrom ?? null,
       written: true,
@@ -717,7 +788,7 @@ export function useDeckTool(
     }
     return readList({
       text: applyLineFixes(lines, fixes),
-      how: () => ({ as: "mended" }),
+      how: () => ({ as: "mended", ...editedFrom() }),
       skipped: [...skipped, ...skippedLines(lines, fixes)],
       importedFrom: held?.importedFrom ?? null,
     });
@@ -737,6 +808,12 @@ export function useDeckTool(
       // go of rather than emptied: Clear means "not working on this now", not "delete it".
       page.change({ type: "cleared", slots: DRAFT_SLOTS });
     }
+    takingBuild.current = null;
+    empty();
+  }
+
+  /** Nothing is read, and the box is empty: the drafts are left alone. */
+  function empty() {
     reading.send({ type: "cleared" });
     writes.send({ type: "opened" });
     madeWith.current = null;
@@ -762,7 +839,7 @@ export function useDeckTool(
       form.send({ bracket });
       return;
     }
-    page.change({ type: "set", slot: "pasted", settings: { bracket } });
+    page.change({ type: "set", slot: slotNow(), settings: { bracket } });
     if (!analysis) return;
     reload(analysis, ownership, { kind: "bracket", previous: now.bracket });
     // The bracket is stored on the deck, so it is a change to write back; the cards are unchanged.
@@ -783,7 +860,7 @@ export function useDeckTool(
     // Read only at bracket 5: below it the lists don't change, though the deck keeps the switch for a return to 5.
     const bracket = now.bracket ?? analysis?.estimatedBracket;
     const relists = bracket !== undefined && isTournament(bracket, true);
-    page.change({ type: "set", slot: "pasted", settings: { competitive }, listsStand: !relists });
+    page.change({ type: "set", slot: slotNow(), settings: { competitive }, listsStand: !relists });
     if (!analysis) return;
     if (relists) reload(analysis, ownership, { kind: "tournament" });
     void persist(analysis);
@@ -797,7 +874,7 @@ export function useDeckTool(
   function changeBudget(next: DeckBudget | undefined, { keepSavedDeck = false }: ForBuild = {}) {
     const now = keepSavedDeck ? null : draftNow();
     if (budgetKey(next) === budgetKey(shownWith(now, form.now()).budget)) return;
-    if (now) page.change({ type: "set", slot: "pasted", settings: { budget: next ?? null } });
+    if (now) page.change({ type: "set", slot: slotNow(), settings: { budget: next ?? null } });
     else form.send({ budget: next });
     // The build start keeps a budget per list it builds from (`budget-prefs.ts`) and leaves the setting alone.
     const setting = keepSavedDeck ? collectionModeRef.current : followBudget(next);
@@ -818,7 +895,7 @@ export function useDeckTool(
     const next = budgetForSetting(mode, before, readBudgetPref("any"), ANY_DEFAULT_BUDGET);
     const budgetMoved = budgetKey(next) !== budgetKey(before);
     if (budgetMoved) {
-      if (now) page.change({ type: "set", slot: "pasted", settings: { budget: next ?? null } });
+      if (now) page.change({ type: "set", slot: slotNow(), settings: { budget: next ?? null } });
       else form.send({ budget: next });
     }
     if (!now || !analysis) return next;
@@ -840,7 +917,7 @@ export function useDeckTool(
     if (choice === null) delete next[line];
     else next[line] = choice;
     const relists = buyLinesOf(now.statChoices).join() !== buyLinesOf(next).join();
-    page.change({ type: "set", slot: "pasted", settings: { statChoices: next }, listsStand: !relists });
+    page.change({ type: "set", slot: slotNow(), settings: { statChoices: next }, listsStand: !relists });
     if (!analysis) return;
     if (relists) reload(analysis, ownership, { kind: "collection" });
     void persist(analysis);
@@ -848,7 +925,7 @@ export function useDeckTool(
 
   /** Stops editing the account deck but keeps the decklist on screen: Clear is what empties the tool. */
   function closeSavedDeck() {
-    page.change({ type: "closed", slot: "pasted" });
+    page.change({ type: "closed", slot: slotNow() });
     writes.send({ type: "opened" });
   }
 
@@ -860,20 +937,22 @@ export function useDeckTool(
     const open = openNow();
     if (!open) {
       const { isPrivate } = saveChoice();
-      page.change({ type: "named", slot: "pasted", name, isPrivate });
+      page.change({ type: "named", slot: slotNow(), name, isPrivate });
       return null;
     }
     const { deckId, code } = open;
     const r = await getApis().actions.renameDeck({ deckId, name });
     if (!r.ok) return r.error.message;
-    if (openNow()?.deckId === deckId) page.change({ type: "opened", slot: "pasted", deckId, code, name });
+    if (openNow()?.deckId === deckId) page.change({ type: "opened", slot: slotNow(), deckId, code, name });
     return null;
   }
 
-  /** The name the player gave a deck not saved yet, null while it goes by its commanders, and whether they chose Private. */
-  function saveChoice(): { name: string | null; isPrivate: boolean } {
-    const now = draftNow();
-    return { name: now?.name ?? null, isPrivate: now?.isPrivate ?? false };
+  /**
+   * The name the player gave a deck not saved yet, null while it goes by its commanders, and whether they chose Private
+   * (`saveChoiceOf`). `at`: the built deck's own page asks for the build's.
+   */
+  function saveChoice(at = slotNow()) {
+    return saveChoiceOf({ ...currentDrafts(), [at]: page.now()[at] }, at);
   }
 
   /**
@@ -908,7 +987,7 @@ export function useDeckTool(
     deck: DeckInput,
     placement: DeckPlacement,
   ) {
-    page.change({ type: "opened", slot: "pasted", deckId, code, name });
+    page.change({ type: "opened", slot: slotNow(), deckId, code, name });
     // The save that made it carried the budget and the switch, so the account deck has them.
     const { competitive, budget } = shownWith(draftNow(), form.now());
     stored.current = { budget: budgetKey(budget), competitive };
@@ -919,7 +998,8 @@ export function useDeckTool(
 
   /** Keeps the round's choices with the deck, so a reload or a saved deck opened again can pick the round up. */
   const keepRound = useCallback(
-    ({ state, bracket }: Pick<StoredRound, "state" | "bracket">) => void page.change({ type: "round", slot: "pasted", state, bracket }),
+    ({ state, bracket }: Pick<StoredRound, "state" | "bracket">) =>
+      void page.change({ type: "round", slot: page.on() ?? "pasted", state, bracket }),
     [page],
   );
 
@@ -929,7 +1009,12 @@ export function useDeckTool(
     loadSample: () => setText(sampleDecklist),
     submit,
     submitFeatured,
-    submitBuild,
+    /** The page's drafts, for the build that is made on it (`useDeckBuild`). */
+    drafts: page,
+    takeBuild,
+    leaveBuild,
+    /** The build whose round this is; null for a pasted deck. */
+    build: slot === "built" ? (draft?.build ?? null) : null,
     openSavedDeck,
     openDeck,
     closeSavedDeck,
@@ -946,18 +1031,21 @@ export function useDeckTool(
     /** That name and Private, read in the handler that saves or opens the sheet. */
     saveChoice,
     /** Keeps the Save sheet's name and visibility with the deck, as the player is sent to sign in. */
-    keepSaveChoice: (name: string, isPublic: boolean) => void page.change({ type: "named", slot: "pasted", name, isPrivate: !isPublic }),
+    keepSaveChoice: (at: DraftSlot, name: string, isPublic: boolean) =>
+      void page.change({ type: "named", slot: at, name, isPrivate: !isPublic }),
+    /** The slot of the round's deck, as of this handler. */
+    slotNow,
     /** The id a new deck with these cards is saved under (`draftIdFor`): the deck on this page is the one being saved. */
-    draftIdFor(deck: DeckInput) {
-      page.claim();
-      return draftIdFor("pasted", deck);
+    draftIdFor(at: DraftSlot, deck: DeckInput) {
+      page.claim(at);
+      return draftIdFor(at, deck);
     },
     keepRound,
     restoreLastDeck,
     /** The last visit's deck put back in the box, until it is analyzed or cleared. */
     restoredDeck: isRestored ? draft : null,
-    /** True when the round on the deck goes on from the choices kept with it. */
-    resumed: held?.resumed === true,
+    /** The round kept with the deck, which a new reading of it goes on with. */
+    keptRound: draft?.round ?? null,
     /** True while the box holds the last visit's deck, untouched, and it has not been analyzed yet. */
     showsRestoredDeck: isRestored && draft?.text === text,
     refreshRecommendations,
@@ -969,9 +1057,9 @@ export function useDeckTool(
     /** Says why the deck just read can't be used as the player asked, where a list that couldn't be read says so. */
     blockRead: (message: string) => reading.send({ type: "failed", message }),
     /** The list last asked for, for what follows its reading and has to wait: ask `stillFor` after. Null once it was given up. */
-    asked: () => askedFor(page.now(), "pasted"),
+    asked: () => reading.asked(),
     /** The cards on screen, the same way. */
-    askedAboutDeck: () => askedAbout(page.now(), "pasted", "deck"),
+    askedAboutDeck: () => askedAbout(page.now(), slotNow(), "deck"),
     stillFor: (asked: Asked | null) => asked !== null && reading.stillFor(asked),
     /** Whether a list is being read, as of this handler. */
     isReading: () => reading.now().status === "reading",

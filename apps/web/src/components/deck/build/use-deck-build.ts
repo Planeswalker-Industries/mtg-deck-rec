@@ -1,21 +1,28 @@
 "use client";
 
+import { useMemo } from "react";
 import type { BuildResult, CardId, OwnershipInput, PricedStore, RecContext, StatChoice, StatChoices } from "@mtg/core/contract";
 import type { PowerOffer } from "./power-offer";
 import { defaultIncludeGameChangers, isTournament } from "@mtg/core/commander";
 import {
-  NO_BUILT_DECK,
-  awaitsBuild,
-  builtDeckReducer,
+  NO_BUILT_PAGE,
+  askedFor,
+  builtDeckOn,
+  builtPageReducer,
+  isUnsaved,
+  makeDeckId,
   readyBuild,
+  stillFor,
   type BuildRequest,
   type BuiltDeck,
-  type BuiltDeckAction,
+  type BuiltPage,
+  type BuiltPageAction,
   type ReadyBuild,
 } from "@mtg/core/journey";
 import { requestBudget } from "@mtg/core/scoring";
 import type { ShoppingLine } from "@mtg/core/shop";
 import { getApis } from "@/lib/api/client";
+import { currentDrafts, usePageDraft, type DraftPage } from "@/lib/draft-store";
 import { recordShown } from "@/lib/rec-events";
 import { requestStore } from "@/lib/shown-prices";
 import { pickedFromDiscover } from "@/lib/discover-pick";
@@ -76,24 +83,31 @@ export function buildCart(
 /**
  * Builds a deck for a commander (`RecsApi.build`): from the collection's cards when there is one, from every card
  * when there isn't. Open slots stay open (`fill: 'none'`): the buy side is shelved, apart from the lines the player
- * opened to buying on the build page (`RecContext.buyFor`). Where the deck stands is `BuiltDeck`: a newer build drops the
- * answer of an older one.
+ * opened to buying on the build page (`RecContext.buyFor`). The deck is the page's built draft, which drops the answer of an
+ * older build; `BuiltPage` is where its page stands. `onNewCards`: other cards are about to take the built deck's place.
  */
-export function useDeckBuild(ownership: OwnershipInput | null) {
-  const { state, now, send } = useLiveReducer<BuildState, BuiltDeckAction<BuildRequest, ReadyBuild>>(builtDeckReducer, NO_BUILT_DECK);
+export function useDeckBuild(drafts: DraftPage, ownership: OwnershipInput | null, onNewCards: () => void) {
+  const page = useLiveReducer<BuiltPage<BuildRequest>, BuiltPageAction<BuildRequest>>(builtPageReducer, NO_BUILT_PAGE);
+  const draft = usePageDraft(drafts, "built");
+  const build = draft?.build ?? null;
+  const state: BuildState = useMemo(() => builtDeckOn(page.state, build), [page.state, build]);
+  const now = (): BuildState => builtDeckOn(page.now(), drafts.now().built?.build ?? null);
 
-  async function build(request: BuildRequest) {
-    const { asked } = send({ type: "asked", request });
+  async function make(request: BuildRequest) {
+    onNewCards();
+    const asked = askedFor(drafts.change({ type: "asked", slot: "built", deckId: makeDeckId() }), "built")!;
+    page.send({ type: "asked", request });
     const context = buildContextOf(request, ownership, requestStore());
     const r = await getApis().recs.build({ context, fill: "none" });
-    if (!awaitsBuild(now(), asked)) return;
+    if (!stillFor(drafts.now(), asked)) return;
     if (!r.ok) {
-      send({ type: "failed", asked, message: r.error.message });
+      page.send({ type: "failed", message: r.error.message });
       return;
     }
     countStep("build_finished", { fromDiscovery: pickedFromDiscover(context.deck.commanders) });
     recordBuild(r.data, context);
-    send({ type: "built", asked, build: { request, context, result: r.data, fromCollection: context.ownership !== null } });
+    drafts.change({ type: "built", asked, build: { request, context, result: r.data, fromCollection: context.ownership !== null } });
+    page.send({ type: "built" });
   }
 
   // Only a list actually shown to the player counts as a recommendation. A build's cards are the app's picks, not the
@@ -109,15 +123,10 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
   function include({ before, improved, approvedBudget }: PowerOffer) {
     const ready = readyBuild(now());
     if (!ready || ready.result !== before || ready.upgrade) return;
+    onNewCards();
     recordBuild(improved, ready.context);
-    send({ type: "improved", build: { ...ready, result: improved, upgrade: { budget: approvedBudget } } });
-  }
-
-  /** Keeps what the Save sheet was told with the build; returns the build that holds it, for storing at once. */
-  function keepSavedAs(savedAs: NonNullable<BuildRequest["savedAs"]>): ReadyBuild | null {
-    const ready = readyBuild(now());
-    if (!ready) return null;
-    return readyBuild(send({ type: "answered", build: { ...ready, request: { ...ready.request, savedAs } } }));
+    drafts.change({ type: "improved", build: { ...ready, result: improved, upgrade: { budget: approvedBudget } }, deckId: makeDeckId() });
+    page.send({ type: "improved" });
   }
 
   /**
@@ -129,23 +138,43 @@ export function useDeckBuild(ownership: OwnershipInput | null) {
     if (!ready) return;
     const before = ready.request.choices ?? {};
     if (before[line] === choice) return;
-    const request: BuildRequest = { ...ready.request, choices: { ...before, [line]: choice } };
-    if (choice === "buy" || before[line] === "buy") void build(request);
-    else send({ type: "answered", build: { ...ready, request } });
+    if (choice === "buy" || before[line] === "buy") void make({ ...ready.request, choices: { ...before, [line]: choice } });
+    else drafts.change({ type: "answered", line, choice });
+  }
+
+  /**
+   * Shows the build this browser kept, which was recorded as shown when it was built. Null when there is none, or the account
+   * has it: that deck waits in My decks. `collection`: the player's now, which isn't stored with a build.
+   */
+  function restore(collection: OwnershipInput | null): ReadyBuild | null {
+    // Its round may be on this page already, after a reload there.
+    const own = drafts.now().built;
+    const built = own ?? currentDrafts().built;
+    if (!built?.build || !isUnsaved(built)) return null;
+    if (!own) drafts.take("built");
+    drafts.change({ type: "owned", ownership: built.build.fromCollection ? collection : null });
+    page.send({ type: "restored" });
+    return readyBuild(now());
+  }
+
+  /** Back to the form. The browser keeps the deck; a build on its way is given up. */
+  function leave() {
+    if (page.now().status === "building") drafts.change({ type: "givenUp", slot: "built" });
+    page.send({ type: "left" });
   }
 
   return {
     state,
     now,
-    build,
+    /** The round kept with the built deck, whether or not it is on screen. */
+    round: draft?.round ?? null,
+    build: make,
     choose,
     include,
-    keepSavedAs,
     /** The player goes on into the built deck's round, which leaves it behind for Back. */
-    park: () => send({ type: "parked" }),
-    /** A build kept in this browser, shown again. It was recorded as shown when it was built. */
-    restore: (kept: ReadyBuild) => send({ type: "restored", build: kept }),
-    leave: () => send({ type: "left" }),
-    addressCleared: () => send({ type: "addressCleared" }),
+    park: () => page.send({ type: "parked" }),
+    restore,
+    leave,
+    addressCleared: () => page.send({ type: "addressCleared" }),
   };
 }

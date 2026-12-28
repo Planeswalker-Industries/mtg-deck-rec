@@ -52,7 +52,6 @@ interface StoredDraft {
   account?: { state: string } | null;
   deck?: unknown;
   commanders?: unknown[];
-  build?: unknown;
 }
 
 /**
@@ -95,7 +94,7 @@ export function markReturning(el: HTMLElement, keys: ReturningKeys): void {
     const built = read(keys.built);
     const deck = read(keys.deck);
     const unsaved =
-      (isUnsaved(drafts.built) && !!drafts.built.build) ||
+      isUnsaved(drafts.built) ||
       isUnsaved(drafts.pasted) ||
       (isNews(built, drafts.built) && built.version === keys.builtVersion) ||
       (isNews(deck, drafts.pasted) && !deck.accountCode && !!deck.commanders && !!deck.deck);

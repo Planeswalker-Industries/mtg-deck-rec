@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Result } from "@mtg/core/contract";
 import {
   NO_DRAFTS,
@@ -13,6 +13,7 @@ import {
   type Asked,
   type DraftAction,
   type Drafts,
+  type DraftSlot,
 } from "@mtg/core/journey";
 import { readDecklist, type ReadDecklist } from "@/lib/read-decklist";
 import { useLiveReducer } from "@/lib/use-live-reducer";
@@ -45,15 +46,27 @@ export function useOwnDrafts(): DraftsAccess {
 export function useDeckReading(drafts: DraftsAccess) {
   const { state, now, send } = useLiveReducer(deckReadingReducer, NOTHING_READ);
 
-  /** Asks for a list, in place of the one asked for before. */
-  const ask = (): Asked => askedFor(drafts.change({ type: "asked", slot: "pasted", deckId: makeDeckId() }), "pasted")!;
-
   /** Whether an answer may land, or what waited on one go on. */
   const stillFor = (asked: Asked): boolean => stillForDraft(drafts.now(), asked);
 
+  const newest = useRef<Asked | null>(null);
+  /** The list last asked for; null once it was given up, or a build took its place. */
+  const asked = (): Asked | null => (newest.current && stillFor(newest.current) ? newest.current : null);
+
+  function giveUp() {
+    const waited = asked();
+    if (waited) drafts.change({ type: "givenUp", slot: waited.slot });
+  }
+
+  /** Asks for a list that is to be the draft in `slot`, in place of the one asked for before. */
+  function ask(slot: DraftSlot = "pasted"): Asked {
+    giveUp();
+    return (newest.current = askedFor(drafts.change({ type: "asked", slot, deckId: makeDeckId() }), slot)!);
+  }
+
   /** Reads a list. Null when it isn't wanted any more: the caller then changes nothing. */
-  async function read(list: string): Promise<AwaitedRead | null> {
-    const asked = ask();
+  async function read(list: string, slot?: DraftSlot): Promise<AwaitedRead | null> {
+    const asked = ask(slot);
     send({ type: "started" });
     const result = await readDecklist(list);
     return stillFor(asked) ? { asked, result } : null;
@@ -61,9 +74,9 @@ export function useDeckReading(drafts: DraftsAccess) {
 
   /** Back to the deck on screen: a list still being read is let go, and so is what waited on one. */
   function cancel() {
-    drafts.change({ type: "givenUp", slot: "pasted" });
+    giveUp();
     send({ type: "cancelled" });
   }
 
-  return { state, now, send, ask, read, stillFor, cancel };
+  return { state, now, send, ask, asked, read, stillFor, cancel };
 }

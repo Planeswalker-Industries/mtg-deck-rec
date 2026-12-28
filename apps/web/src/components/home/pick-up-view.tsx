@@ -5,8 +5,8 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ChevronRight } from "lucide-react";
 import { cn } from "cn";
-import type { CardId, CardSummary } from "@mtg/core/contract";
-import { newestUnsaved, sameCommanders, type DeckDraft, type ReadyBuild } from "@mtg/core/journey";
+import type { CardId } from "@mtg/core/contract";
+import { newestUnsaved, playsRound, type DeckDraft, type ReadyBuild } from "@mtg/core/journey";
 import { missingFromCoverage, shoppingList } from "@mtg/core/shop";
 import { getHomeDecksAction } from "@/app/decks/actions";
 import { TitledPlate } from "@/components/cards/titled-plate";
@@ -65,23 +65,20 @@ import type { HomeDeck, HomeDecks } from "@/lib/server/saved-decks";
 const NO_ROUND: readonly CardId[] = [];
 
 /**
- * The deck in this browser that isn't in an account: the built one or the pasted one, whichever is newer. `build` also comes
- * with a pasted deck for a build's commanders (one taken into a round), for what its cards cost to buy without a collection.
+ * The deck in this browser that isn't in an account: the built one or the pasted one, whichever is newer. One in its round is
+ * a `deck`, and still comes with the build it began as, for what its cards cost to buy without a collection.
  */
 type UnsavedDeck = { kind: "build"; draft: DeckDraft; build: ReadyBuild } | { kind: "deck"; draft: DeckDraft; build: ReadyBuild | null };
 
-const idsOf = (cards: readonly CardSummary[]) => cards.map((card) => card.id);
-
 function readUnsavedDeck(): UnsavedDeck | null {
   const drafts = currentDrafts();
-  const { built } = drafts;
-  const build = built?.build ?? null;
-  // A build too large to keep left only its list, which the built page can't show.
-  const newest = newestUnsaved(build ? drafts : { ...drafts, built: null });
+  const newest = newestUnsaved(drafts);
   if (!newest) return null;
   const { slot, draft } = newest;
-  if (slot === "built" && build) return { kind: "build", draft, build };
-  return { kind: "deck", draft, build: built && sameCommanders(idsOf(built.commanders), idsOf(draft.commanders)) ? build : null };
+  if (draft.build && !playsRound(draft)) return { kind: "build", draft, build: draft.build };
+  // A build's edited list is one deck with it.
+  const { built } = drafts;
+  return { kind: "deck", draft, build: slot === "built" || built?.deckId === draft.deckId ? (built?.build ?? null) : null };
 }
 
 /** A built deck's cards to buy, counted as the built page counts them. */

@@ -16,7 +16,6 @@ A ticket is a `### Tnnn: Title` heading, one line `Area · note`, then what is l
 Deck journey · Owner, 2026-12-27: one sprint in five parts, one pull request each. Suggestions and the crawl's order don't change
 
 - [ ] The old Swap and Build reads go (`serving_swap_pools`, `serving_build_pool` and the app's way back to them), a release after hosted has the new ones
-- [ ] The built deck and its round live in the draft
 - [ ] Draft: review, end-to-end tests, pull request
 - [ ] **`/build` and `/build/deck`** are two pages
 - [ ] **`/upgrade` and `/upgrade/deck`** are two pages; Edit decklist opens the paste page on its own

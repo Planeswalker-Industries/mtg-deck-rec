@@ -1,4 +1,4 @@
-import type { Bracket, CardId, CardSummary, DeckBudget, DeckId, DeckInput, StatChoices } from '../contract';
+import type { Bracket, CardId, CardSummary, DeckBudget, DeckId, DeckInput, OwnershipInput, StatChoice, StatChoices } from '../contract';
 import { appListed, NO_PLACEMENT, placementIn, type DeckPlacement } from './app-placed';
 import { deckKey, type JourneyState } from './journey';
 import type { ReadDeck } from './reading';
@@ -47,7 +47,7 @@ export interface DeckDraft extends DraftSettings {
   deck: DeckInput | null;
   /** Those of the last list that named any, so mending a line that matched nothing doesn't make it another deck. */
   commanders: readonly CardSummary[];
-  /** The build it came from, which its page shows; null for a pasted deck. */
+  /** The build it came from, which its page shows whatever its round went on to; null for a pasted deck. */
   build: ReadyBuild | null;
   /** The name the player gave it; null keeps the commanders' names. */
   name: string | null;
@@ -137,19 +137,25 @@ interface MayLetGo {
   letGo: boolean;
 }
 
+interface Edited {
+  /**
+   * The slot of the deck the list was edited from, when that is another one: a build's list with the player's own changes is a
+   * pasted deck. The build stays as it was made, and both are one deck to the account while they share an id.
+   */
+  from?: DraftSlot;
+}
+
 /** What a list that was read is to the draft in its slot. */
 export type ReadAs =
   /**
    * The player's own list. With the same commanders it is the same deck, edited; with others, a new one. `appListed`: a
    * featured deck, which the player took whole, so every card is the app's.
    */
-  | ({ as: 'list'; settings: Omit<DraftSettings, 'statChoices'>; appListed?: boolean } & MayLetGo)
+  | ({ as: 'list'; settings: Omit<DraftSettings, 'statChoices'>; appListed?: boolean } & MayLetGo & Edited)
   /** The draft's own text once more, as after a reload: only what the cards read as can differ. */
   | ({ as: 'again' } & MayLetGo)
   /** The draft's list with the lines that matched nothing fixed or skipped: the same deck unless it names other commanders. */
-  | { as: 'mended' }
-  /** The build, copied into the pasted slot for its round. */
-  | { as: 'taken'; settings: DraftSettings; name: string | null; isPrivate: boolean; placement: DeckPlacement }
+  | ({ as: 'mended' } & Edited)
   /** A round's result: the same deck with other cards. */
   | { as: 'result'; placement: DeckPlacement }
   /** One of the player's saved decks. */
@@ -164,6 +170,10 @@ export type DraftAction =
   | { type: 'built'; asked: Asked; build: ReadyBuild }
   /** Fix Now put cards into the build. `deckId`: for when the deck they went into was kept. */
   | { type: 'improved'; build: ReadyBuild; deckId: DeckId }
+  /** The player's answer for a line the build couldn't fill, given on its page. */
+  | { type: 'answered'; line: string; choice: StatChoice }
+  /** The collection a build brought back was made from: it isn't stored with one, and is read where it lives. */
+  | { type: 'owned'; ownership: OwnershipInput | null }
   /** `listsStand`: the lists come out the same with it, as with the Tournament switch below bracket 5. */
   | { type: 'set'; slot: DraftSlot; settings: Partial<DraftSettings>; listsStand?: boolean }
   /** Something kept elsewhere changed what the lists are made with: the collection, the store, newer play rates. */
@@ -172,18 +182,12 @@ export type DraftAction =
   /** `bracket`: the one the round's suggestions are asked for at. */
   | { type: 'round'; slot: DraftSlot; state: JourneyState; bracket: Bracket | undefined }
   /**
-   * A save landed. `saves`: the id it was sent with. `versions`: those the drafts with that id had then, a build's and that
-   * of the copy its round is played on. `kept`: the cards the Save sheet kept; null from Buy.
+   * A save landed. `saves`: the id it was sent with. `versions`: those the drafts with that id had then, a build's and its
+   * edited list's.
    */
-  | {
-      type: 'saved';
-      saves: DeckId;
-      versions: readonly number[];
-      answer: { deckId: DeckId; code: string; name: string };
-      kept: DeckInput | null;
-    }
-  /** A save of these cards was sent through sign-in, to be finished there. */
-  | { type: 'sentToSignIn'; deckId: DeckId; deck: DeckInput }
+  | { type: 'saved'; saves: DeckId; versions: readonly number[]; answer: { deckId: DeckId; code: string; name: string } }
+  /** The Save sheet kept these cards, or sent them through sign-in to be kept there. */
+  | { type: 'kept'; deckId: DeckId; deck: DeckInput }
   /** Every change is written to this account deck from here on: the round was just saved as it, or it got another name. */
   | { type: 'opened'; slot: DraftSlot; deckId: DeckId; code: string; name: string }
   /** The open account deck was closed: it stays as it is, and other cards are another deck. */
@@ -229,6 +233,13 @@ export const identityWith = (held: DeckDraft, deck: DeckInput | null, fresh: Dec
     ? { deckId: held.deckId, account: accountWith(held, deck), keptFor: held.keptFor }
     : { deckId: fresh, account: null, keptFor: null };
 
+/** Whether the draft still is its build, card for card: its round's result may have taken its place. */
+export const isAsBuilt = (draft: DeckDraft): draft is DeckDraft & { build: ReadyBuild } =>
+  draft.build !== null && sameDeck(draft.deck, builtDeckOf(draft.build.result));
+
+/** Whether the player goes on with the draft in its round. A build no round was opened on is gone on with on its own page. */
+export const playsRound = (draft: DeckDraft): boolean => draft.round !== null || !isAsBuilt(draft);
+
 /** The round to go on with on the deck as it now reads; null when there is none for it. */
 export function roundOn(
   round: StoredRound | null,
@@ -245,7 +256,7 @@ const openCode = ({ account }: DeckDraft): string | undefined => (account?.state
 
 /** The draft after a list was read into its slot; null when the list belongs to a draft that isn't there. */
 function afterRead(drafts: Drafts, slot: DraftSlot, ask: DraftAsk, list: DraftList, how: ReadAs, at: number): DeckDraft | null {
-  const { built, [slot]: there } = drafts;
+  const there = drafts[((how.as === 'list' || how.as === 'mended') && how.from) || slot];
   const letsGo = (how.as === 'list' || how.as === 'again') && how.letGo && there?.account?.state === 'open';
   const held = there && letsGo ? { ...there, deckId: ask.deckId, account: null, keptFor: null } : there;
   const { text, importedFrom, deck } = list;
@@ -280,27 +291,11 @@ function afterRead(drafts: Drafts, slot: DraftSlot, ask: DraftAsk, list: DraftLi
     case 'mended': {
       if (!held) return null;
       const { bracket, competitive, budget, account } = held;
-      const asList = { as: 'list', settings: { bracket, competitive, budget }, letGo: false } as const;
+      const asList: ReadAs = { ...how, as: 'list', settings: { bracket, competitive, budget }, letGo: false };
       const next = afterRead(drafts, slot, ask, list, asList, at);
       if (!next || (account?.state !== 'open' && !mayBeOf(held, list.commanders))) return next;
       const round = deck ? roundOn(held.round, deck, bracket, openCode(held)) : held.round;
       return { ...next, name: held.name, statChoices: held.statChoices, round };
-    }
-    case 'taken': {
-      const { settings, name, isPrivate, placement } = how;
-      const own = built && sameDeck(built.deck, deck) ? identityWith(built, deck, ask.deckId) : null;
-      return {
-        ...read,
-        ...settings,
-        ...(own ?? { deckId: ask.deckId, account: null, keptFor: null }),
-        commanders: list.commanders,
-        build: null,
-        name,
-        isPrivate,
-        placement: deck ? placementIn(placement, deck) : placement,
-        // A round already played on this very build, before a reload say, goes on.
-        round: roundOn(held?.round ?? null, deck, settings.bracket) ?? roundOn(built?.round ?? null, deck, settings.bracket),
-      };
     }
     case 'result': {
       if (!held) return null;
@@ -372,7 +367,7 @@ function afterBuild(held: DeckDraft | null, ask: DraftAsk, build: ReadyBuild, at
     ...identityWith(held, made.deck, ask.deckId),
     // The same cards again go on with the choices made on them.
     round: roundOn(held.round, made.deck, made.bracket),
-    name: made.name ?? held.name,
+    name: held.name ?? made.name,
     isPrivate: made.isPrivate || held.isPrivate,
   };
 }
@@ -426,6 +421,27 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
       );
       return next === drafts ? drafts : { ...next, clock: version };
     }
+    case 'answered': {
+      const { line, choice } = action;
+      return withDraft(
+        drafts,
+        'built',
+        (draft) => {
+          const { build, statChoices } = draft;
+          if (!build || build.request.choices?.[line] === choice) return draft;
+          const request = { ...build.request, choices: { ...build.request.choices, [line]: choice } };
+          return { ...draft, build: { ...build, request }, statChoices: { ...statChoices, [line]: choice } };
+        },
+        at,
+      );
+    }
+    case 'owned': {
+      // Nothing of the draft's own changed, so its date stays.
+      const { built } = drafts;
+      if (!built?.build) return drafts;
+      const context = { ...built.build.context, ownership: action.ownership };
+      return { ...drafts, built: { ...built, build: { ...built.build, context } } };
+    }
     case 'set':
       return withDraft(
         drafts,
@@ -466,7 +482,7 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
       );
     }
     case 'saved': {
-      const { saves, versions, answer, kept } = action;
+      const { saves, versions, answer } = action;
       const { deckId, code, name } = answer;
       return DRAFT_SLOTS.reduce(
         (now, slot) =>
@@ -476,14 +492,14 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
             (draft) => {
               if (draft.deckId !== saves) return draft;
               const state = draft.account?.state === 'open' ? 'open' : versions.includes(draft.version) ? 'saved' : 'behind';
-              return { ...draft, deckId, account: { code, name, state }, keptFor: kept ? deckKey(kept) : draft.keptFor };
+              return { ...draft, deckId, account: { code, name, state } };
             },
             at,
           ),
         drafts,
       );
     }
-    case 'sentToSignIn': {
+    case 'kept': {
       const keptFor = deckKey(action.deck);
       return DRAFT_SLOTS.reduce(
         (now, slot) =>
@@ -553,9 +569,11 @@ export function draftsReducer(drafts: Drafts, action: DraftAction, at: number): 
   }
 }
 
+/** Whether the account has the draft as it is, so it waits in My decks. */
+const inAccount = ({ account }: DeckDraft): boolean => account !== null && account.state !== 'behind';
+
 /** Whether a draft can be offered back as an unsaved deck: its cards are known, and no account deck holds them. */
-export const isUnsaved = (draft: DeckDraft): boolean =>
-  draft.deck !== null && draft.commanders.length > 0 && (draft.account === null || draft.account.state === 'behind');
+export const isUnsaved = (draft: DeckDraft): boolean => draft.deck !== null && draft.commanders.length > 0 && !inAccount(draft);
 
 /** The unsaved deck to go on with: the newer of the two, the built one when they are as new. */
 export function newestUnsaved({ built, pasted }: Drafts): { slot: DraftSlot; draft: DeckDraft } | null {
@@ -563,4 +581,20 @@ export function newestUnsaved({ built, pasted }: Drafts): { slot: DraftSlot; dra
   const theirs = pasted && isUnsaved(pasted) ? pasted : null;
   if (mine && (!theirs || mine.changedAt >= theirs.changedAt)) return { slot: 'built', draft: mine };
   return theirs && { slot: 'pasted', draft: theirs };
+}
+
+/** The deck the round's page goes on with, after a reload say: the one changed last. A build no round was opened on isn't it. */
+export function lastInRound(drafts: Drafts, unsavedOnly: boolean): DraftSlot | null {
+  const { built, pasted } = drafts;
+  const goesOn = (draft: DeckDraft | null) => draft !== null && !(unsavedOnly && inAccount(draft));
+  const build = built !== null && playsRound(built) && goesOn(built) ? built : null;
+  if (goesOn(pasted) && (!build || pasted!.changedAt > build.changedAt)) return 'pasted';
+  return build && 'built';
+}
+
+/** The name the player gave a deck, and whether it is private: a build and its edited list are one deck, and Private in either stands. */
+export function saveChoiceOf(drafts: Drafts, slot: DraftSlot): { name: string | null; isPrivate: boolean } {
+  const draft = drafts[slot];
+  if (!draft) return { name: null, isPrivate: false };
+  return { name: draft.name, isPrivate: DRAFT_SLOTS.some((s) => drafts[s]?.deckId === draft.deckId && drafts[s].isPrivate) };
 }

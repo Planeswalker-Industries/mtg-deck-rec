@@ -5,8 +5,12 @@ import {
   askedAbout,
   askedFor,
   draftsReducer,
+  isAsBuilt,
+  lastInRound,
   newestUnsaved,
   NO_DRAFTS,
+  playsRound,
+  saveChoiceOf,
   savesInto,
   stillFor,
   type Asked,
@@ -75,13 +79,9 @@ const builtOf = (drafts: Drafts): DeckDraft => drafts.built!;
 const about = (drafts: Drafts, slot: DraftSlot, of: 'deck' | 'lists'): Asked => askedAbout(drafts, slot, of)!;
 const save = (drafts: Drafts, slot: DraftSlot, kept: DeckInput | null = null, answerId?: DeckId) => {
   const { deckId, version } = drafts[slot]!;
-  return act(drafts, {
-    type: 'saved',
-    saves: deckId,
-    versions: [version],
-    answer: { deckId: answerId ?? deckId, code: 'Zz9yXx8w', name: 'Kept' },
-    kept,
-  });
+  const answer = { deckId: answerId ?? deckId, code: 'Zz9yXx8w', name: 'Kept' };
+  const saved = act(drafts, { type: 'saved', saves: deckId, versions: [version], answer });
+  return kept ? act(saved, { type: 'kept', deckId: answer.deckId, deck: kept }) : saved;
 };
 
 const PASTED = read(NO_DRAFTS, list(ALPHA, [5, 6, 7]));
@@ -153,8 +153,8 @@ describe('versions', () => {
       { type: 'givenUp', slot: 'built' },
       { type: 'cleared', slots: ['built'] },
       { type: 'went', to: null },
-      { type: 'sentToSignIn', deckId: THIRD, deck: deckOf(ALPHA, [5]) },
-      { type: 'saved', saves: THIRD, versions: [1], answer: { deckId: THIRD, code: 'x', name: 'x' }, kept: null },
+      { type: 'kept', deckId: THIRD, deck: deckOf(ALPHA, [5]) },
+      { type: 'saved', saves: THIRD, versions: [1], answer: { deckId: THIRD, code: 'x', name: 'x' } },
     ];
     for (const action of still) expect(act(PASTED, action, T0 + 1), action.type).toBe(PASTED);
   });
@@ -323,35 +323,94 @@ describe('an account deck', () => {
   });
 });
 
-describe('a build taken into the round', () => {
-  const taken = (over: Partial<Extract<ReadAs, { as: 'taken' }>> = {}): ReadAs => ({
-    as: 'taken',
-    settings: { bracket: 3, competitive: false, budget: { spendUsd: 200 }, statChoices: {} },
-    name: null,
-    isPrivate: false,
-    placement: { appPlaced: [], playerChosen: [] },
-    ...over,
-  });
+describe("a build's round", () => {
   const { text, deck, commanders } = builtOf(BUILT);
-  const copy: DraftList = { text, importedFrom: null, deck, commanders };
+  const itself: DraftList = { text, importedFrom: null, deck, commanders };
+  /** The build read for its round. */
+  const take = (drafts: Drafts, what = itself) => {
+    const { asking, asked } = ask(drafts, 'built', SECOND);
+    return act(asking, { type: 'read', asked, list: what, how: AGAIN });
+  };
+  const state = journeyReducer(startJourney(deck!), { type: 'declineAdd', cardId: 9 as CardId });
+  const played = act(take(BUILT), { type: 'round', slot: 'built', state, bracket: 3 });
+  const swapped: DraftList = { ...itself, text: 'edited', deck: { ...deck!, cards: deck!.cards.slice(1) } };
+  const EDITED: ReadAs = { as: 'list', from: 'built', letGo: false, settings: { bracket: 3, competitive: false, budget: null } };
 
-  it('is the same deck as the build, in the account when that is', () => {
-    expect(pastedOf(read(BUILT, copy, { id: SECOND, how: taken() }))).toMatchObject({ deckId: FIRST, build: null, account: null });
-    const bought = read(save(BUILT, 'built'), copy, { id: SECOND, how: taken({ name: 'Quiet', isPrivate: true }) });
-    expect(pastedOf(bought)).toMatchObject({ deckId: FIRST, account: { state: 'saved' }, name: 'Quiet', isPrivate: true });
+  it('is on the build itself: nothing is copied, and what was pasted stays', () => {
+    const both = make(PASTED, build, SECOND);
+    const taken = take(both);
+    expect(taken.pasted).toBe(both.pasted);
+    expect(builtOf(taken)).toMatchObject({ deckId: SECOND, version: builtOf(both).version, build, isPrivate: false });
+    expect(builtOf(take(played)).round?.state.declinedAdds).toEqual([9]);
   });
 
-  it('is a new deck beside a build of other cards, whatever was pasted', () => {
-    const open = read(make(NO_DRAFTS, otherBuild), copy, { id: THIRD, how: OPENED });
-    expect(pastedOf(read(open, copy, { id: SECOND, how: taken() }))).toMatchObject({ deckId: SECOND, account: null });
+  it('is gone on with in its round once there is one, and on its own page before', () => {
+    expect(playsRound(builtOf(BUILT))).toBe(false);
+    expect(playsRound(builtOf(played))).toBe(true);
+    expect(playsRound({ ...builtOf(BUILT), build: null })).toBe(true);
+    expect(playsRound(pastedOf(PASTED))).toBe(true);
   });
 
-  it('goes on with the round played on it before', () => {
-    const state = journeyReducer(startJourney(deck!), { type: 'declineAdd', cardId: 9 as CardId });
-    const played = act(read(BUILT, copy, { how: taken() }), { type: 'round', slot: 'pasted', state, bracket: 3 });
-    expect(pastedOf(read(played, copy, { how: taken() })).round?.state.declinedAdds).toEqual([9]);
-    const before = act(BUILT, { type: 'round', slot: 'built', state, bracket: 3 });
-    expect(pastedOf(read(before, copy, { how: taken() })).round?.state.declinedAdds).toEqual([9]);
+  it("goes to another deck with its list edited, the build's own for the account, and leaves the build as it was", () => {
+    const edited = read(played, swapped, { id: SECOND, how: EDITED });
+    expect(edited.built).toBe(played.built);
+    expect(pastedOf(edited)).toMatchObject({ deckId: FIRST, build: null, round: null, text: 'edited' });
+    const bought = read(save(played, 'built'), swapped, { id: SECOND, how: EDITED });
+    expect(pastedOf(bought)).toMatchObject({ deckId: FIRST, account: { state: 'behind' } });
+    expect(pastedOf(read(played, list(BETA, [6]), { id: SECOND, how: EDITED }))).toMatchObject({ deckId: SECOND, account: null });
+  });
+
+  it('goes on with the edited list once its unmatched lines are mended', () => {
+    const secret = act(played, { type: 'named', slot: 'built', name: 'Quiet', isPrivate: true });
+    const mended = read(secret, itself, { id: SECOND, how: { as: 'mended', from: 'built' } });
+    expect(pastedOf(mended)).toMatchObject({ deckId: FIRST, name: 'Quiet', isPrivate: true, round: { state: { declinedAdds: [9] } } });
+  });
+
+  it('ends in a deck that is no longer the build, whose page still has it', () => {
+    const { asking, asked } = ask(played, 'built');
+    const how: ReadAs = { as: 'result', placement: { appPlaced: [], playerChosen: [] } };
+    const ended = act(asking, { type: 'read', asked, list: swapped, how });
+    expect(isAsBuilt(builtOf(played))).toBe(true);
+    expect(isAsBuilt(builtOf(ended))).toBe(false);
+    expect(builtOf(ended).build).toBe(builtOf(played).build);
+  });
+
+  it('keeps an answer given on the page with those given in the round, and builds nothing', () => {
+    const inRound = act(played, { type: 'set', slot: 'built', settings: { statChoices: { ramp: 'ignore', draw: 'ignore' } } });
+    const answer: DraftAction = { type: 'answered', line: 'removal', choice: 'ignore' };
+    const answered = act(inRound, answer);
+    const { version, listings } = builtOf(inRound);
+    expect(builtOf(answered)).toMatchObject({ version, listings, statChoices: { ramp: 'ignore', draw: 'ignore', removal: 'ignore' } });
+    expect(builtOf(answered).build?.request.choices).toMatchObject({ removal: 'ignore' });
+    expect(act(answered, answer)).toBe(answered);
+    expect(act(PASTED, answer)).toBe(PASTED);
+  });
+
+  it('has the collection the build came from put back without a change of its date', () => {
+    const owned = act(BUILT, { type: 'owned', ownership: { kind: 'account' } }, T0 + 9);
+    expect(builtOf(owned).build?.context.ownership).toEqual({ kind: 'account' });
+    expect(builtOf(owned)).toMatchObject({ version: builtOf(BUILT).version, changedAt: T0 });
+  });
+
+  it('is the deck to go on with after a reload when it changed last, a build without one never', () => {
+    expect(lastInRound(make(PASTED, build, SECOND, T0 + 1), true)).toBe('pasted');
+    expect(lastInRound(BUILT, true)).toBeNull();
+    expect(lastInRound(NO_DRAFTS, false)).toBeNull();
+    const later = (at: number) => act(make(PASTED, build, SECOND), { type: 'round', slot: 'built', state, bracket: 3 }, at);
+    expect(lastInRound(later(T0 + 1), true)).toBe('built');
+    expect(lastInRound(read(later(T0 + 1), list(ALPHA, [5]), { at: T0 + 2 }), true)).toBe('pasted');
+    // Saved, it waits in My decks unless the player was sent away from it.
+    expect(lastInRound(save(later(T0 + 1), 'built'), true)).toBe('pasted');
+    expect(lastInRound(save(later(T0 + 1), 'built'), false)).toBe('built');
+  });
+
+  it('is private when its edited list is, and the other way round, each by its own name', () => {
+    const edited = read(played, swapped, { id: SECOND, how: EDITED });
+    const secret = act(edited, { type: 'named', slot: 'pasted', name: 'Quiet', isPrivate: true });
+    expect(saveChoiceOf(secret, 'built')).toEqual({ name: null, isPrivate: true });
+    expect(saveChoiceOf(secret, 'pasted')).toEqual({ name: 'Quiet', isPrivate: true });
+    const another = act(make(PASTED, build, SECOND), { type: 'named', slot: 'pasted', name: 'Quiet', isPrivate: true });
+    expect(saveChoiceOf(another, 'built').isPrivate).toBe(false);
   });
 });
 
@@ -416,13 +475,16 @@ describe('a build', () => {
   it('never goes into a deck the Save sheet kept', () => {
     const kept = save(BUILT, 'built', builtOf(BUILT).deck);
     expect(builtOf(make(kept, otherBuild, SECOND))).toMatchObject({ deckId: SECOND, account: null, keptFor: null });
-    const away = act(BUILT, { type: 'sentToSignIn', deckId: FIRST, deck: builtOf(BUILT).deck! });
+    const away = act(BUILT, { type: 'kept', deckId: FIRST, deck: builtOf(BUILT).deck! });
     expect(builtOf(make(away, otherBuild, SECOND))).toMatchObject({ deckId: SECOND, keptFor: null });
   });
 
   it('keeps Private and the name of an unsaved deck for the same commanders', () => {
     const secret = act(BUILT, { type: 'named', slot: 'built', name: 'Quiet', isPrivate: true });
     expect(builtOf(make(secret, otherBuild, SECOND))).toMatchObject({ name: 'Quiet', isPrivate: true });
+    // A build kept before drafts were still asks with the name it had then.
+    const asOnce = { ...otherBuild, request: { ...otherBuild.request, savedAs: { name: 'Loud', isPublic: true } } };
+    expect(builtOf(make(secret, asOnce, SECOND))).toMatchObject({ name: 'Quiet', isPrivate: true });
   });
 
   it('that Fix Now improved starts its round over and keeps the answers given since', () => {
@@ -438,22 +500,22 @@ describe('saves', () => {
     const { version } = pastedOf(PASTED);
     const changed = read(PASTED, list(ALPHA, [5]));
     const answer = { deckId: FIRST, code: 'Zz9yXx8w', name: 'Kept' };
-    expect(pastedOf(act(changed, { type: 'saved', saves: FIRST, versions: [version], answer, kept: null })).account?.state).toBe('behind');
+    expect(pastedOf(act(changed, { type: 'saved', saves: FIRST, versions: [version], answer })).account?.state).toBe('behind');
   });
 
-  it('take a build and the copy its round is played on', () => {
+  it('take a build and its edited list', () => {
     const { text, deck, commanders } = builtOf(BUILT);
     const copy = { ...builtOf(BUILT), build: null };
     const both = act(BUILT, { type: 'put', slot: 'pasted', draft: copy });
     expect(pastedOf(both)).toMatchObject({ text, deck, commanders, deckId: FIRST });
     const versions = [builtOf(both).version, pastedOf(both).version];
     const answer = { deckId: FIRST, code: 'Zz9yXx8w', name: 'Kept' };
-    const saved = act(both, { type: 'saved', saves: FIRST, versions, answer, kept: null });
+    const saved = act(both, { type: 'saved', saves: FIRST, versions, answer });
     expect([builtOf(saved).account?.state, pastedOf(saved).account?.state]).toEqual(['saved', 'saved']);
   });
 
   it("kept with a round's changes leave the deck the round began on what it was", () => {
-    const away = act(PASTED, { type: 'sentToSignIn', deckId: FIRST, deck: deckOf(ALPHA, [5, 6, 8]) });
+    const away = act(PASTED, { type: 'kept', deckId: FIRST, deck: deckOf(ALPHA, [5, 6, 8]) });
     const again = pastedOf(read(away, list(ALPHA, [5, 6, 7]), { id: SECOND }));
     expect(again.deckId).toBe(FIRST);
     expect(again.keptFor).toBe(pastedOf(away).keptFor);

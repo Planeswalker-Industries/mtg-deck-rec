@@ -41,6 +41,7 @@ import {
   startJourney,
   swapStepCounts,
   swapStepList,
+  resumedRound,
   upgradeSpendUsd,
   withSpent,
   targetsAtBracket,
@@ -56,7 +57,6 @@ import {
 import type { DeckExportEntry } from "@mtg/core/parse";
 import { byStaple, isFrontLand, ownedOnly, type DeckEntry } from "@mtg/core/scoring";
 import { getApis } from "@/lib/api/client";
-import { loadJourney } from "@/lib/saved-deck";
 import { recordDecision, recordDecisions, recordShown, type RecBatch, type RecDecision } from "@/lib/rec-events";
 import { usePricedCards } from "@/lib/shown-prices";
 import type { Async } from "../use-deck-tool";
@@ -241,11 +241,11 @@ export function useDeckJourney({
   lines: readonly ResolvedLine[];
   /** The tool's cut suggestions for the round's starting deck: Cut deals the mandatory ones and trims with the scores. */
   cut: Async<CutResult>;
-  /** This round replays the remembered deck or opens a saved one: it starts from the choices stored for it, if any. */
-  resume: boolean;
+  /** The round kept with the deck: a new round on it starts from those choices. */
+  resume: StoredRound | null;
   /** The open saved deck, kept with the stored round so no other deck picks it up. */
   accountCode?: string | undefined;
-  /** Keeps every choice in this browser, so a refresh can pick the round up again. */
+  /** Keeps every choice with the deck, so a refresh can pick the round up again. */
   onRound: (round: Pick<StoredRound, "state" | "bracket">) => void;
 }) {
   const [round, setRound] = useState<Round | null>(null);
@@ -294,7 +294,7 @@ export function useDeckJourney({
   // lookup). Adjusted during render rather than in an effect, so no frame shows the old round.
   let current = round;
   if (analysis && roundId !== null && round?.id !== roundId) {
-    const stored = resume ? loadJourney({ base: analysis.deck, accountCode, bracket: context?.bracket }) : null;
+    const stored = resume && resumedRound(resume, { base: analysis.deck, accountCode, bracket: context?.bracket });
     const bought = built !== null && built.key === deckKey(analysis.deck) ? [...built.cards] : [];
     current = { id: roundId, analysis, state: stored ?? startJourney(analysis.deck, bought), past: [] };
     setRound(current);

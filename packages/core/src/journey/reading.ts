@@ -13,8 +13,6 @@ export interface ReadDeck {
   importedFrom: { source: ImportDeckUrlResult['source']; url: string } | null;
   /** The pasted lines the deck is read without: left out as headings, or skipped by the player. */
   skipped: readonly string[];
-  /** The round on this deck picks up the choices kept for it in this browser. */
-  resumed?: boolean;
   /** The deck the player brought, when a round's result was read in its place. */
   origin?: DeckInput | null;
 }

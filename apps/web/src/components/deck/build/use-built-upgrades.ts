@@ -13,8 +13,8 @@ import {
   type JourneyAction,
   type JourneySwap,
   type ReadyBuild,
+  type StoredRound,
 } from "@mtg/core/journey";
-import { loadJourney } from "@/lib/saved-deck";
 import type { UpgradeRound } from "../journey/upgrades";
 import type { DeckJourney } from "../journey/use-deck-journey";
 
@@ -29,16 +29,18 @@ export interface BuiltUpgrades {
   picks: readonly JourneySwap[];
   /** The round the picks are made in, once it is this build's; null until it is taken. */
   round: UpgradeRound | null;
+  /** Picks kept with the deck are on their way back: an offer made without them would count none of them. */
+  returning: boolean;
   /** The round couldn't be taken for the build on screen. */
   failed: boolean;
-  /** Takes the built deck into the tool behind its page, so there is a round to pick into. */
+  /** Opens the deck's round behind its page, so there is one to pick into. */
   take: () => void;
 }
 
 /**
- * The upgrades of a built deck. A pick is a swap of the round taken from it, the same round Tune deck opens and Finish
- * shows, so there is one list of picks: this reads it back for the page. The round is taken only once a card is picked
- * (`useUpgradeRound`), or when this browser kept picks for the deck brought back.
+ * The upgrades of a built deck. A pick is a swap of its round, the same one Tune deck opens and Finish shows, so there is
+ * one list of picks: this reads it back for the page. The round is taken only once a card is picked (`useUpgradeRound`), or
+ * when picks were kept with the deck brought back.
  */
 export function useBuiltUpgrades({
   build,
@@ -47,17 +49,20 @@ export function useBuiltUpgrades({
   analysis,
   context,
   choices,
+  kept,
   onTake,
 }: {
   /** The built deck, once it is ready. */
   build: ReadyBuild | null;
+  /** The round kept with it. */
+  kept: StoredRound | null;
   /** The built deck is what is on screen. */
   shown: boolean;
   journey: DeckJourney;
   analysis: DeckAnalysis | null;
   context: RecContext | null;
   choices: StatChoices;
-  /** Reads the built deck into the tool without leaving the page; null when it couldn't. */
+  /** Goes over to the built deck's round without leaving the page; null when it couldn't. */
   onTake: () => Promise<DeckAnalysis | null>;
 }): BuiltUpgrades {
   const built = build?.result ?? null;
@@ -90,29 +95,29 @@ export function useBuiltUpgrades({
   }
 
   // A deck brought back (a reload, Home) whose round holds picks takes it up again, so they are on the page and in Save.
-  const lost = shown && build?.fromCollection === true && round === null;
+  // Not while the tool has a deck: that is another one, or this one at a bracket its page doesn't show.
+  const returning =
+    build?.fromCollection === true &&
+    round === null &&
+    analysis === null &&
+    kept !== null &&
+    kept.bracket === build.request.bracket &&
+    upgradeSwaps(kept.state).length > 0;
+  const takesUp = shown && returning;
   useEffect(() => {
-    if (!lost || !build || !deck) return;
-    const kept = loadJourney({ base: deck, bracket: build.request.bracket });
     // Queued rather than called here: the take sets state, which an effect body must not do synchronously.
-    if (kept && upgradeSwaps(kept).length > 0) queueMicrotask(take);
+    if (takesUp) queueMicrotask(take);
     // Once for each build brought to the screen; `take` is new with every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [built, shown]);
+  }, [built, takesUp]);
 
-  return { result, picks, round, failed: failedFor !== null && failedFor === built, take };
-}
-
-/** Whether this browser kept upgrades picked for a build, so its round is about to be taken up again. */
-function keptPicks(deck: ReturnType<typeof builtDeckOf>, bracket: RecContext["bracket"]): boolean {
-  const kept = loadJourney({ base: deck, bracket });
-  return kept !== null && upgradeSwaps(kept).length > 0;
+  return { result, picks, round, returning, failed: failedFor !== null && failedFor === built, take };
 }
 
 /**
  * The round Upgrades reads on the built page. Once the deck is in the tool that is its round; before, one made of the
- * build alone, so that showing the upgrades changes nothing the player has. A pick made then takes the deck into the tool
- * and lands in its round. Null until the page has read the build's analysis, or when the round couldn't be taken.
+ * build alone, so that showing the upgrades changes nothing the player has. A pick made then opens the deck's round and
+ * lands in it. Null until the page has read the build's analysis, or when the round couldn't be taken.
  */
 export function useUpgradeRound({
   upgrades,
@@ -130,10 +135,8 @@ export function useUpgradeRound({
   const [waiting, setWaiting] = useState<{ on: BuildResult; actions: JourneyAction[] } | null>(null);
   const base = useMemo(() => {
     if (!built || !ready) return null;
-    const deck = builtDeckOf(built);
-    // A round with picks is on its way: an offer made without them would count none of them.
-    return keptPicks(deck, ready.request.bracket) ? null : { deck, cards: buildCards(built) };
-  }, [built, ready]);
+    return upgrades.returning ? null : { deck: builtDeckOf(built), cards: buildCards(built) };
+  }, [built, ready, upgrades.returning]);
   const actions = waiting && waiting.on === built ? waiting.actions : null;
   const preview = useMemo((): UpgradeRound | null => {
     if (!ready || !built || !base || !analysis) return null;
@@ -151,7 +154,7 @@ export function useUpgradeRound({
     };
   }, [ready, built, base, analysis, actions]);
   const { round } = upgrades;
-  // A pick is waiting for its round: take the deck into the tool.
+  // A pick is waiting for its round.
   const wanted = actions !== null && round === null && !upgrades.failed;
   useEffect(() => {
     if (wanted) upgrades.take();
