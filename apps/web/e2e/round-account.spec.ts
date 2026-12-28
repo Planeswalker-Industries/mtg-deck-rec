@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   FIX_MOVE,
   KEEP_CARD,
   SWAP_CARDS,
@@ -16,6 +17,9 @@ import {
 } from "./fixtures";
 import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { latestSignInCode, mailpit, signIn } from "./mailpit";
+
+/** How long the deck lookup gets to open here, where the round behind it is still loading. */
+const SLOW_LOOKUP_MS = 5_000;
 
 /*
  * The round against an account (T158): what Save stores from Review and Swap, what Undo and Start over leave around a
@@ -81,14 +85,6 @@ const progress = (page: Page, reviewed: number, swapped: number) =>
     .filter({ hasText: `${reviewed} reviewed · ${swapped} swapped` });
 const picked = (page: Page) => recsOf(page).getByRole("list", { name: "Swaps picked" }).getByRole("listitem");
 
-async function dismissLookup(page: Page) {
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 5_000 })
-    .catch(() => undefined);
-}
-
 /** A fresh account with the sample deck analyzed: at 100, so the round opens on Review. */
 async function startRound(page: Page, request: Parameters<typeof signIn>[1], who: string) {
   await signIn(page, request, `round-${who}-${Date.now()}@test.invalid`, "/decks");
@@ -99,7 +95,7 @@ async function startRound(page: Page, request: Parameters<typeof signIn>[1], who
   const original = cardsOf(await box.inputValue());
   expect(size(original)).toBe(DECK_SIZE);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
   return original;
 }
@@ -187,7 +183,7 @@ function countSaves(page: Page) {
 
 /** A saved deck opened again in the tool lands on its round, without the paste screen's question on top. */
 async function expectRound(page: Page, step: "Review" | "Swap" | "Finish") {
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(steps(page)).toBeVisible({ timeout: WAIT_MS });
   await expect(currentStep(page)).toHaveText(step);
   await expect(page.getByRole("dialog", { name: /^Continue with / })).toHaveCount(0);
@@ -203,7 +199,7 @@ async function stored(page: Page, deckUrl: string): Promise<Cards> {
 /** The deck tool on a saved deck, as the deckbuilder's "Upgrade this deck" opens it. */
 async function openSaved(page: Page, deckUrl: string) {
   await page.goto(`/upgrade?deck=${deckUrl.split("/").pop()}`);
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
 }
 
@@ -218,7 +214,7 @@ async function resume(page: Page) {
     .getByRole("dialog", { name: /^Continue with / })
     .getByRole("button", { name: "Yes" })
     .click({ timeout: WAIT_MS });
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(steps(page)).toBeVisible({ timeout: WAIT_MS });
 }
 
@@ -316,7 +312,7 @@ test("Undo and Start over before a save are what gets saved; after one, the roun
   // Start over, then Undo: the choice is back, and it is what Save changes writes. Nothing changed in that save, so
   // the saved deck still holds the round's deck, and opening it picks the round up on Swap.
   await page.goto(`/upgrade?deck=${url.split("/").pop()}`);
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(currentStep(page)).toHaveText("Swap", { timeout: WAIT_MS });
   const move = await swapDealt(page);
   await control(page, "Start over").click();
@@ -370,7 +366,7 @@ test("signed out, Save on Swap goes through the emailed code to the saved deck's
   await pickSampleDeck(page);
   const original = cardsOf(await page.locator("#decklist").inputValue());
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
   await openSwap(page);
   const move = await swapDealt(page);
@@ -706,7 +702,7 @@ test("a saved deck only put back in the box isn't written over by another list, 
   const saves = countSaves(page);
   await box.fill(list.replace(/^1 Sol Ring.*$/m, "1 Mind Stone"));
   await analyzeDeck.click();
-  await dismissLookup(page);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
   expect(saves()).toBe(0);
   expect(await stored(page, url)).toEqual(saved);

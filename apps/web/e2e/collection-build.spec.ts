@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   clearBuildBudget,
   swapNothingLeft,
   expect,
@@ -201,11 +202,7 @@ test("owned suggestions carry the corner marker where they mix with cards to buy
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: RECS_WAIT_MS });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   const mode = page.getByRole("combobox", { name: "My collection" });
   await expect(mode).toHaveText("Owned first", { timeout: RECS_WAIT_MS });

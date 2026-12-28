@@ -102,8 +102,8 @@ test("blocked storage still renders the switch", async ({ page, request }) => {
 
 // The build start's tour (`lib/tours.ts`), on the mock catalog: no collection, so its budget line leaves out $0.
 const BUILD_START = "/build";
-/** Longer than the provider's wait for a step's element, so a tour that would show has shown. */
-const TOUR_SETTLE_MS = 2_500;
+/** Longer than the provider's wait for a step's element (`TOUR_TARGET_WAIT_MS`), so a tour that would show has shown. */
+const TOUR_SETTLE_MS = 1_800;
 /** The lit hole's reach past its element (`TOUR_CUTOUT_PAD_PX`). */
 const CUTOUT_PAD_PX = 8;
 /** Rounding slack for comparing layout boxes, in CSS pixels. */

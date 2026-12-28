@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   closeCollectionFilters,
   expect,
   openCollectionFilters,
@@ -9,6 +10,9 @@ import {
   pickSampleDeck,
 } from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
+
+/** How long the deck lookup gets to open here, where the round behind it is still loading. */
+const SLOW_LOOKUP_MS = 10_000;
 
 /** A saved deck's own page, by its address. */
 const DECK_PAGE_URL = /\/decks\/[^/]+\/[A-Za-z0-9]{8,32}(\?saved=1)?$/;
@@ -44,11 +48,7 @@ test("the owner saves the sample deck", async ({ page, request }) => {
   await page.goto("/upgrade");
   await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 10_000 })
-    .catch(() => undefined);
+  await dismissLookup(page, SLOW_LOOKUP_MS);
   await saveFromRound(page);
   await page.waitForURL(DECK_PAGE_URL, { timeout: STEP_WAIT_MS });
   deckPath = new URL(page.url()).pathname;

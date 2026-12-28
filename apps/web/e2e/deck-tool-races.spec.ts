@@ -1,4 +1,4 @@
-import { DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page, pickSampleDeck } from "./fixtures";
+import { dismissLookup, DECK_PAGE_URL, expect, openSaveSheet, openSwap, reviewHeadline, test, type Page, pickSampleDeck } from "./fixtures";
 import { DRAFTS_KEY } from "../src/lib/deck-storage-keys";
 import { mailpit, signIn } from "./mailpit";
 
@@ -42,14 +42,6 @@ async function analyzeSample(page: Page) {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await dismissLookup(page);
   await expect(reviewHeadline(page)).toBeVisible({ timeout: WAIT_MS });
-}
-
-async function dismissLookup(page: Page) {
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 2_000 })
-    .catch(() => undefined);
 }
 
 /** The store's own page is none of this test's business. */

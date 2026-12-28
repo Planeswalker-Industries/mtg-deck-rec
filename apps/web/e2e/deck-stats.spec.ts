@@ -1,4 +1,5 @@
 import {
+  dismissLookup,
   FIX_MOVE,
   KEEP_CARD,
   SKIP_PAIR,
@@ -38,11 +39,7 @@ async function analyzeSample(page: Page) {
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
   // With real data the sample commander may have no play data, which offers a deck lookup. Not needed here.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 }
 
 /** Review's overview shows the stats itself and docks no bar; a correction docks it. Nothing to do on Add. */

@@ -1,4 +1,13 @@
-import { clearCollectionFromPage, expect, finishCollectionEdits, test, type Page, type Route, pickSampleDeck } from "./fixtures";
+import {
+  dismissLookup,
+  clearCollectionFromPage,
+  expect,
+  finishCollectionEdits,
+  test,
+  type Page,
+  type Route,
+  pickSampleDeck,
+} from "./fixtures";
 import { mailpit, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
@@ -79,11 +88,7 @@ test("a collection imported before signing in moves to the account and drives ow
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   // With a collection, suggestions put owned cards first until the player asks for owned cards only.
   const collectionMode = page.getByRole("combobox", { name: "My collection" });

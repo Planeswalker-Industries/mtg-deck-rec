@@ -1,5 +1,6 @@
 import { BUILD_POPULAR_TILES } from "../src/lib/constants";
 import {
+  dismissLookup,
   clearBuildBudget,
   expect,
   fillDecklist,
@@ -34,11 +35,7 @@ test("a list led by a card that can't be a commander asks for one, and the pick 
     .click();
 
   // The deck is read again with Chulane leading it and Sol Ring back in the deck, and the round starts.
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
   await expect(picker).toHaveCount(0);
@@ -62,11 +59,7 @@ test("a line that matches no card is fixed with a tap or skipped, and the skippe
   await expect(last.getByRole("button", { name: "Skip all" })).toHaveCount(0);
   await last.getByRole("button", { name: "Skip 1 Qzxwvk", exact: true }).click();
 
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   await expect(page.getByRole("region", { name: "Recommendations" })).toBeVisible({ timeout: 60_000 });
   // The form stays in the document, hidden, with the same note.
   await page.getByText("1 line skipped", { exact: true }).filter({ visible: true }).click();
@@ -89,11 +82,7 @@ test("Save opens a sheet over the round, and Back from sign-in leaves its Save r
   const recs = page.getByRole("region", { name: "Recommendations" });
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
   await expect(steps).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   const sheet = await openSaveSheet(page);
   await expect(sheet.getByRole("textbox", { name: "Name" })).not.toHaveValue("");
@@ -132,11 +121,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   // Swipe or list is a choice on Add, Cut and Swap. The mocks' sample is short and opens on Add; the real catalog's is
   // at 100 and opens on Review, which has one view, so the choice is made (and looked for again) on Swap.
   const steps = recs.getByRole("navigation", { name: "Deck upgrade steps" });
@@ -169,11 +154,7 @@ test("puts the last decklist back in the box without analyzing it, and remembers
   // Analyzing it picks up where the player left off, list view included.
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   // On a phone the view toggle now offers the swipe view back. The round picks up on the step it was left on.
   await expect(recs.getByRole("button", { name: "Swipe one card at a time" })).toBeVisible({ timeout: 60_000 });
   if (opensOnAdd) await expect(recs.getByRole("list", { name: "Cards to add" })).toBeVisible({ timeout: 60_000 });
@@ -191,11 +172,7 @@ test("asks whether to carry on with the last deck: yes analyzes it, no starts a 
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   // The question names the deck by its commander.
   await page.goto("/upgrade");
@@ -220,11 +197,7 @@ test("renames a deck from its name in the deck bar, and remembers the name for t
   await page.getByRole("button", { name: "Analyze deck" }).click();
   const recs = page.getByRole("region", { name: "Recommendations" });
   await expect(recs).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
 
   await recs.getByRole("button", { name: /^Rename deck: / }).click();
   const field = recs.getByRole("textbox", { name: "Deck name" });
@@ -674,11 +647,7 @@ test("a full deck has nothing to add or cut: the round opens on Review", async (
   await page.goto("/upgrade");
   await pickSampleDeck(page);
   await page.getByRole("button", { name: "Analyze deck" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   const steps = page.getByRole("navigation", { name: "Deck upgrade steps" });
   await expect(steps.getByRole("button")).toHaveText(["Review", "Swap", "Finish"], { timeout: 60_000 });
 });
@@ -849,11 +818,7 @@ test("a deck above the chosen bracket warns; Cancel returns to Bracket", async (
 test("Proceed continues to the round", async ({ page }) => {
   const warning = await analyzeAtBracketTwo(page);
   await warning.getByRole("button", { name: "Proceed" }).click();
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Not now" })
-    .click({ timeout: 3_000 })
-    .catch(() => undefined);
+  await dismissLookup(page);
   await expect(page.getByRole("navigation", { name: "Deck upgrade steps" })).toBeVisible({ timeout: 60_000 });
 });
 
