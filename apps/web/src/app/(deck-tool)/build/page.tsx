@@ -5,6 +5,7 @@ import { ToolAbout } from "@/components/deck/tool-about";
 import { PageLoading } from "@/components/ui/page-loading";
 import { BUILD_COMMANDER_PARAM, BUILD_DECK_HREF } from "@/lib/constants";
 import { BUILD_DESCRIPTION, BUILD_TITLE } from "@/lib/seo-text";
+import type { BuildPopular } from "@/lib/server/commander-index";
 import { logError } from "@/lib/server/error-log";
 import { getBuildPopular, getCommanderCards } from "@/lib/server/recs-cache";
 import { shareMetadata } from "@/lib/share-metadata";
@@ -27,11 +28,14 @@ export const metadata: Metadata = {
   ...shareMetadata({ title: BUILD_TITLE, description: BUILD_DESCRIPTION }),
 };
 
-export default function BuildPage({ searchParams }: PageProps<"/build">) {
+export default async function BuildPage({ searchParams }: PageProps<"/build">) {
+  // Read here, ahead of the address, it is part of the page every server keeps: one read each time the corpus moves, not one
+  // for each server and visitor. A failed read is tried again as the form is served.
+  const popular = await getBuildPopular().catch(() => null);
   return (
     // ?commander=<slug> is a search param, which is request-time data under cacheComponents.
     <Suspense fallback={<PageLoading shape="form" label="Loading the deck tool" />}>
-      <BuildFormEntry searchParams={searchParams} />
+      <BuildFormEntry searchParams={searchParams} kept={popular} />
     </Suspense>
   );
 }
@@ -45,7 +49,7 @@ export default function BuildPage({ searchParams }: PageProps<"/build">) {
  * The form also offers the most-built commanders as links (`PopularCommanders`), read here so they are in the page's HTML
  * for crawlers. A failed read leaves the section out, for the same reason.
  */
-async function BuildFormEntry({ searchParams }: Pick<PageProps<"/build">, "searchParams">) {
+async function BuildFormEntry({ searchParams, kept }: Pick<PageProps<"/build">, "searchParams"> & { kept: BuildPopular | null }) {
   const commander = (await searchParams)[BUILD_COMMANDER_PARAM];
   const slug = typeof commander === "string" ? commander : null;
   const [prefill, popular] = await Promise.all([
@@ -55,10 +59,11 @@ async function BuildFormEntry({ searchParams }: Pick<PageProps<"/build">, "searc
           logError({ area: "deck.page.buildPrefill", error, level: "warning", context: { commander: slug } });
           return null;
         }),
-    getBuildPopular().catch((error: unknown) => {
-      logError({ area: "deck.page.buildPopular", error, level: "warning" });
-      return null;
-    }),
+    kept ??
+      getBuildPopular().catch((error: unknown) => {
+        logError({ area: "deck.page.buildPopular", error, level: "warning" });
+        return null;
+      }),
   ]);
   return (
     <BuildFormPage
