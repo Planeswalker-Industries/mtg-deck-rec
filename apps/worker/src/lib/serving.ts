@@ -276,7 +276,7 @@ const keyRowsOf = (r: KeyArrays): KeyRows => {
 
 /**
  * commander_card_stats, grouped by key. A few keys come grouped by Postgres, which sends half the bytes of a row a card. Every key at once stays a row a card: grouping those reads the table through its
- * index, 2.5 times as long as reading it straight through (2026-12-29).
+ * index, two to four times as long as reading it straight through (2026-12-29).
  */
 export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
   if (keyIds) {
