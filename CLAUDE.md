@@ -6,6 +6,7 @@ This file holds only what the code can't tell you. The rest is where you will me
 
 - [`docs/architecture.md`](docs/architecture.md): what runs where and who writes what. Read it before work that crosses packages.
 - [`docs/styleguide.md`](docs/styleguide.md): read it before a UI change.
+- [`docs/data/README.md`](docs/data/README.md): data standards, the table inventory and hosted's budgets. Read it before adding a table, a source or a job.
 - [`docs/tasks_open.md`](docs/tasks_open.md): open work.
 
 ## Branches and releases
