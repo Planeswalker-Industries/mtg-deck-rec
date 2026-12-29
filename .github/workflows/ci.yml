@@ -181,12 +181,21 @@ jobs:
         if: matrix.lane == 'account'
         run: docker exec -i supabase_db_mtg_deck_rec psql -X -q -U postgres -d postgres -v ON_ERROR_STOP=1 < apps/web/e2e/seed.sql
 
+      - name: Table inventory against the migrated database
+        if: matrix.shard == '3'
+        run: node scripts/check-inventory.mjs --database
+
       # On the shard with the fewest tests to run. Each check rolls back, so the tests after it meet the same database.
       - name: Database checks
         if: matrix.shard == '3'
         run: yarn test:sql
         env:
           SQL_CHECKS_REPORT: apps/web/e2e-report/database-checks.txt
+
+      # The worker's jobs against a scratch copy of the migrated database, which the script makes and drops.
+      - name: Worker database checks
+        if: matrix.shard == '3'
+        run: yarn workspace @mtg/worker test:db
 
       # Needs the database: pages read their settings while they are built.
       - name: Build
