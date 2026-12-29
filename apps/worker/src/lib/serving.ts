@@ -14,7 +14,7 @@ import {
   type ScoringConfig,
 } from '@mtg/core/scoring';
 import { BRACKET_BANDS } from '@mtg/core/commander';
-import { reserve, type ReservedSql, type Sql } from './db';
+import type { ReservedSql, Sql } from './db';
 
 /** What the precompute worker reads to build the serving tables (T055). */
 
@@ -57,7 +57,7 @@ export const eligibleAt = (rows: KeyRows, i: number): number | null => {
 };
 
 /** app_config.corpus's scoring settings (required). */
-export async function loadServingSettings(sql: Sql | ReservedSql): Promise<CorpusSettings> {
+export async function loadServingSettings(sql: Sql): Promise<CorpusSettings> {
   const [row] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'corpus'`;
   return parseCorpusSettings(row?.value);
 }
@@ -68,150 +68,108 @@ export interface PageRows {
   listings: Map<number, EdhrecListing>;
 }
 
-/** Which EDHREC collation the corpus holds. The collator moves it in the transaction that writes the pages. */
-export interface EdhrecVersion {
-  /** The fetch (sync_runs id) it was collated from. */
-  fetchRunId: number;
-  collatedAt: Date;
+/** What the corpus holds of EDHREC, beside what its collation wrote. */
+export interface EdhrecRecord {
+  /** The fetch (sync_runs id) the pages were collated from; null before the first collation. */
+  fetchRunId: number | null;
+  /** What that collation wrote, recorded in its own transaction; null when there is no such record. */
+  wrote: { pages: number; listings: number } | null;
+  holds: { pages: number; listings: number };
 }
 
-/** EDHREC's pages without their listings, and what the collation that wrote them counted. */
-export interface EdhrecSnapshot {
-  /** Null before the first collation. */
-  version: EdhrecVersion | null;
-  /** By commander cards ('c1:c2', c2 0 for one). */
-  headers: Map<string, { id: number; deckCount: number; listedFloor: number | null }>;
-  /** Null when that run's counts were never recorded (it stopped after its commit). */
-  expected: { pages: number; listings: number } | null;
-}
-
-/**
- * EDHREC's page list and its version. Read it and the listings in one snapshot transaction (`readSnapshot`), or a
- * collation between the two could mix versions. Nothing is kept between passes, so no copy can go stale.
- */
-export async function loadEdhrecSnapshot(sql: Sql | ReservedSql): Promise<EdhrecSnapshot> {
-  const [[state], rows] = await Promise.all([
-    sql<{ fetch_run_id: string; collated_at: Date; pages: number | null; listings: number | null }[]>`
-      select s.fetch_run_id::text, s.collated_at, r.pages, r.listings
-      from corpus.collate_state s
-      left join lateral (
-        select (r.metrics ->> 'edhrec.commanders')::int as pages, (r.metrics ->> 'edhrec.cardRows')::int as listings
-        from public.sync_runs r
-        where r.job = 'corpus_collate' and r.metrics ? 'edhrec.cardRows' and s.collated_at between r.started_at and r.finished_at
-        order by r.id desc limit 1
-      ) r on true
-      where s.source = 'edhrec'
-    `,
-    sql<{ id: number; commander_1: number; commander_2: number; deck_count: number; listed_floor: number | null }[]>`
-      select id, commander_1, coalesce(commander_2, 0) as commander_2, deck_count, listed_floor from corpus.edhrec_commanders
-    `,
-  ]);
+export async function loadEdhrecRecord(sql: Sql): Promise<EdhrecRecord> {
+  const [row] = await sql<
+    { fetch_run_id: string | null; pages: number | null; listings: number | null; held_pages: number; held_listings: number }[]
+  >`
+    select s.fetch_run_id::text, s.pages, s.listings,
+           (select count(*)::int from corpus.edhrec_commanders) as held_pages,
+           (select count(*)::int from corpus.edhrec_commander_cards) as held_listings
+    from (select 1) one
+    left join corpus.collate_state s on s.source = 'edhrec'
+  `;
   return {
-    version: state ? { fetchRunId: Number(state.fetch_run_id), collatedAt: state.collated_at } : null,
-    headers: new Map(
-      rows.map((r) => [`${r.commander_1}:${r.commander_2}`, { id: r.id, deckCount: r.deck_count, listedFloor: r.listed_floor }]),
-    ),
-    expected: state && state.pages !== null && state.listings !== null ? { pages: state.pages, listings: state.listings } : null,
+    fetchRunId: row?.fetch_run_id ? Number(row.fetch_run_id) : null,
+    wrote: row && row.pages !== null && row.listings !== null ? { pages: row.pages, listings: row.listings } : null,
+    holds: { pages: row?.held_pages ?? 0, listings: row?.held_listings ?? 0 },
   };
 }
 
-/** A source the corpus doesn't hold whole. Trying again with fewer commanders can't help; writing it again does. */
-export class IncompleteSourceError extends Error {}
+/** Why the pages the corpus holds can't be trusted to be whole, in words; null when they can, or when there are none yet. */
+export function edhrecGap({ fetchRunId, wrote, holds }: EdhrecRecord): string | null {
+  if (fetchRunId === null && !wrote && holds.pages === 0 && holds.listings === 0) return null;
+  if (!wrote) return `no record of what the collation of its ${holds.pages} pages wrote`;
+  if (holds.pages !== wrote.pages) return `${holds.pages} pages where the collation wrote ${wrote.pages}`;
+  if (holds.listings !== wrote.listings) return `${holds.listings} listings where the collation wrote ${wrote.listings}`;
+  return null;
+}
+
+/** EDHREC's pages aren't whole. Trying again with fewer commanders can't help: the next collation writes them again. */
+export class IncompleteSourceError extends Error {
+  constructor(gap: string) {
+    super(`EDHREC's pages can't be read: ${gap}. The next collation writes them again (\`cli collate --only edhrec\` does it now).`);
+  }
+}
+
+/** The pages that list a card we know, by commander cards ('c1:c2', c2 0 for one). A page that lists none counts as no page. */
+export type EdhrecHeaders = Map<string, { id: number; deckCount: number; listedFloor: number | null }>;
 
 /**
- * What is wrong with the pages the corpus holds, in words; null when they are what their collation wrote. `listings` is
- * the corpus's whole count.
+ * EDHREC's page list, once the corpus is proven to hold what its collation wrote. Always throws when it doesn't
+ * (`edhrecGap`), a forced run's included: scores worked out without part of the prior look like real changes and would be
+ * written over good ones. Call it and `loadEdhrecPages` inside one `fromOneMoment`. Nothing is kept between passes, so no
+ * copy can go stale.
  */
-export function edhrecGap({ expected, headers, version }: EdhrecSnapshot, listings: number): string | null {
-  if (headers.size > 0 && !version) return `${headers.size} pages with no collation on record`;
-  if (!expected) return null;
-  if (headers.size !== expected.pages) return `${headers.size} pages where the collation wrote ${expected.pages}`;
-  if (listings !== expected.listings) return `${listings} listings where the collation wrote ${expected.listings}`;
-  return null;
+export async function loadEdhrecHeaders(sql: Sql): Promise<{ fetchRunId: number | null; headers: EdhrecHeaders }> {
+  const record = await loadEdhrecRecord(sql);
+  const gap = edhrecGap(record);
+  if (gap) throw new IncompleteSourceError(gap);
+  const rows = await sql<{ id: number; commander_1: number; commander_2: number; deck_count: number; listed_floor: number | null }[]>`
+    select e.id, e.commander_1, coalesce(e.commander_2, 0) as commander_2, e.deck_count, e.listed_floor
+    from corpus.edhrec_commanders e
+    where exists (select 1 from corpus.edhrec_commander_cards c where c.edhrec_commander_id = e.id)
+  `;
+  return {
+    fetchRunId: record.fetchRunId,
+    headers: new Map(
+      rows.map((r) => [`${r.commander_1}:${r.commander_2}`, { id: r.id, deckCount: r.deck_count, listedFloor: r.listed_floor }]),
+    ),
+  };
 }
 
 /**
  * The pages of these commander sets with their listings, or of every page without `keys`. The whole set is 1.8 million
  * rows that change once a week, so a pass over a few commanders asks for theirs alone. The floor is the page's
  * listed_floor, or its lowest listed rate where the collator hasn't filled that in yet.
- *
- * Throws when the corpus doesn't hold what its collation wrote (`edhrecGap`): scores worked out without part of the prior
- * look like real changes and would be written over good ones. `acceptGap` (a forced run) logs it instead. A pass
- * over a few commanders has the database count the rest. A page none of whose cards resolved is left out, as if EDHREC
- * had none.
  */
-export async function loadEdhrecPages(
-  sql: Sql | ReservedSql,
-  { snapshot: given, keys, acceptGap = false }: { snapshot?: EdhrecSnapshot; keys?: readonly string[]; acceptGap?: boolean } = {},
-): Promise<Map<string, PageRows>> {
-  const snapshot = given ?? (await loadEdhrecSnapshot(sql));
-  const wanted = keys ? keys.filter((key) => snapshot.headers.has(key)) : [...snapshot.headers.keys()];
+export async function loadEdhrecPages(sql: Sql, headers: EdhrecHeaders, keys?: readonly string[]): Promise<Map<string, PageRows>> {
   const pages = new Map<string, PageRows>();
   const byId = new Map<number, PageRows>();
-  for (const key of wanted) {
-    const header = snapshot.headers.get(key);
+  for (const key of keys ?? headers.keys()) {
+    const header = headers.get(key);
     if (!header) continue;
-    const page = {
+    const page: PageRows = {
       page: { deckCount: header.deckCount, floor: header.listedFloor ?? Number.POSITIVE_INFINITY },
       listings: new Map(),
-    } satisfies PageRows;
+    };
     pages.set(key, page);
     byId.set(header.id, page);
   }
-  const floorless = new Set(wanted.flatMap((key) => (snapshot.headers.get(key)?.listedFloor === null ? [key] : [])));
-  let listings = 0;
-  if (byId.size > 0) {
-    const cursor = sql<{ edhrec_commander_id: number; card_id: number; decks_with: number; potential_decks: number }[]>`
-      select edhrec_commander_id, card_id, decks_with, potential_decks from corpus.edhrec_commander_cards
-      ${keys ? sql`where edhrec_commander_id = any (${[...byId.keys()]}::int[])` : sql``}
-    `.cursor(STATS_CURSOR_ROWS);
-    for await (const rows of cursor) {
-      for (const r of rows) {
-        listings++;
-        byId
-          .get(r.edhrec_commander_id)
-          ?.listings.set(r.card_id, { rate: r.decks_with / Math.max(r.potential_decks, 1), potentialDecks: r.potential_decks });
-      }
-    }
+  if (byId.size === 0) return pages;
+  const cursor = sql<{ edhrec_commander_id: number; card_id: number; decks_with: number; potential_decks: number }[]>`
+    select edhrec_commander_id, card_id, decks_with, potential_decks from corpus.edhrec_commander_cards
+    ${keys ? sql`where edhrec_commander_id = any (${[...byId.keys()]}::int[])` : sql``}
+  `.cursor(STATS_CURSOR_ROWS);
+  for await (const rows of cursor) {
+    for (const r of rows)
+      byId
+        .get(r.edhrec_commander_id)
+        ?.listings.set(r.card_id, { rate: r.decks_with / Math.max(r.potential_decks, 1), potentialDecks: r.potential_decks });
   }
-  for (const key of floorless) {
-    const page = pages.get(key);
-    if (page) for (const { rate } of page.listings.values()) page.page.floor = Math.min(page.page.floor, rate);
+  for (const [key, page] of pages) {
+    if (headers.get(key)?.listedFloor !== null) continue;
+    for (const { rate } of page.listings.values()) page.page.floor = Math.min(page.page.floor, rate);
   }
-  if (keys && snapshot.expected) {
-    const [row] = await sql<{ n: number }[]>`select count(*)::int as n from corpus.edhrec_commander_cards`;
-    listings = row?.n ?? 0;
-  }
-  const gap = edhrecGap(snapshot, listings);
-  if (gap) {
-    const message = `EDHREC's pages are incomplete: ${gap}`;
-    if (!acceptGap)
-      throw new IncompleteSourceError(`${message}. Nothing was scored; \`cli collate --only edhrec --force\` writes them again.`);
-    console.warn(`${message}; going on because the run is forced.`);
-  }
-  for (const [key, page] of pages) if (page.listings.size === 0) pages.delete(key);
   return pages;
-}
-
-/**
- * Runs `read` over one unchanging picture of the database: a pass's inputs come from several tables the syncs and the
- * collator write, and must all be from the same moment.
- */
-export async function readSnapshot<T>(sql: Sql, read: (db: ReservedSql) => Promise<T>): Promise<T> {
-  const db = await reserve(sql);
-  try {
-    await db`begin isolation level repeatable read read only`;
-    try {
-      const value = await read(db);
-      await db`commit`;
-      return value;
-    } catch (err) {
-      await db`rollback`.catch(() => {});
-      throw err;
-    }
-  } finally {
-    db.release();
-  }
 }
 
 /** Each card's mana value and whether its front face is a land, for curve profiles (T062). */
@@ -220,7 +178,7 @@ export interface CardShape {
   isLand: boolean;
 }
 
-export async function loadCardShapes(sql: Sql | ReservedSql): Promise<Map<number, CardShape>> {
+export async function loadCardShapes(sql: Sql): Promise<Map<number, CardShape>> {
   const rows = await sql<{ id: number; mana_value: number; type_line: string }[]>`
     select id, mana_value::double precision as mana_value, type_line from public.cards where deleted_at is null
   `;
@@ -260,7 +218,7 @@ export function edhrecProfiles(
 }
 
 /** app_config.scoring (required): the weights and thresholds the stored scores are computed with. */
-export async function loadScoringConfig(sql: Sql | ReservedSql): Promise<ScoringConfig> {
+export async function loadScoringConfig(sql: Sql): Promise<ScoringConfig> {
   const [row] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'scoring'`;
   return parseScoringConfig(row?.value);
 }
@@ -271,7 +229,7 @@ export interface KeyRow extends CorpusKey {
   partners: boolean;
 }
 
-export async function loadKeys(sql: Sql | ReservedSql): Promise<KeyRow[]> {
+export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
   const rows = await sql<
     {
       id: number;
@@ -350,7 +308,7 @@ export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly numb
 }
 
 /** card_global_stats: each card's baseline. */
-export async function loadBaselines(sql: Sql | ReservedSql): Promise<Map<number, BaselineCounts>> {
+export async function loadBaselines(sql: Sql): Promise<Map<number, BaselineCounts>> {
   const rows = await sql<{ card_id: number; decks_with: number; eligible_decks: number; rate: number }[]>`
     select card_id, decks_with, eligible_decks, rate from public.card_global_stats
   `;
@@ -358,7 +316,7 @@ export async function loadBaselines(sql: Sql | ReservedSql): Promise<Map<number,
 }
 
 /** Colours and release month of every card, live or not: a deck can still hold a card the catalog has since dropped. */
-export async function loadCardFacts(sql: Sql | ReservedSql): Promise<Map<number, CardFacts>> {
+export async function loadCardFacts(sql: Sql): Promise<Map<number, CardFacts>> {
   const rows = await sql<{ id: number; color_identity: number; release_month: string | null }[]>`
     -- First printing, not cards.released_at: Oracle Cards dates a card by its representative (often latest) printing.
     select c.id, c.color_identity, to_char(coalesce(st.first_printed_at, c.released_at), 'YYYY-MM') as release_month
@@ -372,7 +330,7 @@ export async function loadCardFacts(sql: Sql | ReservedSql): Promise<Map<number,
  * app_config.precompute.pairPoolDepth: how many of a derived pair's pool cards are stored (T070). Absent or 0 means no
  * pair is derived, which is also how the worker behaves against a database the migration hasn't reached.
  */
-export async function loadPairPoolDepth(sql: Sql | ReservedSql): Promise<number> {
+export async function loadPairPoolDepth(sql: Sql): Promise<number> {
   const [row] = await sql<{ depth: number | null }[]>`
     select (value ->> 'pairPoolDepth')::integer as depth from public.app_config where key = 'precompute'
   `;
@@ -380,7 +338,7 @@ export async function loadPairPoolDepth(sql: Sql | ReservedSql): Promise<number>
 }
 
 /** The cards an add pool may hold, under the filters every pool read applies (cards_rec_pool): name and colours by id. */
-export async function loadPoolCards(sql: Sql | ReservedSql): Promise<Map<number, { name: string; identity: number }>> {
+export async function loadPoolCards(sql: Sql): Promise<Map<number, { name: string; identity: number }>> {
   const rows = await sql<{ id: number; name: string; color_identity: number }[]>`
     select c.id, c.name, c.color_identity from public.cards c
     where c.deleted_at is null and c.legal_commander = 'legal' and not c.is_basic_land
@@ -389,7 +347,7 @@ export async function loadPoolCards(sql: Sql | ReservedSql): Promise<Map<number,
 }
 
 /** corpus_identity_stats: decks per month for each colour identity. */
-export async function loadIdentityMonths(sql: Sql | ReservedSql): Promise<Map<number, Record<string, number>>> {
+export async function loadIdentityMonths(sql: Sql): Promise<Map<number, Record<string, number>>> {
   const rows = await sql<{ color_identity: number; deck_months: Record<string, number> }[]>`
     select color_identity, deck_months from public.corpus_identity_stats
   `;

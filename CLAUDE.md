@@ -23,6 +23,7 @@ yarn format <files>                       # only the files you add or rewrite
 yarn workspace @mtg/core vitest run <file>
 yarn workspace @mtg/web e2e [spec]        # build first; E2E_LOCAL_DATA=1 needs the real catalog
 yarn test:audit [--write]                 # every test against testing/ledger: what is new, gone or unjudged
+yarn workspace @mtg/worker test:db        # the jobs against a scratch database it makes and drops
 yarn workspace @mtg/worker cli            # lists every job; plain cli is always local, cli:hosted writes to hosted
 
 supabase start | supabase migration up | supabase db reset

@@ -3,7 +3,8 @@ import { checkCorpusDeck, CORPUS_EXCLUSIONS, parseBracketRules, TWO_CARD_COMBO_P
 import { nameResolver, SPELLBOOK_BRACKET_TAGS } from '@mtg/core/parse';
 import { commanderFacts, loadCatalog, type CatalogCard } from '../lib/corpus';
 import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
-import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
+import { edhrecGap, loadEdhrecRecord } from '../lib/serving';
+import { finishRun, heartbeat, startRun, SYNC_RUN_STALE_AFTER, type SyncMetrics } from '../lib/sync-runs';
 
 /**
  * The collator (T054): every raw source → corpus, with one set of rules.
@@ -38,6 +39,13 @@ const HEARTBEAT_EVERY = 5000; // decks between heartbeats
 const MIN_REMOVALS_GATED = 25;
 /** The gate's share when app_config.corpus doesn't set collateMaxRemovedShare. */
 const DEFAULT_MAX_REMOVED_SHARE = 0.1;
+/**
+ * How long a deck gone from its raw table may stay in the corpus. Finding one reads every deck, so it isn't done at every
+ * collation; a day is as often as the crawl itself looks at the decks. A TopDeck collation always looks: what TopDeck
+ * removes, we remove.
+ */
+const REMOVALS_CHECK_EVERY_HOURS = 24;
+const MS_PER_HOUR = 3_600_000;
 /** EDHREC and Spellbook fetch runs, as sync_runs names their jobs. */
 const FETCH_JOB = { edhrec: 'edhrec_pages', spellbook: 'spellbook_combos' } as const;
 
@@ -47,7 +55,12 @@ interface CollateState {
   raw_since: Date | null;
   fetch_run_id: string | null;
   catalog_epoch: string;
+  removals_checked_at: Date | null;
 }
+
+/** Whether a deck source is due the look for decks gone from raw. A player's decks aren't: theirs leave with the deck. */
+export const removalsDue = (source: DeckSource, checkedAt: Date | null | undefined, now: Date): boolean =>
+  source !== 'user' && (!checkedAt || now.getTime() - checkedAt.getTime() >= REMOVALS_CHECK_EVERY_HOURS * MS_PER_HOUR);
 
 interface Context {
   sql: Sql;
@@ -292,9 +305,9 @@ async function collateDecks(
         )
         select count(*)::int as n from removed
       `);
-      // A player's deleted deck leaves through its foreign key; a crawled deck gone from raw leaves here. The check reads
-      // every deck, so it runs where raw decks do go (each TopDeck sync), and otherwise once for each new catalog.
-      const checkGone = source === 'topdeck' || (source !== 'user' && (ctx.force || retry));
+      // A player's deleted deck leaves through its foreign key; a crawled deck gone from raw leaves here.
+      const checkGone =
+        source === 'topdeck' || (source !== 'user' && ctx.force) || removalsDue(source, state?.removals_checked_at, started);
       const gone = !checkGone
         ? 0
         : await count(db<{ n: number }[]>`
@@ -340,9 +353,11 @@ async function collateDecks(
         select count(*)::int as n from written
       `);
       await db`
-        insert into corpus.collate_state (source, raw_since, catalog_epoch, collated_at)
-        values (${source}, ${started}, ${ctx.epoch}, now())
-        on conflict (source) do update set raw_since = excluded.raw_since, catalog_epoch = excluded.catalog_epoch, collated_at = now()
+        insert into corpus.collate_state as s (source, raw_since, catalog_epoch, collated_at, removals_checked_at)
+        values (${source}, ${started}, ${ctx.epoch}, now(), ${checkGone ? started : null})
+        on conflict (source) do update set
+          raw_since = excluded.raw_since, catalog_epoch = excluded.catalog_epoch, collated_at = now(),
+          removals_checked_at = coalesce(excluded.removals_checked_at, s.removals_checked_at)
       `;
       await db`commit`;
       record(ctx, source, { read, included, written, removed, gone, ...prefixed('excluded', excluded) });
@@ -566,9 +581,12 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
         select (select count(*)::int from stg_cards) as card_rows, (select count(*)::int from edhrec.commander_cards) as listed
       `;
       await db`
-        insert into corpus.collate_state (source, fetch_run_id, catalog_epoch, collated_at)
-        values ('edhrec', ${fetchRunId}, ${ctx.epoch}, now())
-        on conflict (source) do update set fetch_run_id = excluded.fetch_run_id, catalog_epoch = excluded.catalog_epoch, collated_at = now()
+        -- What was staged, not a count of the tables: a merge that left rows out must not vouch for itself.
+        insert into corpus.collate_state (source, fetch_run_id, catalog_epoch, collated_at, pages, listings)
+        values ('edhrec', ${fetchRunId}, ${ctx.epoch}, now(), ${staged.length}, ${rows?.card_rows ?? 0})
+        on conflict (source) do update set
+          fetch_run_id = excluded.fetch_run_id, catalog_epoch = excluded.catalog_epoch, collated_at = now(),
+          pages = excluded.pages, listings = excluded.listings
       `;
       await db`commit`;
       const cardRows = rows?.card_rows ?? 0;
@@ -743,6 +761,17 @@ async function latestFetch(sql: Sql, source: 'edhrec' | 'spellbook'): Promise<nu
   return Number(row?.id ?? 0);
 }
 
+/** Whether a fetch of EDHREC is going: raw pages are half this week's and half last week's until it ends. */
+async function edhrecFetching(sql: Sql): Promise<boolean> {
+  const [row] = await sql<{ going: boolean }[]>`
+    select exists (
+      select 1 from public.sync_runs
+      where job = ${FETCH_JOB.edhrec} and status = 'running' and heartbeat_at > now() - ${SYNC_RUN_STALE_AFTER}::interval
+    ) as going
+  `;
+  return row?.going ?? false;
+}
+
 async function rawIsEmpty(sql: Sql, source: CollateSource): Promise<boolean> {
   const [row] = await (source === 'edhrec'
     ? sql<{ empty: boolean }[]>`select not exists (select 1 from edhrec.commanders) as empty`
@@ -770,7 +799,8 @@ async function decksChanged(sql: Sql, source: DeckSource, since: Date | null): P
 /**
  * Collates every source with something new: raw rows written since its last collation, a newer fetch (EDHREC,
  * Spellbook), or a newer catalog (decks the corpus lacks are retried; Spellbook is cheap enough to redo). EDHREC waits
- * for its next fetch for names the catalog learns later. `force` collates every source and lets the share gate pass.
+ * for its next fetch for names the catalog learns later, unless its pages aren't whole (`edhrecGap`). A deck source is
+ * also due once a day for decks gone from raw. `force` collates every source and lets the share gate pass.
  */
 export async function collate({ force = false, only }: { force?: boolean; only?: readonly CollateSource[] } = {}): Promise<
   'succeeded' | 'skipped' | 'failed_sanity'
@@ -784,7 +814,7 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
     const [epochRow] = await sql<{ epoch: string }[]>`select public.catalog_epoch() as epoch`;
     const epoch = Number(epochRow?.epoch ?? 0);
     const stateRows = await sql<(CollateState & { source: CollateSource })[]>`
-      select source, raw_since, fetch_run_id::text, catalog_epoch::text from corpus.collate_state
+      select source, raw_since, fetch_run_id::text, catalog_epoch::text, removals_checked_at from corpus.collate_state
     `;
     const states = new Map(stateRows.map((s) => [s.source, s]));
     const catalogMoved = (source: CollateSource) => Number(states.get(source)?.catalog_epoch ?? -1) < epoch;
@@ -812,13 +842,31 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
           continue;
         }
         const newFetch = fetchRunId > Number(states.get(source)?.fetch_run_id ?? 0);
-        if (force || newFetch || (source === 'spellbook' && catalogMoved(source))) {
+        // Pages that aren't what their collation wrote, or that no record vouches for, are written again from raw, behind
+        // the same gate as any collation. Until then nothing is scored.
+        const gap = source === 'edhrec' && !newFetch && !force ? edhrecGap(await loadEdhrecRecord(sql)) : null;
+        if (gap !== null) {
+          if (await edhrecFetching(sql)) {
+            console.warn(`corpus_collate: edhrec: ${gap}; waiting for the fetch under way before writing its pages again.`);
+            continue;
+          }
+          console.warn(`corpus_collate: edhrec: ${gap}; writing its pages again from fetch ${fetchRunId}.`);
+          metrics['edhrec.recovered'] = 1;
+        }
+        if (force || newFetch || gap !== null || (source === 'spellbook' && catalogMoved(source))) {
           fetchRuns[source] = fetchRunId;
           work.push(source);
         }
         continue;
       }
-      if (force || catalogMoved(source) || (await decksChanged(sql, source, states.get(source)?.raw_since ?? null))) work.push(source);
+      const state = states.get(source);
+      if (
+        force ||
+        catalogMoved(source) ||
+        removalsDue(source, state?.removals_checked_at, new Date()) ||
+        (await decksChanged(sql, source, state?.raw_since ?? null))
+      )
+        work.push(source);
     }
     if (work.length === 0) {
       console.log('corpus_collate: nothing new since the last collation. Use --force to re-run.');

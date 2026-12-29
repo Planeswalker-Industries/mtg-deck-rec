@@ -21,7 +21,7 @@ import {
 } from '@mtg/core/scoring';
 import { BRACKET_BANDS } from '@mtg/core/commander';
 import { loadRoleCards } from '../lib/corpus';
-import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
+import { connect, fromOneMoment, reserve, type ReservedSql, type Sql } from '../lib/db';
 import {
   canonicalJson,
   copyRows,
@@ -30,8 +30,8 @@ import {
   loadBaselines,
   loadCardFacts,
   loadCardShapes,
+  loadEdhrecHeaders,
   loadEdhrecPages,
-  loadEdhrecSnapshot,
   loadIdentityMonths,
   loadKeyRows,
   loadKeys,
@@ -40,8 +40,8 @@ import {
   loadScoringConfig,
   loadServingSettings,
   NO_BAND_COUNT,
-  readSnapshot,
   type CardShape,
+  type EdhrecHeaders,
   type KeyRow,
   type KeyRows,
   type PageRows,
@@ -638,15 +638,14 @@ export async function precomputeScores({
     runId = start.runId;
 
     // Every input from one moment, on one connection: a sync or a collation that commits meanwhile is the next pass's.
-    const read = await readSnapshot(sql, async (db) => {
-      const [settings, scoringConfig, keys, baselines, facts, identityMonths, edhrec, pairPoolDepth, poolCards] = await Promise.all([
+    const read = await fromOneMoment(sql, async (db) => {
+      const [settings, scoringConfig, keys, baselines, facts, identityMonths, pairPoolDepth, poolCards] = await Promise.all([
         loadServingSettings(db),
         loadScoringConfig(db),
         loadKeys(db),
         loadBaselines(db),
         loadCardFacts(db),
         loadIdentityMonths(db),
-        loadEdhrecSnapshot(db),
         loadPairPoolDepth(db),
         loadPoolCards(db),
       ]);
@@ -658,7 +657,8 @@ export async function precomputeScores({
       }
       // The prior off (cap 0) means no page counts: the scores are our decks' alone, as before T061.
       const priorOn = settings.edhrecPriorCap > 0;
-      const sets = commanderSets(keys, only, priorOn ? edhrec.headers.keys() : []);
+      const edhrec = priorOn ? await loadEdhrecHeaders(db) : { fetchRunId: null, headers: new Map() satisfies EdhrecHeaders };
+      const sets = commanderSets(keys, only, edhrec.headers.keys());
       const partners = partnerCommanders(keys, only);
       // Only the keys these commanders' sets can draw on, when the run is for a few commanders.
       const neededKeys = full
@@ -671,13 +671,7 @@ export async function precomputeScores({
             ),
           ];
       // And only their own pages: a set reads no page but its own.
-      const pages = priorOn
-        ? await loadEdhrecPages(db, {
-            snapshot: edhrec,
-            ...(full ? {} : { keys: sets.map((s) => `${s.commander1}:${s.commander2}`) }),
-            acceptGap: force,
-          })
-        : new Map<string, PageRows>();
+      const pages = await loadEdhrecPages(db, edhrec.headers, full ? undefined : sets.map((s) => `${s.commander1}:${s.commander2}`));
       // EDHREC's role and curve profiles for every page that counts (T062).
       const [rolesByCard, shapes] = priorOn
         ? await Promise.all([loadRoleCards(db), loadCardShapes(db)])
@@ -739,7 +733,7 @@ export async function precomputeScores({
       commanders: sets.length,
       rows,
       partnerCommanders: partners.length,
-      edhrecFetchRun: edhrec.version?.fetchRunId ?? 0,
+      edhrecFetchRun: edhrec.fetchRunId ?? 0,
       edhrecPages: pages.size,
     };
     if (full && !force && previousRows !== undefined && previousRows > 0 && rows < previousRows * MIN_ROW_SHARE) {
