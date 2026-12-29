@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SNAPSHOT_VERSION = 2;
+const SNAPSHOT_VERSION = 3;
 const HOURS_PER_DAY = 24;
 const MS_PER_HOUR = 3_600_000;
 const BYTES_PER_GB = 1e9;
@@ -60,16 +60,32 @@ export function between(later, earlier) {
       }
       return reason ? new Unknown(reason) : sum;
     },
-    /** A function's average over the calls in the window. */
+    /**
+     * A function's average over the calls in the window. The statistics drop their least used statements when they are
+     * full: an entry that was there and is gone, or began again, took calls nobody can count with it.
+     */
     perCall(fn, key) {
-      const [now, before] = problem ? [] : [later, earlier].map((snap) => snap.counters.rpc[fn] ?? { calls: 0, ms: 0, buffers: 0 });
       const reason = startedOver("statements");
-      const calls = gained(now?.calls, before?.calls, reason);
-      return map(calls, (n) =>
-        n === 0 ? new Unknown("not called in the window") : map(gained(now[key], before[key], reason), (total) => total / n),
-      );
+      if (reason) return new Unknown(reason);
+      const [now, before] = [later, earlier].map((snap) => snap.counters.rpc?.[fn] ?? {});
+      if (Object.entries(before).some(([id, entry]) => now[id]?.since !== entry.since))
+        return new Unknown(`${fn}'s statistics were dropped to make room`);
+      const gain = (of) => Object.entries(now).reduce((sum, [id, entry]) => sum + entry[of] - (before[id]?.[of] ?? 0), 0);
+      const calls = gain("calls");
+      return calls === 0 ? new Unknown("not called in the window") : gain(key) / calls;
     },
-    edhrecRows: () => gained(later.counters.edhrec_rows_sent, earlier?.counters.edhrec_rows_sent, startedOver("statements")),
+    /** A total over statements, so one dropped inside the window, seen by neither snapshot, would make it too low. */
+    edhrecRows() {
+      const reason =
+        startedOver("statements") ??
+        (later.counters.statements_dropped !== earlier.counters.statements_dropped ? "statements were dropped to make room" : null);
+      return gained(later.counters.edhrec_rows_sent, earlier?.counters.edhrec_rows_sent, reason);
+    },
+    /** What the whole database did, which no dropped statement hides. For the ledger; no limit reads it. */
+    database: () =>
+      startedOver("tables")
+        ? null
+        : Object.fromEntries(Object.entries(later.counters.database).map(([key, now]) => [key, now - earlier.counters.database[key]])),
   };
 }
 

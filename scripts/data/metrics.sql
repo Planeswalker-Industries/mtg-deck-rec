@@ -3,15 +3,16 @@
 -- `counters` are totals since `counting_since`: the tables' and the statements' start over apart (a crash clears both, an
 -- admin can clear either), so each has its own. scripts/data/check-budgets.mjs takes rates from two snapshots alone.
 -- Everything else is true at `taken_at`, or over the 24 hours before it, which sync_runs dates row by row.
-with st as (select s.* from extensions.pg_stat_statements s),
-rpc as (
-  select (regexp_match(query, '"public"\."(\w+)"\('))[1] as fn, sum(calls) as calls, sum(total_exec_time) as ms,
-         sum(shared_blks_hit + shared_blks_read) as buffers
-  from st where query ~ 'pgrst_source' group by 1
+with st as (
+  select queryid || ':' || userid || ':' || toplevel as id, stats_since, query, calls, total_exec_time, rows, shared_blks_hit + shared_blks_read as buffers
+  from extensions.pg_stat_statements
 ),
+-- The functions the limits name, one entry for each statement that calls them: the module drops its least used statements
+-- when it is full and starts one it sees again from zero, which stats_since tells.
+rpc as (select (regexp_match(query, '"public"\."(\w+)"\('))[1] as fn, st.* from st where query ~ 'pgrst_source'),
 last_day as (select * from public.sync_runs where status = 'succeeded' and started_at > now() - interval '24 hours')
 select jsonb_pretty(jsonb_build_object(
-  'version', 2,
+  'version', 3,
   'taken_at', now(),
   'counting_since', jsonb_build_object(
     'tables', greatest((select stats_reset from pg_stat_database where datname = current_database()), (select stats_reset from pg_stat_wal)),
@@ -19,7 +20,12 @@ select jsonb_pretty(jsonb_build_object(
   'counters', jsonb_build_object(
     'tables', (select jsonb_object_agg(schemaname || '.' || relname, jsonb_build_object(
         'oid', relid::bigint, 'ins', n_tup_ins, 'upd', n_tup_upd, 'hot', n_tup_hot_upd, 'del', n_tup_del)) from pg_stat_user_tables),
-    'rpc', (select jsonb_object_agg(fn, jsonb_build_object('calls', calls, 'ms', round(ms), 'buffers', buffers)) from rpc where fn is not null),
+    'rpc', (select jsonb_object_agg(fn, entries) from (
+        select fn, jsonb_object_agg(id, jsonb_build_object('since', stats_since, 'calls', calls, 'ms', round(total_exec_time), 'buffers', buffers)) as entries
+        from rpc where fn in ('serving_swap_candidates', 'card_functional_tags', 'bracket_power_rates') group by fn) f),
+    'database', (select jsonb_build_object('active_ms', round(active_time), 'blks_read', blks_read, 'blks_hit', blks_hit, 'temp_bytes', temp_bytes)
+                 from pg_stat_database where datname = current_database()),
+    'wal_bytes', (select wal_bytes from pg_stat_wal),
     'edhrec_rows_sent', (select coalesce(sum(rows), 0) from st where query ~* '^\s*select' and query ~ 'corpus\.edhrec_commander_cards'),
     'statements_dropped', (select dealloc from extensions.pg_stat_statements_info)),
   'db_bytes', pg_database_size(current_database()),

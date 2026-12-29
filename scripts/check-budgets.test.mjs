@@ -7,9 +7,12 @@ const RESET = "2026-12-01T00:00:00Z";
 const table = (oid, ins, upd = 0, del = 0) => ({ oid, ins, upd, hot: 0, del });
 
 /** A snapshot `days` after the first, with these totals. */
-function snapshot(day, { decks = 0, stats = 0, queue = 0, calls = 0, buffers = 0, rows = 0, since = {}, oid = 1, ...rest } = {}) {
+function snapshot(
+  day,
+  { decks = 0, stats = 0, queue = 0, calls = 0, buffers = 0, rows = 0, since = {}, oid = 1, entrySince = RESET, dropped = 0, ...rest } = {},
+) {
   return {
-    version: 2,
+    version: 3,
     taken_at: new Date(Date.UTC(2026, 11, 2) + day * MS_PER_DAY).toISOString(),
     counting_since: { tables: RESET, statements: RESET, ...since },
     counters: {
@@ -21,9 +24,10 @@ function snapshot(day, { decks = 0, stats = 0, queue = 0, calls = 0, buffers = 0
         "public.commander_card_pairs": table(5, 0),
         "public.search_index_queue": table(6, queue, 0, queue),
       },
-      rpc: calls ? { serving_swap_candidates: { calls, ms: 0, buffers } } : {},
+      rpc: calls ? { serving_swap_candidates: { q1: { since: entrySince, calls, ms: 0, buffers } } } : {},
+      database: { active_ms: 0 },
       edhrec_rows_sent: rows,
-      statements_dropped: 0,
+      statements_dropped: dropped,
     },
     db_bytes: 10e9,
     derived_pairs: 100,
@@ -79,6 +83,22 @@ describe("rates over a window", () => {
     );
     unknown(reset.window.swap_buffers_per_call, /statements counters started over/);
     assert.equal(reset.window.serving_rows_per_corpus_deck, 2);
+  });
+});
+
+describe("statements dropped to make room", () => {
+  const earlier = snapshot(0, { calls: 100, buffers: 1e6, rows: 100 });
+
+  it("leave an average unknown when one of its entries began again, whatever it has counted since", () => {
+    const again = { calls: 5000, buffers: 9e6, entrySince: "2026-12-02T12:00:00Z", dropped: 1 };
+    unknown(figures(snapshot(1, again), earlier).window.swap_buffers_per_call, /dropped to make room/);
+    unknown(figures(snapshot(1, { dropped: 1 }), earlier).window.swap_buffers_per_call, /dropped to make room/);
+  });
+
+  it("leave an average whose entries all stayed, and never a total, which could only be too low", () => {
+    const { window } = figures(snapshot(1, { calls: 200, buffers: 1.5e6, rows: 200, dropped: 1 }), earlier);
+    assert.equal(window.swap_buffers_per_call, 5000);
+    unknown(window.edhrec_rows_sent_per_day, /dropped to make room/);
   });
 });
 

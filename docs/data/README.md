@@ -32,6 +32,6 @@ docker exec -i supabase_db_mtg_deck_rec psql "$DATABASE_URL" -X -q -At -v ON_ERR
 node scripts/data/check-budgets.mjs later.json earlier.json
 ```
 
-Rates, among them the rows one deck rewrites, are what two snapshots gained: at least 23 hours apart, so that each holds a crawl and a nightly rebuild. When a counter started over in between, or there is no earlier snapshot, the limit reads `not judged` with the reason, never a number. Ages, among them the full rescore's and the longest wait in the queue, need one snapshot.
+Rates, among them the rows one deck rewrites, are what two snapshots gained: at least 23 hours apart, so that each holds a crawl and a nightly rebuild. When a counter started over in between, the statistics dropped a statement a figure rests on, or there is no earlier snapshot, the limit reads `not judged` with the reason, never a number. Ages, among them the full rescore's and the longest wait in the queue, need one snapshot.
 
 A breach reads `known` while the finding it names is open. Any other breach becomes a finding before it becomes a fix, and a finding is `done` only when its limit holds on hosted.
