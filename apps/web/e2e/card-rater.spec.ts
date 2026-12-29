@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("rates replacements for a commander picked by name", async ({ page }) => {
   await page.goto("/rate");
