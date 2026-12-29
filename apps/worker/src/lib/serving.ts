@@ -262,7 +262,7 @@ export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
   }));
 }
 
-/** A key's stats as one row: its cards, and each count in the cards' order. */
+/** A key's stats as one row: its cards by id, and each count in that same order, which every aggregate asks for itself. */
 type KeyArrays = { commander_key_id: number; card_ids: number[]; decks_with: number[]; eligible: number[] } & Record<
   `band_${number}`,
   number[]
@@ -275,19 +275,18 @@ const keyRowsOf = (r: KeyArrays): KeyRows => {
 };
 
 /**
- * commander_card_stats, grouped by key. A few keys come grouped by Postgres, which costs it less than writing out a row
- * a card and sends half the bytes. Every key at once stays a row a card: grouping those reads the table through its
+ * commander_card_stats, grouped by key. A few keys come grouped by Postgres, which sends half the bytes of a row a card. Every key at once stays a row a card: grouping those reads the table through its
  * index, 2.5 times as long as reading it straight through (2026-12-29).
  */
 export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
   if (keyIds) {
     const read = new Map<number, KeyRows>();
     const cursor = sql<KeyArrays[]>`
-      select commander_key_id, array_agg(card_id) as card_ids, array_agg(decks_with) as decks_with,
-             array_agg(coalesce(eligible_decks, ${NO_ELIGIBLE_COUNT}::int)) as eligible
+      select commander_key_id, array_agg(card_id order by card_id) as card_ids, array_agg(decks_with order by card_id) as decks_with,
+             array_agg(coalesce(eligible_decks, ${NO_ELIGIBLE_COUNT}::int) order by card_id) as eligible
              ${BRACKET_BANDS.map(
                (_, b) => sql`, array_agg(case when band_decks_with is null then ${NO_BAND_COUNT}::int
-                                              else coalesce(band_decks_with[${b + 1}::int], 0) end) as ${sql(`band_${b}`)}`,
+                                              else coalesce(band_decks_with[${b + 1}::int], 0) end order by card_id) as ${sql(`band_${b}`)}`,
              )}
       from public.commander_card_stats
       where commander_key_id = any (${keyIds as number[]}::int[])

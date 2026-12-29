@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { dueLists, precomputeSubstitutes } from '../src/jobs/precompute-substitutes';
-import { connect } from '../src/lib/db';
+import { connect, reserve } from '../src/lib/db';
 import { loadKeyRows, type KeyRows } from '../src/lib/serving';
 
 /** Reads that Postgres groups or compares before it answers. `run.mjs` makes the database these write to. */
@@ -15,11 +15,11 @@ describe('the stats rows of a few keys', () => {
     await sql`insert into public.commander_keys (commander_1, slug, color_identity) values (27, 'liesa', 5), (28, 'atraxa', 23), (37, 'krenko', 8)`;
     const ids = (await sql<{ id: number }[]>`select id from public.commander_keys order by commander_1`).map((r) => r.id);
     const [liesa, atraxa, krenko] = ids as [number, number, number];
-    // No band counts yet, a row from before the cEDH group (three of them), and one with a hole.
+    // Written in no order of their own. No band counts yet, a row from before the cEDH group (three of them), and one with a hole.
     for (const [key, card, eligible, bands] of [
+      [liesa, 3, 38, '{4,2,0}'],
       [liesa, 1, 40, '{5,3,1,2}'],
       [liesa, 2, null, null],
-      [liesa, 3, 38, '{4,2,0}'],
       [atraxa, 1, 90, '{9,NULL,1,0}'],
       [krenko, 1, 12, '{1,1,1,1}'],
     ] as const)
@@ -43,6 +43,24 @@ describe('the stats rows of a few keys', () => {
     ]);
     expect(byCard(await loadKeyRows(sql, [liesa, atraxa]))).toEqual(new Map([liesa, atraxa].map((id) => [id, every.get(id)])));
     expect(await loadKeyRows(sql, [])).toEqual(new Map());
+
+    // By card id in every array, however Postgres comes by the rows: through the key's index, or as they lie in the table.
+    const db = await reserve(sql);
+    try {
+      for (const plan of ['on', 'off']) {
+        for (const way of ['indexscan', 'bitmapscan', 'presorted_aggregate']) await db.unsafe(`set enable_${way} = ${plan}`);
+        const rows = (await loadKeyRows(db, [liesa])).get(liesa)!;
+        expect([rows.cardIds, rows.decksWith, rows.eligible, rows.bands].map((counts) => [...counts])).toEqual([
+          [1, 2, 3],
+          [3, 6, 9],
+          [40, -1, 38],
+          [5, 3, 1, 2, -1, -1, -1, -1, 4, 2, 0, 0],
+        ]);
+      }
+    } finally {
+      await db.unsafe('reset all');
+      db.release();
+    }
   });
 });
 
