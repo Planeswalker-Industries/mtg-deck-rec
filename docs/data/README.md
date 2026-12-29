@@ -23,7 +23,7 @@ What the site stores, what it costs to keep true, and the rules that hold that c
 
 ## Checking hosted
 
-The daily admin email names every limit that is broken, of those one look can tell: ages, the queue's wait, the time a stats pass takes and the size (`admin_alerts_digest`, whose keys are the limits' ids). The rates need two snapshots, taken by hand:
+The daily admin email judges the limits one look can tell, by the same rules (`verdict.mjs`), and names the broken ones: ages, the queue's wait, the time a stats pass takes and the size (`admin_alerts_digest`, whose keys are the limits' ids). The rates need two snapshots, taken by hand:
 
 Take a snapshot after a release has run for a day, and once a week. It only reads, and fails on any database without these tables.
 

@@ -1,4 +1,6 @@
 import budgets from "../../../../../docs/data/budgets.json";
+import { findings } from "../../../../../docs/data/findings.json";
+import { openFindings, verdictOf, type Limit } from "../../../../../scripts/data/verdict.mjs";
 import { SITE_NAME } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site";
 import { emailConfigured, sendEmail } from "./email";
@@ -96,19 +98,31 @@ export function alertsEmail(alerts: Alert[]): { subject: string; text: string } 
   return { subject: `${SITE_NAME} admin: ${count(alerts.length, "alert")} (${headline})`, text: lines.join("\n") };
 }
 
-/** A line for each limit the database is over. One that can't be judged is said too, or a check that broke would read as fine. */
-export function brokenLimits(measured: Record<string, number | null>): string[] {
-  return Object.entries(measured).flatMap(([id, value]) => {
-    const limit = budgets.limits.find((l) => l.id === id);
-    if (!limit) return [`${id}: no such limit in docs/data/budgets.json`];
-    if (value === null) return [`${id}: couldn't be read`];
-    return value > limit.max ? [`${id}: ${value.toLocaleString()}, limit ${limit.max.toLocaleString()} (${limit.why})`] : [];
-  });
+/**
+ * The database's limits as check-budgets.mjs judges them: a line for each that needs a look (over, or unreadable, or a check
+ * that broke would read as fine), and one for each that says nothing new: nothing to measure, or its fix is still open.
+ */
+export function judgeLimits(measured: Record<string, number | null>): { broken: string[]; noted: string[] } {
+  const open = openFindings(findings);
+  const broken: string[] = [];
+  const noted: string[] = [];
+  for (const [id, value] of Object.entries(measured)) {
+    const limit = (budgets.limits as Limit[]).find((l) => l.id === id);
+    if (!limit) {
+      broken.push(`${id}: no such limit in docs/data/budgets.json`);
+      continue;
+    }
+    const { verdict, reason } = verdictOf(limit, value, open);
+    if (verdict === "breach") broken.push(`${id}: ${value?.toLocaleString()}, limit ${limit.max.toLocaleString()}`);
+    else if (verdict === "missing") broken.push(`${id}: couldn't be read`);
+    else if (verdict !== "ok") noted.push(`${id}: ${verdict} (${reason})`);
+  }
+  return { broken, noted };
 }
 
 export function digestEmail(digest: Digest): { subject: string; text: string } {
   const worker = digest.workerLastSeen ? `last checked in ${WHEN.format(new Date(digest.workerLastSeen))} UTC` : "has never checked in";
-  const broken = brokenLimits(digest.limits ?? {});
+  const { broken, noted } = judgeLimits(digest.limits ?? {});
   const text = [
     "The last 24 hours:",
     `- ${count(digest.newUsers, "new account")}, ${count(digest.newDecks, "deck")} saved, ${count(digest.journeys, "journey")} started`,
@@ -119,6 +133,7 @@ export function digestEmail(digest: Digest): { subject: string; text: string } {
     `- ${count(digest.openErrors, "error ticket")} (${count(digest.openWarnings, "warning")}): ${SITE_URL}/admin/errors`,
     ...(digest.disabledSources.length > 0 ? [`- Crawl sources switched off: ${digest.disabledSources.join(", ")}`] : []),
     ...(broken.length > 0 ? ["", "Database limits broken:", ...broken.map((line) => `- ${line}`)] : []),
+    ...(noted.length > 0 ? ["", "Database limits with nothing to do:", ...noted.map((line) => `- ${line}`)] : []),
     "",
     `${SITE_URL}/admin`,
   ].join("\n");

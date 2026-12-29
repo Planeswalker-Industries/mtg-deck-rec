@@ -23,11 +23,11 @@ as $$
                       where r.status = 'succeeded' and r.finished_at > now() - interval '24 hours'),
     'workerLastSeen', (select max(w.heartbeat_at) from public.worker_status w),
     'disabledSources', (select coalesce(jsonb_agg(s.source order by s.source), '[]'::jsonb) from crawl.state s where s.disabled),
-    -- What docs/data/budgets.json limits and one look can tell, under the limits' own ids: the email compares them. The rates
+    -- Null: nothing to measure, never a pass. What docs/data/budgets.json limits and one look can tell, under the limits' own ids: the email compares them. The rates
     -- need two snapshots (scripts/data), and stay a check by hand; so does EDHREC's, whose breach fails a run and alerts anyway.
     'limits', (
       select jsonb_build_object(
-        'stats-batch-seconds', (select coalesce(round(avg(extract(epoch from r.finished_at - r.started_at) / ceil((r.metrics ->> 'commanders')::numeric / 50))), 0)
+        'stats-batch-seconds', (select round(avg(extract(epoch from r.finished_at - r.started_at) / ceil((r.metrics ->> 'commanders')::numeric / 50)))
                                 from public.sync_runs r
                                 where r.job = 'precompute_commanders' and r.status = 'succeeded' and r.started_at > now() - interval '24 hours'
                                   and (r.metrics ->> 'commanders')::numeric > 0),

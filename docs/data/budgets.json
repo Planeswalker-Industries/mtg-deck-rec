@@ -6,6 +6,7 @@
       "metric": "last_24h.stats_s_per_batch",
       "max": 30,
       "after": "F01",
+      "idle": "no stats pass in 24 hours",
       "why": "Work for 50 commanders must not grow with the table"
     },
     {

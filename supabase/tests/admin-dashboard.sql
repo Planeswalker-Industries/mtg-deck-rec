@@ -136,6 +136,8 @@ select chk('a partial pass is no full rescore', (select value from limits where 
   and (select value from limits where key = 'scores-age-h') = '2.0');
 select chk('the queue is as old as its first commander', (select value from limits where key = 'dirty-queue-age-h') = '5.0');
 select chk('stats are timed for 50 commanders', (select value from limits where key = 'stats-batch-seconds') = '40');
+delete from public.sync_runs where job = 'precompute_commanders';
+select chk('no stats pass is no time, not a quick one', public.admin_alerts_digest() -> 'limits' -> 'stats-batch-seconds' = 'null');
 update public.app_config set value = value || '{"enabled": false}'::jsonb where key = 'admin_alerts';
 insert into public.feedback_reports (user_id, message, page_path) values ('bbbbbbbb-0000-4000-8000-0000000000d1', 'again', '/decks');
 select chk('switched off, nothing is collected', (select count(*) = 0 from public.admin_alerts_collect()));
