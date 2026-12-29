@@ -177,14 +177,15 @@ async function baselineDue(sql: Sql, schedule: Schedule): Promise<boolean> {
  */
 export async function edhrecDue(sql: Sql, schedule: Schedule, checkRaw: boolean): Promise<boolean> {
   const stale = checkRaw && rawEdhrecGap(await loadRawEdhrec(sql)) !== null;
+  const old = sql`not exists (
+             select 1 from public.sync_runs
+             where job = 'edhrec_pages' and status = 'succeeded' and started_at > now() - make_interval(days => ${schedule.edhrecEveryDays})
+           )`;
   const [row] = await sql<{ due: boolean }[]>`
     select not exists (
              select 1 from public.app_config where key = 'edhrec' and nullif(value ->> 'disabledReason', '') is not null
            )
-       and (${stale} or not exists (
-             select 1 from public.sync_runs
-             where job = 'edhrec_pages' and status = 'succeeded' and started_at > now() - make_interval(days => ${schedule.edhrecEveryDays})
-           ))
+       and ${stale ? sql`true` : old}
        and not exists (
              select 1 from public.sync_runs
              where job = 'edhrec_pages' and started_at > now() - make_interval(hours => ${schedule.retryHours})
