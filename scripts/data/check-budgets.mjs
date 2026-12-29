@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { openFindings, verdictOf } from "./verdict.mjs";
 
 const SNAPSHOT_VERSION = 3;
 const HOURS_PER_DAY = 24;
@@ -115,19 +116,12 @@ export function figures(later, earlier) {
 
 /** One verdict a limit: `ok`, `known` (its finding isn't done yet), `breach`, `missing`, or `not judged` with the reason. */
 export function judge(later, limits, findings, earlier) {
-  const open = new Set(findings.filter((finding) => finding.status !== "done").map((finding) => finding.id));
+  const open = openFindings(findings);
   const full = figures(later, earlier);
   return limits.map((limit) => {
     const value = limit.metric.split(".").reduce((at, key) => at?.[key], full) ?? null;
     if (value instanceof Unknown) return { ...limit, value: null, verdict: "not judged", reason: value.reason };
-    if (value !== null && Number(value) <= limit.max) return { ...limit, value, verdict: "ok" };
-    const excused = limit.after !== null && open.has(limit.after);
-    return {
-      ...limit,
-      value,
-      verdict: excused ? "known" : value === null ? "missing" : "breach",
-      ...(excused ? { reason: limit.after } : {}),
-    };
+    return { ...limit, value, ...verdictOf(limit, value, open) };
   });
 }
 

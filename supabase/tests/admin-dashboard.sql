@@ -120,6 +120,24 @@ select chk('a new report alerts, without its sender',
 select chk('a second collection alerts nothing again', (select count(*) = 0 from public.admin_alerts_collect()));
 select chk('the digest is claimed once a day', public.admin_alerts_claim_digest() and not public.admin_alerts_claim_digest());
 select chk('the digest counts the open report', ((public.admin_alerts_digest())->>'openReports')::int >= 1);
+-- The limits' ids are docs/data/budgets.json's, which apps/web/admin.test.mjs reads them by.
+delete from public.sync_runs where job in ('precompute_scores', 'precompute_commanders');
+insert into public.sync_runs (job, status, worker_id, started_at, finished_at, metrics) values
+  ('precompute_scores', 'succeeded', 'test', now() - interval '41 hours', now() - interval '40 hours', '{"full": 1}'),
+  ('precompute_scores', 'succeeded', 'test', now() - interval '3 hours', now() - interval '2 hours', '{"full": 0}'),
+  ('precompute_commanders', 'succeeded', 'test', now() - interval '80 seconds', now(), '{"commanders": 60}');
+delete from corpus.dirty_commanders;
+insert into corpus.dirty_commanders (commander_1, commander_2, queued_at) values (1, 0, now() - interval '5 hours'), (2, 0, now());
+create temp table limits as select key, value from jsonb_each(public.admin_alerts_digest() -> 'limits');
+select chk('the digest measures every limit one look can tell', (select array_agg(key order by key) from limits) = array[
+  'catalog-age-h', 'db-size-gb', 'dirty-queue-age-h', 'edhrec-age-h', 'full-scores-age-h', 'prices-age-h',
+  'removals-age-h', 'scores-age-h', 'stats-batch-seconds']);
+select chk('a partial pass is no full rescore', (select value from limits where key = 'full-scores-age-h') = '40.0'
+  and (select value from limits where key = 'scores-age-h') = '2.0');
+select chk('the queue is as old as its first commander', (select value from limits where key = 'dirty-queue-age-h') = '5.0');
+select chk('stats are timed for 50 commanders', (select value from limits where key = 'stats-batch-seconds') = '40');
+delete from public.sync_runs where job = 'precompute_commanders';
+select chk('no stats pass is no time, not a quick one', public.admin_alerts_digest() -> 'limits' -> 'stats-batch-seconds' = 'null');
 update public.app_config set value = value || '{"enabled": false}'::jsonb where key = 'admin_alerts';
 insert into public.feedback_reports (user_id, message, page_path) values ('bbbbbbbb-0000-4000-8000-0000000000d1', 'again', '/decks');
 select chk('switched off, nothing is collected', (select count(*) = 0 from public.admin_alerts_collect()));

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { sinceWithin, utcDay } from "./src/components/admin/format.ts";
+import { digestEmail, judgeLimits } from "./src/lib/server/admin-alerts.ts";
 import { rereadAfter, topdeckRunsOf } from "./src/components/admin/pipeline.ts";
 import { isOwnRequest } from "./src/lib/server/own-traffic.ts";
 import { writeRecLatency } from "./src/lib/server/rec-latency.ts";
@@ -81,6 +82,32 @@ test("any other error is returned, not tried again", async () => {
   const without = database(MISSING);
   assert.equal(await writeRecLatency(without, "swap", 12.6, "retried"), MISSING);
   assert.equal(without.sent.length, 1);
+});
+
+test("the daily email names each database limit that is broken, and is quiet about the rest", () => {
+  // Limits without a finding of their own, so that closing one changes nothing here.
+  const quiet = { newUsers: 0, newDecks: 0, journeys: 0, openReports: 0, openErrors: 0, openWarnings: 0, failedRuns: 0, succeededRuns: 9 };
+  const digest = { ...quiet, workerLastSeen: null, disabledSources: [] };
+  const fine = digestEmail({ ...digest, limits: { "scores-age-h": 30, "catalog-age-h": 0 } });
+  assert.match(fine.subject, /all quiet$/);
+  assert.doesNotMatch(fine.text, /limits/);
+  // A database without the migration sends none.
+  assert.match(digestEmail(digest).subject, /all quiet$/);
+
+  const over = digestEmail({ ...digest, limits: { "scores-age-h": 30.1, "catalog-age-h": 43, "db-size-gb": 11 } });
+  assert.match(over.subject, /2 to look at$/);
+  assert.match(over.text, /Database limits broken:\n- scores-age-h: 30\.1, limit 30\n- catalog-age-h: 43, limit 42/);
+});
+
+test("a day with no stats pass is said, as neither quick nor broken", () => {
+  const { broken, noted } = judgeLimits({ "stats-batch-seconds": null });
+  assert.deepEqual(broken, []);
+  assert.deepEqual(noted, ["stats-batch-seconds: not judged (no stats pass in 24 hours)"]);
+});
+
+test("a limit that can't be read, or that nobody knows, needs a look", () => {
+  assert.deepEqual(judgeLimits({ "scores-age-h": null }).broken, ["scores-age-h: couldn't be read"]);
+  assert.equal(judgeLimits({ "renamed-limit": 1 }).broken.length, 1);
 });
 
 /** A look at the newest runs: TopDeck's fetch, and the collation with the counts it recorded (none while it runs). */
