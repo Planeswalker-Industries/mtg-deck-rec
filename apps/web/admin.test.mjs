@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { sinceWithin, utcDay } from "./src/components/admin/format.ts";
+import { brokenLimits, digestEmail } from "./src/lib/server/admin-alerts.ts";
 import { isOwnRequest } from "./src/lib/server/own-traffic.ts";
 import { writeRecLatency } from "./src/lib/server/rec-latency.ts";
 import { MISSING_FUNCTION } from "./src/lib/server/steps.ts";
@@ -80,4 +81,23 @@ test("any other error is returned, not tried again", async () => {
   const without = database(MISSING);
   assert.equal(await writeRecLatency(without, "swap", 12.6, "retried"), MISSING);
   assert.equal(without.sent.length, 1);
+});
+
+test("the daily email names each database limit that is broken, and is quiet about the rest", () => {
+  const quiet = { newUsers: 0, newDecks: 0, journeys: 0, openReports: 0, openErrors: 0, openWarnings: 0, failedRuns: 0, succeededRuns: 9 };
+  const digest = { ...quiet, workerLastSeen: null, disabledSources: [] };
+  const fine = digestEmail({ ...digest, limits: { "full-scores-age-h": 30, "dirty-queue-age-h": 0 } });
+  assert.match(fine.subject, /all quiet$/);
+  assert.doesNotMatch(fine.text, /limits/);
+  // A database without the migration sends none.
+  assert.match(digestEmail(digest).subject, /all quiet$/);
+
+  const over = digestEmail({ ...digest, limits: { "full-scores-age-h": 30.1, "dirty-queue-age-h": 6, "db-size-gb": 11 } });
+  assert.match(over.subject, /2 to look at$/);
+  assert.match(over.text, /Database limits broken:\n- full-scores-age-h: 30\.1, limit 30 \(.+\)\n- dirty-queue-age-h: 6, limit 4/);
+});
+
+test("a limit that can't be judged is named, never taken for kept", () => {
+  assert.deepEqual(brokenLimits({ "removals-age-h": null }), ["removals-age-h: couldn't be read"]);
+  assert.equal(brokenLimits({ "renamed-limit": 1 }).length, 1);
 });

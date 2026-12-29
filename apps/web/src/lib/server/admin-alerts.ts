@@ -1,3 +1,4 @@
+import budgets from "../../../../../docs/data/budgets.json";
 import { SITE_NAME } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site";
 import { emailConfigured, sendEmail } from "./email";
@@ -54,6 +55,8 @@ interface Digest {
   succeededRuns: number;
   workerLastSeen: string | null;
   disabledSources: string[];
+  /** What the database's limits measure, by limit id (docs/data/budgets.json); absent before its migration. */
+  limits?: Record<string, number | null>;
 }
 
 export interface DispatchResult {
@@ -93,8 +96,19 @@ export function alertsEmail(alerts: Alert[]): { subject: string; text: string } 
   return { subject: `${SITE_NAME} admin: ${count(alerts.length, "alert")} (${headline})`, text: lines.join("\n") };
 }
 
+/** A line for each limit the database is over. One that can't be judged is said too, or a check that broke would read as fine. */
+export function brokenLimits(measured: Record<string, number | null>): string[] {
+  return Object.entries(measured).flatMap(([id, value]) => {
+    const limit = budgets.limits.find((l) => l.id === id);
+    if (!limit) return [`${id}: no such limit in docs/data/budgets.json`];
+    if (value === null) return [`${id}: couldn't be read`];
+    return value > limit.max ? [`${id}: ${value.toLocaleString()}, limit ${limit.max.toLocaleString()} (${limit.why})`] : [];
+  });
+}
+
 export function digestEmail(digest: Digest): { subject: string; text: string } {
   const worker = digest.workerLastSeen ? `last checked in ${WHEN.format(new Date(digest.workerLastSeen))} UTC` : "has never checked in";
+  const broken = brokenLimits(digest.limits ?? {});
   const text = [
     "The last 24 hours:",
     `- ${count(digest.newUsers, "new account")}, ${count(digest.newDecks, "deck")} saved, ${count(digest.journeys, "journey")} started`,
@@ -104,10 +118,11 @@ export function digestEmail(digest: Digest): { subject: string; text: string } {
     `- ${count(digest.openReports, "feedback report")}: ${SITE_URL}/admin/reports`,
     `- ${count(digest.openErrors, "error ticket")} (${count(digest.openWarnings, "warning")}): ${SITE_URL}/admin/errors`,
     ...(digest.disabledSources.length > 0 ? [`- Crawl sources switched off: ${digest.disabledSources.join(", ")}`] : []),
+    ...(broken.length > 0 ? ["", "Database limits broken:", ...broken.map((line) => `- ${line}`)] : []),
     "",
     `${SITE_URL}/admin`,
   ].join("\n");
-  const needs = digest.openReports + digest.openErrors + digest.failedRuns;
+  const needs = digest.openReports + digest.openErrors + digest.failedRuns + broken.length;
   return { subject: `${SITE_NAME} daily: ${needs === 0 ? "all quiet" : `${needs} to look at`}`, text };
 }
 
