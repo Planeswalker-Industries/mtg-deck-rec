@@ -362,6 +362,30 @@ function copyField(value: number | string | boolean | null): string {
   return value.replace(/\\/g, '\\\\').replace(/\t/g, '\\t').replace(/\n/g, '\\n').replace(/\r/g, '\\r');
 }
 
+/** COPY into a table from text already in its format. `table` and `columns` are code, never input. */
+export async function copyIn(
+  db: ReservedSql,
+  table: string,
+  columns: readonly string[],
+  text: Iterable<string | Uint8Array>,
+): Promise<void> {
+  const query = db.unsafe(`copy ${table} (${columns.join(', ')}) from stdin`);
+  // postgres.js 3.4 never settles a COPY the server rejects (a NULL in a not-null column, say): the error arrives after
+  // the query promise has resolved to the stream, and the stream's final callback is never called, so the pipeline
+  // waits forever (T094). The rejection still reaches the query's own reject, which is caught here.
+  const failed = new Promise<never>((_, reject) => {
+    const pending = query as unknown as { reject: (err: unknown) => unknown };
+    const original = pending.reject;
+    pending.reject = (err: unknown) => {
+      reject(err instanceof Error ? err : new Error(String(err)));
+      return original(err);
+    };
+  });
+  failed.catch(() => {});
+  const writable = await query.writable();
+  await Promise.race([pipeline(Readable.from(text), writable), failed]);
+}
+
 /**
  * Streams rows into a table with COPY: millions of rows in seconds, where multi-row inserts take minutes. `table` and
  * `columns` are written into the statement, so they must be code, never input.
@@ -386,20 +410,6 @@ export async function copyRows(
     }
     if (chunk.length > 0) yield chunk;
   })();
-  const query = db.unsafe(`copy ${table} (${columns.join(', ')}) from stdin`);
-  // postgres.js 3.4 never settles a COPY the server rejects (a NULL in a not-null column, say): the error arrives after
-  // the query promise has resolved to the stream, and the stream's final callback is never called, so the pipeline
-  // waits forever (T094). The rejection still reaches the query's own reject, which is caught here.
-  const failed = new Promise<never>((_, reject) => {
-    const pending = query as unknown as { reject: (err: unknown) => unknown };
-    const original = pending.reject;
-    pending.reject = (err: unknown) => {
-      reject(err instanceof Error ? err : new Error(String(err)));
-      return original(err);
-    };
-  });
-  failed.catch(() => {});
-  const writable = await query.writable();
-  await Promise.race([pipeline(Readable.from(lines), writable), failed]);
+  await copyIn(db, table, columns, lines);
   return count;
 }

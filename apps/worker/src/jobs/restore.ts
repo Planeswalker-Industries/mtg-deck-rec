@@ -1,8 +1,8 @@
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { decrypt, quoted, unseal, type Manifest } from '../lib/backup/archive';
 import type { B2, FileVersion } from '../lib/backup/b2';
+import { BACKUP_TABLES } from '../lib/backup/tables';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
+import { copyIn } from '../lib/serving';
 import { DELETIONS_PREFIX, NIGHTLY_PREFIX } from './backup';
 
 /**
@@ -13,10 +13,22 @@ import { DELETIONS_PREFIX, NIGHTLY_PREFIX } from './backup';
 
 /** Deletions stored shortly before the copy may be newer than what it read. */
 const DELETIONS_OVERLAP_MS = 24 * 60 * 60 * 1000;
+/**
+ * More accounts than this deleted again, and the restore stops for somebody to look. The lists are encrypted to a public
+ * key, so whoever holds the worker's store key could have added one of their own.
+ */
+export const MAX_DELETED_AGAIN = 25;
 
 export interface Deletion {
   userId: string;
   deletedAt: string;
+}
+
+/** One stored list of deletions; `deletions` is null for a file that isn't one. */
+export interface DeletionFile {
+  name: string;
+  uploadedAt: Date;
+  deletions: Deletion[] | null;
 }
 
 export interface Restored {
@@ -46,16 +58,31 @@ export async function listBackups(store: Pick<B2, 'versions'>): Promise<(FileVer
     });
 }
 
-/** Every deletion stored since shortly before `takenAt`, hidden and superseded versions included. */
-export async function deletionsSince(store: Pick<B2, 'versions' | 'download'>, takenAt: string, identity: string): Promise<Deletion[]> {
+/**
+ * Every list of deletions stored since shortly before `takenAt`, hidden and superseded versions included. One that can't be
+ * read is named and passed over: anything may have been put there, and it must not keep the others from being repeated.
+ */
+export async function deletionsSince(store: Pick<B2, 'versions' | 'download'>, takenAt: string, identity: string): Promise<DeletionFile[]> {
   const from = new Date(takenAt).getTime() - DELETIONS_OVERLAP_MS;
   const files = (await store.versions(DELETIONS_PREFIX)).filter((v) => v.action === 'upload' && v.uploadedAt.getTime() >= from);
-  const lists = await Promise.all(
-    files.map(
-      async (file) => JSON.parse(Buffer.from(await decrypt(await store.download(file.fileId), identity)).toString('utf8')) as Deletion[],
-    ),
+  return Promise.all(
+    files.map(async ({ fileId, name, uploadedAt }) => {
+      // Outside the guard: a store that fails is no unreadable file, and the restore must not go on without it.
+      const data = await store.download(fileId);
+      return { name, uploadedAt, deletions: await readDeletions(data, identity) };
+    }),
   );
-  return lists.flat();
+}
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+async function readDeletions(data: Uint8Array, identity: string): Promise<Deletion[] | null> {
+  try {
+    const list = JSON.parse(Buffer.from(await decrypt(data, identity)).toString('utf8')) as Deletion[];
+    return Array.isArray(list) && list.every((one) => UUID.test(one.userId)) ? list : null;
+  } catch {
+    return null;
+  }
 }
 
 async function requireEmpty(db: ReservedSql, manifest: Manifest): Promise<void> {
@@ -64,14 +91,16 @@ async function requireEmpty(db: ReservedSql, manifest: Manifest): Promise<void> 
            (select max(version) from supabase_migrations.schema_migrations) as schema
   `;
   if (!row || row.players > 0) throw new Error('restore: this database already holds accounts, decks or cards. Restore into a new one.');
-  if (!row.schema || row.schema < manifest.schema)
+  // Neither older nor newer: a newer migration may have added a setting or filled a column, and this puts the old rows back
+  // over it, with the migration on record as done.
+  if (row.schema !== manifest.schema)
     throw new Error(
-      `restore: the backup is from schema ${manifest.schema} and this database has ${row.schema}. Apply the migrations first.`,
+      `restore: the backup is from schema ${manifest.schema} and this database has ${row.schema}. Apply the migrations up to that one, restore, then apply the rest.`,
     );
 }
 
 /** References between tables with nothing at the other end, by constraint. */
-async function orphans(db: ReservedSql, tables: readonly string[]): Promise<{ constraint: string; target: string; rows: number }[]> {
+async function orphans(db: Sql, tables: readonly string[]): Promise<{ constraint: string; target: string; rows: number }[]> {
   const keys = await db<{ name: string; child: string; parent: string; cols: string[]; refs: string[] }[]>`
     select c.conname as name, cn.nspname || '.' || cr.relname as child, pn.nspname || '.' || pr.relname as parent,
            (select array_agg(a.attname::text order by k.ord) from unnest(c.conkey) with ordinality k (num, ord)
@@ -94,7 +123,20 @@ async function orphans(db: ReservedSql, tables: readonly string[]): Promise<{ co
   return found;
 }
 
-export async function restorePlayers(sql: Sql, sealed: Uint8Array, identity: string, deletions: readonly Deletion[]): Promise<Restored> {
+/** References from the restored tables that still point at nothing: after the syncs there should be none. */
+export const looseReferences = (sql: Sql) =>
+  orphans(
+    sql,
+    BACKUP_TABLES.map((table) => table.name),
+  );
+
+export async function restorePlayers(
+  sql: Sql,
+  sealed: Uint8Array,
+  identity: string,
+  deletions: readonly Deletion[],
+  { maxDeletedAgain = MAX_DELETED_AGAIN }: { maxDeletedAgain?: number } = {},
+): Promise<Restored> {
   const { manifest, data } = await unseal(sealed, identity);
   const names = manifest.tables.map((table) => table.name);
   const db = await reserve(sql);
@@ -108,9 +150,12 @@ export async function restorePlayers(sql: Sql, sealed: Uint8Array, identity: str
       for (const name of [...names].reverse()) await db.unsafe(`delete from ${quoted(name)}`);
       let total = 0;
       for (const table of manifest.tables) {
-        const columns = table.columns.map((column) => `"${column}"`).join(', ');
-        const into = await db.unsafe(`copy ${quoted(table.name)} (${columns}) from stdin`).writable();
-        await pipeline(Readable.from([Buffer.from(data.get(table.name) ?? [])]), into);
+        await copyIn(
+          db,
+          quoted(table.name),
+          table.columns.map((column) => `"${column}"`),
+          [data.get(table.name) ?? new Uint8Array()],
+        );
         const [held] = await db.unsafe<{ n: number }[]>(`select count(*)::int as n from ${quoted(table.name)}`);
         if (held?.n !== table.rows) throw new Error(`restore: ${table.name} has ${held?.n} rows where the backup has ${table.rows}`);
         total += table.rows;
@@ -133,6 +178,15 @@ export async function restorePlayers(sql: Sql, sealed: Uint8Array, identity: str
         delete from auth.users u
         where u.id = any (${deletions.map((deletion) => deletion.userId)}::uuid[]) or exists (select 1 from public.account_deletions d where d.user_id = u.id)
         returning u.id
+      `;
+      if (again.length > maxDeletedAgain)
+        throw new Error(
+          `restore: ${again.length} accounts would be deleted again, more than ${maxDeletedAgain}. Look at the lists named above; if they are ours, run it again with --max-deletions ${again.length}.`,
+        );
+      // A source that had refused us is switched off in a table of the crawl's own, which is not in the copy.
+      await db`
+        update crawl.state set disabled = true, disabled_at = now(), disabled_reason = 'Restored from a backup: check that this source had not refused us'
+        where not disabled
       `;
       const loose = await orphans(db, names);
       const broken = loose.filter(({ target }) => names.includes(target));

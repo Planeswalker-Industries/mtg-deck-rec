@@ -102,7 +102,7 @@
     "writers": "trigger handle_deleted_user on auth.users; backup.ts marks each stored",
     "readers": "backup.ts (stores each outside the database); restore.ts (deletes the accounts again)",
     "rebuild": "backup only",
-    "keep": "kept: an id and a time, needed by any restore"
+    "keep": "40 days: longer than any copy it could be needed for"
   },
   "public.account_journey_starts": {
     "kind": "player",

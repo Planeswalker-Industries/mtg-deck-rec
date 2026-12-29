@@ -10,7 +10,7 @@ on conflict (key) do nothing;
 
 -- Every account deleted, by its owner or by an admin. A restore brings back accounts deleted since its copy was taken, so
 -- the worker stores each of these outside within minutes, and the restore deletes them again. An id and a time, nothing
--- that says who it was.
+-- that says who it was, for 40 days: no copy is kept longer than 35.
 create table public.account_deletions (
   user_id uuid primary key,
   deleted_at timestamptz not null default now(),
@@ -27,7 +27,7 @@ grant select, insert, update on public.account_deletions to service_role;
 insert into public.account_deletions (user_id, deleted_at)
 select (a.payload ->> 'user_id')::uuid, max(a.created_at)
 from public.audit_log a
-where a.action in ('account.delete_self', 'admin.delete_user') and a.payload ->> 'user_id' is not null
+where a.action in ('account.delete_self', 'admin.delete_user') and a.created_at > now() - interval '40 days' and a.payload ->> 'user_id' is not null
   and not exists (select 1 from auth.users u where u.id = (a.payload ->> 'user_id')::uuid)
 group by 1
 on conflict (user_id) do nothing;

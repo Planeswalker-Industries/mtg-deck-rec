@@ -1,7 +1,7 @@
 /**
  * What a backup holds: the rows nothing else could bring back, and the ids they point at. Parents before children.
  * `docs/data/inventory.json` says of every table how it is rebuilt; the tables marked "backup only" there are these
- * (`tables.test.ts` holds the two together), apart from the logs, which are kept out on purpose.
+ * (`jobs/backup.test.ts` holds the two together), apart from the logs, which are kept out on purpose.
  */
 export interface BackupTable {
   name: string;

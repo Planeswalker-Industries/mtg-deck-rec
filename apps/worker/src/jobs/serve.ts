@@ -352,6 +352,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   let topdeckKeyMissingLogged = false;
   let globalPairs: Promise<void> | null = null;
   let ease: Promise<void> | null = null;
+  let backup: Promise<void> | null = null;
   let lastCollate = 0;
   let lastAlerts = 0;
   let substitutesPending = false;
@@ -362,8 +363,13 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
       const schedule = await loadSchedule(sql);
       await duty('check-in', () => checkIn(sql));
       await duty('deck lookups', () => serveLookups(sql));
-      // Early in the pass: an account deletion is stored outside before any rebuild is started.
-      await duty('player backup', () => runBackups(sql));
+      // Beside the loop: a store that stalls never holds lookups. Not while the jobs that fill the worker's memory run.
+      if (!backup && !globalPairs && !ease) {
+        backup = duty('player backup', () => runBackups(sql), { background: true }).finally(() => {
+          backup = null;
+        });
+        if (once) await backup;
+      }
       const waits = dutiesThatWait({
         // A single pass never starts the EDHREC fetch.
         edhrec: once || edhrec !== null,
@@ -407,6 +413,8 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         !globalPairs &&
         (asked.duties.has('global_pairs') || (await due('corpus card pairs', () => globalPairsDue(sql, schedule))))
       ) {
+        // Both hold a lot in memory, and a copy is done in seconds.
+        if (backup) await backup;
         globalPairs = duty('corpus card pairs', () => precomputeGlobalPairs(sql, { rerun: true }), {
           announce: true,
           background: true,
@@ -475,6 +483,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   } finally {
     // The corpus's pair count finishes its transaction well inside the stop grace period; an EDHREC fetch keeps its pages.
     if (globalPairs) await globalPairs;
+    if (backup) await backup;
     if (ease) {
       easeStop.abort();
       await ease;

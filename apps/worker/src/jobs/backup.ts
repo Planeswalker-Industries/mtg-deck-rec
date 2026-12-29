@@ -16,11 +16,15 @@ export const DELETIONS_PREFIX = 'deletions/';
 const MAX_LOST_SHARE = 0.2;
 /** Below this many rows a few deletions are a large share. */
 const MIN_ROWS_JUDGED = 50;
-/** After a failure, how long until the next try. */
+/** After a failed copy, how long until the next try. */
 const RETRY_HOURS = 2;
+/** After a deletion couldn't be stored, how long until the next try: a store that is down isn't asked on every pass. */
+const DELETIONS_RETRY_MS = 10 * 60_000;
+/** A deletion older than any copy can be needs no repeating (`deletions/` is kept as long). */
+const DELETIONS_KEPT_DAYS = 40;
 
 export interface BackupStore {
-  store: Pick<B2, 'upload'>;
+  store: Pick<B2, 'upload' | 'problems'>;
   /** The age public key everything is encrypted to. */
   recipient: string;
 }
@@ -40,6 +44,7 @@ export function storeFromEnv(env: NodeJS.ProcessEnv = process.env): BackupStore 
       keyId: need('BACKUP_B2_KEY_ID'),
       key: need('BACKUP_B2_KEY'),
       bucket: need('BACKUP_B2_BUCKET'),
+      addsOnly: true,
       ...(env.BACKUP_B2_API_URL ? { apiUrl: env.BACKUP_B2_API_URL } : {}),
     }),
   };
@@ -57,11 +62,22 @@ export function lostRows(now: SyncMetrics, before: SyncMetrics | null): string[]
   });
 }
 
+/** Every way to send anything goes through here, the command line's too. */
+async function requireSwitchedOn(sql: Sql): Promise<void> {
+  const [row] = await sql<{ on: boolean }[]>`
+    select coalesce((value ->> 'enabled')::boolean, false) as on from public.app_config where key = 'backup'
+  `;
+  if (!row?.on) throw new Error('backup: app_config.backup is switched off, so nothing is sent');
+}
+
 /** One encrypted copy of everything in `BACKUP_TABLES`. */
-export async function backupPlayers(sql: Sql, { store, recipient }: BackupStore): Promise<'succeeded' | 'failed_sanity'> {
+export async function backupPlayers(sql: Sql, from: () => BackupStore = storeFromEnv): Promise<'succeeded' | 'failed_sanity'> {
+  await requireSwitchedOn(sql);
   const start = await startRun(sql, 'player_backup', { uri: 'postgres:players', updatedAt: new Date().toISOString() }, true);
   if (start.kind === 'skipped') return 'succeeded';
   try {
+    // Inside the run, so a worker without its key shows as a failed run and not as silence.
+    const { store, recipient } = from();
     // The last copy that was stored, whether or not it was reported: a real drop is news once, not every night.
     const [last] = await sql<{ metrics: SyncMetrics }[]>`
       select metrics from public.sync_runs where job = 'player_backup' and metrics ? 'bytes' order by id desc limit 1
@@ -76,12 +92,12 @@ export async function backupPlayers(sql: Sql, { store, recipient }: BackupStore)
       tables: tables.length,
       ...Object.fromEntries(tables.map((table) => [rowsKey(table.name), table.rows])),
     };
-    const lost = lostRows(metrics, last?.metrics ?? null);
-    const status = lost.length > 0 ? 'failed_sanity' : 'succeeded';
+    const wrong = [...lostRows(metrics, last?.metrics ?? null), ...(await store.problems())];
+    const status = wrong.length > 0 ? 'failed_sanity' : 'succeeded';
     await finishRun(sql, start.runId, status, {
       rowsRead: rows,
       metrics,
-      ...(lost.length > 0 ? { error: `The copy is stored, but tables shrank: ${lost.join('; ')}. The earlier copies are locked.` } : {}),
+      ...(wrong.length > 0 ? { error: `The copy is stored, but: ${wrong.join('; ')}.` } : {}),
       summary: `player_backup: ${rows} rows of ${tables.length} tables, ${sealed.length} bytes encrypted`,
     });
     return status;
@@ -92,22 +108,34 @@ export async function backupPlayers(sql: Sql, { store, recipient }: BackupStore)
 }
 
 /** Stores the account deletions no copy outside has yet. Each is marked only once it is stored. */
-export async function keepDeletions(sql: Sql, { store, recipient }: BackupStore): Promise<number> {
+export async function keepDeletions(sql: Sql, from: () => BackupStore = storeFromEnv): Promise<number> {
+  await requireSwitchedOn(sql);
   const waiting = await sql<{ user_id: string; deleted_at: Date }[]>`
     select user_id, deleted_at from public.account_deletions where stored_at is null order by deleted_at
   `;
-  if (waiting.length === 0) return 0;
-  const text = JSON.stringify(waiting.map(({ user_id, deleted_at }) => ({ userId: user_id, deletedAt: deleted_at.toISOString() })));
-  // The name says when, never who.
-  await store.upload(
-    `${DELETIONS_PREFIX}${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID()}.json.age`,
-    await encrypt(Buffer.from(text), recipient),
-  );
-  await sql`update public.account_deletions set stored_at = now() where user_id = any (${waiting.map((row) => row.user_id)}::uuid[])`;
+  if (waiting.length > 0) {
+    const { store, recipient } = from();
+    const text = JSON.stringify(waiting.map(({ user_id, deleted_at }) => ({ userId: user_id, deletedAt: deleted_at.toISOString() })));
+    // The name says when, never who.
+    await store.upload(
+      `${DELETIONS_PREFIX}${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID()}.json.age`,
+      await encrypt(Buffer.from(text), recipient),
+    );
+    await sql`update public.account_deletions set stored_at = now() where user_id = any (${waiting.map((row) => row.user_id)}::uuid[])`;
+  }
+  await sql`
+    delete from public.account_deletions
+    where stored_at is not null and deleted_at < now() - make_interval(days => ${DELETIONS_KEPT_DAYS})
+  `;
   return waiting.length;
 }
 
-/** The worker's part of it, on every pass: one short read unless something is due. */
+let deletionsAfter = 0;
+
+/**
+ * The worker's part of it: one short read unless something is due. It runs beside the loop, since a store that stalls can
+ * take minutes to say so, and a copy that fails doesn't hold up the deletions, nor they it.
+ */
 export async function runBackups(sql: Sql, from: () => BackupStore = storeFromEnv): Promise<void> {
   const [row] = await sql<{ due: boolean; deletions: boolean }[]>`
     select exists (select 1 from public.account_deletions where stored_at is null) as deletions,
@@ -123,9 +151,14 @@ export async function runBackups(sql: Sql, from: () => BackupStore = storeFromEn
              ) as due
     from public.app_config c where c.key = 'backup' and (c.value ->> 'enabled')::boolean
   `;
-  if (!row || (!row.due && !row.deletions)) return;
-  const to = from();
-  // Deletions first: a copy that fails must not hold them up.
-  if (row.deletions) await keepDeletions(sql, to);
-  if (row.due) await backupPlayers(sql, to);
+  if (!row) return;
+  const failures: unknown[] = [];
+  // With the nightly copy at the latest, so old deletions are let go even when none is waiting.
+  if ((row.deletions && Date.now() >= deletionsAfter) || row.due)
+    await keepDeletions(sql, from).catch((err: unknown) => {
+      deletionsAfter = Date.now() + DELETIONS_RETRY_MS;
+      failures.push(err);
+    });
+  if (row.due) await backupPlayers(sql, from).catch((err: unknown) => failures.push(err));
+  if (failures.length > 0) throw failures[0];
 }

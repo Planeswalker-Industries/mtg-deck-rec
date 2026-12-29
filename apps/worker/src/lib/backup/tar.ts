@@ -24,7 +24,7 @@ const checksumOf = (header: Buffer): number => {
 const padded = (size: number) => Math.ceil(size / BLOCK) * BLOCK;
 
 export function packTar(files: readonly TarFile[], mtime: Date): Buffer {
-  const parts: Buffer[] = [];
+  const parts: Uint8Array[] = [];
   for (const { name, data } of files) {
     if (Buffer.byteLength(name) >= FIELDS.name[1]) throw new Error(`tar: ${name} is too long a name`);
     const header = Buffer.alloc(BLOCK);
@@ -37,7 +37,7 @@ export function packTar(files: readonly TarFile[], mtime: Date): Buffer {
     header.write(REGULAR_FILE, FIELDS.type[0], 'ascii');
     header.write('ustar\x0000', FIELDS.magic[0], 'ascii');
     header.write(`${checksumOf(header).toString(8).padStart(6, '0')}\0 `, FIELDS.checksum[0], 'ascii');
-    parts.push(header, Buffer.from(data), Buffer.alloc(padded(data.length) - data.length));
+    parts.push(header, data, Buffer.alloc(padded(data.length) - data.length));
   }
   // Two empty blocks end an archive: one cut short hasn't got them.
   return Buffer.concat([...parts, Buffer.alloc(BLOCK * 2)]);

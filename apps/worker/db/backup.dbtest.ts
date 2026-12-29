@@ -15,7 +15,7 @@ const sql = connect();
 const empty = connect(`${process.env.DATABASE_URL}_empty`);
 let cloud: Awaited<ReturnType<typeof fakeB2>>;
 let identity: string;
-let to: BackupStore;
+let to: () => BackupStore;
 const reader = () => b2(cloud.settings('reader'));
 
 const ANN = '11111111-0000-4000-8000-000000000001';
@@ -51,7 +51,8 @@ const contents = async (db: Sql) => {
 beforeAll(async () => {
   cloud = await fakeB2();
   identity = await generateX25519Identity();
-  to = { store: b2(cloud.settings('writer')), recipient: await identityToRecipient(identity) };
+  const recipient = await identityToRecipient(identity);
+  to = () => ({ store: b2({ ...cloud.settings('writer'), addsOnly: true }), recipient });
 });
 afterAll(async () => {
   await Promise.all([sql.end({ timeout: 5 }), empty.end({ timeout: 5 }), cloud.close()]);
@@ -63,6 +64,7 @@ beforeEach(async () => {
   await clear(sql, false);
   await clear(empty, true);
   await sql`delete from public.sync_runs where job = 'player_backup'`;
+  await empty`update crawl.state set disabled = false`;
   await sql`update public.app_config set value = value || '{"enabled": true, "hourUtc": 0}' where key = 'backup'`;
   for (const [id, email] of [
     [ANN, 'ann@test.invalid'],
@@ -96,6 +98,8 @@ describe('a restore', () => {
     const done = await restorePlayers(empty, await newest(), identity, []);
     expect(await contents(empty)).toEqual(await contents(sql));
     expect(done.deletedAgain).toBe(0);
+    // The crawl's own switch isn't in the copy, so a source that had refused us must not start again by itself.
+    expect(await empty`select 1 from crawl.state where not disabled`).toHaveLength(0);
     const secrets = await empty<
       { encrypted_password: string; recovery_token: string }[]
     >`select distinct encrypted_password, recovery_token from auth.users`;
@@ -114,7 +118,16 @@ describe('a restore', () => {
     await sql`delete from auth.users where id = ${CAT}`;
     expect(await keepDeletions(sql, to)).toBe(1);
     expect(await keepDeletions(sql, to)).toBe(0);
-    const deletions = await deletionsSince(reader(), new Date().toISOString(), identity);
+    // Not one of ours: it is named, and stops nothing.
+    cloud.replace('deletions/zz.json.age', Buffer.from('anything at all'));
+    const files = await deletionsSince(reader(), new Date().toISOString(), identity);
+    expect(files.map((file) => file.deletions?.length ?? 'unreadable').sort()).toEqual([1, 1, 'unreadable']);
+    const deletions = files.flatMap((file) => file.deletions ?? []);
+    // More than anybody expected may be somebody else's list: nothing is restored until it was looked at.
+    await expect(restorePlayers(empty, await newest(), identity, deletions, { maxDeletedAgain: 1 })).rejects.toThrow(
+      /2 accounts would be deleted/,
+    );
+    expect(await empty`select 1 from auth.users`).toHaveLength(0);
     const done = await restorePlayers(empty, await newest(), identity, deletions);
     expect(done.deletedAgain).toBe(2);
     expect((await empty<{ id: string }[]>`select id from auth.users`).map((user) => user.id)).toEqual([ANN]);
@@ -151,6 +164,26 @@ describe('a restore', () => {
     await expect(restorePlayers(sql, good, identity, [])).rejects.toThrow(/already holds/);
   });
 
+  it('waits for the schema the copy was taken from, newer ones too', async () => {
+    await backupPlayers(sql, to);
+    await empty`insert into supabase_migrations.schema_migrations (version) values ('29990101000000')`;
+    try {
+      await expect(restorePlayers(empty, await newest(), identity, [])).rejects.toThrow(/Apply the migrations up to that one/);
+    } finally {
+      await empty`delete from supabase_migrations.schema_migrations where version = '29990101000000'`;
+    }
+  });
+
+  it('says so, and does not hang, when the database refuses a row', async () => {
+    await backupPlayers(sql, to);
+    await empty.unsafe(`alter table public.decks add constraint no_ann check (user_id <> '${ANN}')`);
+    try {
+      await expect(restorePlayers(empty, await newest(), identity, [])).rejects.toThrow(/no_ann/);
+    } finally {
+      await empty`alter table public.decks drop constraint no_ann`;
+    }
+  });
+
   it('is all or nothing: a copy whose rows point at nothing is refused whole', async () => {
     await unchecked(sql, (tx) => tx`delete from public.decks where user_id = ${ANN}`);
     await backupPlayers(sql, to);
@@ -166,21 +199,45 @@ describe('the nightly run', () => {
   it('sends nothing until it is switched on, then one copy a day', async () => {
     await sql`update public.app_config set value = value || '{"enabled": false}' where key = 'backup'`;
     await sql`delete from auth.users where id = ${CAT}`;
-    await runBackups(sql, () => {
-      throw new Error('asked for the store while off');
-    });
+    await runBackups(sql, to);
+    await expect(backupPlayers(sql, to)).rejects.toThrow(/switched off/);
+    await expect(keepDeletions(sql, to)).rejects.toThrow(/switched off/);
+    expect(cloud.versions).toHaveLength(0);
     await sql`update public.app_config set value = value || '{"enabled": true}' where key = 'backup'`;
-    await runBackups(sql, () => to);
-    await runBackups(sql, () => to);
+    await runBackups(sql, to);
+    await runBackups(sql, to);
     expect(cloud.versions.map((version) => version.fileName.split('/')[0])).toEqual(['deletions', 'nightly']);
     expect(await runs()).toEqual(['succeeded']);
+  });
+
+  it('lets a stored deletion go after 40 days, and one that was never stored never', async () => {
+    await sql`
+      insert into public.account_deletions (user_id, deleted_at, stored_at)
+      values (${BEN}, now() - interval '41 days', now() - interval '41 days'), (${CAT}, now() - interval '41 days', null)
+    `;
+    expect(await keepDeletions(sql, to)).toBe(1);
+    expect(await sql`select 1 from public.account_deletions`).toHaveLength(0);
+    expect(cloud.versions).toHaveLength(1);
+  });
+
+  it('refuses a key that can do more than add, and reports a bucket whose lock is off, with the copy stored', async () => {
+    const master = () => ({ ...to(), store: b2({ ...cloud.settings('master'), addsOnly: true }) });
+    await expect(backupPlayers(sql, master)).rejects.toThrow(/more than add files \(deleteFiles\)/);
+    expect(cloud.versions).toHaveLength(0);
+    cloud.bucket.fileLockConfiguration.value.isFileLockEnabled = false;
+    try {
+      expect(await backupPlayers(sql, to)).toBe('failed_sanity');
+    } finally {
+      cloud.bucket.fileLockConfiguration.value.isFileLockEnabled = true;
+    }
+    expect(cloud.versions).toHaveLength(1);
   });
 
   it('tries a busy store again, and calls a copy stored wrong a failure', async () => {
     cloud.trouble.push('busy', 'garbled');
     expect(await backupPlayers(sql, to)).toBe('succeeded');
     cloud.trouble.push('garbled', 'garbled', 'garbled', 'garbled', 'garbled');
-    await expect(backupPlayers(sql, to)).rejects.toThrow(/differently/);
+    await expect(backupPlayers(sql, to)).rejects.toThrow(/Sha1 did not match/);
     expect(await runs()).toEqual(['succeeded', 'failed']);
     await sql`delete from auth.users where id = ${CAT}`;
     cloud.trouble.push('busy', 'busy', 'busy', 'busy', 'busy');

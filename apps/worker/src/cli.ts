@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
-import { backupPlayers, storeFromEnv } from './jobs/backup';
+import { backupPlayers } from './jobs/backup';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalDiscover } from './jobs/eval-discover';
@@ -14,7 +14,7 @@ import { parseExtraCombos } from './jobs/eval-rebuild';
 import { reviewBuilds } from './jobs/eval-review-builds';
 import { importGameChangers } from './jobs/import-game-changers';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
-import { deletionsSince, listBackups, restorePlayers } from './jobs/restore';
+import { deletionsSince, listBackups, looseReferences, MAX_DELETED_AGAIN, restorePlayers } from './jobs/restore';
 import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
 import { syncEdhrec } from './jobs/sync-edhrec';
@@ -69,7 +69,9 @@ Commands:
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
   backup                    Store an encrypted copy of the players' data now, as the worker does nightly (BACKUP_* in its environment)
   restore --list            The stored copies, hidden and superseded ones too (RESTORE_B2_KEY_ID, RESTORE_B2_KEY, BACKUP_B2_BUCKET)
-  restore --id <fileId> | --file <path>  --identity <key file> [--without-deletions]
+  restore --check           References that point at nothing in DATABASE_URL, for after the syncs
+  restore --id <fileId> | --file <path>  --identity <key file> [--inspect] [--max-deletions N] [--without-deletions]
+                            Absolute paths. --inspect only opens a copy and says its schema and rows.
                             Put a copy into DATABASE_URL, an empty database with the migrations, and delete again the
                             accounts deleted since (deploy/RECOVERY.md)
   precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
@@ -296,7 +298,7 @@ async function main(): Promise<void> {
       return;
     }
     case 'backup':
-      return void (await withDatabase((sql) => backupPlayers(sql, storeFromEnv())));
+      return void (await withDatabase((sql) => backupPlayers(sql)));
     case 'restore': {
       const file = flagValue(args, '--file');
       const id = flagValue(args, '--id');
@@ -308,6 +310,15 @@ async function main(): Promise<void> {
           );
         return;
       }
+      if (args.includes('--check')) {
+        const loose = await withDatabase(looseReferences);
+        for (const { constraint, target, rows } of loose)
+          console.log(`restore: ${rows} rows of ${constraint} point at nothing in ${target}`);
+        console.log(
+          loose.length === 0 ? 'restore: every reference has its row.' : 'restore: a printing Scryfall has withdrawn stays that way.',
+        );
+        return;
+      }
       if ((file === undefined) === (id === undefined)) throw new Error('restore: name one copy, with --id (see --list) or --file');
       const identity = (await readFile(needFlag(args, '--identity'), 'utf8'))
         .split(/\r?\n/)
@@ -317,10 +328,21 @@ async function main(): Promise<void> {
       const store = offline ? null : restoreStore();
       const sealed = file === undefined ? await (store ?? restoreStore()).download(id ?? '') : await readFile(file);
       const { manifest } = await unseal(sealed, identity);
-      const deletions = store ? await deletionsSince(store, manifest.takenAt, identity) : [];
+      if (args.includes('--inspect')) {
+        console.log(`restore: taken ${manifest.takenAt} from schema ${manifest.schema}; whole. Rows:`);
+        for (const table of manifest.tables) console.log(`${String(table.rows).padStart(10)}  ${table.name}`);
+        return;
+      }
+      const files = store ? await deletionsSince(store, manifest.takenAt, identity) : [];
+      for (const { name, uploadedAt, deletions } of files)
+        console.log(
+          `restore: ${uploadedAt.toISOString()}  ${deletions ? `${deletions.length} deletions` : 'UNREADABLE, passed over'}  ${name}`,
+        );
+      const deletions = files.flatMap((one) => one.deletions ?? []);
       if (offline)
         console.warn('restore: --without-deletions: accounts deleted since this copy come back. Never open such a database to players.');
-      const done = await withDatabase((sql) => restorePlayers(sql, sealed, identity, deletions));
+      const maxDeletedAgain = Number(flagValue(args, '--max-deletions') ?? MAX_DELETED_AGAIN);
+      const done = await withDatabase((sql) => restorePlayers(sql, sealed, identity, deletions, { maxDeletedAgain }));
       console.log(`restore: ${done.rows} rows of ${manifest.tables.length} tables from ${manifest.takenAt}, each table whole.`);
       console.log(`restore: ${deletions.length} deletions read; ${done.deletedAgain} accounts deleted again.`);
       for (const [constraint, rows] of Object.entries(done.waitingForCatalog))
