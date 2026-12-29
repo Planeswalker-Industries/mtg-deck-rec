@@ -62,7 +62,10 @@ export function sitemapSlugs(xml: string): string[] {
 
 /** A page's card rows, one per name, the highest count kept when a name repeats. */
 function cardRows(slug: string, cards: EdhrecCardStat[]) {
-  const byName = new Map<string, { slug: string; name: string; printing_id: string | null; decks_with: number; potential_decks: number; synergy: number | null }>();
+  const byName = new Map<
+    string,
+    { slug: string; name: string; printing_id: string | null; decks_with: number; potential_decks: number; synergy: number | null }
+  >();
   for (const card of cards) {
     const seen = byName.get(card.name);
     if (seen && seen.decks_with >= card.decksWith) continue;
@@ -98,7 +101,9 @@ export async function syncEdhrec({ limit }: { limit?: number } = {}): Promise<'s
   try {
     const settings = await loadSettings(sql);
     if (settings.disabledReason) {
-      console.log(`edhrec_pages: EDHREC is switched off (${settings.disabledReason}). Clear app_config.edhrec.disabledReason to turn it back on.`);
+      console.log(
+        `edhrec_pages: EDHREC is switched off (${settings.disabledReason}). Clear app_config.edhrec.disabledReason to turn it back on.`,
+      );
       return 'skipped';
     }
     const limiter = new RateLimiter(settings.requestIntervalMs ?? DEFAULT_REQUEST_INTERVAL_MS);
@@ -110,7 +115,11 @@ export async function syncEdhrec({ limit }: { limit?: number } = {}): Promise<'s
 
     // The sitemap is a static file in a bucket too (checked 2026-10-05: `Server: AmazonS3`, `application/xml`): S3's own
     // 403 means it moved, any other 403 or an answer that isn't XML (a challenge page) is a block.
-    const sitemap = await politeFetch(SITEMAP_URL, { limiter, accept: 'application/xml,text/xml;q=0.9', passStatuses: new Set([FORBIDDEN]) });
+    const sitemap = await politeFetch(SITEMAP_URL, {
+      limiter,
+      accept: 'application/xml,text/xml;q=0.9',
+      passStatuses: new Set([FORBIDDEN]),
+    });
     if (sitemap.status === FORBIDDEN) {
       const server = sitemap.headers.get('server');
       await sitemap.body?.cancel();
@@ -125,13 +134,22 @@ export async function syncEdhrec({ limit }: { limit?: number } = {}): Promise<'s
     if (listed.length === 0) throw new Error(`${SITEMAP_URL} listed no commander pages`);
     const slugs = limit === undefined ? listed : listed.slice(0, limit);
 
-    const counts = { listed: listed.length, fetched: 0, missing: 0, notCommanderPage: 0, pagesWritten: 0, cardRowsWritten: 0, cardRowsRemoved: 0 };
+    const counts = {
+      listed: listed.length,
+      fetched: 0,
+      missing: 0,
+      notCommanderPage: 0,
+      pagesWritten: 0,
+      cardRowsWritten: 0,
+      cardRowsRemoved: 0,
+    };
     let missingInARow = 0;
 
     for (const slug of slugs) {
       pagesRead++;
       if (pagesRead % HEARTBEAT_EVERY === 0) {
-        await heartbeat(sql, runId, pagesRead);
+        // Closed under it: the pages of a fetch nobody waits for must not land among a newer one's.
+        if (!(await heartbeat(sql, runId, pagesRead))) throw new Error('this run was closed while it was fetching');
         // The fetch takes hours: a line per heartbeat shows it moving.
         console.log(`edhrec_pages: ${pagesRead} of ${slugs.length} pages read (${counts.fetched} commander pages)`);
       }
@@ -141,7 +159,8 @@ export async function syncEdhrec({ limit }: { limit?: number } = {}): Promise<'s
         await res.body?.cancel();
         if (server !== S3_SERVER) await disable(sql, `EDHREC answered ${FORBIDDEN} from ${server ?? 'an unknown server'} for ${slug}`);
         counts.missing++;
-        if (++missingInARow >= MAX_MISSING_IN_A_ROW) throw new Error(`${MAX_MISSING_IN_A_ROW} commander pages in a row were missing: EDHREC's page addresses changed.`);
+        if (++missingInARow >= MAX_MISSING_IN_A_ROW)
+          throw new Error(`${MAX_MISSING_IN_A_ROW} commander pages in a row were missing: EDHREC's page addresses changed.`);
         continue;
       }
       missingInARow = 0;
@@ -203,7 +222,10 @@ export async function syncEdhrec({ limit }: { limit?: number } = {}): Promise<'s
 
     // A whole fetch that read far fewer commander pages than the last one stops here: nothing removed, run not counted.
     const previousFetched = start.previousMetrics?.fetched;
-    if (limit === undefined && (counts.fetched === 0 || (previousFetched !== undefined && counts.fetched < previousFetched * MIN_PAGE_SHARE))) {
+    if (
+      limit === undefined &&
+      (counts.fetched === 0 || (previousFetched !== undefined && counts.fetched < previousFetched * MIN_PAGE_SHARE))
+    ) {
       const error = `sanity gate: ${counts.fetched} commander pages read (previous ${previousFetched ?? 'none'})`;
       await finishRun(sql, runId, 'failed_sanity', { rowsRead: pagesRead, metrics: { ...counts }, error });
       console.error(`edhrec_pages: ${error}. Pages written so far stay; nothing removed, and the collator ignores this run.`);
@@ -242,7 +264,9 @@ export async function syncEdhrec({ limit }: { limit?: number } = {}): Promise<'s
     return 'succeeded';
   } catch (err) {
     if (runId !== null) {
-      await finishRun(sql, runId, 'failed', { rowsRead: pagesRead, error: err instanceof Error ? err.message : String(err) }).catch(() => {});
+      await finishRun(sql, runId, 'failed', { rowsRead: pagesRead, error: err instanceof Error ? err.message : String(err) }).catch(
+        () => {},
+      );
     }
     if (err instanceof BlockedError) process.exitCode = 1;
     throw err;

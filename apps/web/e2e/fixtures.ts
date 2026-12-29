@@ -1,6 +1,27 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
 
 export * from "@playwright/test";
+
+/** One grey pixel, which the page stretches to a card. */
+const CARD_IMAGE = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==", "base64");
+
+/**
+ * CI asks Scryfall for no pictures: a run would load some five thousand of them, and no check here is about one. Locally
+ * they load, so a page looks as it does to a player.
+ */
+export const test = process.env.CI
+  ? base.extend<{ scryfallImages: void }>({
+      scryfallImages: [
+        async ({ context }, use) => {
+          await context.route(/^https:\/\/(cards|svgs)\.scryfall\.io\//, (route) =>
+            route.fulfill({ contentType: "image/png", body: CARD_IMAGE }),
+          );
+          await use();
+        },
+        { auto: true },
+      ],
+    })
+  : base;
 
 /** The cards every test deck runs beside its commander: one is off-colour (Lightning Bolt), so it breaks a rule. */
 export const SPELLS = [
@@ -52,11 +73,11 @@ export async function pickSampleDeck(page: Page) {
 }
 
 /**
- * Answers "Not now" to the deck lookup a commander with too few decks opens over the round. Only the real catalog has
- * such commanders: the mocks give every deck these checks use full play data, so there this waits for nothing.
+ * Answers "Not now" to the deck lookup a commander with too few decks opens over the round. Only the full catalog
+ * has such commanders: the mocks and `e2e/seed.sql` give every one play data, so there this waits for nothing.
  */
 export async function dismissLookup(page: Page, wait = LOOKUP_WAIT_MS) {
-  if (process.env.E2E_LOCAL_DATA !== "1") return;
+  if (process.env.E2E_LOCAL_DATA !== "1" || process.env.E2E_SEEDED === "1") return;
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Not now" })

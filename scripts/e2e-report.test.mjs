@@ -147,7 +147,7 @@ describe("budgetReport", () => {
     const report = budgetReport([[retried, ...run(1).slice(1)]], reference, budget);
     assert.deepEqual([report.spent, report.retries, report.paces], [21, 11, [1]]);
     assert.equal(report.errors.length, 1);
-    assert.match(report.errors[0], /^all end-to-end tests/);
+    assert.match(report.errors[0], /^end-to-end tests/);
   });
 
   it("warns, then fails, on one long test, and never credits a fast runner", () => {

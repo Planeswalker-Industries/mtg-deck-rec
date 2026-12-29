@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { latestSignInTokenHash, mailpit, signIn } from "./mailpit";
 
 test("sign-in offers Google and an emailed code, and the Google button starts the Google flow", async ({ page }) => {

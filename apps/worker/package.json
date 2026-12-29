@@ -7,7 +7,8 @@
     "cli": "tsx src/cli.ts",
     "cli:hosted": "tsx --env-file=.env.hosted src/cli.ts",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --passWithNoTests",
+    "test:db": "node db/run.mjs"
   },
   "dependencies": {
     "@mtg/core": "workspace:*",

@@ -6,6 +6,7 @@ This file holds only what the code can't tell you. The rest is where you will me
 
 - [`docs/architecture.md`](docs/architecture.md): what runs where and who writes what. Read it before work that crosses packages.
 - [`docs/styleguide.md`](docs/styleguide.md): read it before a UI change.
+- [`docs/data/README.md`](docs/data/README.md): data standards, the table inventory and hosted's budgets. Read it before adding a table, a source or a job.
 - [`docs/tasks_open.md`](docs/tasks_open.md): open work.
 
 ## Branches and releases
@@ -18,11 +19,12 @@ This file holds only what the code can't tell you. The rest is where you will me
 
 ```sh
 yarn dev                                  # :3000 on local Supabase; NEXT_PUBLIC_USE_MOCKS=1 for mocks
-yarn typecheck | yarn lint | yarn test    # all workspaces; CI runs these, the migrations, a mock build and e2e in three shards
+yarn typecheck | yarn lint | yarn test    # all workspaces; CI runs these, the migrations, and e2e: a mock build in three shards, and the specs that save (`E2E_LANE=account`) on a real one
 yarn format <files>                       # only the files you add or rewrite
 yarn workspace @mtg/core vitest run <file>
 yarn workspace @mtg/web e2e [spec]        # build first; E2E_LOCAL_DATA=1 needs the real catalog
 yarn test:audit [--write]                 # every test against testing/ledger: what is new, gone or unjudged
+yarn workspace @mtg/worker test:db        # the jobs against a scratch database it makes and drops
 yarn workspace @mtg/worker cli            # lists every job; plain cli is always local, cli:hosted writes to hosted
 
 supabase start | supabase migration up | supabase db reset

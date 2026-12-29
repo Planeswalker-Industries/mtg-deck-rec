@@ -843,9 +843,12 @@ export async function mergeKeyStats(
   // Without its size the planner guesses thousands of commanders, and reads all of commander_card_stats for a few.
   await db`analyze stg_scope`;
 
+  // Whole conditions, never `${flag} or exists (…)`: the planner can't join through that `or`, so clearing one
+  // commander's rows read all of commander_card_stats, about 100 s a batch on hosted (check-rules.mjs holds this).
+  const inScope = (column: string) => (everyKey ? db`true` : db`${db(column)} in (select id from stg_scope)`);
   await db`
     delete from public.commander_stats cs
-    where (${everyKey} or exists (select 1 from stg_scope s where s.id = cs.commander_key_id))
+    where ${inScope('cs.commander_key_id')}
       and not exists (select 1 from stg_key_ids i where i.id = cs.commander_key_id)
   `;
   // bracket_counts holds the key's decks per band of our own estimate (T114); a declared bracket never counts.
@@ -878,7 +881,7 @@ export async function mergeKeyStats(
   const [bandsRemoved] = await db<{ n: number }[]>`
     with removed as (
       delete from public.commander_band_stats b
-      where (${everyKey} or exists (select 1 from stg_scope s where s.id = b.commander_key_id))
+      where ${inScope('b.commander_key_id')}
         and not exists (
           select 1 from stg_band_stats s join stg_key_ids i on i.key = s.key where i.id = b.commander_key_id and s.band = b.band
         )
@@ -932,7 +935,7 @@ export async function mergeKeyStats(
   const [removed] = await db<{ n: number }[]>`
     with removed as (
       delete from public.commander_card_stats cc
-      where (${everyKey} or exists (select 1 from stg_scope s where s.id = cc.commander_key_id))
+      where ${inScope('cc.commander_key_id')}
         and not exists (
           select 1 from stg_commander_card_rows s where s.commander_key_id = cc.commander_key_id and s.card_id = cc.card_id
         )

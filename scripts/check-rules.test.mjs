@@ -92,6 +92,9 @@ describe("findBannedStrings", () => {
     assert.deepEqual(rulesOf(findBannedStrings("packages/core/src/shop/x.ts", "import postgres from 'postgres';")), ["core-database"]);
     assert.deepEqual(rulesOf(findBannedStrings("apps/worker/src/jobs/x.ts", "const db = await sql.reserve();")), ["worker-reserve"]);
     assert.deepEqual(findBannedStrings("apps/worker/src/lib/db.ts", "const db = await sql.reserve();"), []);
+    const flagged = "where (${everyKey} or exists (select 1 from stg_scope s where s.id = c.id))";
+    assert.deepEqual(rulesOf(findBannedStrings("apps/worker/src/lib/x.ts", flagged)), ["flag-or-exists"]);
+    assert.deepEqual(findBannedStrings("apps/worker/src/lib/x.ts", "where ${inScope('c.id')} and not exists (select 1)"), []);
   });
 
   it("leaves the files that define the bans alone", () => {

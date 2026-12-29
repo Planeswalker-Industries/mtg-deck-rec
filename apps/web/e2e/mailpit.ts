@@ -16,7 +16,7 @@ const INBOX_PAGE = 200;
  * The local Supabase project the app runs against. The app reads it from `.env.local`; the test runner doesn't, so it
  * loads that file here (variables already set win). CI has no `.env.local` and sets them itself.
  */
-function supabaseEnv(): { url: string; key: string } {
+export function supabaseEnv(): { url: string; key: string } {
   try {
     process.loadEnvFile(".env.local");
   } catch {
