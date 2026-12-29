@@ -55,6 +55,8 @@ interface Digest {
   succeededRuns: number;
   workerLastSeen: string | null;
   disabledSources: string[];
+  /** Receipts of the player data copies stored since the last one; null or absent when there are none. */
+  backups?: string[] | null;
 }
 
 export interface DispatchResult {
@@ -94,6 +96,9 @@ export function alertsEmail(alerts: Alert[]): { subject: string; text: string } 
   return { subject: `${SITE_NAME} admin: ${count(alerts.length, "alert")} (${headline})`, text: lines.join("\n") };
 }
 
+/** What the digest says over the receipts: whoever has to restore needs one of these lines (deploy/RECOVERY.md). */
+const BACKUPS_HEADING = "Player data backed up. Keep this email: a restore checks the copy against its line.";
+
 export function digestEmail(digest: Digest): { subject: string; text: string } {
   const worker = digest.workerLastSeen ? `last checked in ${WHEN.format(new Date(digest.workerLastSeen))} UTC` : "has never checked in";
   const text = [
@@ -105,6 +110,7 @@ export function digestEmail(digest: Digest): { subject: string; text: string } {
     `- ${count(digest.openReports, "feedback report")}: ${SITE_URL}/admin/reports`,
     `- ${count(digest.openErrors, "error ticket")} (${count(digest.openWarnings, "warning")}): ${SITE_URL}/admin/errors`,
     ...(digest.disabledSources.length > 0 ? [`- Crawl sources switched off: ${digest.disabledSources.join(", ")}`] : []),
+    ...(digest.backups?.length ? ["", BACKUPS_HEADING, ...digest.backups.map((receipt) => `- ${receipt}`)] : []),
     "",
     `${SITE_URL}/admin`,
   ].join("\n");

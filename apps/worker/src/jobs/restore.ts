@@ -1,4 +1,4 @@
-import { decrypt, quoted, unseal, type Manifest } from '../lib/backup/archive';
+import { columnsOf, decrypt, quoted, type Backup, type Manifest } from '../lib/backup/archive';
 import type { B2, FileVersion } from '../lib/backup/b2';
 import { BACKUP_TABLES } from '../lib/backup/tables';
 import { reserve, type ReservedSql, type Sql } from '../lib/db';
@@ -99,6 +99,23 @@ async function requireEmpty(db: ReservedSql, manifest: Manifest): Promise<void> 
     );
 }
 
+/** Every table and column the copy names must be one of ours and none may be left out: checked before anything is written. */
+async function requireShape(db: Sql, manifest: Manifest): Promise<void> {
+  const problems: string[] = [];
+  const named = manifest.tables.map((table) => table.name);
+  const ours = BACKUP_TABLES.map((table) => table.name);
+  for (const name of named) if (!ours.includes(name)) problems.push(`${name} is no table a backup holds`);
+  for (const name of ours) if (named.filter((one) => one === name).length !== 1) problems.push(`${name} is not in it once`);
+  for (const { name, columns } of manifest.tables.filter((table) => ours.includes(table.name))) {
+    const has = new Set(await columnsOf(db, name));
+    const odd = [...columns.filter((column) => !has.has(column)), ...[...has].filter((column) => !columns.includes(column))];
+    if (odd.length > 0 || new Set(columns).size !== columns.length)
+      problems.push(`${name} differs in ${odd.join(', ') || 'a repeated column'}`);
+  }
+  if (problems.length > 0)
+    throw new Error(`restore: the copy doesn't fit this database: ${problems.join('; ')}. Check out the release it was taken by.`);
+}
+
 /** References between tables with nothing at the other end, by constraint. */
 async function orphans(db: Sql, tables: readonly string[]): Promise<{ constraint: string; target: string; rows: number }[]> {
   const keys = await db<{ name: string; child: string; parent: string; cols: string[]; refs: string[] }[]>`
@@ -132,18 +149,17 @@ export const looseReferences = (sql: Sql) =>
 
 export async function restorePlayers(
   sql: Sql,
-  sealed: Uint8Array,
-  identity: string,
+  { manifest, data }: Backup,
   deletions: readonly Deletion[],
   { maxDeletedAgain = MAX_DELETED_AGAIN }: { maxDeletedAgain?: number } = {},
 ): Promise<Restored> {
-  const { manifest, data } = await unseal(sealed, identity);
   const names = manifest.tables.map((table) => table.name);
   const db = await reserve(sql);
   try {
     await db`begin`;
     try {
       await requireEmpty(db, manifest);
+      await requireShape(db, manifest);
       // Rows go in as they were: no trigger makes a second profile, and tables that point at each other can load in any
       // order. What foreign keys would have checked is checked below.
       await db`set local session_replication_role = replica`;

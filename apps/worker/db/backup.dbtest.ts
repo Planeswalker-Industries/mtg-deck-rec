@@ -4,8 +4,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { backupPlayers, keepDeletions, runBackups, type BackupStore } from '../src/jobs/backup';
 import { deletionsSince, listBackups, restorePlayers } from '../src/jobs/restore';
 import { b2 } from '../src/lib/backup/b2';
+import { parseReceipt, readBackup, seal, unseal, type TableEntry } from '../src/lib/backup/archive';
 import { BACKUP_TABLES } from '../src/lib/backup/tables';
-import { connect, type Sql } from '../src/lib/db';
+import { connect, fromOneMoment, type Sql } from '../src/lib/db';
 import { fakeB2 } from './fake-b2';
 
 /** A night's backup, a disaster, and the site put back into an empty database. The players are made up. */
@@ -86,16 +87,23 @@ beforeEach(async () => {
   await sql`insert into public.audit_log (actor, action, payload) values (${ANN}, 'test', ${sql.json({ note: AWKWARD })})`;
 });
 
+/** The line the daily email carries. */
+const receiptOf = async () => {
+  const [run] = await sql<{ receipt: string }[]>`
+    select metrics ->> 'receipt' as receipt from public.sync_runs where job = 'player_backup' and metrics ? 'receipt' order by id desc limit 1
+  `;
+  return parseReceipt(`- ${run?.receipt}`);
+};
+/** The last copy, as a restore gets at it: by its receipt. */
 const newest = async () => {
-  const [copy] = await listBackups(reader());
-  if (!copy) throw new Error('nothing was stored');
-  return reader().download(copy.fileId);
+  const receipt = await receiptOf();
+  return unseal(await reader().download(receipt.fileId), identity, receipt);
 };
 
 describe('a restore', () => {
   it('brings back every row as it was, without sign-in secrets, and counts ids on from there', async () => {
     expect(await backupPlayers(sql, to)).toBe('succeeded');
-    const done = await restorePlayers(empty, await newest(), identity, []);
+    const done = await restorePlayers(empty, await newest(), []);
     expect(await contents(empty)).toEqual(await contents(sql));
     expect(done.deletedAgain).toBe(0);
     // The crawl's own switch isn't in the copy, so a source that had refused us must not start again by itself.
@@ -124,11 +132,9 @@ describe('a restore', () => {
     expect(files.map((file) => file.deletions?.length ?? 'unreadable').sort()).toEqual([1, 1, 'unreadable']);
     const deletions = files.flatMap((file) => file.deletions ?? []);
     // More than anybody expected may be somebody else's list: nothing is restored until it was looked at.
-    await expect(restorePlayers(empty, await newest(), identity, deletions, { maxDeletedAgain: 1 })).rejects.toThrow(
-      /2 accounts would be deleted/,
-    );
+    await expect(restorePlayers(empty, await newest(), deletions, { maxDeletedAgain: 1 })).rejects.toThrow(/2 accounts would be deleted/);
     expect(await empty`select 1 from auth.users`).toHaveLength(0);
-    const done = await restorePlayers(empty, await newest(), identity, deletions);
+    const done = await restorePlayers(empty, await newest(), deletions);
     expect(done.deletedAgain).toBe(2);
     expect((await empty<{ id: string }[]>`select id from auth.users`).map((user) => user.id)).toEqual([ANN]);
     expect(await empty`select 1 from public.decks where user_id = ${BEN}`).toHaveLength(0);
@@ -145,30 +151,43 @@ describe('a restore', () => {
       [false, true, false],
       [true, true, true],
     ]);
-    const good = await reader().download(stored?.fileId ?? '');
-    expect((await restorePlayers(empty, good, identity, [])).rows).toBeGreaterThan(0);
+    expect((await restorePlayers(empty, await newest(), [])).rows).toBeGreaterThan(0);
   });
 
-  it('writes nothing from a damaged, cut or foreign copy, or into a database in use', async () => {
+  it('opens only the file its receipt describes', async () => {
     await backupPlayers(sql, to);
-    const good = Buffer.from(await newest());
-    const damaged = Buffer.from(good);
-    damaged[Math.floor(good.length / 2)] = (damaged[Math.floor(good.length / 2)] ?? 0) ^ 1;
-    for (const [bad, key] of [
-      [damaged, identity],
-      [good.subarray(0, -200), identity],
-      [good, await generateX25519Identity()],
+    const receipt = await receiptOf();
+    const good = Buffer.from(await reader().download(receipt.fileId));
+    await expect(unseal(good.subarray(0, -200), identity, null)).rejects.toThrow();
+    await expect(unseal(good, await generateX25519Identity(), receipt)).rejects.toThrow();
+    // Anybody with the public key can make a copy that opens and is whole. It isn't the one in the email.
+    await sql`update public.decks set name = 'Forged'`;
+    const forged = await seal(await fromOneMoment(sql, readBackup), to().recipient);
+    expect((await unseal(forged, identity, null)).manifest.tables).toHaveLength(BACKUP_TABLES.length);
+    await expect(unseal(forged, identity, receipt)).rejects.toThrow(/not the file the receipt describes/);
+  });
+
+  it('writes nothing when the copy names other tables or columns than the database has, or into one in use', async () => {
+    await backupPlayers(sql, to);
+    const good = await newest();
+    const [users, ...others] = good.manifest.tables;
+    if (!users) throw new Error('no tables');
+    const shaped = (tables: TableEntry[]) => ({ ...good, manifest: { ...good.manifest, tables } });
+    for (const [wrong, says] of [
+      [shaped([users, ...others, { ...users, name: 'public.sync_runs' }]), /public\.sync_runs is no table/],
+      [shaped(others), /auth\.users is not in it once/],
+      [shaped([{ ...users, columns: users.columns.slice(1) }, ...others]), /auth\.users differs in instance_id/],
     ] as const)
-      await expect(restorePlayers(empty, bad, key, [])).rejects.toThrow();
+      await expect(restorePlayers(empty, wrong, [])).rejects.toThrow(says);
     expect(await empty`select 1 from auth.users`).toHaveLength(0);
-    await expect(restorePlayers(sql, good, identity, [])).rejects.toThrow(/already holds/);
+    await expect(restorePlayers(sql, good, [])).rejects.toThrow(/already holds/);
   });
 
   it('waits for the schema the copy was taken from, newer ones too', async () => {
     await backupPlayers(sql, to);
     await empty`insert into supabase_migrations.schema_migrations (version) values ('29990101000000')`;
     try {
-      await expect(restorePlayers(empty, await newest(), identity, [])).rejects.toThrow(/Apply the migrations up to that one/);
+      await expect(restorePlayers(empty, await newest(), [])).rejects.toThrow(/Apply the migrations up to that one/);
     } finally {
       await empty`delete from supabase_migrations.schema_migrations where version = '29990101000000'`;
     }
@@ -178,7 +197,7 @@ describe('a restore', () => {
     await backupPlayers(sql, to);
     await empty.unsafe(`alter table public.decks add constraint no_ann check (user_id <> '${ANN}')`);
     try {
-      await expect(restorePlayers(empty, await newest(), identity, [])).rejects.toThrow(/no_ann/);
+      await expect(restorePlayers(empty, await newest(), [])).rejects.toThrow(/no_ann/);
     } finally {
       await empty`alter table public.decks drop constraint no_ann`;
     }
@@ -187,7 +206,7 @@ describe('a restore', () => {
   it('is all or nothing: a copy whose rows point at nothing is refused whole', async () => {
     await unchecked(sql, (tx) => tx`delete from public.decks where user_id = ${ANN}`);
     await backupPlayers(sql, to);
-    await expect(restorePlayers(empty, await newest(), identity, [])).rejects.toThrow(/point at nothing: public\.deck_cards/);
+    await expect(restorePlayers(empty, await newest(), [])).rejects.toThrow(/point at nothing: public\.deck_cards/);
     expect(await empty`select 1 from auth.users`).toHaveLength(0);
   });
 });

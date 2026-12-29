@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { sinceWithin, utcDay } from "./src/components/admin/format.ts";
+import { digestEmail } from "./src/lib/server/admin-alerts.ts";
 import { isOwnRequest } from "./src/lib/server/own-traffic.ts";
 import { writeRecLatency } from "./src/lib/server/rec-latency.ts";
 import { MISSING_FUNCTION } from "./src/lib/server/steps.ts";
@@ -80,4 +81,26 @@ test("any other error is returned, not tried again", async () => {
   const without = database(MISSING);
   assert.equal(await writeRecLatency(without, "swap", 12.6, "retried"), MISSING);
   assert.equal(without.sent.length, 1);
+});
+
+test("the daily email carries each backup's receipt whole, on a line of its own, and says nothing without one", () => {
+  const digest = {
+    newUsers: 0,
+    newDecks: 0,
+    journeys: 0,
+    openReports: 0,
+    openErrors: 0,
+    openWarnings: 0,
+    failedRuns: 0,
+    succeededRuns: 1,
+    workerLastSeen: null,
+    disabledSources: [],
+  };
+  const receipt = `taken 2026-12-29T03:00:12.345Z file 4_z27c88f1d_f200ec353a2187825 sha256 ${"ab".repeat(32)} rows 131433`;
+  assert.ok(
+    digestEmail({ ...digest, backups: [receipt] })
+      .text.split("\n")
+      .includes(`- ${receipt}`),
+  );
+  assert.ok(!digestEmail({ ...digest, backups: null }).text.includes("backed up"));
 });

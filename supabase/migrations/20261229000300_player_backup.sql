@@ -236,3 +236,33 @@ begin
   order by c.happened_at;
 end;
 $$;
+
+-- As in 20261226000500_error_ticket_origin.sql, with the receipt of each copy stored since the last digest. The email is then a
+-- record of what the copies are, kept apart from the database, the worker and Backblaze: a restore checks a copy against it.
+create or replace function public.admin_alerts_digest()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select jsonb_build_object(
+    'newUsers', (select count(*) from auth.users u where u.deleted_at is null and u.created_at > now() - interval '24 hours'),
+    'newDecks', (select count(*) from public.decks d where d.created_at > now() - interval '24 hours'),
+    'journeys', (select coalesce(sum(j.starts), 0) from public.journey_starts_hourly j where j.hour > now() - interval '24 hours'),
+    'openReports', (select count(*) from public.feedback_reports f where f.resolved_at is null),
+    'openErrors', (select count(*) from public.error_tickets t
+                   where t.resolved_at is null and t.origin = 'visitor' and not public.error_ticket_muted(t.area, t.code)),
+    'openWarnings', (select count(*) from public.error_tickets t
+                     where t.resolved_at is null and t.level = 'warning' and t.origin = 'visitor'
+                       and not public.error_ticket_muted(t.area, t.code)),
+    'failedRuns', (select count(*) from public.sync_runs r
+                   where r.status in ('failed', 'failed_sanity', 'abandoned') and r.finished_at > now() - interval '24 hours'),
+    'succeededRuns', (select count(*) from public.sync_runs r
+                      where r.status = 'succeeded' and r.finished_at > now() - interval '24 hours'),
+    'workerLastSeen', (select max(w.heartbeat_at) from public.worker_status w),
+    'disabledSources', (select coalesce(jsonb_agg(s.source order by s.source), '[]'::jsonb) from crawl.state s where s.disabled),
+    'backups', (select jsonb_agg(r.metrics ->> 'receipt' order by r.id) from public.sync_runs r
+                where r.job::text = 'player_backup' and r.metrics ? 'receipt' and r.finished_at > now() - interval '25 hours')
+  );
+$$;

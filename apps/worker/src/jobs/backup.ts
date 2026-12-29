@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { fromOneMoment, type Sql } from '../lib/db';
-import { checkRecipient, encrypt, readBackup, seal } from '../lib/backup/archive';
+import { checkRecipient, encrypt, readBackup, receiptLine, seal } from '../lib/backup/archive';
 import { b2, type B2 } from '../lib/backup/b2';
 import { finishRun, startRun, type SyncMetrics } from '../lib/sync-runs';
 
@@ -85,7 +85,7 @@ export async function backupPlayers(sql: Sql, from: () => BackupStore = storeFro
     const backup = await fromOneMoment(sql, readBackup);
     const sealed = await seal(backup, recipient);
     const { takenAt, tables } = backup.manifest;
-    await store.upload(`${NIGHTLY_PREFIX}${takenAt.replace(/[:.]/g, '-')}.tar.gz.age`, sealed);
+    const { fileId } = await store.upload(`${NIGHTLY_PREFIX}${takenAt.replace(/[:.]/g, '-')}.tar.gz.age`, sealed);
     const rows = tables.reduce((sum, table) => sum + table.rows, 0);
     const metrics: SyncMetrics = {
       bytes: sealed.length,
@@ -96,7 +96,8 @@ export async function backupPlayers(sql: Sql, from: () => BackupStore = storeFro
     const status = wrong.length > 0 ? 'failed_sanity' : 'succeeded';
     await finishRun(sql, start.runId, status, {
       rowsRead: rows,
-      metrics,
+      // The daily email carries the receipt (admin_alerts_digest).
+      metrics: { ...metrics, receipt: receiptLine(backup.manifest, sealed, fileId) },
       ...(wrong.length > 0 ? { error: `The copy is stored, but: ${wrong.join('; ')}.` } : {}),
       summary: `player_backup: ${rows} rows of ${tables.length} tables, ${sealed.length} bytes encrypted`,
     });

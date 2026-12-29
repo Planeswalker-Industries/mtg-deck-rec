@@ -54,6 +54,9 @@ values ('player_backup', 'failed_sanity', 'test', now() - interval '29 hours', n
        ('player_backup', 'failed', 'test', now(), now(), null);
 select chk('a stored copy counts though it was reported, and a failed run does not',
   not exists (select 1 from public.admin_alerts_collect() where kind = 'backup_late'));
+update public.sync_runs set metrics = '{"bytes": 1, "receipt": "taken then"}', finished_at = now() - interval '24 hours'
+where job::text = 'player_backup' and status = 'failed_sanity';
+select chk('the daily email gets the receipt of a copy stored since the last one', public.admin_alerts_digest()->'backups' = '["taken then"]'::jsonb);
 delete from public.sync_runs where job::text = 'player_backup' and status = 'failed_sanity';
 select chk('so without it the copy is late again', exists (select 1 from public.admin_alerts_collect() where kind = 'backup_late' and ref like 'copy:%'));
 

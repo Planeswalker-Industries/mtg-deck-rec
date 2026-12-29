@@ -24,7 +24,7 @@ import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
 import { STORES, syncAllStorePrices, syncStorePrices, type Store } from './jobs/sync-store-prices';
 import { syncTopdeck } from './jobs/sync-topdeck';
-import { unseal } from './lib/backup/archive';
+import { parseReceipt, unseal } from './lib/backup/archive';
 import { b2, type B2 } from './lib/backup/b2';
 import { connect, type Sql } from './lib/db';
 import { downloadBulk, getBulkIndex, type BulkType } from './lib/bulk';
@@ -70,8 +70,9 @@ Commands:
   backup                    Store an encrypted copy of the players' data now, as the worker does nightly (BACKUP_* in its environment)
   restore --list            The stored copies, hidden and superseded ones too (RESTORE_B2_KEY_ID, RESTORE_B2_KEY, BACKUP_B2_BUCKET)
   restore --check           References that point at nothing in DATABASE_URL, for after the syncs
-  restore --id <fileId> | --file <path>  --identity <key file> [--inspect] [--max-deletions N] [--without-deletions]
-                            Absolute paths. --inspect only opens a copy and says its schema and rows.
+  restore --receipt '<line from the daily email>' [--file <path>]  --identity <key file> [--inspect] [--max-deletions N] [--without-deletions]
+                            Absolute paths. --inspect only opens a copy and says its schema and rows. Without a receipt:
+                            --id <fileId> or --file <path>, and --without-receipt.
                             Put a copy into DATABASE_URL, an empty database with the migrations, and delete again the
                             accounts deleted since (deploy/RECOVERY.md)
   precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
@@ -319,15 +320,24 @@ async function main(): Promise<void> {
         );
         return;
       }
-      if ((file === undefined) === (id === undefined)) throw new Error('restore: name one copy, with --id (see --list) or --file');
+      const line = flagValue(args, '--receipt');
+      const receipt = line === undefined ? null : parseReceipt(line);
+      if (!receipt && !args.includes('--without-receipt'))
+        throw new Error(
+          "restore: --receipt '<the line from the daily email>' says which copy, and proves it is ours. Without one: --id or --file, and --without-receipt",
+        );
+      const from = id ?? receipt?.fileId;
+      if (file === undefined && from === undefined) throw new Error('restore: name one copy, with --id (see --list) or --file');
       const identity = (await readFile(needFlag(args, '--identity'), 'utf8'))
         .split(/\r?\n/)
         .find((line) => line.startsWith('AGE-SECRET-KEY-'));
       if (!identity) throw new Error('restore: --identity names a file without an age private key');
       const offline = args.includes('--without-deletions');
       const store = offline ? null : restoreStore();
-      const sealed = file === undefined ? await (store ?? restoreStore()).download(id ?? '') : await readFile(file);
-      const { manifest } = await unseal(sealed, identity);
+      const sealed = file === undefined ? await (store ?? restoreStore()).download(from ?? '') : await readFile(file);
+      const backup = await unseal(sealed, identity, receipt);
+      const { manifest } = backup;
+      if (!receipt) console.warn('restore: --without-receipt: nothing shows that this copy is ours.');
       if (args.includes('--inspect')) {
         console.log(`restore: taken ${manifest.takenAt} from schema ${manifest.schema}; whole. Rows:`);
         for (const table of manifest.tables) console.log(`${String(table.rows).padStart(10)}  ${table.name}`);
@@ -342,7 +352,7 @@ async function main(): Promise<void> {
       if (offline)
         console.warn('restore: --without-deletions: accounts deleted since this copy come back. Never open such a database to players.');
       const maxDeletedAgain = Number(flagValue(args, '--max-deletions') ?? MAX_DELETED_AGAIN);
-      const done = await withDatabase((sql) => restorePlayers(sql, sealed, identity, deletions, { maxDeletedAgain }));
+      const done = await withDatabase((sql) => restorePlayers(sql, backup, deletions, { maxDeletedAgain }));
       console.log(`restore: ${done.rows} rows of ${manifest.tables.length} tables from ${manifest.takenAt}, each table whole.`);
       console.log(`restore: ${deletions.length} deletions read; ${done.deletedAgain} accounts deleted again.`);
       for (const [constraint, rows] of Object.entries(done.waitingForCatalog))

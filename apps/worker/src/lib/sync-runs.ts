@@ -157,7 +157,8 @@ export async function finishRun(
   result: {
     rowsRead: number;
     rowsChanged?: number;
-    metrics?: SyncMetrics;
+    /** Counts, and at most a line of text for somebody to keep (a backup's receipt). */
+    metrics?: Readonly<Record<string, number | string>>;
     error?: string;
     summary?: string;
     /** False when more of the same job follows soon (a rebuild carried over passes): the last part refreshes them. */

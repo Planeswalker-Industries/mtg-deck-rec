@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { Decrypter, Encrypter } from 'age-encryption';
-import type { ReservedSql } from '../db';
+import type { ReservedSql, Sql } from '../db';
 import { packTar, unpackTar } from './tar';
 import { BACKUP_TABLES } from './tables';
 
@@ -56,6 +56,15 @@ async function copyOut(db: ReservedSql, query: string): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+/** A table's columns in order, without those the database works out itself. */
+export async function columnsOf(db: Sql, table: string): Promise<string[]> {
+  const columns = await db<{ name: string }[]>`
+    select attname as name from pg_attribute
+    where attrelid = ${table}::regclass and attnum > 0 and not attisdropped and attgenerated = '' order by attnum
+  `;
+  return columns.map((column) => column.name);
+}
+
 /** Reads every table of the backup. Call it inside `fromOneMoment`, or a deck could be there without its cards. */
 export async function readBackup(db: ReservedSql): Promise<Backup> {
   const [at] = await db<{ taken_at: Date; schema: string }[]>`
@@ -65,12 +74,7 @@ export async function readBackup(db: ReservedSql): Promise<Backup> {
   const manifest: Manifest = { format: FORMAT, takenAt: at.taken_at.toISOString(), schema: at.schema, tables: [] };
   const data = new Map<string, Uint8Array>();
   for (const { name, blank = [] } of BACKUP_TABLES) {
-    const columns = (
-      await db<{ name: string }[]>`
-        select attname as name from pg_attribute
-        where attrelid = ${name}::regclass and attnum > 0 and not attisdropped and attgenerated = '' order by attnum
-      `
-    ).map((column) => column.name);
+    const columns = await columnsOf(db, name);
     for (const column of blank) if (!columns.includes(column)) throw new Error(`backup: ${name} has no ${column} to leave out`);
     const selected = columns.map((column) => (blank.includes(column) ? `''::text as "${column}"` : `"${column}"`));
     const rows = await copyOut(db, `select ${selected.join(', ')} from ${quoted(name)}`);
@@ -103,15 +107,46 @@ export function seal({ manifest, data }: Backup, recipient: string): Promise<Uin
   return encrypt(gzipSync(packTar([{ name: MANIFEST, data: text }, ...files], new Date(manifest.takenAt))), recipient);
 }
 
-/** Opens a backup and proves it whole: every table the manifest names, with the rows and the hash it had when taken. */
-export async function unseal(sealed: Uint8Array, identity: string): Promise<Backup> {
+/**
+ * What the owner keeps of a stored copy, in the daily email: outside the database, the worker and Backblaze, so a copy that
+ * somebody else put there can't pass for it.
+ */
+export interface Receipt {
+  takenAt: string;
+  fileId: string;
+  sha256: string;
+  rows: number;
+}
+const RECEIPT = /^taken (\S+) file (\S+) sha256 ([0-9a-f]{64}) rows (\d+)$/;
+
+const rowsOf = (manifest: Manifest) => manifest.tables.reduce((sum, table) => sum + table.rows, 0);
+
+export const receiptLine = (manifest: Manifest, sealed: Uint8Array, fileId: string): string =>
+  `taken ${manifest.takenAt} file ${fileId} sha256 ${sha256(sealed)} rows ${rowsOf(manifest)}`;
+
+export function parseReceipt(line: string): Receipt {
+  const [, takenAt, fileId, hash, rows] = RECEIPT.exec(line.trim().replace(/^- /, '')) ?? [];
+  if (!takenAt || !fileId || !hash || !rows)
+    throw new Error('restore: that is not a receipt. Paste the whole line from the daily email, from "taken" on.');
+  return { takenAt, fileId, sha256: hash, rows: Number(rows) };
+}
+
+/**
+ * Opens a backup and proves it whole: the file the receipt describes, and every table the manifest names, with the rows and
+ * the hash it had when taken. `receipt` is null only when somebody chose to go on without one.
+ */
+export async function unseal(sealed: Uint8Array, identity: string, receipt: Receipt | null): Promise<Backup> {
+  if (receipt && sha256(sealed) !== receipt.sha256)
+    throw new Error('restore: this is not the file the receipt describes (its SHA-256 differs)');
   const files = new Map(unpackTar(gunzipSync(await decrypt(sealed, identity))).map((file) => [file.name, file.data]));
   const text = files.get(MANIFEST);
   if (!text) throw new Error('restore: the archive has no manifest');
   const manifest = JSON.parse(Buffer.from(text).toString('utf8')) as Manifest;
   if (manifest.format !== FORMAT) throw new Error(`restore: format ${manifest.format}; this reads ${FORMAT}`);
-  const missing = BACKUP_TABLES.filter(({ name }) => !manifest.tables.some((table) => table.name === name)).map(({ name }) => name);
-  if (missing.length > 0) console.warn(`restore: taken before these were backed up: ${missing.join(', ')}`);
+  if (receipt && (manifest.takenAt !== receipt.takenAt || rowsOf(manifest) !== receipt.rows))
+    throw new Error(
+      `restore: the receipt says taken ${receipt.takenAt} with ${receipt.rows} rows; the copy says ${manifest.takenAt} with ${rowsOf(manifest)}`,
+    );
   const data = new Map<string, Uint8Array>();
   for (const table of manifest.tables) {
     const rows = files.get(`${table.name}.copy`);
