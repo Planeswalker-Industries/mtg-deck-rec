@@ -1,0 +1,173 @@
+{
+  "audit": "2026-12-28",
+  "findings": [
+    {
+      "id": "F01",
+      "title": "One DELETE scans all of commander_card_stats for every batch",
+      "status": "in review",
+      "measured": [
+        "35 calls, 3,508 s, 58.7 GB read = 19% of all statement time and 30% of all disk reads in 36 h",
+        "seconds a batch 30 (Nov 19) -> 150-180 (Dec 21-25)",
+        "36 single-commander passes in 14 days averaged 111 s; smallest changed 2 rows"
+      ],
+      "change": "apps/worker/src/lib/key-stats.ts mergeKeyStats: write the scope as its own SQL text ('commander_key_id in (select id from stg_scope)', and 'true' for everyKey), as mergeCardLists already does. Same for commander_stats and commander_band_stats, and partner_card_totals in precompute-scores.ts.",
+      "saves": "About 100 s of each pass; about 2,300 s of database time a day",
+      "risk": "Low: same rows",
+      "validation": "Lab: 2,666 rows removed by both forms, 0 different. Buffers 122,557 -> 85 for one commander. Then worker tests and one local pass.",
+      "rollback": "Revert the commit. Roll back if cardRowsRemoved differs from the 14-day range or a pass takes longer."
+    },
+    {
+      "id": "F02",
+      "title": "Swap and tag reads walk the catalog",
+      "status": "proposed",
+      "measured": [
+        "planner probes card_substitutes about 7,700 times for 220 rows; hosted shows 82.8 M probes over 9,003 calls",
+        "functional_tags is worked out twice per card_functional_tags call: 8,083 buffers against 60 stored",
+        "hosted, 3 cards, identical md5; warm 275-330 ms -> 122-128 ms"
+      ],
+      "change": "(a) serving_swap_candidates reads the target's substitutes first (materialized). (b) a functional_tag_set table, refreshed by the statement triggers that already mark a search reindex, plus tags.disabled/deleted_at.",
+      "saves": "About half of 2,321 s and nearly all of 431 s per 36 h",
+      "risk": "(a) low. (b) medium: a stale set would show a tag an admin switched off, so the trigger needs a test",
+      "validation": "Lab: 150 swap reads and 400 tag reads, none different. A new test flips tags.disabled and both root lists",
+      "rollback": "Migration that restores the earlier function bodies; the table can stay. Roll back on any result difference."
+    },
+    {
+      "id": "F03",
+      "title": "Three shared bracket answers are worked out for nearly every player request",
+      "status": "proposed",
+      "measured": [
+        "Each takes 0.5 to 1.1 s to work out, and one answers 1.6 MB",
+        "config-cache.ts keeps them one minute per instance; their data changes nightly"
+      ],
+      "change": "Store each answer as one row, rewritten by the job (or admin edit) that changes its inputs, the way serving_store_price_map works. Read the row.",
+      "saves": "Up to about 1 s of waiting in a request that meets a cold instance",
+      "risk": "Medium: admin Game Changer and tag edits must rewrite the row in the same transaction",
+      "validation": "Lab-local: 210-440 ms and about 117,000 buffers -> 14 ms and 24 buffers. Compare stored with computed after each nightly run.",
+      "rollback": "The app falls back to the function when the row is missing; revert the read. Roll back if stored and computed ever differ."
+    },
+    {
+      "id": "F04",
+      "title": "Corpus passes every 30 minutes rescore the same pairs",
+      "status": "trial done: measure F01 and F05 on hosted first",
+      "measured": [
+        "crawl day of 12 passes: 6,877 derived-pair scorings, 1,995 derived pairs exist; 11.0 M rows staged, 2.64 M written",
+        "nightly full rescore staged 9.1 M rows and changed 18,728",
+        "No page or policy promises a play-rate cadence; deck lookups have their own path (lookups.ts)"
+      ],
+      "change": "Collate crawled decks once, after the crawl ends (or a cap of 24 h). Keep lookups immediate. Run the full rescore weekly and whenever settings change; nightly keeps the baseline.",
+      "saves": "At least 71% of derived-pair work, 11 of 12 fixed loads a day, and about 30 of 35 daily page-cache invalidations",
+      "risk": "Medium: play rates up to 24 h older; drift between weekly rescores needs its bound measured first",
+      "validation": "Lab, one crawl day in six passes and in one: the same counts everywhere; pair pool scores within 0.002. One pass wrote 7% fewer score rows and 12% less WAL.",
+      "rollback": "Both are settings: put the interval back. Roll back if any commander's stats are over 30 h behind its decks."
+    },
+    {
+      "id": "F05",
+      "title": "Fixed inputs are sent again on every pass",
+      "status": "in review",
+      "measured": [
+        "24 loads x 1.84 M EDHREC rows x 62 B = 2.75 GB per 36 h, about 1.8 of roughly 6.2 GB a day of egress",
+        "the check for deleted raw decks scans the corpus on every collation: 294 s, 17 GB read, 10 GB temp"
+      ],
+      "change": "A pass loads EDHREC's listings for its own commanders alone, reads every input in one snapshot transaction, and refuses a snapshot that isn't what its collation wrote. A commander stays queued until its scores are written. The check for deleted raw decks runs once for each new catalog, and at every TopDeck sync.",
+      "saves": "About 1.5 GB a day of egress (a quarter), 294 s and 10 GB temp per 36 h",
+      "risk": "A crawled deck that disappears from the source leaves the corpus up to a day later than before",
+      "validation": "Lab: the released and the changed worker over the same data, uninterrupted, killed in the stats and killed in the scores: every serving table identical.",
+      "rollback": "Revert the commit. Roll back on any row difference."
+    },
+    {
+      "id": "F06",
+      "title": "The search index keeps a second copy of every play rate for one query",
+      "status": "evaluated: recommended, waiting for approval",
+      "measured": [
+        "94.6% of the documents queued for the index are play rates; one page reads them, for card ids alone",
+        "The index answers that page in 72 ms (median), Postgres in about 47 ms from disk and 1 ms from memory",
+        "Queueing the documents doubles the time and the WAL of a play-rate write"
+      ],
+      "change": "Commander pages use the Postgres read that is already their fallback; stop queueing commander_cards; then drop the collection. Cards, tags and commanders stay in Typesense.",
+      "saves": "94.6% of index writes and most of its memory; Postgres does less in total",
+      "risk": "Low to medium: commander pages lean on Postgres; cards tied on rate may change order",
+      "validation": "search-parity-check.ts over 200 commanders (same ids, ties apart); commander page timing before and after.",
+      "rollback": "Keep the collection for one release: switch the read back and run sync:typesense --rebuild (about 25 min). Roll back if the read's mean passes 100 ms."
+    },
+    {
+      "id": "F07",
+      "title": "Per-commander values are repeated on every card row",
+      "status": "deferred until F01 to F06 are measured",
+      "measured": [
+        "a crawl day holds 246,824 distinct (commander, card) pairs, and 942,934 stat rows were written",
+        "one more deck: 1,153 rows and 972 kB of WAL today, 68 rows and 30 kB if only counts were written",
+        "removing the count alone avoids 29-39% for 60-199 decks; working rates out on read avoids 73-89%"
+      ],
+      "change": "Keep decks_with and band counts per card; work out eligible decks, shrunk inclusion and synergy on read. Longer term, derive commander_card_scores too: 87.5% of its rows repeat the stats rows.",
+      "saves": "73-89% of stat rewrites (simulated); storing 'too early' decks instead of eligible decks is a smaller step, 29-39% for typical commanders",
+      "risk": "High: two index orders and every reader change",
+      "validation": "Only after F01-F06 are measured: regress and eval:holdout, since worked-out values differ from stored ones by up to 0.001.",
+      "rollback": "Dual-write, so the old columns stay until every reader agrees."
+    },
+    {
+      "id": "F08",
+      "title": "card_substitutes holds one row a pair",
+      "status": "proposed",
+      "measured": [
+        "1,354 MB, 16.0 M rows",
+        "one row a card: 1,170 MB -> 82 MB in the lab, 150 swap reads identical"
+      ],
+      "change": "One row a card with id and similarity arrays, as T081 proposes. After F02, which gives the speed without it.",
+      "saves": "About 1.25 GB, 13% of the database",
+      "risk": "Medium: the substitutes job and its diffing change",
+      "validation": "Every card's list compared with the rows table",
+      "rollback": "Keep the old table for one release; switch the function back."
+    },
+    {
+      "id": "F09",
+      "title": "Bots drive most page rendering",
+      "status": "in review",
+      "measured": [
+        "The feedback form is linked from every page with an address of its own, so bots that follow links ask for each page twice"
+      ],
+      "change": "robots.txt keeps bots off the form, search engines excepted: they must read its noindex. One more SEO bot is named.",
+      "saves": "The second of those requests",
+      "risk": "Low. Bots that ignore robots.txt go on",
+      "validation": "Requests by page and bot, 7 days before and after",
+      "rollback": "Revert the file."
+    },
+    {
+      "id": "F12",
+      "title": "Log tables without a purge",
+      "status": "proposed",
+      "measured": [
+        "sync_runs, crawl.runs, audit_log, swap_votes, rec_events have none; collection_import_rows keeps abandoned imports"
+      ],
+      "change": "One retention list in the repo and one nightly purge: sync_runs 180 days (always keep each job's last success and last full run), abandoned imports 7 days. rec_events waits for T081's owner decision.",
+      "saves": "Small today (sync_runs 2.1 MB); it stops slow growth",
+      "risk": "Low",
+      "validation": "A dry run that lists what would go.",
+      "rollback": "Turn the purge off; purged rows are only in backups."
+    },
+    {
+      "id": "F13",
+      "title": "Stored but never read",
+      "status": "proposed",
+      "measured": [
+        "commander_pair_pool_order, 80 MB: no scans in 36 hours, the read costs the same without it, and it causes 62% of that table's rewrite WAL",
+        "corpus.edhrec_commander_cards_card, 39 MB: no scans, and no statement needs it",
+        "commander_card_scores.corpus_value and weight_scale, about 50 MB: only their writer names them"
+      ],
+      "change": "Drop the two indexes, then stop writing and drop the two columns.",
+      "saves": "About 170 MB and 62% of pair-pool rewrite WAL",
+      "risk": "Low. The scan counts cover 36 hours without a weekly run",
+      "validation": "The three reader checks: repo and local database done; hosted scan counts again on or after 2027-01-05.",
+      "rollback": "Create the index again; the columns are recomputed by a full scores run."
+    }
+  ],
+  "refuted": [
+    {
+      "claim": "The stored tag set speeds up the swap read",
+      "result": "Refuted alone: buffers unchanged. The join order was the cause"
+    },
+    {
+      "claim": "A crawl day stages 56 M score rows",
+      "result": "Wrong metric: 11.0 M"
+    }
+  ]
+}
