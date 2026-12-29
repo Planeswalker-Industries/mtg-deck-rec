@@ -33,7 +33,7 @@ jobs:
         run: |
           corepack enable
           yarn install --immutable
-          yarn workspace @mtg/web exec playwright install chromium
+          yarn workspace @mtg/web exec playwright install --only-shell chromium
 
       - name: Read the live site
         run: yarn workspace @mtg/web smoke

@@ -1,5 +1,4 @@
-import { expect, test } from "@playwright/test";
-import { CRAWLER_UA, headMeta } from "./fixtures";
+import { CRAWLER_UA, expect, headMeta, test } from "./fixtures";
 import { NEEDS_REAL_SAVES, realSaves, signIn } from "./mailpit";
 
 /** Real local catalog and account actions can take half a minute to finish. */
