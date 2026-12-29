@@ -4,8 +4,8 @@ import { collate } from '../src/jobs/collate';
 import { fromDatabase } from '../src/jobs/eval-holdout';
 import { precomputeCommanders } from '../src/jobs/precompute-commanders';
 import { precomputeScores } from '../src/jobs/precompute-scores';
-import { connect, fromOneMoment } from '../src/lib/db';
-import { IncompleteSourceError, loadEdhrecHeaders, loadEdhrecPages, loadEdhrecRecord } from '../src/lib/serving';
+import { connect, fromOneMoment, type Sql } from '../src/lib/db';
+import { edhrecGap, IncompleteSourceError, loadEdhrecHeaders, loadEdhrecPages, loadEdhrecRecord } from '../src/lib/serving';
 
 /** What a scores pass may read, and what happens when it may not. `run.mjs` makes the database these write to. */
 if (!process.env.DATABASE_URL?.endsWith('/worker_checks')) throw new Error('Run these with `yarn workspace @mtg/worker test:db`.');
@@ -17,6 +17,8 @@ const LIESA = 'Liesa, Forgotten Archangel';
 const THRASIOS = 'Thrasios, Triton Hero';
 const SOL_RING = 'Sol Ring';
 const SWAMP = 'Swamp';
+/** Well inside a test's own limit, so a job that never gets there fails by name instead of hanging. */
+const LOCK_WAIT_MS = 5_000;
 
 const idOf = async (name: string): Promise<number> => {
   const [card] = await sql<{ id: number }[]>`select id from public.cards where name = ${name}`;
@@ -26,6 +28,35 @@ const idOf = async (name: string): Promise<number> => {
 const succeeded = (job: string) => sql`
   insert into public.sync_runs (job, status, worker_id, finished_at) values (${job}::public.sync_job, 'succeeded', 'test', now())
 `;
+/** A whole fetch of EDHREC that has just ended, having written every raw page there is. */
+const fetched = async () => {
+  await sql`update edhrec.commanders set fetched_at = now()`;
+  await sql`
+    insert into public.sync_runs (job, status, worker_id, started_at, finished_at, metrics)
+    select 'edhrec_pages', 'succeeded', 'test', now() - interval '1 hour', now(), jsonb_build_object('fetched', count(*), 'limited', 0) from edhrec.commanders
+  `;
+};
+/** One page as a later fetch writes it, under a run that ended (or is still going) as `status`. */
+const partFetch = async (status: 'failed' | 'abandoned' | 'running') => {
+  await sql`
+    insert into public.sync_runs (job, status, worker_id, finished_at, metrics)
+    values ('edhrec_pages', ${status}, 'test', ${status === 'running' ? null : sql`now()`}, '{"fetched": 1, "limited": 1}')
+  `;
+  // Either way it can go wrong alone: a page raw had is newer than the rest, or raw has a page no whole fetch wrote.
+  if (status === 'abandoned') return page('tymna', 'Tymna the Weaver', [SOL_RING]);
+  await sql`update edhrec.commander_cards set decks_with = 1 where slug = 'liesa'`;
+  await sql`update edhrec.commanders set fetched_at = now() where slug = 'liesa'`;
+};
+/** Until somebody waits for `holder`'s lock on this table. */
+const untilWaitedFor = async (holder: Sql, table: string) => {
+  for (const deadline = Date.now() + LOCK_WAIT_MS; ;) {
+    const [row] = await holder<{ waiting: boolean }[]>`
+      select exists (select 1 from pg_locks where not granted and relation = ${table}::regclass) as waiting
+    `;
+    if (row?.waiting) return;
+    if (Date.now() > deadline) throw new Error(`nobody came to wait for ${table}`);
+  }
+};
 const page = async (slug: string, name: string, cards: readonly string[]) => {
   await sql`insert into edhrec.commanders (slug, names, deck_count, fetched_at) values (${slug}, ${[name]}, 100, now())`;
   for (const [i, card] of cards.entries())
@@ -56,7 +87,7 @@ beforeEach(async () => {
   await succeeded('scryfall_catalog');
   await page('liesa', LIESA, [SOL_RING, THRASIOS]);
   await page('thrasios', THRASIOS, ['A Card Nobody Printed']);
-  await succeeded('edhrec_pages');
+  await fetched();
 });
 
 describe('the record of what a collation wrote', () => {
@@ -88,15 +119,51 @@ describe('the record of what a collation wrote', () => {
     expect((await precomputeScores({ sql })).status).toBe('succeeded');
   });
 
-  it('at odds with the tables, has the pages written again without --force, once no fetch is under way', async () => {
+  it('at odds with the tables, has the pages written again without --force', async () => {
     await collate({ only: ['edhrec'] });
     await sql`delete from corpus.edhrec_commander_cards where card_id = ${await idOf(SOL_RING)}`;
-    await sql`insert into public.sync_runs (job, status, worker_id, heartbeat_at) values ('edhrec_pages', 'running', 'test', now())`;
-    await collate({ only: ['edhrec'] });
-    expect((await loadEdhrecRecord(sql)).holds.listings).toBe(1);
-    await sql`update public.sync_runs set status = 'abandoned', finished_at = now() where status = 'running'`;
     await collate({ only: ['edhrec'] });
     expect((await loadEdhrecRecord(sql)).holds.listings).toBe(2);
+  });
+});
+
+describe('raw pages that are not one whole fetch', () => {
+  const rawReached = async () =>
+    (await sql`select 1 from corpus.edhrec_commander_cards where decks_with = 1`).length > 0 ||
+    (await loadEdhrecRecord(sql)).holds.pages > 2;
+  const solRing = async () =>
+    (await sql<{ decks_with: number }[]>`select decks_with from corpus.edhrec_commander_cards where card_id = ${await idOf(SOL_RING)}`)[0]
+      ?.decks_with;
+
+  // A trial (`--limit`) ends as failed; a run under way has only written some of its pages.
+  it.each(['failed', 'abandoned', 'running'] as const)('are never collated, forced or not, after a %s fetch wrote some', async (status) => {
+    await collate({ only: ['edhrec'] });
+    await partFetch(status);
+    await sql`delete from corpus.edhrec_commander_cards where card_id = ${await idOf(THRASIOS)}`;
+    await collate({ only: ['edhrec'] });
+    expect(await collate({ only: ['edhrec'], force: true })).toBe('failed_sanity');
+    process.exitCode = 0;
+    expect((await loadEdhrecRecord(sql)).holds.listings).toBe(1);
+    expect(await rawReached()).toBe(false);
+    await sql`update public.sync_runs set status = 'abandoned', finished_at = now() where status = 'running'`;
+    await fetched();
+    await collate({ only: ['edhrec'] });
+    expect(edhrecGap(await loadEdhrecRecord(sql))).toBeNull();
+    expect((await loadEdhrecRecord(sql)).holds.listings).toBe(status === 'abandoned' ? 3 : 2);
+  });
+
+  it('do not reach a collation that began before the fetch wrote them', async () => {
+    const other = await sql.reserve();
+    await other`begin`;
+    await other`lock table corpus.edhrec_commanders in access exclusive mode`;
+    const collating = collate({ only: ['edhrec'], force: true });
+    // It has checked raw and staged its pages, and waits to merge them; the listings are read after that.
+    await untilWaitedFor(other, 'corpus.edhrec_commanders');
+    await partFetch('running');
+    await other`commit`;
+    other.release();
+    expect(await collating).toBe('succeeded');
+    expect(await solRing()).toBe(50);
   });
 });
 
@@ -178,7 +245,7 @@ describe('reads from one moment', () => {
     const seen = await fromOneMoment(sql, async (db) => {
       const { headers } = await loadEdhrecHeaders(db);
       await sql`update edhrec.commander_cards set decks_with = 1 where slug = 'liesa'`;
-      await succeeded('edhrec_pages');
+      await fetched();
       await collate({ only: ['edhrec'] });
       return (await loadEdhrecPages(db, headers, [liesa])).get(liesa)?.listings.get(await idOf(SOL_RING))?.rate;
     });
@@ -195,12 +262,7 @@ describe('reads from one moment', () => {
     await writer`lock table corpus.decks in access exclusive mode`;
     const reading = fromDatabase(sql);
     // It has read the pages and waits for the decks: what commits now must not reach it.
-    for (;;) {
-      const [row] = await writer<
-        { waiting: boolean }[]
-      >`select exists (select 1 from pg_locks where not granted and relation = 'corpus.decks'::regclass) as waiting`;
-      if (row?.waiting) break;
-    }
+    await untilWaitedFor(writer, 'corpus.decks');
     await writer`delete from corpus.decks`;
     await writer`commit`;
     writer.release();

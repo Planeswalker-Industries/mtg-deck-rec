@@ -4,7 +4,7 @@ import { nameResolver, SPELLBOOK_BRACKET_TAGS } from '@mtg/core/parse';
 import { commanderFacts, loadCatalog, type CatalogCard } from '../lib/corpus';
 import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
 import { edhrecGap, loadEdhrecRecord } from '../lib/serving';
-import { finishRun, heartbeat, startRun, SYNC_RUN_STALE_AFTER, type SyncMetrics } from '../lib/sync-runs';
+import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
 
 /**
  * The collator (T054): every raw source → corpus, with one set of rules.
@@ -78,7 +78,7 @@ const record = (ctx: Context, source: CollateSource, values: Record<string, numb
 /** Refuses a collation that would take too much of a source away. */
 function gate(ctx: Context, source: CollateSource, removed: number, existing: number): void {
   if (ctx.force || removed < MIN_REMOVALS_GATED || removed <= existing * ctx.maxRemovedShare) return;
-  throw new SanityError(`${source}: would remove ${removed} of ${existing} corpus rows`);
+  throw new SanityError(`${source}: would remove ${removed} of ${existing} corpus rows.`);
 }
 
 const count = async (rows: Promise<{ n: number }[]>) => (await rows)[0]?.n ?? 0;
@@ -431,11 +431,82 @@ function pageCommanders(page: RawPage, byName: (name: string) => number | null):
   return page.names.length === 1 && page.printing_card_id !== null ? [page.printing_card_id] : null;
 }
 
+/** What raw holds of EDHREC beside the last whole fetch of it: `--limit` trials, failed and abandoned ones don't count. */
+export interface RawEdhrec {
+  /** That fetch, and the commander pages it said it wrote; null when none has finished. */
+  fetch: { runId: number; pages: number | null } | null;
+  /** Raw pages written while it ran, and after it ended. */
+  written: { during: number; after: number };
+}
+
+async function loadRawEdhrec(db: Sql): Promise<RawEdhrec> {
+  const [row] = await db<{ id: string; pages: number | null; during: number; after: number }[]>`
+    with whole as (
+      select id, started_at, finished_at, (metrics ->> 'fetched')::int as pages from public.sync_runs
+      where job = ${FETCH_JOB.edhrec} and status = 'succeeded' and coalesce((metrics ->> 'limited')::int, 0) = 0
+      order by id desc limit 1
+    )
+    select f.id::text, f.pages,
+           count(*) filter (where r.fetched_at between f.started_at and f.finished_at)::int as during,
+           count(*) filter (where r.fetched_at > f.finished_at)::int as after
+    from whole f left join edhrec.commanders r on true
+    group by f.id, f.pages
+  `;
+  return row
+    ? { fetch: { runId: Number(row.id), pages: row.pages }, written: { during: row.during, after: row.after } }
+    : { fetch: null, written: { during: 0, after: 0 } };
+}
+
+/**
+ * Why EDHREC's raw pages can't be taken for one whole fetch, in words; null when they can. A fetch writes page by page
+ * over hours, and each write moves the page's fetched_at, so whatever wrote after the last whole fetch ended (one under
+ * way, a trial, one that failed or was abandoned) shows here, and so does a page that went missing. A page that fetch
+ * found gone keeps the date of the one before.
+ */
+export function rawEdhrecGap({ fetch, written }: RawEdhrec): string | null {
+  if (!fetch) return 'no fetch has finished';
+  if (fetch.pages === null) return `fetch ${fetch.runId} recorded no page count`;
+  if (written.after > 0) return `${written.after} pages were written after fetch ${fetch.runId} ended`;
+  if (written.during !== fetch.pages) return `raw holds ${written.during} of the ${fetch.pages} pages fetch ${fetch.runId} wrote`;
+  return null;
+}
+
+/** Raw isn't one whole fetch. Force is for gates on how much may change, never for this. */
+class RawSourceError extends SanityError {
+  constructor(gap: string) {
+    super(
+      `EDHREC's raw pages aren't one whole fetch: ${gap}. A whole fetch puts them right (Run now on the admin panel, or \`cli sync:edhrec\`).`,
+    );
+  }
+}
+
 /** EDHREC's raw pages → corpus.edhrec_commanders, corpus.edhrec_commander_cards. */
-async function collateEdhrec(ctx: Context, fetchRunId: number) {
+async function collateEdhrec(ctx: Context) {
   const { sql } = ctx;
-  const byName = await loadNameResolver(sql);
-  const pages = await sql<RawPage[]>`
+  const db = await reserve(sql);
+  try {
+    // One moment for every read of raw, the merge's own included: a fetch that starts now can't mix its pages in.
+    await db`begin isolation level repeatable read`;
+    try {
+      const raw = await loadRawEdhrec(db);
+      const gap = rawEdhrecGap(raw);
+      if (gap !== null || !raw.fetch) throw new RawSourceError(gap ?? 'no fetch has finished');
+      const result = await mergeEdhrec(ctx, db, raw.fetch.runId);
+      await db`commit`;
+      return result;
+    } catch (err) {
+      await db`rollback`.catch(() => {});
+      throw err;
+    }
+  } finally {
+    db.release();
+  }
+}
+
+/** `collateEdhrec`'s work, in its transaction. */
+async function mergeEdhrec(ctx: Context, db: ReservedSql, fetchRunId: number) {
+  const byName = await loadNameResolver(db);
+  const pages = await db<RawPage[]>`
     select r.slug, r.names, r.deck_count, r.fetched_at, pc.id as printing_card_id
     from edhrec.commanders r
     left join public.printings p on p.id = r.printing_id and p.deleted_at is null
@@ -470,41 +541,37 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
     });
   }
 
-  const names = await sql<{ name: string }[]>`select distinct name from edhrec.commander_cards`;
+  const names = await db<{ name: string }[]>`select distinct name from edhrec.commander_cards`;
   const resolvedNames = names.flatMap(({ name }) => {
     const cardId = byName(name);
     return cardId === null ? [] : [{ name, card_id: cardId }];
   });
 
-  const db = await reserve(sql);
-  try {
-    await db`create temp table stg_pages (slug text primary key, commander_1 integer not null, commander_2 integer, deck_count integer not null, fetched_at timestamptz not null)`;
-    await db`create temp table stg_names (name text primary key, card_id integer not null)`;
-    const staged = [...byPair.values()];
-    for (let i = 0; i < staged.length; i += STAGE_BATCH) {
-      await db`insert into stg_pages ${db(staged.slice(i, i + STAGE_BATCH), 'slug', 'commander_1', 'commander_2', 'deck_count', 'fetched_at')}`;
-    }
-    for (let i = 0; i < resolvedNames.length; i += NAME_BATCH) {
-      await db`insert into stg_names ${db(resolvedNames.slice(i, i + NAME_BATCH), 'name', 'card_id')}`;
-    }
-    await db`analyze stg_pages`;
-    await db`analyze stg_names`;
+  await db`create temp table stg_pages (slug text primary key, commander_1 integer not null, commander_2 integer, deck_count integer not null, fetched_at timestamptz not null) on commit drop`;
+  await db`create temp table stg_names (name text primary key, card_id integer not null) on commit drop`;
+  const staged = [...byPair.values()];
+  for (let i = 0; i < staged.length; i += STAGE_BATCH) {
+    await db`insert into stg_pages ${db(staged.slice(i, i + STAGE_BATCH), 'slug', 'commander_1', 'commander_2', 'deck_count', 'fetched_at')}`;
+  }
+  for (let i = 0; i < resolvedNames.length; i += NAME_BATCH) {
+    await db`insert into stg_names ${db(resolvedNames.slice(i, i + NAME_BATCH), 'name', 'card_id')}`;
+  }
+  await db`analyze stg_pages`;
+  await db`analyze stg_names`;
 
-    await db`begin`;
-    try {
-      const existing = await count(db<{ n: number }[]>`select count(*)::int as n from corpus.edhrec_commanders`);
-      // Commanders whose EDHREC numbers changed, for the precompute worker.
-      await db`create temp table stg_dirty (commander_1 integer not null, commander_2 integer not null) on commit drop`;
-      const removed = await count(db<{ n: number }[]>`
+  const existing = await count(db<{ n: number }[]>`select count(*)::int as n from corpus.edhrec_commanders`);
+  // Commanders whose EDHREC numbers changed, for the precompute worker.
+  await db`create temp table stg_dirty (commander_1 integer not null, commander_2 integer not null) on commit drop`;
+  const removed = await count(db<{ n: number }[]>`
         with removed as (
           delete from corpus.edhrec_commanders e where not exists (select 1 from stg_pages s where s.slug = e.slug)
           returning e.commander_1, e.commander_2
         ), noted as (insert into stg_dirty select commander_1, coalesce(commander_2, 0) from removed)
         select count(*)::int as n from removed
       `);
-      gate(ctx, 'edhrec', removed, existing);
-      // A page whose commanders resolve differently now starts over, so its pair can't collide under the unique index.
-      await db`
+  gate(ctx, 'edhrec', removed, existing);
+  // A page whose commanders resolve differently now starts over, so its pair can't collide under the unique index.
+  await db`
         with repaired as (
           delete from corpus.edhrec_commanders e using stg_pages s
           where e.slug = s.slug and (e.commander_1, coalesce(e.commander_2, 0)) is distinct from (s.commander_1, coalesce(s.commander_2, 0))
@@ -512,7 +579,7 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
         )
         insert into stg_dirty select commander_1, coalesce(commander_2, 0) from repaired
       `;
-      const pagesWritten = await count(db<{ n: number }[]>`
+  const pagesWritten = await count(db<{ n: number }[]>`
         with written as (
           insert into corpus.edhrec_commanders as e (slug, commander_1, commander_2, deck_count, fetched_at)
           select slug, commander_1, commander_2, deck_count, fetched_at from stg_pages
@@ -522,14 +589,14 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
         ), noted as (insert into stg_dirty select commander_1, coalesce(commander_2, 0) from written)
         select count(*)::int as n from written
       `);
-      // The lowest inclusion each page lists, over every row it lists: an unlisted card is below it.
-      await db`
+  // The lowest inclusion each page lists, over every row it lists: an unlisted card is below it.
+  await db`
         update corpus.edhrec_commanders e set listed_floor = f.floor
         from (select slug, min(decks_with::real / potential_decks) as floor from edhrec.commander_cards group by slug) f
         where f.slug = e.slug and e.listed_floor is distinct from f.floor
       `;
-      // Each listed card by the printing the page shows, then by its name; one row per card, the highest count kept.
-      await db`
+  // Each listed card by the printing the page shows, then by its name; one row per card, the highest count kept.
+  await db`
         create temp table stg_cards on commit drop as
         select distinct on (e.id, r.card_id) e.id as edhrec_commander_id, r.card_id, r.decks_with, r.potential_decks, r.synergy
         from (
@@ -543,9 +610,9 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
         where r.card_id is not null
         order by e.id, r.card_id, r.decks_with desc
       `;
-      await db`alter table stg_cards add primary key (edhrec_commander_id, card_id)`;
-      await db`analyze stg_cards`;
-      const cardsRemoved = await count(db<{ n: number }[]>`
+  await db`alter table stg_cards add primary key (edhrec_commander_id, card_id)`;
+  await db`analyze stg_cards`;
+  const cardsRemoved = await count(db<{ n: number }[]>`
         with removed as (
           delete from corpus.edhrec_commander_cards x
           where not exists (select 1 from stg_cards s where s.edhrec_commander_id = x.edhrec_commander_id and s.card_id = x.card_id)
@@ -556,7 +623,7 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
         )
         select count(*)::int as n from removed
       `);
-      const cardsWritten = await count(db<{ n: number }[]>`
+  const cardsWritten = await count(db<{ n: number }[]>`
         with written as (
           insert into corpus.edhrec_commander_cards as x (edhrec_commander_id, card_id, decks_with, potential_decks, synergy)
           select edhrec_commander_id, card_id, decks_with, potential_decks, synergy from stg_cards
@@ -570,17 +637,17 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
         )
         select count(*)::int as n from written
       `);
-      // Scores only: a page feeds the scores, never the stats counted from our decks. A row already waiting keeps its
-      // needs_stats, so a deck change queued before this still rebuilds the stats.
-      await db`
+  // Scores only: a page feeds the scores, never the stats counted from our decks. A row already waiting keeps its
+  // needs_stats, so a deck change queued before this still rebuilds the stats.
+  await db`
         insert into corpus.dirty_commanders (commander_1, commander_2, needs_stats)
         select distinct commander_1, commander_2, false from stg_dirty
         on conflict (commander_1, commander_2) do update set seq = nextval('corpus.dirty_commanders_seq')
       `;
-      const [rows] = await db<{ card_rows: number; listed: number }[]>`
+  const [rows] = await db<{ card_rows: number; listed: number }[]>`
         select (select count(*)::int from stg_cards) as card_rows, (select count(*)::int from edhrec.commander_cards) as listed
       `;
-      await db`
+  await db`
         -- What was staged, not a count of the tables: a merge that left rows out must not vouch for itself.
         insert into corpus.collate_state (source, fetch_run_id, catalog_epoch, collated_at, pages, listings)
         values ('edhrec', ${fetchRunId}, ${ctx.epoch}, now(), ${staged.length}, ${rows?.card_rows ?? 0})
@@ -588,32 +655,23 @@ async function collateEdhrec(ctx: Context, fetchRunId: number) {
           fetch_run_id = excluded.fetch_run_id, catalog_epoch = excluded.catalog_epoch, collated_at = now(),
           pages = excluded.pages, listings = excluded.listings
       `;
-      await db`commit`;
-      const cardRows = rows?.card_rows ?? 0;
-      record(ctx, 'edhrec', {
-        ...counts,
-        commanders: staged.length,
-        pagesWritten,
-        pagesRemoved: removed,
-        cardRows,
-        listedRows: rows?.listed ?? 0,
-        cardsWritten,
-        cardsRemoved,
-      });
-      console.log(
-        `corpus_collate: edhrec: ${pages.length} pages → ${staged.length} commanders, ${cardRows} card rows of ${rows?.listed ?? 0} listed; ` +
-          `${pagesWritten} pages and ${cardsWritten} card rows written, ${removed} pages and ${cardsRemoved} card rows removed ` +
-          `(skipped: ${counts.noDecks} with no decks, ${counts.unresolvedCommander} unresolved, ${counts.duplicatePair} duplicate pairs)`,
-      );
-      return { read: pages.length, changed: pagesWritten + removed + cardsWritten + cardsRemoved };
-    } catch (err) {
-      await db`rollback`.catch(() => {});
-      throw err;
-    }
-  } finally {
-    await db`drop table if exists stg_pages, stg_names`.catch(() => {});
-    db.release();
-  }
+  const cardRows = rows?.card_rows ?? 0;
+  record(ctx, 'edhrec', {
+    ...counts,
+    commanders: staged.length,
+    pagesWritten,
+    pagesRemoved: removed,
+    cardRows,
+    listedRows: rows?.listed ?? 0,
+    cardsWritten,
+    cardsRemoved,
+  });
+  console.log(
+    `corpus_collate: edhrec: ${pages.length} pages → ${staged.length} commanders, ${cardRows} card rows of ${rows?.listed ?? 0} listed; ` +
+      `${pagesWritten} pages and ${cardsWritten} card rows written, ${removed} pages and ${cardsRemoved} card rows removed ` +
+      `(skipped: ${counts.noDecks} with no decks, ${counts.unresolvedCommander} unresolved, ${counts.duplicatePair} duplicate pairs)`,
+  );
+  return { read: pages.length, changed: pagesWritten + removed + cardsWritten + cardsRemoved };
 }
 
 // === Spellbook ===
@@ -761,17 +819,6 @@ async function latestFetch(sql: Sql, source: 'edhrec' | 'spellbook'): Promise<nu
   return Number(row?.id ?? 0);
 }
 
-/** Whether a fetch of EDHREC is going: raw pages are half this week's and half last week's until it ends. */
-async function edhrecFetching(sql: Sql): Promise<boolean> {
-  const [row] = await sql<{ going: boolean }[]>`
-    select exists (
-      select 1 from public.sync_runs
-      where job = ${FETCH_JOB.edhrec} and status = 'running' and heartbeat_at > now() - ${SYNC_RUN_STALE_AFTER}::interval
-    ) as going
-  `;
-  return row?.going ?? false;
-}
-
 async function rawIsEmpty(sql: Sql, source: CollateSource): Promise<boolean> {
   const [row] = await (source === 'edhrec'
     ? sql<{ empty: boolean }[]>`select not exists (select 1 from edhrec.commanders) as empty`
@@ -836,7 +883,7 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
       }
       if (source === 'edhrec' || source === 'spellbook') {
         const fetchRunId = await latestFetch(sql, source);
-        if (fetchRunId === 0) {
+        if (fetchRunId === 0 && !(force && source === 'edhrec')) {
           // Raw rows without a finished fetch are a trial run's or a crash's: never collate a partial source.
           console.log(`corpus_collate: ${source}: no fetch has finished yet; waiting for one.`);
           continue;
@@ -845,11 +892,13 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
         // Pages that aren't what their collation wrote, or that no record vouches for, are written again from raw, behind
         // the same gate as any collation. Until then nothing is scored.
         const gap = source === 'edhrec' && !newFetch && !force ? edhrecGap(await loadEdhrecRecord(sql)) : null;
+        // Raw that isn't one whole fetch waits for one; the corpus keeps what it has. Asked for by force, the run fails.
+        const rawGap = source === 'edhrec' && !force && (newFetch || gap !== null) ? rawEdhrecGap(await loadRawEdhrec(sql)) : null;
+        if (rawGap !== null) {
+          console.warn(`corpus_collate: edhrec: ${gap ? `${gap}, and ` : ''}raw isn't one whole fetch (${rawGap}); waiting for one.`);
+          continue;
+        }
         if (gap !== null) {
-          if (await edhrecFetching(sql)) {
-            console.warn(`corpus_collate: edhrec: ${gap}; waiting for the fetch under way before writing its pages again.`);
-            continue;
-          }
           console.warn(`corpus_collate: edhrec: ${gap}; writing its pages again from fetch ${fetchRunId}.`);
           metrics['edhrec.recovered'] = 1;
         }
@@ -895,7 +944,7 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
       try {
         const result =
           source === 'edhrec'
-            ? await collateEdhrec(ctx, fetchRuns.edhrec ?? 0)
+            ? await collateEdhrec(ctx)
             : source === 'spellbook'
               ? await collateSpellbook(ctx, fetchRuns.spellbook ?? 0)
               : await collateDecks(ctx, runId, source, catalog, states.get(source));
@@ -905,7 +954,7 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
         if (!(err instanceof SanityError)) throw err;
         refused.push(err.message);
         console.error(
-          `corpus_collate: sanity gate: ${err.message}. Its corpus rows are unchanged; re-run with --force if this is expected.`,
+          `corpus_collate: sanity gate: ${err.message} Its corpus rows are unchanged${err instanceof RawSourceError ? '.' : '; re-run with --force if this is expected.'}`,
         );
       }
     }

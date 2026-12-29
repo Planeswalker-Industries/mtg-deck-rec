@@ -46,7 +46,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   A scores pass, and the holdout evaluation, read all their inputs from one moment (`fromOneMoment`). EDHREC's collation
   records in `corpus.collate_state` how many pages and listings it wrote, in the same transaction; when the tables don't
   hold that, or there is no record, nothing is scored, forced or not (`edhrecGap`), and the next collation writes the
-  pages again. Decks gone from a raw table are looked for once a day (`removalsDue`), and at every TopDeck collation.
+  pages again. It reads raw in one snapshot, and only when raw is what the last whole fetch wrote (`rawEdhrecGap`): a
+  trial, a failed or abandoned fetch or one under way leaves it waiting, and force doesn't change that. Decks gone from a raw table are looked for once a day (`removalsDue`), and at every TopDeck collation.
 - **`public` serving tables** are what requests read, written only by `aggregate:corpus` and the precompute jobs:
 
 | Job (`apps/worker/src/jobs/`) | Writes |
