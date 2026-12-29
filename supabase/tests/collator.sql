@@ -140,9 +140,19 @@ select must_fail('a combo has pieces',
          'zz-collator-empty', '{}'),
   'check');
 
+-- Since when a commander waits is the queue's age, so queueing it again must not make it look new.
+delete from corpus.dirty_commanders;
+insert into corpus.dirty_commanders (commander_1, queued_at) values (:liesa, now() - interval '5 hours');
+insert into corpus.decks (source, source_deck_id, commander_card_ids, color_identity, card_ids, basic_lands, updated_month, content_hash)
+values ('archidekt', 'zz-collator-waits', array[:liesa], 20, array[:sol], 30, '2026-10-01', '\x0c');
+select chk('a commander queued again keeps its first time',
+  (select queued_at from corpus.dirty_commanders where commander_1 = :liesa) = now() - interval '5 hours');
+
 -- === corpus.collate_state ===
 select must_fail('collation state is kept per known source',
   'insert into corpus.collate_state (source, catalog_epoch) values (''scryfall'', 1)', 'check');
+select must_fail('a collation records its pages and listings together',
+  'insert into corpus.collate_state (source, catalog_epoch, pages) values (''moxfield'', 1, 1)', 'collate_state_counts_together');
 
 -- === private ===
 set local role anon;

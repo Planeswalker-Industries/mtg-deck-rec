@@ -1,0 +1,667 @@
+{
+  "archidekt.decks": {
+    "kind": "source",
+    "writers": "Go crawl (services/search-api/internal/crawl/store.go -> crawl_upsert_decks, dynamic SQL)",
+    "readers": "collate reads it through the crawl.decks view (collate.ts); the crawl compares versions (crawl_deck_versions, store.go) and counts held decks; admin crawled-decks page",
+    "rebuild": "crawl again, about 60 days, or a backup",
+    "keep": "kept: the source of every play rate; replaced when the deck is crawled again"
+  },
+  "archidekt.ineligible_decks": {
+    "kind": "source",
+    "writers": "crawl_set_ineligible (store.go)",
+    "readers": "crawl_ineligible_decks (store.go)",
+    "rebuild": "crawl again, about 60 days, or a backup",
+    "keep": "90 days"
+  },
+  "corpus.collate_state": {
+    "kind": "derived",
+    "writers": "collate.ts",
+    "readers": "collate.ts, precompute-tables.ts (version of the combos)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "corpus.decks": {
+    "kind": "derived",
+    "writers": "collate.ts",
+    "readers": "aggregate-corpus, precompute-commanders.ts, precompute-pairs.ts, precompute-ease.ts, precompute-grade, lookups.ts; admin TopDeck panel; evals",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "corpus.dirty_commanders": {
+    "kind": "derived",
+    "writers": "trigger corpus.mark_commanders_dirty on corpus.decks; collate.ts; admin_set_topdeck_counted",
+    "readers": "precompute-commanders.ts",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "corpus.edhrec_commander_cards": {
+    "kind": "derived",
+    "writers": "collate.ts",
+    "readers": "lib/serving.ts (loadEdhrecPages: precompute-scores.ts; eval-holdout.ts)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "corpus.edhrec_commanders": {
+    "kind": "derived",
+    "writers": "collate.ts",
+    "readers": "lib/serving.ts; crawl_seed_commanders (store.go)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "corpus.spellbook_combos": {
+    "kind": "derived",
+    "writers": "collate.ts",
+    "readers": "precompute-tables.ts; lib/bracket-data.ts (deck brackets for every stats run)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "crawl.queue": {
+    "kind": "plumbing",
+    "writers": "crawl_seed/next/finish_commander, crawl_upsert_decks",
+    "readers": "crawl.commander_state -> crawl_next_commanders; lookups.ts",
+    "rebuild": "seeded by the next crawl",
+    "keep": "the current value"
+  },
+  "crawl.runs": {
+    "kind": "plumbing",
+    "writers": "crawl_create_run/finish_run/run_progress/close_stale_runs",
+    "readers": "crawl_used_today (serve.ts), claim state, admin crawl pages and alerts",
+    "rebuild": "starts empty",
+    "keep": "open: 180 days proposed"
+  },
+  "crawl.state": {
+    "kind": "plumbing",
+    "writers": "crawl_* functions",
+    "readers": "claim, admin, lib/crawl-state.ts",
+    "rebuild": "starts empty",
+    "keep": "the current value"
+  },
+  "edhrec.commander_cards": {
+    "kind": "source",
+    "writers": "sync-edhrec.ts",
+    "readers": "collate.ts only; sync-edhrec diffs against it",
+    "rebuild": "sync:edhrec, about 4 hours",
+    "keep": "the latest fetch"
+  },
+  "edhrec.commanders": {
+    "kind": "source",
+    "writers": "sync-edhrec.ts",
+    "readers": "collate.ts; sync-edhrec.ts",
+    "rebuild": "sync:edhrec, about 4 hours",
+    "keep": "the latest fetch"
+  },
+  "moxfield.decks": {
+    "kind": "source",
+    "writers": "none",
+    "readers": "NONE FOUND",
+    "rebuild": "empty: nothing writes it",
+    "keep": "the latest fetch"
+  },
+  "public.account_journey_starts": {
+    "kind": "player",
+    "writers": "record_journey_start (app/deck/actions.ts)",
+    "readers": "admin users list and step counts",
+    "rebuild": "backup only",
+    "keep": "until the player deletes the account"
+  },
+  "public.admin_alerts_sent": {
+    "kind": "log",
+    "writers": "admin_alerts_collect / claim_digest / release",
+    "readers": "the same functions (dedupe of alert emails)",
+    "rebuild": "backup only",
+    "keep": "open: 180 days proposed"
+  },
+  "public.app_config": {
+    "kind": "settings",
+    "writers": "admin settings, sync-*.ts (disabledReason), migrations",
+    "readers": "every request and job",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.audit_log": {
+    "kind": "log",
+    "writers": "admin_* functions, share-import.ts, sync-edhrec.ts, sync-topdeck.ts",
+    "readers": "admin audit log; admin_alerts_collect and admin_worker_schedule",
+    "rebuild": "backup only",
+    "keep": "kept: who did what in the admin console"
+  },
+  "public.buy_counts": {
+    "kind": "log",
+    "writers": "record_buy_press (/api/buy-presses)",
+    "readers": "admin Overview",
+    "rebuild": "backup only",
+    "keep": "kept: one row a day and place, no player"
+  },
+  "public.card_global_stats": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts (nightly baseline, full rebuild)",
+    "readers": "serving_cards and every pool; Discover; card page (card-page.ts); search index; grade inputs; the worker's shrinkage",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.card_names": {
+    "kind": "catalog",
+    "writers": "sync-catalog.ts; sync-printings.ts",
+    "readers": "name search fallback, decklist and collection import (resolve_card_names), collate, search index",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.card_pairs": {
+    "kind": "derived",
+    "writers": "precompute-pairs.ts (weekly)",
+    "readers": "serving_deck_affinity, serving_build_part (Add, Swap, Fix, Build)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.card_roles": {
+    "kind": "derived",
+    "writers": "precompute-tables.ts",
+    "readers": "serving_cards (role quotas in every recs step), swap ladder, Discover",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.card_stats": {
+    "kind": "catalog",
+    "writers": "sync-printings.ts; precompute-grade.ts",
+    "readers": "serving_cards, swap order, grade inputs, price links (tcgplayer-products.ts)",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.card_substitutes": {
+    "kind": "derived",
+    "writers": "precompute-substitutes.ts",
+    "readers": "serving_swap_candidates / _ranks / _pools: Swap, Upgrades, card page alternatives; eval-journey",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.card_tags": {
+    "kind": "catalog",
+    "writers": "sync-tags.ts",
+    "readers": "tags on card pages, swap matches, land entry, brackets, code search, grade; precompute roles and substitutes",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.cards": {
+    "kind": "catalog",
+    "writers": "sync-catalog.ts, sync-printings.ts (prices), sync-tags, import-game-changers",
+    "readers": "everything",
+    "rebuild": "the daily syncs; card ids only from a backup",
+    "keep": "the current value"
+  },
+  "public.collection_import_rows": {
+    "kind": "player",
+    "writers": "save_collection_rows",
+    "readers": "commit_collection_import",
+    "rebuild": "backup only",
+    "keep": "open: an abandoned import stays until the player starts another"
+  },
+  "public.collection_imports": {
+    "kind": "player",
+    "writers": "start/save/commit import",
+    "readers": "the import flow; admin users and stats",
+    "rebuild": "backup only",
+    "keep": "open: with collection_import_rows"
+  },
+  "public.collection_items": {
+    "kind": "player",
+    "writers": "commit_collection_import, set_collection_card_quantity",
+    "readers": "My Collection, owned filters, availability, shared collection, admin",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.collection_printing_choices": {
+    "kind": "player",
+    "writers": "set_collection_printing_choice",
+    "readers": "My Collection",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.collection_settings": {
+    "kind": "player",
+    "writers": "set_my_collection_art",
+    "readers": "My Collection header, shared collection",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.collection_shares": {
+    "kind": "player",
+    "writers": "set_collection_sharing",
+    "readers": "shared collection page",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.collection_tokens": {
+    "kind": "player",
+    "writers": "commit_collection_import, account-collection.ts (own removals)",
+    "readers": "My Collection tokens, export",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.commander_band_stats": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts",
+    "readers": "corpus.ts (embedded in the commander_keys read) only while scoring.corpus.bandTargets is on: Deck stats, Fix and Build targets",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_card_lists": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts",
+    "readers": "serving_collection_commanders (discover.ts), serving_commander_matches (discover.ts); eval-discover.ts",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_card_pairs": {
+    "kind": "derived",
+    "writers": "precompute-pairs.ts",
+    "readers": "serving_deck_affinity, serving_build_part (Add, Swap, Fix, Build)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_card_priors": {
+    "kind": "derived",
+    "writers": "precompute-scores.ts",
+    "readers": "serving_cards, derived pairs only",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_card_scores": {
+    "kind": "derived",
+    "writers": "precompute-scores.ts",
+    "readers": "serving_cards (counts for Add, Cut, Swap, Fix, Build), serving_commander_pool (pool order); eval-grade-parity.ts",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_card_stats": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts; precompute-commanders.ts (nightly re-shrink)",
+    "readers": "card_top_commanders (card page), serving_cards (derived pairs), serving_grade_inputs, affinity weights, commander-page.ts (fallback); worker: precompute-scores (loadKeyRows), baseline, search index",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_keys": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts",
+    "readers": "slugs, commander pages, corpus read, Discover",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_pair_pool": {
+    "kind": "derived",
+    "writers": "precompute-scores.ts",
+    "readers": "serving_commander_pool, derived pairs only",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_requests": {
+    "kind": "player",
+    "writers": "request_commander_decks; lookups.ts",
+    "readers": "the deck lookup status in the deck tool; crawl_next_commanders",
+    "rebuild": "backup only",
+    "keep": "open: 180 days proposed"
+  },
+  "public.commander_sets": {
+    "kind": "derived",
+    "writers": "precompute-scores.ts; precompute-grade.ts",
+    "readers": "serving_add_pool, serving_cards, serving_grade_inputs, serving_commander_profile; admin How Build works",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.commander_stats": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts",
+    "readers": "corpus.ts (every recs step), commander page, card page, search, home, Discover, sitemaps",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.corpus_identity_stats": {
+    "kind": "derived",
+    "writers": "lib/key-stats.ts",
+    "readers": "corpus.ts, bracket_power_rates; lib/serving.ts",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.deck_budgets": {
+    "kind": "player",
+    "writers": "save_deck, duplicate_deck",
+    "readers": "my_deck_budget (saved-decks.ts)",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.deck_builders": {
+    "kind": "player",
+    "writers": "copy_deck",
+    "readers": "read only through its own primary key inside copy_deck (who already built this deck, for decks.built_count)",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.deck_cards": {
+    "kind": "player",
+    "writers": "save_deck, copy_deck, duplicate_deck",
+    "readers": "deck pages, My decks, availability, collate (user decks), admin",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.deck_snapshots": {
+    "kind": "player",
+    "writers": "save_deck_original, copy_deck",
+    "readers": "deck page (deck-page.ts)",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.decks": {
+    "kind": "player",
+    "writers": "create/save/rename/... deck functions",
+    "readers": "deck pages, My decks, home, collate, admin",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.ease_models": {
+    "kind": "derived",
+    "writers": "precompute-ease.ts",
+    "readers": "deck_ease_payload <- serving_deck_affinity (Add, Swap, Fix)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.ease_weights": {
+    "kind": "derived",
+    "writers": "precompute-ease.ts",
+    "readers": "deck_ease_payload <- serving_deck_affinity (Add, Swap, Fix)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.error_events": {
+    "kind": "log",
+    "writers": "log_error_event",
+    "readers": "admin Errors, alerts",
+    "rebuild": "backup only",
+    "keep": "25 a ticket"
+  },
+  "public.error_mutes": {
+    "kind": "settings",
+    "writers": "admin_mute/unmute_errors",
+    "readers": "error_ticket_muted, admin",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.error_tickets": {
+    "kind": "log",
+    "writers": "log_error_event, admin resolve",
+    "readers": "admin Errors, alerts, digest",
+    "rebuild": "backup only",
+    "keep": "90 days after it is resolved"
+  },
+  "public.feedback_report_replies": {
+    "kind": "player",
+    "writers": "admin_start/finish_feedback_reply",
+    "readers": "admin Feedback",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.feedback_reports": {
+    "kind": "player",
+    "writers": "submit_feedback_report",
+    "readers": "admin Feedback, alerts",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.formats": {
+    "kind": "settings",
+    "writers": "migration 20260913230000 only",
+    "readers": "NONE FOUND",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.game_changer_cards": {
+    "kind": "settings",
+    "writers": "import-game-changers.ts, admin_set_game_changer",
+    "readers": "bracket_cards, lib/bracket-data.ts, admin",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.game_changer_categories": {
+    "kind": "settings",
+    "writers": "migration",
+    "readers": "bracket_cards, lib/bracket-data.ts, admin",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.grade_globals": {
+    "kind": "derived",
+    "writers": "precompute-grade.ts",
+    "readers": "serving_grade_globals (grade-inputs.ts): Build",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.job_stats": {
+    "kind": "derived",
+    "writers": "precompute-grade.ts",
+    "readers": "serving_grade_inputs: Build",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.journey_starts_hourly": {
+    "kind": "log",
+    "writers": "record_journey_start",
+    "readers": "admin trends, stats, digest",
+    "rebuild": "backup only",
+    "keep": "kept: counts, no player"
+  },
+  "public.partner_card_totals": {
+    "kind": "derived",
+    "writers": "precompute-scores.ts",
+    "readers": "serving_cards and serving_partner_pool, pairs only",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.platform_admins": {
+    "kind": "settings",
+    "writers": "admin_set_platform_admin",
+    "readers": "is_platform_admin",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.precompute_state": {
+    "kind": "plumbing",
+    "writers": "precompute-*.ts",
+    "readers": "serving_grade_inputs, serving_grade_globals (state); job versions",
+    "rebuild": "starts empty",
+    "keep": "the current value"
+  },
+  "public.printings": {
+    "kind": "catalog",
+    "writers": "sync-printings.ts",
+    "readers": "import matching, My Collection, deck export, code search, store prices, collate",
+    "rebuild": "the daily syncs; card ids only from a backup",
+    "keep": "the current value"
+  },
+  "public.profiles": {
+    "kind": "player",
+    "writers": "handle_new_user, settings functions",
+    "readers": "account settings, tours, admin",
+    "rebuild": "backup only",
+    "keep": "until the player deletes it or the account"
+  },
+  "public.rate_limit_hits": {
+    "kind": "plumbing",
+    "writers": "hit_rate_limit",
+    "readers": "the same function (rate-limit.ts)",
+    "rebuild": "starts empty",
+    "keep": "1 hour"
+  },
+  "public.rec_events": {
+    "kind": "player",
+    "writers": "record_rec_event",
+    "readers": "home_showcase (popular commanders), admin accept rates, weekly builders, trends",
+    "rebuild": "backup only",
+    "keep": "open: T081"
+  },
+  "public.rec_latency_hourly": {
+    "kind": "log",
+    "writers": "record_rec_latency",
+    "readers": "admin service health",
+    "rebuild": "backup only",
+    "keep": "35 days"
+  },
+  "public.search_index_queue": {
+    "kind": "plumbing",
+    "writers": "11 triggers (enqueue_search_*)",
+    "readers": "sync-search-index.ts",
+    "rebuild": "starts empty",
+    "keep": "the current value"
+  },
+  "public.search_index_status": {
+    "kind": "plumbing",
+    "writers": "sync-search-index.ts",
+    "readers": "admin service health",
+    "rebuild": "starts empty",
+    "keep": "the current value"
+  },
+  "public.sets": {
+    "kind": "catalog",
+    "writers": "sync-printings.ts",
+    "readers": "card-query.ts (set names in code search), collection-cards.ts; sync-store-prices.ts",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.share_import_sources": {
+    "kind": "settings",
+    "writers": "share-import.ts",
+    "readers": "share-import.ts (kill switch for pasted links)",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.slug_redirects": {
+    "kind": "settings",
+    "writers": "none",
+    "readers": "NONE FOUND",
+    "rebuild": "backup only",
+    "keep": "the current value"
+  },
+  "public.spellbook_combo_details": {
+    "kind": "derived",
+    "writers": "precompute-tables.ts",
+    "readers": "serving_deck_combos",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.spellbook_combo_pieces": {
+    "kind": "derived",
+    "writers": "precompute-tables.ts",
+    "readers": "serving_deck_combos (deck combos, brackets, near combos)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.step_counts": {
+    "kind": "log",
+    "writers": "record_step (/api/steps)",
+    "readers": "admin Overview",
+    "rebuild": "backup only",
+    "keep": "kept: one row a day and step, no player"
+  },
+  "public.store_prices": {
+    "kind": "catalog",
+    "writers": "sync-store-prices.ts",
+    "readers": "serving_store_price_map, serving_store_prices",
+    "rebuild": "the hourly store price sync",
+    "keep": "the current value"
+  },
+  "public.substitute_targets": {
+    "kind": "derived",
+    "writers": "precompute-substitutes.ts",
+    "readers": "precompute-substitutes.ts (which lists are due)",
+    "rebuild": "cli collate, aggregate:corpus and the precompute jobs",
+    "keep": "the current value"
+  },
+  "public.swap_votes": {
+    "kind": "player",
+    "writers": "cast_swap_vote",
+    "readers": "cast_swap_vote itself: the pair's score and count returned to the voter. rank.ts passes fixed neutral votes, so votes do not rank anything",
+    "rebuild": "backup only",
+    "keep": "kept: a deleted account's votes stay, no longer tied to it"
+  },
+  "public.sync_runs": {
+    "kind": "log",
+    "writers": "lib/sync-runs.ts",
+    "readers": "job gating, catalog_epoch, price dates shown, admin Jobs, alerts",
+    "rebuild": "backup only",
+    "keep": "open: 180 days proposed, each job's last success always"
+  },
+  "public.tag_closure": {
+    "kind": "catalog",
+    "writers": "rebuild_tag_closure (sync-tags.ts)",
+    "readers": "swap functions, tags, brackets, grade, land entry",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.tag_edges": {
+    "kind": "catalog",
+    "writers": "sync-tags.ts",
+    "readers": "rebuild_tag_closure, search_filter_sql",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.tags": {
+    "kind": "catalog",
+    "writers": "sync-tags.ts, precompute-grade.ts, admin_set_tag_disabled",
+    "readers": "labels everywhere, grade ordinals, code search",
+    "rebuild": "the daily syncs; an admin's switched-off tags only from a backup",
+    "keep": "the current value"
+  },
+  "public.token_printings": {
+    "kind": "catalog",
+    "writers": "sync-printings.ts",
+    "readers": "collection import and My Collection tokens",
+    "rebuild": "the daily syncs",
+    "keep": "the current value"
+  },
+  "public.worker_requests": {
+    "kind": "plumbing",
+    "writers": "admin_request_worker_run; serve.ts",
+    "readers": "serve.ts, admin schedule",
+    "rebuild": "starts empty",
+    "keep": "open: 180 days proposed"
+  },
+  "public.worker_status": {
+    "kind": "plumbing",
+    "writers": "lookups.ts",
+    "readers": "commander_collector_online (deck tool), alerts, admin",
+    "rebuild": "starts empty",
+    "keep": "the current value"
+  },
+  "spellbook.combos": {
+    "kind": "source",
+    "writers": "sync-spellbook.ts",
+    "readers": "collate.ts",
+    "rebuild": "sync:spellbook",
+    "keep": "the latest fetch"
+  },
+  "spellbook.features": {
+    "kind": "source",
+    "writers": "sync-spellbook.ts",
+    "readers": "collate.ts",
+    "rebuild": "sync:spellbook",
+    "keep": "the latest fetch"
+  },
+  "topdeck.decks": {
+    "kind": "source",
+    "writers": "sync-topdeck.ts",
+    "readers": "collate through crawl.decks; admin TopDeck panel and crawled decks",
+    "rebuild": "sync:topdeck",
+    "keep": "kept: what TopDeck removes is removed here"
+  },
+  "topdeck.tournaments": {
+    "kind": "source",
+    "writers": "sync-topdeck.ts",
+    "readers": "sync-topdeck.ts (windows); admin_topdeck_overview",
+    "rebuild": "sync:topdeck",
+    "keep": "kept: rows add up across sync windows; what TopDeck removes is removed here"
+  },
+  "topdeck.unresolved_entries": {
+    "kind": "source",
+    "writers": "sync-topdeck.ts",
+    "readers": "sync-topdeck.ts (retry windows); admin count",
+    "rebuild": "sync:topdeck",
+    "keep": "kept: rows add up across sync windows; what TopDeck removes is removed here"
+  }
+}

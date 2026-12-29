@@ -16,6 +16,27 @@ export function connect() {
 export type Sql = ReturnType<typeof connect>;
 export type ReservedSql = Awaited<ReturnType<Sql['reserve']>>;
 
+/**
+ * Runs `read` over one unchanging picture of the database, on one connection with the worker's timeout. What a job reads
+ * from several tables the syncs and the collator write must all be from the same moment.
+ */
+export async function fromOneMoment<T>(sql: Sql, read: (db: ReservedSql) => Promise<T>): Promise<T> {
+  const db = await reserve(sql);
+  try {
+    await db`begin isolation level repeatable read read only`;
+    try {
+      const value = await read(db);
+      await db`commit`;
+      return value;
+    } catch (err) {
+      await db`rollback`.catch(() => {});
+      throw err;
+    }
+  } finally {
+    db.release();
+  }
+}
+
 /** One connection for a job's staged work, with the worker's statement timeout in place of the database default. */
 export async function reserve(sql: Sql): Promise<ReservedSql> {
   const db = await sql.reserve();
