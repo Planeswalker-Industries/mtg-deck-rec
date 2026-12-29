@@ -13,7 +13,9 @@ export const test = process.env.CI
   ? base.extend<{ scryfallImages: void }>({
       scryfallImages: [
         async ({ context }, use) => {
-          await context.route(/^https:\/\/(cards|svgs)\.scryfall\.io\//, (route) => route.fulfill({ contentType: "image/png", body: CARD_IMAGE }));
+          await context.route(/^https:\/\/(cards|svgs)\.scryfall\.io\//, (route) =>
+            route.fulfill({ contentType: "image/png", body: CARD_IMAGE }),
+          );
           await use();
         },
         { auto: true },

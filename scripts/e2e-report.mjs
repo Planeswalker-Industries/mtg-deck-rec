@@ -167,7 +167,7 @@ function main(reports) {
   const ledger = ledgerTimes(readRows(join(root, "testing/ledger/e2e.jsonl")));
   // Each lane has its own, or the one could grow into the other's share.
   const { lanes, ...rules } = readJson(join(root, "testing/e2e-budget.json"));
-  const laneOf = (dir) => (dir.endsWith("account") ? "account" : "mocks");
+  const laneOf = (dir) => (dir.includes("account") ? "account" : "mocks");
   const budgets = Object.entries(lanes).map(([lane, limits]) => ({
     lane,
     ...budgetReport(
