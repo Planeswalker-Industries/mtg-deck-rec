@@ -115,15 +115,18 @@ export async function loadEdhrecSnapshot(sql: Sql | ReservedSql): Promise<Edhrec
   };
 }
 
+/** A source the corpus doesn't hold whole. Trying again with fewer commanders can't help; writing it again does. */
+export class IncompleteSourceError extends Error {}
+
 /**
  * What is wrong with the pages the corpus holds, in words; null when they are what their collation wrote. `listings` is
- * the corpus's whole count, or null when it wasn't counted.
+ * the corpus's whole count.
  */
-export function edhrecGap({ expected, headers, version }: EdhrecSnapshot, listings: number | null): string | null {
+export function edhrecGap({ expected, headers, version }: EdhrecSnapshot, listings: number): string | null {
   if (headers.size > 0 && !version) return `${headers.size} pages with no collation on record`;
   if (!expected) return null;
   if (headers.size !== expected.pages) return `${headers.size} pages where the collation wrote ${expected.pages}`;
-  if (listings !== null && listings !== expected.listings) return `${listings} listings where the collation wrote ${expected.listings}`;
+  if (listings !== expected.listings) return `${listings} listings where the collation wrote ${expected.listings}`;
   return null;
 }
 
@@ -133,8 +136,9 @@ export function edhrecGap({ expected, headers, version }: EdhrecSnapshot, listin
  * listed_floor, or its lowest listed rate where the collator hasn't filled that in yet.
  *
  * Throws when the corpus doesn't hold what its collation wrote (`edhrecGap`): scores worked out without part of the prior
- * look like real changes and would be written over good ones. `acceptGap` (a forced run) logs it instead. A page none of
- * whose cards resolved is left out, as if EDHREC had none; a pass that meets one counts every listing first.
+ * look like real changes and would be written over good ones. `acceptGap` (a forced run) logs it instead. A pass
+ * over a few commanders has the database count the rest. A page none of whose cards resolved is left out, as if EDHREC
+ * had none.
  */
 export async function loadEdhrecPages(
   sql: Sql | ReservedSql,
@@ -174,19 +178,18 @@ export async function loadEdhrecPages(
     const page = pages.get(key);
     if (page) for (const { rate } of page.listings.values()) page.page.floor = Math.min(page.page.floor, rate);
   }
-  const empty = [...pages].filter(([, page]) => page.listings.size === 0);
-  let total: number | null = keys ? null : listings;
-  if (keys && empty.length > 0) {
+  if (keys && snapshot.expected) {
     const [row] = await sql<{ n: number }[]>`select count(*)::int as n from corpus.edhrec_commander_cards`;
-    total = row?.n ?? 0;
+    listings = row?.n ?? 0;
   }
-  const gap = edhrecGap(snapshot, total);
+  const gap = edhrecGap(snapshot, listings);
   if (gap) {
     const message = `EDHREC's pages are incomplete: ${gap}`;
-    if (!acceptGap) throw new Error(`${message}. Nothing was scored; \`cli collate --force\` writes them again.`);
+    if (!acceptGap)
+      throw new IncompleteSourceError(`${message}. Nothing was scored; \`cli collate --only edhrec --force\` writes them again.`);
     console.warn(`${message}; going on because the run is forced.`);
   }
-  for (const [key] of empty) pages.delete(key);
+  for (const [key, page] of pages) if (page.listings.size === 0) pages.delete(key);
   return pages;
 }
 

@@ -119,8 +119,6 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
       try {
         const merged = await mergeKeyStats(db, keyRows, bandRows, cardRows, { everyKey: true });
         await mergeBaseline(db, globalRows, monthsByIdentity, bandsByIdentity);
-        // Every commander queued before the decks were read has just been rebuilt.
-        if (queued?.seq) await db`delete from corpus.dirty_commanders where seq <= ${queued.seq}::bigint`;
         console.log(
           `corpus_aggregate: ${merged.cardRowsWritten} commander-card rows written, ${merged.cardRowsRemoved} removed (of ${cardRows.length}); ` +
             `${merged.bandRowsWritten} commander-band rows written, ${merged.bandRowsRemoved} removed (of ${bandRows.length})`,
@@ -146,7 +144,10 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
         `${keyRows.length} commander keys, ${cardRows.length} commander-card rows, baselines for ${globalRows.length} cards`,
     );
     // The serving scores rest on these stats; rebuild them now rather than leave the app reading the old ones.
-    await precomputeScores({ sql });
+    const scores = await precomputeScores({ sql, force });
+    // Every commander queued before the decks were read is rebuilt and scored: off the queue only now, so a rebuild cut
+    // off before its scores leaves them to the worker's next pass.
+    if (queued?.seq && scores.status === 'succeeded') await sql`delete from corpus.dirty_commanders where seq <= ${queued.seq}::bigint`;
 
     const sample = await sql<{ slug: string; deck_count: number; name: string; decks_with: number; synergy: number }[]>`
       with biggest as (select commander_key_id, deck_count from public.commander_stats order by deck_count desc limit 1)

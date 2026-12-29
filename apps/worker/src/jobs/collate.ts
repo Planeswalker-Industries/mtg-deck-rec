@@ -777,6 +777,9 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
 > {
   const sql = connect();
   let runId: number | null = null;
+  // Out here so a run that fails on a later source still records what the earlier ones wrote: the scores check EDHREC's
+  // pages against it (`loadEdhrecSnapshot`).
+  const metrics: SyncMetrics = {};
   try {
     const [epochRow] = await sql<{ epoch: string }[]>`select public.catalog_epoch() as epoch`;
     const epoch = Number(epochRow?.epoch ?? 0);
@@ -833,7 +836,7 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
       force,
       epoch,
       maxRemovedShare: configRow?.share ?? DEFAULT_MAX_REMOVED_SHARE,
-      metrics: { catalogEpoch: epoch },
+      metrics: Object.assign(metrics, { catalogEpoch: epoch }),
     };
     const catalog = await loadCatalog(sql);
 
@@ -873,7 +876,9 @@ export async function collate({ force = false, only }: { force?: boolean; only?:
     return 'succeeded';
   } catch (err) {
     if (runId !== null) {
-      await finishRun(sql, runId, 'failed', { rowsRead: 0, error: err instanceof Error ? err.message : String(err) }).catch(() => {});
+      await finishRun(sql, runId, 'failed', { rowsRead: 0, metrics, error: err instanceof Error ? err.message : String(err) }).catch(
+        () => {},
+      );
     }
     throw err;
   } finally {

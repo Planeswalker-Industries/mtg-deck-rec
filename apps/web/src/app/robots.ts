@@ -14,7 +14,7 @@ const SEO_BOT_CRAWL_DELAY_S = 10;
  * The search engines, which may open the feedback form: it is noindex, and only a bot that may read it sees that. A bot
  * named here follows this group alone, so it repeats what `*` says otherwise.
  */
-const SEARCH_ENGINES = ["Googlebot", "Bingbot", "Applebot", "DuckDuckBot"];
+const SEARCH_ENGINES = ["Googlebot", "Bingbot", "Applebot", "DuckDuckBot", "Yandex", "Baiduspider"];
 /** Every page links the form with an address of its own, so a bot that follows links asks for each page twice. */
 const FEEDBACK = "/feedback";
 /** Every share image (card, commander, saved deck), with or without Next's `?<hash>` suffix. */

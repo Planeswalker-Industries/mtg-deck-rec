@@ -12,9 +12,8 @@ const snapshot = (over: Partial<EdhrecSnapshot> = {}): EdhrecSnapshot => ({
 });
 
 describe('edhrecGap', () => {
-  it('passes a corpus that holds what its collation wrote, counted or not', () => {
+  it('passes a corpus that holds what its collation wrote', () => {
     expect(edhrecGap(snapshot(), 500)).toBeNull();
-    expect(edhrecGap(snapshot(), null)).toBeNull();
   });
 
   it('names missing pages and missing listings', () => {
@@ -23,7 +22,7 @@ describe('edhrecGap', () => {
   });
 
   it('refuses pages no collation is on record for', () => {
-    expect(edhrecGap(snapshot({ version: null, expected: null }), null)).toBe('2 pages with no collation on record');
+    expect(edhrecGap(snapshot({ version: null, expected: null }), 500)).toBe('2 pages with no collation on record');
   });
 
   it('takes a corpus without EDHREC, and one whose counts were never recorded', () => {

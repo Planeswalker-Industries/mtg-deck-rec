@@ -16,6 +16,7 @@ import {
   tallyDecks,
   type BandCounts,
 } from '../lib/key-stats';
+import { IncompleteSourceError } from '../lib/serving';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
 import { precomputeScores } from './precompute-scores';
 
@@ -48,18 +49,6 @@ interface Dirty {
   seq: string;
   /** False when only the commander's scores' inputs moved (an EDHREC page): its decks, and so its stats, didn't. */
   needs_stats: boolean;
-}
-
-/**
- * Marks these commanders' stats as rebuilt, in the transaction that wrote them. They stay queued for their scores, so a
- * pass that stops before those are written is finished by the next one. Only the versions read, as in `dequeue`.
- */
-async function statsRebuilt(db: ReservedSql, rows: readonly Dirty[]): Promise<void> {
-  await db`
-    update corpus.dirty_commanders d set needs_stats = false
-    from unnest(${rows.map((b) => b.commander_1)}::int[], ${rows.map((b) => b.commander_2)}::int[], ${rows.map((b) => b.seq)}::bigint[]) as r (c1, c2, seq)
-    where d.commander_1 = r.c1 and d.commander_2 = r.c2 and d.seq = r.seq
-  `;
 }
 
 /** Takes these rows off the queue: only the versions read, so a commander queued again since keeps its row. */
@@ -109,6 +98,34 @@ async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<Corpu
   }
 }
 
+/** Their scores, and those of every pair and partner they lend decks to; then they leave the queue. */
+async function scoreAndDequeue(sql: Sql, rows: readonly Dirty[]): Promise<void> {
+  const score = (some: readonly Dirty[]) =>
+    precomputeScores({
+      sql,
+      commanderIds: [...new Set(some.flatMap((d) => (d.commander_2 === 0 ? [d.commander_1] : [d.commander_1, d.commander_2])))],
+    });
+  try {
+    await score(rows);
+    await dequeue(sql, rows);
+  } catch (err) {
+    // An incomplete source fails every slice alike. Anything else may be one commander's doing: the slices without it go
+    // through, and it waits in the queue with its slice, behind a failed run the admin panel shows.
+    if (err instanceof IncompleteSourceError || rows.length <= COMMANDERS_PER_BATCH) throw err;
+    let failed: unknown = null;
+    for (let i = 0; i < rows.length; i += COMMANDERS_PER_BATCH) {
+      const slice = rows.slice(i, i + COMMANDERS_PER_BATCH);
+      try {
+        await score(slice);
+        await dequeue(sql, slice);
+      } catch (sliceErr) {
+        failed ??= sliceErr;
+      }
+    }
+    if (failed !== null) throw failed;
+  }
+}
+
 /**
  * Rebuilds the stats of the commanders whose decks changed, then the scores of every commander taken, those queued
  * for their scores alone included. A commander leaves the queue once its scores are written. Returns how many commanders it took; an empty queue costs one indexed read and
@@ -123,12 +140,9 @@ export async function precomputeCommanders(sql: Sql): Promise<{ commanders: numb
   const stale = dirty.filter((d) => d.needs_stats);
   await rebuildStats(sql, stale);
 
-  // Their scores, and those of every pair and partner they lend decks to.
-  await precomputeScores({
-    sql,
-    commanderIds: [...new Set(dirty.flatMap((d) => (d.commander_2 === 0 ? [d.commander_1] : [d.commander_1, d.commander_2])))],
-  });
-  await dequeue(sql, dirty);
+  // Off the queue only now, and still marked as needing stats until then: a pass cut off here is done again whole, and
+  // an admin's change that queues them again mid-pass can't be taken for one that needs scores alone.
+  await scoreAndDequeue(sql, dirty);
   return { commanders: dirty.length };
 }
 
@@ -174,7 +188,6 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
         await db`begin`;
         try {
           const merged = await mergeKeyStats(db, keyRows, bandRows, cardRows, { everyKey: false, emptied });
-          await statsRebuilt(db, batch);
           await db`commit`;
           metrics.cardRowsWritten = (metrics.cardRowsWritten ?? 0) + merged.cardRowsWritten;
           metrics.cardRowsRemoved = (metrics.cardRowsRemoved ?? 0) + merged.cardRowsRemoved;
