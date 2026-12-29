@@ -20,8 +20,6 @@ import type { ReservedSql, Sql } from './db';
 
 /** Rows read from commander_card_stats per round trip. */
 const STATS_CURSOR_ROWS = 20_000;
-/** Keys read at once where a row is a whole key: up to 9,000 cards each. */
-const KEYS_CURSOR_ROWS = 50;
 /** commander_card_stats.eligible_decks is null on rows from before release-aware counting. */
 const NO_ELIGIBLE_COUNT = -1;
 /** commander_card_stats.band_decks_with is null on rows the precompute hasn't filled since T114. */
@@ -262,45 +260,29 @@ export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
   }));
 }
 
-/** A key's stats as one row: its cards by id, and each count in that same order, which every aggregate asks for itself. */
-type KeyArrays = { commander_key_id: number; card_ids: number[]; decks_with: number[]; eligible: number[] } & Record<
-  `band_${number}`,
-  number[]
->;
-
-const keyRowsOf = (r: KeyArrays): KeyRows => {
-  const bands = new Int32Array(r.card_ids.length * BRACKET_BANDS.length);
-  BRACKET_BANDS.forEach((_, b) => (r[`band_${b}`] ?? []).forEach((n, i) => (bands[i * BRACKET_BANDS.length + b] = n)));
-  return { cardIds: Int32Array.from(r.card_ids), decksWith: Int32Array.from(r.decks_with), eligible: Int32Array.from(r.eligible), bands };
-};
-
 /**
- * commander_card_stats, grouped by key. A few keys come grouped by Postgres, which sends half the bytes of a row a card. Every key at once stays a row a card: grouping those reads the table through its
- * index, two to four times as long as reading it straight through (2026-12-29).
+ * commander_card_stats, grouped by key here. Grouped into arrays by Postgres, a few keys come in half the bytes but take it
+ * 60% longer, and every key at once takes 2 to 4 times as long: declined (docs/data/findings.json, `refuted`).
  */
 export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
-  if (keyIds) {
-    const read = new Map<number, KeyRows>();
-    const cursor = sql<KeyArrays[]>`
-      select commander_key_id, array_agg(card_id order by card_id) as card_ids, array_agg(decks_with order by card_id) as decks_with,
-             array_agg(coalesce(eligible_decks, ${NO_ELIGIBLE_COUNT}::int) order by card_id) as eligible
-             ${BRACKET_BANDS.map(
-               (_, b) => sql`, array_agg(case when band_decks_with is null then ${NO_BAND_COUNT}::int
-                                              else coalesce(band_decks_with[${b + 1}::int], 0) end order by card_id) as ${sql(`band_${b}`)}`,
-             )}
-      from public.commander_card_stats
-      where commander_key_id = any (${keyIds as number[]}::int[])
-      group by commander_key_id
-    `.cursor(KEYS_CURSOR_ROWS);
-    for await (const rows of cursor) for (const r of rows) read.set(r.commander_key_id, keyRowsOf(r));
-    return read;
-  }
+  type StatsRow = {
+    commander_key_id: number;
+    card_id: number;
+    decks_with: number;
+    eligible_decks: number | null;
+    band_decks_with: number[] | null;
+  };
   const grouped = new Map<number, { cardIds: number[]; decksWith: number[]; eligible: number[]; bands: number[] }>();
-  const cursor = sql<
-    { commander_key_id: number; card_id: number; decks_with: number; eligible_decks: number | null; band_decks_with: number[] | null }[]
-  >`
-    select commander_key_id, card_id, decks_with, eligible_decks, band_decks_with from public.commander_card_stats
-  `.cursor(STATS_CURSOR_ROWS);
+  const cursor = (
+    keyIds
+      ? sql<StatsRow[]>`
+          select commander_key_id, card_id, decks_with, eligible_decks, band_decks_with from public.commander_card_stats
+          where commander_key_id = any (${keyIds as number[]}::int[])
+        `
+      : sql<StatsRow[]>`
+          select commander_key_id, card_id, decks_with, eligible_decks, band_decks_with from public.commander_card_stats
+        `
+  ).cursor(STATS_CURSOR_ROWS);
   for await (const rows of cursor) {
     for (const r of rows) {
       let key = grouped.get(r.commander_key_id);
