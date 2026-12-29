@@ -439,7 +439,7 @@ export interface RawEdhrec {
   written: { during: number; after: number };
 }
 
-async function loadRawEdhrec(db: Sql): Promise<RawEdhrec> {
+export async function loadRawEdhrec(db: Sql): Promise<RawEdhrec> {
   const [row] = await db<{ id: string; pages: number | null; during: number; after: number }[]>`
     with whole as (
       select id, started_at, finished_at, (metrics ->> 'fetched')::int as pages from public.sync_runs
@@ -480,8 +480,20 @@ class RawSourceError extends SanityError {
   }
 }
 
+/** A deck written during the merge queued a commander it queues too: under one snapshot Postgres refuses the later one. */
+const SERIALIZATION_FAILURE = '40001';
+
 /** EDHREC's raw pages → corpus.edhrec_commanders, corpus.edhrec_commander_cards. */
 async function collateEdhrec(ctx: Context) {
+  try {
+    return await collateEdhrecOnce(ctx);
+  } catch (err) {
+    if ((err as { code?: string }).code !== SERIALIZATION_FAILURE) throw err;
+    return collateEdhrecOnce(ctx);
+  }
+}
+
+async function collateEdhrecOnce(ctx: Context) {
   const { sql } = ctx;
   const db = await reserve(sql);
   try {
