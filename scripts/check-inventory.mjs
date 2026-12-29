@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Every table the migrations leave standing has a line in docs/data/inventory.json that says who writes it, who reads it,
-// how it is rebuilt and how long its rows are kept; and no line outlives its table.
+// how it is rebuilt and how long its rows are kept; and no line outlives its table. `yarn lint` reads the tables from the
+// migrations' text; with `--database` (CI) it asks the migrated local database, and checks that reading too.
+import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -67,13 +69,65 @@ export function standingTables(migrations) {
   return tables;
 }
 
+/** Schemas Supabase, not our migrations, fills. A schema a migration adds is ours, so it is never on this list. */
+const SUPABASES_OWN = [
+  "auth",
+  "storage",
+  "realtime",
+  "_realtime",
+  "extensions",
+  "graphql",
+  "graphql_public",
+  "vault",
+  "pgbouncer",
+  "pgsodium",
+  "net",
+  "cron",
+  "supabase_migrations",
+  "supabase_functions",
+  "_analytics",
+  "_supavisor",
+];
+
+/** The tables a migrated database really has, whatever made them. Parts of a partitioned table count as the whole. */
+function databaseTables(root) {
+  const project = readFileSync(join(root, "supabase/config.toml"), "utf8").match(/^project_id = "([^"]+)"/m)[1];
+  const query = `select n.nspname || '.' || c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where c.relkind in ('r', 'p', 'm', 'f') and not c.relispartition and n.nspname !~ '^pg_' and n.nspname <> 'information_schema'
+      and n.nspname <> all ('{${SUPABASES_OWN.join(",")}}') order by 1`;
+  const container = process.env.SQL_CHECKS_DB || `supabase_db_${project}`;
+  const out = execFileSync(
+    "docker",
+    ["exec", container, "psql", "-X", "-At", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", query],
+    { encoding: "utf8" },
+  );
+  return new Set(
+    out
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean),
+  );
+}
+
+/** Where what the migrations' text says and what they did differ: the reading in `standingTables` missed a statement. */
+export function readingFindings(read, real) {
+  return [
+    ...[...real]
+      .filter((table) => !read.has(table))
+      .map((table) => `${table} is in the database, but no migration was read as making it (standingTables)`),
+    ...[...read]
+      .filter((table) => !real.has(table))
+      .map((table) => `${table} was read from the migrations, but the database hasn't got it (standingTables)`),
+  ];
+}
+
 /** What is wrong with the inventory, one line each. */
 export function inventoryFindings(tables, inventory) {
   const findings = [];
   for (const table of tables)
     if (!inventory[table]) findings.push(`${table} has no line: say who writes and reads it, how it is rebuilt and how long rows are kept`);
   for (const [table, line] of Object.entries(inventory)) {
-    if (!tables.has(table)) findings.push(`${table} is gone from the migrations: remove its line`);
+    if (!tables.has(table)) findings.push(`${table} is gone: remove its line`);
     for (const field of FIELDS) if (!line[field]) findings.push(`${table} has no "${field}"`);
   }
   return findings;
@@ -87,8 +141,13 @@ function main() {
     .sort()
     .map((file) => readFileSync(join(dir, file), "utf8"));
   const inventory = JSON.parse(readFileSync(join(root, "docs/data/inventory.json"), "utf8"));
-  const findings = inventoryFindings(standingTables(migrations), inventory);
+  const read = standingTables(migrations);
+  // `--database`, in CI: the migrated database has the last word, and the reading above has to agree with it.
+  const real = process.argv.includes("--database") ? databaseTables(root) : null;
+  if (real?.size === 0) throw new Error("the database has no tables of ours: is it migrated?");
+  const findings = real ? [...inventoryFindings(real, inventory), ...readingFindings(read, real)] : inventoryFindings(read, inventory);
   for (const finding of findings) console.log(`docs/data/inventory.json  data-inventory  ${finding}`);
+  if (real && findings.length === 0) console.log(`${real.size} tables in the database, each with its line in the inventory.`);
   if (findings.length > 0) process.exitCode = 1;
 }
 
