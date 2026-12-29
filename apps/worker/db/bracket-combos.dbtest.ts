@@ -1,6 +1,6 @@
 import { deckBracket, type BracketRules } from '@mtg/core/commander';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { loadBracketData } from '../src/lib/bracket-data';
+import { loadBracketData, type BracketData } from '../src/lib/bracket-data';
 import { connect } from '../src/lib/db';
 
 /** What a stats pass may leave out of the combos it reads. `run.mjs` makes the database this writes to. */
@@ -41,26 +41,47 @@ const settings = (rules: BracketRules): BracketRules[] =>
     [1, 2, 3, 4, 5].map((extraTurnLoopFromBracket) => ({ ...rules, twoCardComboFromBracket, extraTurnLoopFromBracket })),
   );
 
-it.each([[[LOOP]], [[]], [['Infinite mana', LOOP]]])('no estimate turns on a combo it leaves out, with %j as the loops', async (loops) => {
+const loopsAre = (loops: string[]) => sql`
+  update public.app_config set value = jsonb_set(value, '{extraTurnLoopResults}', ${sql.json(loops)}) where key = 'brackets'
+`;
+const estimate = (combo: (typeof COMBOS)[number], data: BracketData, rules = data.rules) =>
+  deckBracket(combo.cards, [], data.combosByCard, () => false, data.cards, rules);
+
+beforeAll(async () => {
   await sql`truncate corpus.spellbook_combos`;
   for (const c of COMBOS)
     await sql`
       insert into corpus.spellbook_combos (variant_id, card_ids, template_names, results, contextual_results, min_bracket, color_identity, mana_value_needed)
       values (${c.id}, ${c.cards}, ${c.templates}, ${c.results}, ${c.contextual}, ${c.label}, 0, 0)
     `;
-  await sql`update public.app_config set value = jsonb_set(value, '{extraTurnLoopResults}', ${sql.json(loops)}) where key = 'brackets'`;
+});
 
+it.each([[[LOOP]], [[]], [['Infinite mana', LOOP]]])('no estimate turns on a combo it leaves out, with %j as the loops', async (loops) => {
+  await loopsAre(loops);
   const [all, some] = [await loadBracketData(sql), await loadBracketData(sql, { estimatesOnly: true })];
   expect(some.combosByCard.size).toBeLessThan(all.combosByCard.size);
   const seen = new Set<number>();
   for (const rules of settings(all.rules)) {
     for (const c of COMBOS) {
-      const estimate = (data: typeof all) => deckBracket(c.cards, [], data.combosByCard, () => false, data.cards, rules);
-      expect(estimate(some), JSON.stringify({ ...c, rules: [rules.twoCardComboFromBracket, rules.extraTurnLoopFromBracket] })).toBe(
-        estimate(all),
-      );
-      seen.add(estimate(all));
+      expect(
+        estimate(c, some, rules),
+        JSON.stringify({ ...c, rules: [rules.twoCardComboFromBracket, rules.extraTurnLoopFromBracket] }),
+      ).toBe(estimate(c, all, rules));
+      seen.add(estimate(c, all, rules));
     }
   }
   expect([...seen].sort()).toEqual([2, 3, 4, 5]);
+});
+
+it('rules an admin saves as the combos are read wait for the next pass, whole', async () => {
+  await loopsAre([LOOP]);
+  const before = await loadBracketData(sql);
+  /** The database, with new rules saved the moment before its combos are read. */
+  const meanwhile = ((strings: TemplateStringsArray, ...values: never[]) =>
+    strings[0]?.includes('select variant_id')
+      ? loopsAre([]).then(() => sql(strings, ...values))
+      : sql(strings, ...values)) as unknown as typeof sql;
+  const during = await loadBracketData(meanwhile, { estimatesOnly: true });
+  expect(during.rules).toEqual(before.rules);
+  expect(COMBOS.filter((c) => estimate(c, during) !== estimate(c, before))).toEqual([]);
 });
