@@ -22,7 +22,7 @@ import { connect, type Sql } from '../lib/db';
 import { abandonOpenRuns } from '../lib/sync-runs';
 import { requestAdminAlerts } from '../lib/web-app';
 import { runBackups } from './backup';
-import { collate } from './collate';
+import { collate, loadRawEdhrec, rawEdhrecGap } from './collate';
 import { checkIn, serveLookups, triggerCrawl } from './lookups';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
 import { precomputeEase, scheduledEase } from './precompute-ease';
@@ -172,17 +172,19 @@ async function baselineDue(sql: Sql, schedule: Schedule): Promise<boolean> {
 
 /**
  * Whether EDHREC is due a fetch: it isn't switched off (`app_config.edhrec.disabledReason`, as TopDeck's below), none
- * succeeded within `edhrecEveryDays`, and none started within `retryHours`.
+ * succeeded within `edhrecEveryDays`, and none started within `retryHours`. Raw pages that aren't one whole fetch make it
+ * due too, since nothing is collated from them; that reads every page, so only with `checkRaw`.
  */
-async function edhrecDue(sql: Sql, schedule: Schedule): Promise<boolean> {
+export async function edhrecDue(sql: Sql, schedule: Schedule, checkRaw: boolean): Promise<boolean> {
+  const stale = checkRaw && rawEdhrecGap(await loadRawEdhrec(sql)) !== null;
   const [row] = await sql<{ due: boolean }[]>`
     select not exists (
              select 1 from public.app_config where key = 'edhrec' and nullif(value ->> 'disabledReason', '') is not null
            )
-       and not exists (
+       and (${stale} or not exists (
              select 1 from public.sync_runs
              where job = 'edhrec_pages' and status = 'succeeded' and started_at > now() - make_interval(days => ${schedule.edhrecEveryDays})
-           )
+           ))
        and not exists (
              select 1 from public.sync_runs
              where job = 'edhrec_pages' and started_at > now() - make_interval(hours => ${schedule.retryHours})
@@ -427,7 +429,7 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
           if (once) await ease;
         }
       }
-      if (!edhrec && !once && (asked.duties.has('edhrec') || (await due('the EDHREC fetch', () => edhrecDue(sql, schedule))))) {
+      if (!edhrec && !once && (asked.duties.has('edhrec') || (await due('the EDHREC fetch', () => edhrecDue(sql, schedule, collating))))) {
         edhrec = duty('EDHREC fetch', () => syncEdhrec(), { announce: true, background: true }).finally(() => {
           edhrec = null;
         });

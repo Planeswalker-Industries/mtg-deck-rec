@@ -1,9 +1,11 @@
+import { DEFAULT_WORKER_SCHEDULE } from '@mtg/core/worker';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { aggregateCorpus } from '../src/jobs/aggregate-corpus';
 import { collate } from '../src/jobs/collate';
 import { fromDatabase } from '../src/jobs/eval-holdout';
 import { precomputeCommanders } from '../src/jobs/precompute-commanders';
 import { precomputeScores } from '../src/jobs/precompute-scores';
+import { edhrecDue } from '../src/jobs/serve';
 import { connect, fromOneMoment, type Sql } from '../src/lib/db';
 import { edhrecGap, IncompleteSourceError, loadEdhrecHeaders, loadEdhrecPages, loadEdhrecRecord } from '../src/lib/serving';
 
@@ -164,6 +166,31 @@ describe('raw pages that are not one whole fetch', () => {
     other.release();
     expect(await collating).toBe('succeeded');
     expect(await solRing()).toBe(50);
+  });
+
+  it('have a fetch started for them, once the pause after the last one is over', async () => {
+    const schedule = { ...DEFAULT_WORKER_SCHEDULE, retryHours: 6 };
+    expect(await edhrecDue(sql, schedule, true)).toBe(false);
+    await partFetch('failed');
+    expect(await edhrecDue(sql, schedule, true)).toBe(false);
+    await sql`update public.sync_runs set started_at = started_at - interval '7 hours'`;
+    expect(await edhrecDue(sql, schedule, true)).toBe(true);
+    expect(await edhrecDue(sql, schedule, false)).toBe(false);
+  });
+
+  it('or not, a collation that meets a deck written meanwhile starts over instead of failing', async () => {
+    const other = await sql.reserve();
+    await other`begin`;
+    await other`lock table corpus.edhrec_commanders in access exclusive mode`;
+    const collating = collate({ only: ['edhrec'] });
+    await untilWaitedFor(other, 'corpus.edhrec_commanders');
+    await deck('meanwhile', LIESA, [SOL_RING]);
+    await other`commit`;
+    other.release();
+    expect(await collating).toBe('succeeded');
+    expect(await recordOf()).toEqual({ pages: 2, listings: 2 });
+    // The deck's ask for the stats stands beside the page's for the scores.
+    expect(await queue()).toContainEqual({ needs_stats: true });
   });
 });
 

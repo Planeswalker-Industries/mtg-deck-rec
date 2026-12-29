@@ -318,7 +318,7 @@ export async function precomputeEase(
         if (result.kind === 'fit') fitted++;
         checked++;
       },
-      { ...(signal ? { signal } : {}), afterBatch: () => heartbeat(sql, start.runId, checked) },
+      { ...(signal ? { signal } : {}), afterBatch: async () => void (await heartbeat(sql, start.runId, checked)) },
     );
     await finishRun(sql, start.runId, signal?.aborted ? 'abandoned' : 'succeeded', {
       rowsRead: checked,

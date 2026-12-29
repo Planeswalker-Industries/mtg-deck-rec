@@ -132,8 +132,11 @@ export async function startRun(sql: Sql, job: SyncJob, source: RunSource, force:
   }
 }
 
-export async function heartbeat(sql: Sql, runId: number, rowsRead: number): Promise<void> {
-  await sql`update public.sync_runs set heartbeat_at = now(), rows_read = ${rowsRead} where id = ${runId} and status = 'running'`;
+/** False when the run is no longer open: it was closed as abandoned, and another may have started since. */
+export async function heartbeat(sql: Sql, runId: number, rowsRead: number): Promise<boolean> {
+  const { count } =
+    await sql`update public.sync_runs set heartbeat_at = now(), rows_read = ${rowsRead} where id = ${runId} and status = 'running'`;
+  return count > 0;
 }
 
 /** The run a job finished too late to close, after logging it. */
