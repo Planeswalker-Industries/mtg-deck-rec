@@ -570,7 +570,7 @@ async function mergePartnerTotals(
     const [removed] = await db<{ n: number }[]>`
       with gone as (
         delete from public.partner_card_totals p
-        where (${full} or exists (select 1 from stg_commanders c where c.commander_id = p.commander_id))
+        where ${full ? db`true` : db`p.commander_id in (select commander_id from stg_commanders)`}
           and not exists (select 1 from stg_totals n where n.commander_id = p.commander_id and n.card_id = p.card_id)
         returning 1
       )
