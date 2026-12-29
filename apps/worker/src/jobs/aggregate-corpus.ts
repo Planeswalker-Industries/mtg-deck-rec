@@ -61,7 +61,11 @@ export async function aggregateCorpus({ force = false }: { force?: boolean } = {
     const id = start.runId;
     runId = id;
 
-    const [catalog, rolesByCard, brackets] = await Promise.all([loadCatalog(sql), loadRoleCards(sql), loadBracketData(sql)]);
+    const [catalog, rolesByCard, brackets] = await Promise.all([
+      loadCatalog(sql),
+      loadRoleCards(sql),
+      loadBracketData(sql, { estimatesOnly: true }),
+    ]);
     // Every key is rebuilt, so every commander queued as dirty before this read is covered by it.
     const [queued] = await sql<{ seq: string | null }[]>`select max(seq)::text as seq from corpus.dirty_commanders`;
 

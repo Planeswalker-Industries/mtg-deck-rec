@@ -6,6 +6,7 @@ import {
   type BracketCards,
   type BracketRules,
   type ComboIndex,
+  TWO_CARD_COMBO_PIECES,
 } from '@mtg/core/commander';
 import type { Sql } from './db';
 
@@ -86,9 +87,27 @@ const bracketCardsInline = (sql: Sql) => sql<{ value: BracketCardsRow }[]>`
   ) as value
 `;
 
-export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlineCards?: boolean } = {}): Promise<BracketData> {
-  const [[rulesRow], [cardsRow], combos] = await Promise.all([
-    sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`,
+/**
+ * The combos that can move `estimateBracket`: without a card to match by hand, and labelled above 2 (the lowest bracket
+ * it gives), of two pieces (`twoCardComboFromBracket` decides those), or looping extra turns. A fifth of them all. By the
+ * rules the estimates will use, never a second read of them: an admin may save new ones in between.
+ */
+const canMoveAnEstimate = (sql: Sql, rules: BracketRules) => sql`
+  where cardinality(template_names) = 0
+    and (min_bracket > 2 or cardinality(card_ids) = ${TWO_CARD_COMBO_PIECES} or (results || contextual_results) && ${rules.extraTurnLoopResults}::text[])
+`;
+
+/**
+ * `estimatesOnly` leaves out the combos no bracket estimate can turn on, for the passes that only estimate brackets:
+ * whoever reads the combos themselves (the evaluations' builds) needs them all.
+ */
+export async function loadBracketData(
+  sql: Sql,
+  { inlineCards = false, estimatesOnly = false }: { inlineCards?: boolean; estimatesOnly?: boolean } = {},
+): Promise<BracketData> {
+  const [rulesRow] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`;
+  const rules = parseBracketRules(rulesRow?.value);
+  const [[cardsRow], combos] = await Promise.all([
     inlineCards ? bracketCardsInline(sql) : sql<{ value: BracketCardsRow }[]>`select public.bracket_cards() as value`,
     sql<
       {
@@ -104,6 +123,7 @@ export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlin
     >`
       select variant_id, card_ids, commander_card_ids, template_names, results, contextual_results, min_bracket, notable_setup
       from corpus.spellbook_combos
+      ${estimatesOnly ? canMoveAnEstimate(sql, rules) : sql``}
     `,
   ]);
   const combosByCard = comboIndex(
@@ -119,7 +139,7 @@ export async function loadBracketData(sql: Sql, { inlineCards = false }: { inlin
     })),
   );
   return {
-    rules: parseBracketRules(rulesRow?.value),
+    rules,
     cards: bracketCardsFrom(cardsRow?.value ?? {}),
     combosByCard,
   };
