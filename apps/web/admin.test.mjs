@@ -107,8 +107,11 @@ test("TopDeck's counts are read again when its fetch starts, ends or fails, and 
 
 test("TopDeck's counts are read again once a collation moved its decks, while other jobs go on", () => {
   const running = look(true, HELD, [91, null]);
-  assert.equal(rereadAfter(running, look(true, HELD, [91, { "topdeck.written": 12 }])), "topdeck");
-  assert.equal(rereadAfter(running, look(true, HELD, [91, { "topdeck.written": 0, "topdeck.removed": 3 }])), "topdeck");
+  // Added or changed, no longer passing our rule, or taken away by TopDeck.
+  const counts = { "topdeck.written": 0, "topdeck.removed": 0, "topdeck.gone": 0 };
+  for (const count of Object.keys(counts))
+    assert.equal(rereadAfter(running, look(true, HELD, [91, { ...counts, [count]: 3 }])), "topdeck", count);
+  assert.equal(rereadAfter(running, look(true, HELD, [91, counts])), null);
   // Read once for each, not at every look after it, nor when the next collation leaves them alone.
   const moved = look(true, HELD, [91, { "topdeck.written": 12 }]);
   assert.equal(rereadAfter(moved, moved), null);

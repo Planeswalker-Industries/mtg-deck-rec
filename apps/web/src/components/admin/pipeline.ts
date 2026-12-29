@@ -147,8 +147,8 @@ export function topdeckRunsOf(latest: AdminSyncRun[] | undefined): TopdeckRuns |
   if (!latest) return undefined;
   const fetch = latest.find((r) => r.job === DUTY_JOB.topdeck);
   const collation = latest.find((r) => r.job === DUTY_JOB.collate);
-  // A run writes its counts as it ends, a failed one those it had committed.
-  const moved = [collation?.metrics?.["topdeck.written"], collation?.metrics?.["topdeck.removed"]].some((n) => Number(n) > 0);
+  // A run writes its counts as it ends, a failed one those it had committed. `gone`: decks TopDeck itself took away.
+  const moved = ["written", "removed", "gone"].some((count) => Number(collation?.metrics?.[`topdeck.${count}`]) > 0);
   return { fetch: fetch ? `${fetch.id} ${fetch.status}` : "none", collation: collation && moved ? collation.id : null };
 }
 
