@@ -6,7 +6,7 @@ import { createAdminClient } from "./supabase-admin";
 
 /**
  * Alerts for platform admins, by email: a job failed or stuck, a crawl source switched itself off, the worker went
- * quiet, a daily crawl or the daily card sync that didn't run, an open error that surges, a new kind of error, a new
+ * quiet, a daily crawl, the daily card sync or the nightly backup that didn't run, an open error that surges, a new kind of error, a new
  * feedback report; and once a day a digest of the site's last 24 hours.
  *
  * The worker asks for a dispatch on every pass (`/api/internal/admin-alerts`) and a daily cron asks as a fallback
@@ -24,6 +24,7 @@ const KIND: Record<string, { heading: string; path: string }> = {
   worker_silent: { heading: "Worker gone quiet", path: "/admin" },
   sync_late: { heading: "Daily card sync missed", path: "/admin/sync-runs" },
   crawl_late: { heading: "Crawls that didn't start", path: "/admin" },
+  backup_late: { heading: "Player data not backed up", path: "/admin/sync-runs" },
   crawl_disabled: { heading: "Crawl sources switched off", path: "/admin/crawls" },
   error_surge: { heading: "Errors surging", path: "/admin/errors" },
   error_ticket: { heading: "New errors", path: "/admin/errors" },

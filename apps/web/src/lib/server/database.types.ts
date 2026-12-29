@@ -3979,6 +3979,7 @@ export type Database = {
         | "precompute_grade"
         | "manapool_prices"
         | "cardkingdom_prices"
+        | "player_backup"
       sync_status:
         | "running"
         | "succeeded"
@@ -4196,6 +4197,7 @@ export const Constants = {
         "precompute_grade",
         "manapool_prices",
         "cardkingdom_prices",
+        "player_backup",
       ],
       sync_status: [
         "running",

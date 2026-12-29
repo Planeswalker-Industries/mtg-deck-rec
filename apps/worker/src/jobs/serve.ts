@@ -21,6 +21,7 @@ import { crawlSourceState } from '../lib/crawl-state';
 import { connect, type Sql } from '../lib/db';
 import { abandonOpenRuns } from '../lib/sync-runs';
 import { requestAdminAlerts } from '../lib/web-app';
+import { runBackups } from './backup';
 import { collate } from './collate';
 import { checkIn, serveLookups, triggerCrawl } from './lookups';
 import { precomputeBaseline, precomputeCommanders } from './precompute-commanders';
@@ -304,6 +305,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - a scheduled EASE refresh in the background, sharing the rebuild slot with the corpus's card pairs;
  * - a TopDeck sync every `topdeckEveryDays` (T113), in the background like EDHREC (paced by app_config.topdeck), skipped
  *   while the worker has no TopDeck key. Its decks reach the corpus at the next collation;
+ * - the encrypted copy of the players' data every night, and each account deletion on the next pass (backup.ts), once
+ *   `app_config.backup` is switched on;
  * - each store's price list (Mana Pool, Card Kingdom) every `storePricesEveryMinutes`, never more than hourly.
  *
  * When something last ran is read from sync_runs and crawl.runs, so a restart neither repeats nor skips work. A stop
@@ -356,6 +359,8 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
       const schedule = await loadSchedule(sql);
       await duty('check-in', () => checkIn(sql));
       await duty('deck lookups', () => serveLookups(sql));
+      // Early in the pass: an account deletion is stored outside before any rebuild is started.
+      await duty('player backup', () => runBackups(sql));
       const waits = dutiesThatWait({
         // A single pass never starts the EDHREC fetch.
         edhrec: once || edhrec !== null,

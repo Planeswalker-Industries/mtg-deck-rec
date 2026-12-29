@@ -9,8 +9,8 @@ export const DATABASE_URL = process.env.DATABASE_URL ?? 'postgresql://postgres:p
  */
 const WORKER_STATEMENT_TIMEOUT = '30min';
 
-export function connect() {
-  return postgres(DATABASE_URL, { max: 4, onnotice: () => {} });
+export function connect(url = DATABASE_URL) {
+  return postgres(url, { max: 4, onnotice: () => {} });
 }
 
 export type Sql = ReturnType<typeof connect>;

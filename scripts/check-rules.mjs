@@ -38,9 +38,10 @@ const TEST_OR_SCRIPT_EXTENSIONS = /\.(ts|tsx|js|mjs|cjs|go|sql|sh)$/;
 const TEST_OR_SCRIPT_PATHS = [/(^|\/)[^/]+\.test\.[^/]+$/, /(^|\/)e2e\//, /(^|\/)scripts\//, /^supabase\/tests\//];
 const isTestOrScript = (path) => TEST_OR_SCRIPT_EXTENSIONS.test(path) && TEST_OR_SCRIPT_PATHS.some((pattern) => pattern.test(path));
 
-// The only source files that touch the token tables: the sync that fills the catalog, and the collection's own import,
-// page and export. Tests may too.
+// The only source files that touch the token tables: the sync that fills the catalog, the backup, and the collection's own
+// import, page and export. Tests may too.
 const TOKEN_TABLE_FILES = new Set([
+  "apps/worker/src/lib/backup/tables.ts",
   "apps/worker/src/jobs/sync-printings.ts",
   "apps/web/src/lib/server/collections.ts",
   "apps/web/src/lib/server/account-collection.ts",

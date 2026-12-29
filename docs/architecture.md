@@ -82,6 +82,9 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   store and signed in or not, with no player, deck or card in them: written by `record_buy_press` from
   `/api/buy-presses` (the browser's side is `lib/buy-presses.ts`, once per session, sent by `BuyButtons`, which every
   store link renders through), read by `admin_buy_counts` for the admin Overview.
+- **The backup** (`jobs/backup.ts`, tables in `lib/backup/tables.ts`) is an encrypted copy, every night, of what no sync could
+  bring back, stored at Backblaze by the worker once `app_config.backup` is on. `account_deletions`, written by the trigger on
+  `auth.users`, is stored there within minutes, so a restore (`jobs/restore.ts`, `deploy/RECOVERY.md`) deletes those accounts again.
 - **`app_config`** holds every tunable: scoring weights, the fitted ranker rows, rate limits, the worker's schedule.
 - **Typesense** mirrors the catalog for search. `sync:typesense` fills it from `search_index_queue`; only
   `services/search-api` talks to it.

@@ -38,6 +38,7 @@ export const JOB_LABEL: Record<AdminSyncJob, string> = {
   precompute_grade: "Card grade inputs",
   manapool_prices: "Mana Pool prices",
   cardkingdom_prices: "Card Kingdom prices",
+  player_backup: "Player data backup",
 };
 
 export const STATUS_LABEL: Record<AdminSyncStatus, string> = {

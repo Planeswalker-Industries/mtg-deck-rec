@@ -97,6 +97,13 @@
     "rebuild": "empty: nothing writes it",
     "keep": "the latest fetch"
   },
+  "public.account_deletions": {
+    "kind": "player",
+    "writers": "trigger handle_deleted_user on auth.users; backup.ts marks each stored",
+    "readers": "backup.ts (stores each outside the database); restore.ts (deletes the accounts again)",
+    "rebuild": "backup only",
+    "keep": "kept: an id and a time, needed by any restore"
+  },
   "public.account_journey_starts": {
     "kind": "player",
     "writers": "record_journey_start (app/deck/actions.ts)",
@@ -472,7 +479,7 @@
     "kind": "catalog",
     "writers": "sync-printings.ts",
     "readers": "import matching, My Collection, deck export, code search, store prices, collate",
-    "rebuild": "the daily syncs; card ids only from a backup",
+    "rebuild": "the daily syncs",
     "keep": "the current value"
   },
   "public.profiles": {

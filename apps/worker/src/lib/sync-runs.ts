@@ -24,7 +24,8 @@ export type SyncJob =
   | 'precompute_grade'
   | 'topdeck_entries'
   | 'manapool_prices'
-  | 'cardkingdom_prices';
+  | 'cardkingdom_prices'
+  | 'player_backup';
 export type SyncMetrics = Record<string, number>;
 
 export const WORKER_ID = `${os.hostname()}:${process.pid}`;

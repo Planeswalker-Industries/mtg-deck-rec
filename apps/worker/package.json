@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@mtg/core": "workspace:*",
+    "age-encryption": "0.4.0",
     "postgres": "^3.4.9"
   },
   "devDependencies": {

@@ -1169,6 +1169,7 @@ __metadata:
   dependencies:
     "@mtg/core": "workspace:*"
     "@types/node": "npm:^24"
+    age-encryption: "npm:0.4.0"
     postgres: "npm:^3.4.9"
     tsx: "npm:4.23.13"
     typescript: "npm:~6.0.3"
@@ -1258,6 +1259,39 @@ __metadata:
   version: 16.3.5
   resolution: "@next/swc-win32-x64-msvc@npm:16.3.5"
   conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@noble/ciphers@npm:^2.5.0":
+  version: 2.5.0
+  resolution: "@noble/ciphers@npm:2.5.0"
+  checksum: 10c0/8c35b67c70275ec2ce9fdf74c6c3272d85a1ccd99cb28f2e0298762666864f881aa60c183b1d4fa8a5e8cbf7d63a4daa25cbf6f5ba0d04a666ae42879242265f
+  languageName: node
+  linkType: hard
+
+"@noble/curves@npm:2.5.2, @noble/curves@npm:^2.5.0":
+  version: 2.5.2
+  resolution: "@noble/curves@npm:2.5.2"
+  dependencies:
+    "@noble/hashes": "npm:2.5.1"
+  checksum: 10c0/dd8f2cdecdb6cc9fb3d675c0ef5753efa0d0d755504cfbac8329ced0475f75046e20bc59ea1d744f6e78609c41036987ea32320026f054e3376e071ef7ab34a7
+  languageName: node
+  linkType: hard
+
+"@noble/hashes@npm:2.5.1, @noble/hashes@npm:^2.5.0":
+  version: 2.5.1
+  resolution: "@noble/hashes@npm:2.5.1"
+  checksum: 10c0/bfaff549b81b7e8f3c16fc8c4fd38d6c98f5e126d4f3c790c1f991a6f112a45185c5fcb625520a5fb318720941aa10ca596f7dead2f2ff13b8bc8e466fa91d5f
+  languageName: node
+  linkType: hard
+
+"@noble/post-quantum@npm:^0.8.0":
+  version: 0.8.1
+  resolution: "@noble/post-quantum@npm:0.8.1"
+  dependencies:
+    "@noble/curves": "npm:2.5.2"
+    "@noble/hashes": "npm:2.5.1"
+  checksum: 10c0/47e6c0823c87caac96e00417aa2f1fd540528cc7f6929d652aefee2bea40dad9552007d94af6dfdbaa87eaa1f88b2fd52c4f4b4a7e8170fba429ea3bcc3ef0a4
   languageName: node
   linkType: hard
 
@@ -2726,6 +2760,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@scure/base@npm:^2.5.1":
+  version: 2.5.1
+  resolution: "@scure/base@npm:2.5.1"
+  checksum: 10c0/0ee66b843c0299aa7d13941a8e5c65d28bb0f1969a323919755406dde9f90dd2eec351d8e9ee861ddbd7f9aaa995af10448a1c4c8ebe4b0f67617a97ae73799d
+  languageName: node
+  linkType: hard
+
 "@sec-ant/readable-stream@npm:^0.4.1":
   version: 0.4.1
   resolution: "@sec-ant/readable-stream@npm:0.4.1"
@@ -3491,6 +3532,19 @@ __metadata:
   bin:
     acorn: bin/acorn
   checksum: 10c0/be771be2135cc07910cf76f444ad514d7dcfd6d4a8026e597e93155275abc8ef61eee12211d52146e9d962874269b634f397464942087be013c89d0c54c5f8e5
+  languageName: node
+  linkType: hard
+
+"age-encryption@npm:0.4.0":
+  version: 0.4.0
+  resolution: "age-encryption@npm:0.4.0"
+  dependencies:
+    "@noble/ciphers": "npm:^2.5.0"
+    "@noble/curves": "npm:^2.5.0"
+    "@noble/hashes": "npm:^2.5.0"
+    "@noble/post-quantum": "npm:^0.8.0"
+    "@scure/base": "npm:^2.5.1"
+  checksum: 10c0/91111734f188c429f30641ebdff07d6da823be6718c416c56da2c79049e17f868de5d5738676c34e87e25e9e5e6124aac989c0a4b616229fbe1577903d7debdb
   languageName: node
   linkType: hard
 

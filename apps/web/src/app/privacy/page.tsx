@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-const UPDATED = "26 December 2026";
+const UPDATED = "29 December 2026";
 
 // Boilerplate drafted 2026-09-21 from how the app actually stores data; the owner's decisions are the retention of a
 // deleted account's email (abuse prevention) and the use of submitted data (recommendations only, never sold). The
@@ -214,6 +214,10 @@ export default function PrivacyPage() {
         <ul className="list-disc space-y-1 pl-5">
           <li>Supabase stores the database and handles sign-in.</li>
           <li>Vercel hosts the site, keeps short-lived request logs and counts page views (Vercel Web Analytics, no cookies).</li>
+          <li>
+            Backblaze stores encrypted backups of the database, in the United States. We encrypt each one before it leaves our server, with
+            a key Backblaze never has, so they can&apos;t read it.
+          </li>
           <li>Resend sends the site&apos;s own email, such as a reply to your feedback.</li>
           <li>Google, if you choose to sign in with it.</li>
           <li>An email provider, to send your sign-in codes.</li>
@@ -255,6 +259,11 @@ export default function PrivacyPage() {
           <li>Your votes and the suggestions you took or passed on, with nothing left that links them to you.</li>
           <li>Records of errors you ran into, with nothing left that links them to you.</li>
           <li>Statistics your decks contributed to, which never contained your name.</li>
+          <li>
+            Encrypted backups made before you deleted it, for up to 35 days. They are only for putting the site back after a disaster. If we
+            ever have to, your account is deleted again as part of it: for that we also keep, for up to 40 days, the account&apos;s id and
+            when it was deleted.
+          </li>
           <li>Copies other players made of your decks. A copy is theirs, with its cards and name, and nothing that links it to you.</li>
         </ul>
       </Section>

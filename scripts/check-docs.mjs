@@ -16,7 +16,13 @@ export const DOC_BUDGETS = {
 };
 
 /** Every checked file: those, and the docs read on demand, which have no budget. */
-export const CHECKED_DOCS = [...Object.keys(DOC_BUDGETS), "docs/architecture.md", "docs/styleguide.md", "docs/data/README.md"];
+export const CHECKED_DOCS = [
+  ...Object.keys(DOC_BUDGETS),
+  "docs/architecture.md",
+  "docs/styleguide.md",
+  "docs/data/README.md",
+  "deploy/RECOVERY.md",
+];
 
 /** Named in the docs and rightly absent from the repo: gitignored. */
 const ABSENT_ON_PURPOSE = new Set(["CLAUDE.local.md"]);

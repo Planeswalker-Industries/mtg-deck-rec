@@ -1,5 +1,7 @@
 import { randomInt } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { aggregateCorpus } from './jobs/aggregate-corpus';
+import { backupPlayers, storeFromEnv } from './jobs/backup';
 import { collate, COLLATE_SOURCES, type CollateSource } from './jobs/collate';
 import { readCollections } from './jobs/eval-collections';
 import { evalDiscover } from './jobs/eval-discover';
@@ -12,6 +14,7 @@ import { parseExtraCombos } from './jobs/eval-rebuild';
 import { reviewBuilds } from './jobs/eval-review-builds';
 import { importGameChangers } from './jobs/import-game-changers';
 import { precompute, PRECOMPUTE_PARTS, type PrecomputePart } from './jobs/precompute';
+import { deletionsSince, listBackups, restorePlayers } from './jobs/restore';
 import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
 import { syncEdhrec } from './jobs/sync-edhrec';
@@ -21,6 +24,9 @@ import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
 import { STORES, syncAllStorePrices, syncStorePrices, type Store } from './jobs/sync-store-prices';
 import { syncTopdeck } from './jobs/sync-topdeck';
+import { unseal } from './lib/backup/archive';
+import { b2, type B2 } from './lib/backup/b2';
+import { connect, type Sql } from './lib/db';
 import { downloadBulk, getBulkIndex, type BulkType } from './lib/bulk';
 
 /** eval:review-builds draws a missing --seed below this: any whole number seededRandom takes (31 bits). */
@@ -61,6 +67,11 @@ Commands:
                             commanders whose decks changed), baseline (the nightly baseline, then every score),
                             grade (the card grade's inputs, after the baseline), scores, substitutes, roles, combos. Default: every part, each only if its inputs moved
                             (--full: rebuild every substitute list and score; --force: past the sanity gates)
+  backup                    Store an encrypted copy of the players' data now, as the worker does nightly (BACKUP_* in its environment)
+  restore --list            The stored copies, hidden and superseded ones too (RESTORE_B2_KEY_ID, RESTORE_B2_KEY, BACKUP_B2_BUCKET)
+  restore --id <fileId> | --file <path>  --identity <key file> [--without-deletions]
+                            Put a copy into DATABASE_URL, an empty database with the migrations, and delete again the
+                            accounts deleted since (deploy/RECOVERY.md)
   precompute-ease [--force]  Check due EASE models and fit changes. --force checks every model now. Ctrl-C stops
                             between models; the next run takes the rest.
   eval:holdout [--candidate file.json] [--no-harm] [--time-split [--snapshot-month YYYY-MM]] [--full | --only sections] [--from file [--start-over]]
@@ -244,6 +255,31 @@ const flagValue = (args: string[], flag: string) => {
   return i === -1 ? undefined : args[i + 1];
 };
 
+const needFlag = (args: string[], name: string): string => {
+  const value = flagValue(args, name);
+  if (value === undefined) throw new Error(`${name} is missing`);
+  return value;
+};
+
+/** B2 with a key that may list and read, made for a restore: never the worker's. */
+function restoreStore(): B2 {
+  const [keyId, key, bucket] = ['RESTORE_B2_KEY_ID', 'RESTORE_B2_KEY', 'BACKUP_B2_BUCKET'].map((name) => {
+    const value = process.env[name];
+    if (!value) throw new Error(`restore: ${name} is not set`);
+    return value;
+  }) as [string, string, string];
+  return b2({ keyId, key, bucket, ...(process.env.BACKUP_B2_API_URL ? { apiUrl: process.env.BACKUP_B2_API_URL } : {}) });
+}
+
+async function withDatabase<T>(work: (sql: Sql) => Promise<T>): Promise<T> {
+  const sql = connect();
+  try {
+    return await work(sql);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
 async function main(): Promise<void> {
   const [command, ...args] = process.argv.slice(2);
   const force = args.includes('--force');
@@ -257,6 +293,38 @@ async function main(): Promise<void> {
         if (!entry) throw new Error(`Unknown bulk type "${type}". Available: ${index.map((e) => e.type).join(', ')}`);
         await downloadBulk(entry);
       }
+      return;
+    }
+    case 'backup':
+      return void (await withDatabase((sql) => backupPlayers(sql, storeFromEnv())));
+    case 'restore': {
+      const file = flagValue(args, '--file');
+      const id = flagValue(args, '--id');
+      if (args.includes('--list')) {
+        for (const copy of await listBackups(restoreStore()))
+          console.log(
+            `${copy.uploadedAt.toISOString()}  ${String(copy.bytes).padStart(10)} bytes  ${copy.fileId}  ${copy.name}` +
+              `${copy.hidden ? '  HIDDEN since' : ''}${copy.superseded ? '  name uploaded again since' : ''}`,
+          );
+        return;
+      }
+      if ((file === undefined) === (id === undefined)) throw new Error('restore: name one copy, with --id (see --list) or --file');
+      const identity = (await readFile(needFlag(args, '--identity'), 'utf8'))
+        .split(/\r?\n/)
+        .find((line) => line.startsWith('AGE-SECRET-KEY-'));
+      if (!identity) throw new Error('restore: --identity names a file without an age private key');
+      const offline = args.includes('--without-deletions');
+      const store = offline ? null : restoreStore();
+      const sealed = file === undefined ? await (store ?? restoreStore()).download(id ?? '') : await readFile(file);
+      const { manifest } = await unseal(sealed, identity);
+      const deletions = store ? await deletionsSince(store, manifest.takenAt, identity) : [];
+      if (offline)
+        console.warn('restore: --without-deletions: accounts deleted since this copy come back. Never open such a database to players.');
+      const done = await withDatabase((sql) => restorePlayers(sql, sealed, identity, deletions));
+      console.log(`restore: ${done.rows} rows of ${manifest.tables.length} tables from ${manifest.takenAt}, each table whole.`);
+      console.log(`restore: ${deletions.length} deletions read; ${done.deletedAgain} accounts deleted again.`);
+      for (const [constraint, rows] of Object.entries(done.waitingForCatalog))
+        console.log(`restore: ${rows} rows wait for the catalog sync: ${constraint}`);
       return;
     }
     case 'sync:catalog':

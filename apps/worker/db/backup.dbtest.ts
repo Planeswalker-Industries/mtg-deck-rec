@@ -1,0 +1,190 @@
+import { generateX25519Identity, identityToRecipient } from 'age-encryption';
+import type { TransactionSql } from 'postgres';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { backupPlayers, keepDeletions, runBackups, type BackupStore } from '../src/jobs/backup';
+import { deletionsSince, listBackups, restorePlayers } from '../src/jobs/restore';
+import { b2 } from '../src/lib/backup/b2';
+import { BACKUP_TABLES } from '../src/lib/backup/tables';
+import { connect, type Sql } from '../src/lib/db';
+import { fakeB2 } from './fake-b2';
+
+/** A night's backup, a disaster, and the site put back into an empty database. The players are made up. */
+if (!process.env.DATABASE_URL?.endsWith('/worker_checks')) throw new Error('Run these with `yarn workspace @mtg/worker test:db`.');
+
+const sql = connect();
+const empty = connect(`${process.env.DATABASE_URL}_empty`);
+let cloud: Awaited<ReturnType<typeof fakeB2>>;
+let identity: string;
+let to: BackupStore;
+const reader = () => b2(cloud.settings('reader'));
+
+const ANN = '11111111-0000-4000-8000-000000000001';
+const BEN = '11111111-0000-4000-8000-000000000002';
+const CAT = '11111111-0000-4000-8000-000000000003';
+/** Everything COPY has to escape, and what players really type. */
+const AWKWARD = 'Tabs\tand\nnew lines, \\N, \\., "quotes" and Æther 🐉';
+
+/** Runs `work` with foreign keys and triggers off, in a transaction of its own so that no other statement is. */
+const unchecked = (db: Sql, work: (tx: TransactionSql) => Promise<unknown>) =>
+  db.begin(async (tx) => {
+    await tx`set local session_replication_role = replica`;
+    await work(tx);
+  });
+/** What the scratch database keeps between tests: its cards and settings. */
+const KEPT = ['public.cards', 'public.app_config', 'public.game_changer_categories', 'public.commander_keys'];
+const clear = (db: Sql, everything: boolean) =>
+  unchecked(db, async (tx) => {
+    for (const { name } of BACKUP_TABLES) if (everything || !KEPT.includes(name)) await tx.unsafe(`delete from ${name}`);
+  });
+const contents = async (db: Sql) => {
+  const held: Record<string, unknown> = {};
+  for (const { name, blank = [] } of BACKUP_TABLES) {
+    const [row] = await db.unsafe<{ n: number; hash: string }[]>(
+      `select count(*)::int as n, md5(coalesce(string_agg(j::text, '' order by j::text), '')) as hash
+       from (select to_jsonb(x) - '{${[...blank, 'stored_at'].join(',')}}'::text[] as j from ${name} x) t`,
+    );
+    held[name] = [row?.n, row?.hash];
+  }
+  return held;
+};
+
+beforeAll(async () => {
+  cloud = await fakeB2();
+  identity = await generateX25519Identity();
+  to = { store: b2(cloud.settings('writer')), recipient: await identityToRecipient(identity) };
+});
+afterAll(async () => {
+  await Promise.all([sql.end({ timeout: 5 }), empty.end({ timeout: 5 }), cloud.close()]);
+});
+
+beforeEach(async () => {
+  cloud.versions.length = 0;
+  cloud.trouble.length = 0;
+  await clear(sql, false);
+  await clear(empty, true);
+  await sql`delete from public.sync_runs where job = 'player_backup'`;
+  await sql`update public.app_config set value = value || '{"enabled": true, "hourUtc": 0}' where key = 'backup'`;
+  for (const [id, email] of [
+    [ANN, 'ann@test.invalid'],
+    [BEN, 'ben@test.invalid'],
+    [CAT, 'cat@test.invalid'],
+  ] as const)
+    await sql`
+      insert into auth.users (id, instance_id, aud, role, email, encrypted_password, recovery_token, created_at, updated_at)
+      values (${id}, '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', ${email}, 'a-hash', ${`token-of-${email}`}, now(), now())
+    `;
+  const [card] = await sql<{ id: number }[]>`select id from public.cards where name = 'Liesa, Forgotten Archangel'`;
+  for (const id of [ANN, BEN]) {
+    const [deck] = await sql<{ id: string }[]>`
+      insert into public.decks (user_id, name, commander_1) values (${id}, ${AWKWARD}, ${card?.id ?? 0}) returning id
+    `;
+    await sql`insert into public.deck_cards (deck_id, card_id, quantity, section) select ${deck?.id ?? ''}, id, 1, 'main' from public.cards limit 5`;
+    await sql`insert into public.collection_items (user_id, card_id, quantity, finish, condition, lang) select ${id}, id, 2, 'nonfoil', 'near_mint', 'en' from public.cards limit 7`;
+  }
+  await sql`insert into public.audit_log (actor, action, payload) values (${ANN}, 'test', ${sql.json({ note: AWKWARD })})`;
+});
+
+const newest = async () => {
+  const [copy] = await listBackups(reader());
+  if (!copy) throw new Error('nothing was stored');
+  return reader().download(copy.fileId);
+};
+
+describe('a restore', () => {
+  it('brings back every row as it was, without sign-in secrets, and counts ids on from there', async () => {
+    expect(await backupPlayers(sql, to)).toBe('succeeded');
+    const done = await restorePlayers(empty, await newest(), identity, []);
+    expect(await contents(empty)).toEqual(await contents(sql));
+    expect(done.deletedAgain).toBe(0);
+    const secrets = await empty<
+      { encrypted_password: string; recovery_token: string }[]
+    >`select distinct encrypted_password, recovery_token from auth.users`;
+    expect([...secrets]).toEqual([{ encrypted_password: '', recovery_token: '' }]);
+    const [next] = await empty<{ ok: boolean }[]>`
+      insert into public.audit_log (actor, action, payload) values (${ANN}, 'after', '{}') returning id > (select max(id) from public.audit_log) as ok
+    `;
+    expect(next?.ok).toBe(true);
+  });
+
+  it('deletes again the accounts deleted since the copy, though the record of one was hidden', async () => {
+    await backupPlayers(sql, to);
+    await sql`delete from auth.users where id = ${BEN}`;
+    expect(await keepDeletions(sql, to)).toBe(1);
+    cloud.hide(cloud.versions.at(-1)?.fileName ?? '');
+    await sql`delete from auth.users where id = ${CAT}`;
+    expect(await keepDeletions(sql, to)).toBe(1);
+    expect(await keepDeletions(sql, to)).toBe(0);
+    const deletions = await deletionsSince(reader(), new Date().toISOString(), identity);
+    const done = await restorePlayers(empty, await newest(), identity, deletions);
+    expect(done.deletedAgain).toBe(2);
+    expect((await empty<{ id: string }[]>`select id from auth.users`).map((user) => user.id)).toEqual([ANN]);
+    expect(await empty`select 1 from public.decks where user_id = ${BEN}`).toHaveLength(0);
+    expect(await empty`select 1 from public.collection_items where user_id = ${BEN}`).toHaveLength(0);
+  });
+
+  it('finds a copy whose name was hidden or uploaded again', async () => {
+    await backupPlayers(sql, to);
+    const [stored] = cloud.versions;
+    cloud.replace(stored?.fileName ?? '', Buffer.from('not a backup'));
+    cloud.hide(stored?.fileName ?? '');
+    const copies = await listBackups(reader());
+    expect(copies.map(({ fileId, hidden, superseded }) => [fileId === stored?.fileId, hidden, superseded])).toEqual([
+      [false, true, false],
+      [true, true, true],
+    ]);
+    const good = await reader().download(stored?.fileId ?? '');
+    expect((await restorePlayers(empty, good, identity, [])).rows).toBeGreaterThan(0);
+  });
+
+  it('writes nothing from a damaged, cut or foreign copy, or into a database in use', async () => {
+    await backupPlayers(sql, to);
+    const good = Buffer.from(await newest());
+    const damaged = Buffer.from(good);
+    damaged[Math.floor(good.length / 2)] = (damaged[Math.floor(good.length / 2)] ?? 0) ^ 1;
+    for (const [bad, key] of [
+      [damaged, identity],
+      [good.subarray(0, -200), identity],
+      [good, await generateX25519Identity()],
+    ] as const)
+      await expect(restorePlayers(empty, bad, key, [])).rejects.toThrow();
+    expect(await empty`select 1 from auth.users`).toHaveLength(0);
+    await expect(restorePlayers(sql, good, identity, [])).rejects.toThrow(/already holds/);
+  });
+
+  it('is all or nothing: a copy whose rows point at nothing is refused whole', async () => {
+    await unchecked(sql, (tx) => tx`delete from public.decks where user_id = ${ANN}`);
+    await backupPlayers(sql, to);
+    await expect(restorePlayers(empty, await newest(), identity, [])).rejects.toThrow(/point at nothing: public\.deck_cards/);
+    expect(await empty`select 1 from auth.users`).toHaveLength(0);
+  });
+});
+
+describe('the nightly run', () => {
+  const runs = async () =>
+    (await sql<{ status: string }[]>`select status from public.sync_runs where job = 'player_backup' order by id`).map((run) => run.status);
+
+  it('sends nothing until it is switched on, then one copy a day', async () => {
+    await sql`update public.app_config set value = value || '{"enabled": false}' where key = 'backup'`;
+    await sql`delete from auth.users where id = ${CAT}`;
+    await runBackups(sql, () => {
+      throw new Error('asked for the store while off');
+    });
+    await sql`update public.app_config set value = value || '{"enabled": true}' where key = 'backup'`;
+    await runBackups(sql, () => to);
+    await runBackups(sql, () => to);
+    expect(cloud.versions.map((version) => version.fileName.split('/')[0])).toEqual(['deletions', 'nightly']);
+    expect(await runs()).toEqual(['succeeded']);
+  });
+
+  it('tries a busy store again, and calls a copy stored wrong a failure', async () => {
+    cloud.trouble.push('busy', 'garbled');
+    expect(await backupPlayers(sql, to)).toBe('succeeded');
+    cloud.trouble.push('garbled', 'garbled', 'garbled', 'garbled', 'garbled');
+    await expect(backupPlayers(sql, to)).rejects.toThrow(/differently/);
+    expect(await runs()).toEqual(['succeeded', 'failed']);
+    await sql`delete from auth.users where id = ${CAT}`;
+    cloud.trouble.push('busy', 'busy', 'busy', 'busy', 'busy');
+    await expect(keepDeletions(sql, to)).rejects.toThrow(/503/);
+    expect(await sql`select 1 from public.account_deletions where stored_at is null`).toHaveLength(1);
+  });
+});

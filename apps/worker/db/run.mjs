@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 const worker = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const root = resolve(worker, '../..');
 const DATABASE = 'worker_checks';
-const SCHEMAS = ['auth', 'public', 'corpus', 'crawl', 'archidekt', 'topdeck', 'edhrec', 'spellbook', 'moxfield'];
+/** The same schema and settings with no cards and no players, for a restore to fill. */
+const EMPTY = 'worker_checks_empty';
+const SCHEMAS = ['supabase_migrations', 'auth', 'public', 'corpus', 'crawl', 'archidekt', 'topdeck', 'edhrec', 'spellbook', 'moxfield'];
 const DUMP_MAX_BYTES = 256 * 1024 * 1024;
 
 const config = readFileSync(join(root, 'supabase/config.toml'), 'utf8');
@@ -32,7 +34,9 @@ const dump = (...args) =>
     encoding: 'utf8',
     maxBuffer: DUMP_MAX_BYTES,
   });
-const drop = () => psql('postgres', ['-c', `drop database if exists ${DATABASE} with (force)`]);
+const drop = () => {
+  for (const name of [DATABASE, EMPTY]) psql('postgres', ['-c', `drop database if exists ${name} with (force)`]);
+};
 
 drop();
 let status = 1;
@@ -50,6 +54,9 @@ try {
   const migrations = join(root, 'supabase/migrations');
   for (const file of readdirSync(migrations).sort())
     if (file.split('_')[0] > newest) psql(DATABASE, [], readFileSync(join(migrations, file), 'utf8'));
+  const last = readdirSync(migrations).sort().at(-1).split('_')[0];
+  psql(DATABASE, ['-c', `insert into supabase_migrations.schema_migrations (version) values ('${last}')`]);
+  psql('postgres', ['-c', `create database ${EMPTY} template ${DATABASE}`]);
   psql(DATABASE, [], readFileSync(join(root, 'supabase/tests/fixtures/catalog.sql'), 'utf8'));
 
   const env = { ...process.env, DATABASE_URL: `postgresql://postgres:postgres@127.0.0.1:${port}/${DATABASE}` };

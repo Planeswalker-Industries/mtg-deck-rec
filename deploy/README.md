@@ -16,6 +16,8 @@ Separate files rather than one because a managed panel treats one compose file a
 have different lifecycles: the API is rebuilt whenever its Go code changes and the worker whenever what its image is
 built from changes, while Typesense is a long-lived stateful container you only touch to upgrade it.
 
+[`RECOVERY.md`](RECOVERY.md) is how to put the site back after losing the database.
+
 ## They meet on a shared network
 
 All three join `dokploy-network`, Dokploy's own, which none of them creates (see *On Dokploy* below for why it is
@@ -44,6 +46,7 @@ all or nothing — with any of them empty the crawl endpoints answer 503 and sea
 | Secret | Held by | Can |
 |---|---|---|
 | `SUPABASE_SERVICE_ROLE_KEY` | the VPS, never Vercel | everything in the database — it bypasses RLS. Narrowing this to a dedicated role is open work (T043) |
+| `BACKUP_B2_KEY_ID`, `BACKUP_B2_KEY` | the VPS, the worker only | add files to the backup bucket; not read, change or delete one |
 | `SEARCH_API_CRON_TOKEN` | the VPS only (the search API and the worker) | trigger a scrape, read a crawl's status |
 | `CRON_SECRET` | **Vercel only** | nothing here — it is what the web app's cron route (`/api/cron/admin-alerts`) checks on the way in; no cron route starts a crawl |
 
