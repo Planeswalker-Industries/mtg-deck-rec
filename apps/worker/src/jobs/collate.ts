@@ -284,7 +284,6 @@ async function collateDecks(
     await db`analyze stg_decks`;
     await db`begin`;
     try {
-      const existing = await count(db<{ n: number }[]>`select count(*)::int as n from corpus.decks where source = ${source}`);
       const removed = await count(db<{ n: number }[]>`
         with removed as (
           delete from corpus.decks c using stg_decks s
@@ -293,11 +292,12 @@ async function collateDecks(
         )
         select count(*)::int as n from removed
       `);
-      // A player's deleted deck leaves through its foreign key; a crawled deck gone from raw leaves here.
-      const gone =
-        source === 'user'
-          ? 0
-          : await count(db<{ n: number }[]>`
+      // A player's deleted deck leaves through its foreign key; a crawled deck gone from raw leaves here. The check reads
+      // every deck, so it runs where raw decks do go (each TopDeck sync), and otherwise once for each new catalog.
+      const checkGone = source === 'topdeck' || (source !== 'user' && (ctx.force || retry));
+      const gone = !checkGone
+        ? 0
+        : await count(db<{ n: number }[]>`
               with gone as (
                 delete from corpus.decks c
                 where c.source = ${source}
@@ -306,7 +306,12 @@ async function collateDecks(
               )
               select count(*)::int as n from gone
             `);
-      gate(ctx, source, removed + gone, existing);
+      // Counted only when the gate has something to weigh: it, too, reads every deck.
+      const taken = removed + gone;
+      if (taken >= MIN_REMOVALS_GATED) {
+        const left = await count(db<{ n: number }[]>`select count(*)::int as n from corpus.decks where source = ${source}`);
+        gate(ctx, source, taken, left + taken);
+      }
       const written = await count(db<{ n: number }[]>`
         with written as (
           insert into corpus.decks as c (

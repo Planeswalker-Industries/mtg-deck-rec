@@ -50,8 +50,20 @@ interface Dirty {
   needs_stats: boolean;
 }
 
+/**
+ * Marks these commanders' stats as rebuilt, in the transaction that wrote them. They stay queued for their scores, so a
+ * pass that stops before those are written is finished by the next one. Only the versions read, as in `dequeue`.
+ */
+async function statsRebuilt(db: ReservedSql, rows: readonly Dirty[]): Promise<void> {
+  await db`
+    update corpus.dirty_commanders d set needs_stats = false
+    from unnest(${rows.map((b) => b.commander_1)}::int[], ${rows.map((b) => b.commander_2)}::int[], ${rows.map((b) => b.seq)}::bigint[]) as r (c1, c2, seq)
+    where d.commander_1 = r.c1 and d.commander_2 = r.c2 and d.seq = r.seq
+  `;
+}
+
 /** Takes these rows off the queue: only the versions read, so a commander queued again since keeps its row. */
-async function dequeue(db: Sql | ReservedSql, rows: readonly Dirty[]): Promise<void> {
+async function dequeue(db: Sql, rows: readonly Dirty[]): Promise<void> {
   if (rows.length === 0) return;
   await db`
     delete from corpus.dirty_commanders d
@@ -99,7 +111,7 @@ async function* decksOf(sql: Sql, batch: readonly Dirty[]): AsyncGenerator<Corpu
 
 /**
  * Rebuilds the stats of the commanders whose decks changed, then the scores of every commander taken, those queued
- * for their scores alone included. Returns how many commanders it took; an empty queue costs one indexed read and
+ * for their scores alone included. A commander leaves the queue once its scores are written. Returns how many commanders it took; an empty queue costs one indexed read and
  * records no run.
  */
 export async function precomputeCommanders(sql: Sql): Promise<{ commanders: number }> {
@@ -110,16 +122,13 @@ export async function precomputeCommanders(sql: Sql): Promise<{ commanders: numb
   if (dirty.length === 0) return { commanders: 0 };
   const stale = dirty.filter((d) => d.needs_stats);
   await rebuildStats(sql, stale);
-  await dequeue(
-    sql,
-    dirty.filter((d) => !d.needs_stats),
-  );
 
   // Their scores, and those of every pair and partner they lend decks to.
   await precomputeScores({
     sql,
     commanderIds: [...new Set(dirty.flatMap((d) => (d.commander_2 === 0 ? [d.commander_1] : [d.commander_1, d.commander_2])))],
   });
+  await dequeue(sql, dirty);
   return { commanders: dirty.length };
 }
 
@@ -165,7 +174,7 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
         await db`begin`;
         try {
           const merged = await mergeKeyStats(db, keyRows, bandRows, cardRows, { everyKey: false, emptied });
-          await dequeue(db, batch);
+          await statsRebuilt(db, batch);
           await db`commit`;
           metrics.cardRowsWritten = (metrics.cardRowsWritten ?? 0) + merged.cardRowsWritten;
           metrics.cardRowsRemoved = (metrics.cardRowsRemoved ?? 0) + merged.cardRowsRemoved;

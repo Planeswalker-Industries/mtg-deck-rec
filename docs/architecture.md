@@ -42,6 +42,9 @@ things are. When it and the code disagree, the code wins and this file is fixed 
   it steps over them for `app_config.archidekt.ineligibleRetryDays` (90) unless they were edited since.
 - **`corpus`** is the merged, deduplicated view of the decklists and combos, written only by `cli collate`. It marks
   the commanders whose numbers changed in `corpus.dirty_commanders`.
+  A commander stays in that queue until its scores are written, so a pass that is cut off is finished by the next one. A
+  scores pass reads all its inputs from one moment (`readSnapshot`), EDHREC's pages for its own commanders alone, and
+  stops before writing anything when they aren't what their collation wrote (`edhrecGap`).
 - **`public` serving tables** are what requests read, written only by `aggregate:corpus` and the precompute jobs:
 
 | Job (`apps/worker/src/jobs/`) | Writes |

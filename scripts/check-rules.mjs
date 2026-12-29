@@ -114,6 +114,13 @@ export const BANNED_STRINGS = [
     pattern: /\.reserve\(/,
     message: `Reserve a connection through reserve() in ${WORKER_DB}: it raises the statement timeout, which hosted sets to 2 minutes`,
   },
+  {
+    id: "flag-or-exists",
+    applies: (path) => path.startsWith("apps/worker/src/") && !isTest(path),
+    pattern: /\$\{[^}]*\}\s+or\s+(not\s+)?exists\b/i,
+    message:
+      "Pass the whole condition as its own text (`everyKey ? db`true` : db`… in (select …)``): `${flag} or exists (…)` reads the whole table",
+  },
 ];
 
 /** Findings of the banned-string rules in one file: `{ path, line, rule, message }`. */
