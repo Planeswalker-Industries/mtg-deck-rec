@@ -139,7 +139,7 @@ import {
   type CorpusConfig,
 } from '../lib/corpus';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
-import { connect, type Sql } from '../lib/db';
+import { connect, fromOneMoment, type Sql } from '../lib/db';
 import { codeHash, inputHashes, NO_PROGRESS, openProgress, resumedNote, type Progress } from '../lib/eval-progress';
 import { loadScoringRows, readSnapshot, withLearned } from '../lib/eval-snapshot';
 import {
@@ -158,7 +158,7 @@ import {
   noBands,
   type KeyAggregate,
 } from '../lib/key-stats';
-import { edhrecProfiles, loadEdhrecPages, loadPairPoolDepth, type PageRows } from '../lib/serving';
+import { edhrecProfiles, loadEdhrecHeaders, loadEdhrecPages, loadPairPoolDepth, type PageRows } from '../lib/serving';
 
 /**
  * `cli eval:holdout` (T058). Holds out a seeded share of the collated
@@ -506,6 +506,7 @@ export const isPlayerSource = (source: string) => source !== TOPDECK_SOURCE;
 export const isPlayerDeck = (deck: Pick<EvalDeck, 'source'>) => isPlayerSource(deck.source);
 export const mean = (xs: readonly number[]) => (xs.length === 0 ? 0 : xs.reduce((a, b) => a + b, 0) / xs.length);
 
+/** Call it inside `fromOneMoment` with the settings it is graded on: decks, cards and EDHREC's pages belong together. */
 export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
   const catalog = await loadCatalog(sql);
   const [details, roleRows, targetsRow, pages, snapshot, stapleRows, landEntry] = await Promise.all([
@@ -530,7 +531,7 @@ export async function loadData(sql: Sql, config: CorpusConfig): Promise<Data> {
     sql<{ value: { roles?: { tagId?: unknown; label?: unknown; target?: unknown }[] } }[]>`
       select value from public.app_config where key = 'deck_role_targets'
     `,
-    loadEdhrecPages(sql),
+    loadEdhrecHeaders(sql).then(({ headers }) => loadEdhrecPages(sql, headers)),
     sql<{ month: string | null }[]>`select to_char(max(fetched_at), 'YYYY-MM') as month from corpus.edhrec_commanders`,
     sql<{ card_id: number; staple_score: number }[]>`select card_id, staple_score from public.card_stats`,
     loadLandEntry(sql),
@@ -2584,7 +2585,7 @@ export async function evalHoldout({
     if (source.localMana) inputs["the local database's mana fields"] = source.localMana;
     const progress = command && snapshotIn ? openProgress({ command, inputs, startOver }) : NO_PROGRESS;
     // Brackets first: the training counts each deck in its bracket's band, as the precompute does.
-    const brackets = anchoredBrackets(source.brackets ?? (await loadBracketData(sql as Sql)), trainable);
+    const brackets = anchoredBrackets(source.brackets, trainable);
     // Each arm trains on the sources its settings count; an arm that counts the same ones shares the training.
     const trainFor = (settings: Settings): Arm => {
       const train = countedDecks(trainable, settings.config);
@@ -2712,20 +2713,23 @@ interface Source {
   pairsValue: unknown;
   pairPoolDepth: number;
   data: Data;
-  /** Read up front from a snapshot; from the database, read where the run first needs it. */
-  brackets: BracketData | null;
+  brackets: BracketData;
   takenAt: string;
   /** The mana fields a snapshot lacked and the local database gave, as a hash: an input beside the snapshot's own. */
   localMana?: string;
 }
 
-async function fromDatabase(sql: Sql): Promise<Source> {
+/** Everything from one moment, so a sync or a collation during the read can't grade new decks on old pages. */
+export const fromDatabase = (pool: Sql): Promise<Source> => fromOneMoment(pool, readSource);
+
+async function readSource(sql: Sql): Promise<Source> {
   const config = await loadCorpusConfig(sql);
   const [rows, [pairsRow], pairPoolDepth] = await Promise.all([
     loadScoringRows(sql),
     sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
     loadPairPoolDepth(sql),
   ]);
+  const brackets = await loadBracketData(sql);
   const data = await loadData(sql, config);
   return {
     config,
@@ -2734,7 +2738,7 @@ async function fromDatabase(sql: Sql): Promise<Source> {
     pairsValue: pairsRow?.value,
     pairPoolDepth,
     data,
-    brackets: null,
+    brackets,
     takenAt: new Date().toISOString(),
   };
 }

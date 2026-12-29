@@ -106,7 +106,7 @@ import { loadScoringRows, readSnapshot, SNAPSHOT_VERSION, withLearned, type Snap
 import { keptColumns, parsePinned, pinnedArmName, pinnedNames, pinnedSlug, widenFit } from '../lib/ranker-pins';
 import { loadBracketData, type BracketData } from '../lib/bracket-data';
 import { countedCardIds, loadCorpusConfig, TOPDECK_SOURCE, type CorpusConfig } from '../lib/corpus';
-import { connect, DATABASE_URL, reserve, type Sql } from '../lib/db';
+import { connect, DATABASE_URL, fromOneMoment, type Sql } from '../lib/db';
 import { decksWithOf } from '../lib/key-stats';
 import { loadPairPoolDepth } from '../lib/serving';
 import {
@@ -309,44 +309,45 @@ async function loadContent(sql: Sql): Promise<SnapshotContent> {
 
 async function takeSnapshot(file: string): Promise<void> {
   const pool = connect();
-  // One reserved session with the worker's statement timeout: the pooler drops a timeout sent when connecting, and the
-  // corpus reads run past the database's default.
-  const sql = await reserve(pool);
   try {
-    const config = await loadCorpusConfig(sql);
-    const [rows, [pairsRow], pairPoolDepth] = await Promise.all([
-      loadScoringRows(sql),
-      sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
-      loadPairPoolDepth(sql),
-    ]);
-    // The small reads first, so a refused one stops the run before the long deck read.
-    const [brackets, content] = await Promise.all([loadBracketData(sql, { inlineCards: true }), loadContent(sql)]);
-    console.log('eval:ranker: loading decks and cards…');
-    const data = await loadData(sql, config);
-    const snapshot: Snapshot = {
-      version: SNAPSHOT_VERSION,
-      takenAt: new Date().toISOString(),
-      remote: !/@(127\.0\.0\.1|localhost)[:/]/.test(DATABASE_URL),
-      config,
-      scoring: rows.scoring ?? {},
-      learnedRanker: rows.learnedRanker,
-      buildRanker: rows.buildRanker,
-      pairs: pairsRow?.value,
-      pairPoolDepth,
-      data,
-      brackets,
-      content,
-    };
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, v8.serialize(snapshot));
-    console.log(
-      `eval:ranker: snapshot of ${data.decks.length} decks (${decksBySource(data.decks)}), ${content.cardTags.size} tagged cards, ` +
-        `${rows.learnedRanker ? 'a' : 'no'} learned_ranker row (${snapshot.remote ? 'remote' : 'local'} database) in ${file}.`,
-    );
+    // One session with the worker's statement timeout, which the corpus reads need, and one moment for all of them.
+    await fromOneMoment(pool, (sql) => writeSnapshot(sql, file));
   } finally {
-    sql.release();
     await pool.end({ timeout: 5 });
   }
+}
+
+async function writeSnapshot(sql: Sql, file: string): Promise<void> {
+  const config = await loadCorpusConfig(sql);
+  const [rows, [pairsRow], pairPoolDepth] = await Promise.all([
+    loadScoringRows(sql),
+    sql<{ value: unknown }[]>`select value from public.app_config where key = 'pairs'`,
+    loadPairPoolDepth(sql),
+  ]);
+  // The small reads first, so a refused one stops the run before the long deck read.
+  const [brackets, content] = await Promise.all([loadBracketData(sql, { inlineCards: true }), loadContent(sql)]);
+  console.log('eval:ranker: loading decks and cards…');
+  const data = await loadData(sql, config);
+  const snapshot: Snapshot = {
+    version: SNAPSHOT_VERSION,
+    takenAt: new Date().toISOString(),
+    remote: !/@(127\.0\.0\.1|localhost)[:/]/.test(DATABASE_URL),
+    config,
+    scoring: rows.scoring ?? {},
+    learnedRanker: rows.learnedRanker,
+    buildRanker: rows.buildRanker,
+    pairs: pairsRow?.value,
+    pairPoolDepth,
+    data,
+    brackets,
+    content,
+  };
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, v8.serialize(snapshot));
+  console.log(
+    `eval:ranker: snapshot of ${data.decks.length} decks (${decksBySource(data.decks)}), ${content.cardTags.size} tagged cards, ` +
+      `${rows.learnedRanker ? 'a' : 'no'} learned_ranker row (${snapshot.remote ? 'remote' : 'local'} database) in ${file}.`,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

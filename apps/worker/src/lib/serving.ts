@@ -68,38 +68,106 @@ export interface PageRows {
   listings: Map<number, EdhrecListing>;
 }
 
+/** What the corpus holds of EDHREC, beside what its collation wrote. */
+export interface EdhrecRecord {
+  /** The fetch (sync_runs id) the pages were collated from; null before the first collation. */
+  fetchRunId: number | null;
+  /** What that collation wrote, recorded in its own transaction; null when there is no such record. */
+  wrote: { pages: number; listings: number } | null;
+  holds: { pages: number; listings: number };
+}
+
+export async function loadEdhrecRecord(sql: Sql): Promise<EdhrecRecord> {
+  const [row] = await sql<
+    { fetch_run_id: string | null; pages: number | null; listings: number | null; held_pages: number; held_listings: number }[]
+  >`
+    select s.fetch_run_id::text, s.pages, s.listings,
+           (select count(*)::int from corpus.edhrec_commanders) as held_pages,
+           (select count(*)::int from corpus.edhrec_commander_cards) as held_listings
+    from (select 1) one
+    left join corpus.collate_state s on s.source = 'edhrec'
+  `;
+  return {
+    fetchRunId: row?.fetch_run_id ? Number(row.fetch_run_id) : null,
+    wrote: row && row.pages !== null && row.listings !== null ? { pages: row.pages, listings: row.listings } : null,
+    holds: { pages: row?.held_pages ?? 0, listings: row?.held_listings ?? 0 },
+  };
+}
+
+/** Why the pages the corpus holds can't be trusted to be whole, in words; null when they can, or when there are none yet. */
+export function edhrecGap({ fetchRunId, wrote, holds }: EdhrecRecord): string | null {
+  if (fetchRunId === null && !wrote && holds.pages === 0 && holds.listings === 0) return null;
+  if (!wrote) return `no record of what the collation of its ${holds.pages} pages wrote`;
+  if (holds.pages !== wrote.pages) return `${holds.pages} pages where the collation wrote ${wrote.pages}`;
+  if (holds.listings !== wrote.listings) return `${holds.listings} listings where the collation wrote ${wrote.listings}`;
+  return null;
+}
+
+/** EDHREC's pages aren't whole. Trying again with fewer commanders can't help: the next collation writes them again. */
+export class IncompleteSourceError extends Error {
+  constructor(gap: string) {
+    super(`EDHREC's pages can't be read: ${gap}. The next collation writes them again (\`cli collate --only edhrec\` does it now).`);
+  }
+}
+
+/** The pages that list a card we know, by commander cards ('c1:c2', c2 0 for one). A page that lists none counts as no page. */
+export type EdhrecHeaders = Map<string, { id: number; deckCount: number; listedFloor: number | null }>;
+
 /**
- * Every collated EDHREC page, keyed by its commander cards ('c1:c2', c2 0 for one). The floor is the page's
+ * EDHREC's page list, once the corpus is proven to hold what its collation wrote. Always throws when it doesn't
+ * (`edhrecGap`), a forced run's included: scores worked out without part of the prior look like real changes and would be
+ * written over good ones. Call it and `loadEdhrecPages` inside one `fromOneMoment`. Nothing is kept between passes, so no
+ * copy can go stale.
+ */
+export async function loadEdhrecHeaders(sql: Sql): Promise<{ fetchRunId: number | null; headers: EdhrecHeaders }> {
+  const record = await loadEdhrecRecord(sql);
+  const gap = edhrecGap(record);
+  if (gap) throw new IncompleteSourceError(gap);
+  const rows = await sql<{ id: number; commander_1: number; commander_2: number; deck_count: number; listed_floor: number | null }[]>`
+    select e.id, e.commander_1, coalesce(e.commander_2, 0) as commander_2, e.deck_count, e.listed_floor
+    from corpus.edhrec_commanders e
+    where exists (select 1 from corpus.edhrec_commander_cards c where c.edhrec_commander_id = e.id)
+  `;
+  return {
+    fetchRunId: record.fetchRunId,
+    headers: new Map(
+      rows.map((r) => [`${r.commander_1}:${r.commander_2}`, { id: r.id, deckCount: r.deck_count, listedFloor: r.listed_floor }]),
+    ),
+  };
+}
+
+/**
+ * The pages of these commander sets with their listings, or of every page without `keys`. The whole set is 1.8 million
+ * rows that change once a week, so a pass over a few commanders asks for theirs alone. The floor is the page's
  * listed_floor, or its lowest listed rate where the collator hasn't filled that in yet.
  */
-export async function loadEdhrecPages(sql: Sql): Promise<Map<string, PageRows>> {
-  const rows = await sql<
-    {
-      commander_1: number;
-      commander_2: number;
-      deck_count: number;
-      listed_floor: number | null;
-      card_id: number;
-      decks_with: number;
-      potential_decks: number;
-    }[]
-  >`
-    select e.commander_1, coalesce(e.commander_2, 0) as commander_2, e.deck_count, e.listed_floor,
-           c.card_id, c.decks_with, c.potential_decks
-    from corpus.edhrec_commanders e
-    join corpus.edhrec_commander_cards c on c.edhrec_commander_id = e.id
-  `;
+export async function loadEdhrecPages(sql: Sql, headers: EdhrecHeaders, keys?: readonly string[]): Promise<Map<string, PageRows>> {
   const pages = new Map<string, PageRows>();
-  for (const r of rows) {
-    const key = `${r.commander_1}:${r.commander_2}`;
-    let p = pages.get(key);
-    if (!p) {
-      p = { page: { deckCount: r.deck_count, floor: r.listed_floor ?? Number.POSITIVE_INFINITY }, listings: new Map() };
-      pages.set(key, p);
-    }
-    const rate = r.decks_with / Math.max(r.potential_decks, 1);
-    p.listings.set(r.card_id, { rate, potentialDecks: r.potential_decks });
-    if (r.listed_floor === null) p.page.floor = Math.min(p.page.floor, rate);
+  const byId = new Map<number, PageRows>();
+  for (const key of keys ?? headers.keys()) {
+    const header = headers.get(key);
+    if (!header) continue;
+    const page: PageRows = {
+      page: { deckCount: header.deckCount, floor: header.listedFloor ?? Number.POSITIVE_INFINITY },
+      listings: new Map(),
+    };
+    pages.set(key, page);
+    byId.set(header.id, page);
+  }
+  if (byId.size === 0) return pages;
+  const cursor = sql<{ edhrec_commander_id: number; card_id: number; decks_with: number; potential_decks: number }[]>`
+    select edhrec_commander_id, card_id, decks_with, potential_decks from corpus.edhrec_commander_cards
+    ${keys ? sql`where edhrec_commander_id = any (${[...byId.keys()]}::int[])` : sql``}
+  `.cursor(STATS_CURSOR_ROWS);
+  for await (const rows of cursor) {
+    for (const r of rows)
+      byId
+        .get(r.edhrec_commander_id)
+        ?.listings.set(r.card_id, { rate: r.decks_with / Math.max(r.potential_decks, 1), potentialDecks: r.potential_decks });
+  }
+  for (const [key, page] of pages) {
+    if (headers.get(key)?.listedFloor !== null) continue;
+    for (const { rate } of page.listings.values()) page.page.floor = Math.min(page.page.floor, rate);
   }
   return pages;
 }

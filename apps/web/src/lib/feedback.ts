@@ -11,8 +11,8 @@ export function feedbackFromPath(value: string | string[] | undefined): string {
 
 /**
  * `rel` for every link to the feedback page. The form is noindex and each page links to it with its own `from`, so
- * followed links would have search engines fetch one empty address per card and commander page. Not a robots.txt rule:
- * that would hide the noindex.
+ * followed links would have search engines fetch one empty address per card and commander page. `robots.ts` keeps the
+ * other bots off the form and leaves search engines this instead: they must read the noindex.
  */
 export const FEEDBACK_LINK_REL = "nofollow";
 

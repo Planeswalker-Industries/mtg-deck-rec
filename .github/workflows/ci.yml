@@ -188,6 +188,11 @@ jobs:
         env:
           SQL_CHECKS_REPORT: apps/web/e2e-report/database-checks.txt
 
+      # The worker's jobs against a scratch copy of the migrated database, which the script makes and drops.
+      - name: Worker database checks
+        if: matrix.shard == '3'
+        run: yarn workspace @mtg/worker test:db
+
       # Needs the database: pages read their settings while they are built.
       - name: Build
         run: yarn workspace @mtg/web build
