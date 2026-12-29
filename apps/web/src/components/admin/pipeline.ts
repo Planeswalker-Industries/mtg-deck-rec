@@ -129,25 +129,38 @@ function offSourcesOf(
 export const refusedJobs = (off: OffSource[]): Set<AdminSyncJob> =>
   new Set(off.flatMap(({ source }) => (source === "archidekt" ? [] : [SOURCE_JOB[source]])));
 
-/** What a read of the runs said: whether anything was in flight, and TopDeck's newest fetch with how it stood. */
-interface Seen {
-  live: boolean;
-  /** Undefined until the runs are read. */
-  topdeckRun: string | undefined;
+/** What moves TopDeck's counts, as the newest runs tell it. */
+interface TopdeckRuns {
+  /** Its own newest fetch and how that stands. */
+  fetch: string;
+  /** The newest collation, when it added or took out TopDeck decks. */
+  collation: number | null;
 }
 
-export const topdeckRunOf = (latest: AdminSyncRun[] | undefined): string | undefined => {
-  const run = latest?.find((r) => r.job === SOURCE_JOB.topdeck);
-  return latest && (run ? `${run.id} ${run.status}` : "none");
-};
+/** What a read of the runs said: whether anything was in flight, and TopDeck's part (undefined until they are read). */
+interface Seen {
+  live: boolean;
+  topdeck: TopdeckRuns | undefined;
+}
+
+export function topdeckRunsOf(latest: AdminSyncRun[] | undefined): TopdeckRuns | undefined {
+  if (!latest) return undefined;
+  const fetch = latest.find((r) => r.job === DUTY_JOB.topdeck);
+  const collation = latest.find((r) => r.job === DUTY_JOB.collate);
+  // A run writes its counts as it ends, a failed one those it had committed.
+  const moved = [collation?.metrics?.["topdeck.written"], collation?.metrics?.["topdeck.removed"]].some((n) => Number(n) > 0);
+  return { fetch: fetch ? `${fetch.id} ${fetch.status}` : "none", collation: collation && moved ? collation.id : null };
+}
 
 /**
  * What to read once more, between two looks: everything when the last thing in flight settles, and TopDeck's counts when a
- * fetch of its own started, ended or failed, a while ago in a hidden tab included.
+ * fetch of its own started, ended or failed, or a collation moved its decks, whatever else is running.
  */
 export function rereadAfter(before: Seen, now: Seen): "everything" | "topdeck" | null {
   if (before.live && !now.live) return "everything";
-  return before.topdeckRun !== undefined && before.topdeckRun !== now.topdeckRun ? "topdeck" : null;
+  if (!before.topdeck || !now.topdeck) return null;
+  const collated = now.topdeck.collation !== null && now.topdeck.collation !== before.topdeck.collation;
+  return collated || now.topdeck.fetch !== before.topdeck.fetch ? "topdeck" : null;
 }
 
 /**
@@ -165,17 +178,17 @@ export function usePipeline() {
   const topdeck = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => adminApi.getTopdeckOverview(), staleTime: TOPDECK_FRESH_MS });
 
   const live = inFlight(queries);
-  const topdeckRun = topdeckRunOf(latest.data);
-  const seen = useRef<Seen>({ live, topdeckRun });
+  const seen = useRef<Seen>({ live, topdeck: undefined });
   useEffect(() => {
-    const again = rereadAfter(seen.current, { live, topdeckRun });
+    const look: Seen = { live, topdeck: topdeckRunsOf(latest.data) };
+    const again = rereadAfter(seen.current, look);
     if (again === "everything") {
       for (const queryKey of [...PIPELINE_QUERIES, LANES_QUERY, SYNC_RUNS_QUERY]) {
         void queries.invalidateQueries({ queryKey });
       }
     } else if (again === "topdeck") void queries.invalidateQueries({ queryKey: TOPDECK_QUERY });
-    seen.current = { live, topdeckRun };
-  }, [live, topdeckRun, queries]);
+    seen.current = look;
+  }, [live, latest.data, queries]);
 
   // As of the read, not the render: a refresh reads the schedule again and moves "now" with it.
   const now = schedule.dataUpdatedAt;

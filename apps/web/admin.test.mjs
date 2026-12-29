@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { sinceWithin, utcDay } from "./src/components/admin/format.ts";
-import { rereadAfter, topdeckRunOf } from "./src/components/admin/pipeline.ts";
+import { rereadAfter, topdeckRunsOf } from "./src/components/admin/pipeline.ts";
 import { isOwnRequest } from "./src/lib/server/own-traffic.ts";
 import { writeRecLatency } from "./src/lib/server/rec-latency.ts";
 import { MISSING_FUNCTION } from "./src/lib/server/steps.ts";
@@ -83,28 +83,41 @@ test("any other error is returned, not tried again", async () => {
   assert.equal(without.sent.length, 1);
 });
 
+/** A look at the newest runs: TopDeck's fetch, and the collation with the counts it recorded (none while it runs). */
+const look = (live, [fetchId, fetchStatus], [collationId, metrics] = [90, null]) => ({
+  live,
+  topdeck: topdeckRunsOf([
+    { job: "corpus_collate", id: collationId, status: metrics ? "succeeded" : "running", metrics },
+    { job: "topdeck_entries", id: fetchId, status: fetchStatus, metrics: null },
+  ]),
+});
+const HELD = [7, "succeeded"];
+
 test("TopDeck's counts are read again when its fetch starts, ends or fails, and with everything once nothing runs", () => {
-  const seen = (live, status, id = 7) => ({
-    live,
-    topdeckRun: topdeckRunOf([
-      { job: "corpus_collate", id: 9 },
-      { job: "topdeck_entries", id, status },
-    ]),
-  });
-  assert.equal(rereadAfter(seen(true, "succeeded"), seen(true, "running", 8)), "topdeck");
+  assert.equal(rereadAfter(look(true, HELD), look(true, [8, "running"])), "topdeck");
   for (const end of ["succeeded", "failed", "abandoned"]) {
-    assert.equal(rereadAfter(seen(true, "running"), seen(true, end)), "topdeck", `${end}, while another job runs`);
-    assert.equal(rereadAfter(seen(true, "running"), seen(false, end)), "everything", `${end}, the last to settle`);
+    assert.equal(rereadAfter(look(true, [8, "running"]), look(true, [8, end])), "topdeck", `${end}, while another job runs`);
+    assert.equal(rereadAfter(look(true, [8, "running"]), look(false, [8, end])), "everything", `${end}, the last to settle`);
   }
   // A whole fetch went by in a hidden tab, which doesn't poll.
-  assert.equal(rereadAfter(seen(false, "succeeded"), seen(false, "failed", 8)), "topdeck");
+  assert.equal(rereadAfter(look(false, HELD), look(false, [8, "failed"])), "topdeck");
   // The first one there ever was.
-  assert.equal(rereadAfter({ live: true, topdeckRun: topdeckRunOf([]) }, seen(true, "running")), "topdeck");
+  assert.equal(rereadAfter({ live: true, topdeck: topdeckRunsOf([]) }, look(true, [1, "running"])), "topdeck");
 });
 
-test("another job's run, or the first read of the runs, doesn't have TopDeck counted again", () => {
-  const quiet = { live: true, topdeckRun: topdeckRunOf([{ job: "topdeck_entries", id: 7, status: "succeeded" }]) };
-  assert.equal(rereadAfter(quiet, { ...quiet }), null);
+test("TopDeck's counts are read again once a collation moved its decks, while other jobs go on", () => {
+  const running = look(true, HELD, [91, null]);
+  assert.equal(rereadAfter(running, look(true, HELD, [91, { "topdeck.written": 12 }])), "topdeck");
+  assert.equal(rereadAfter(running, look(true, HELD, [91, { "topdeck.written": 0, "topdeck.removed": 3 }])), "topdeck");
+  // Read once for each, not at every look after it, nor when the next collation leaves them alone.
+  const moved = look(true, HELD, [91, { "topdeck.written": 12 }]);
+  assert.equal(rereadAfter(moved, moved), null);
+  assert.equal(rereadAfter(moved, look(true, HELD, [92, { "archidekt.written": 700, "topdeck.written": 0 }])), null);
+  assert.equal(rereadAfter(running, look(true, HELD, [91, { "archidekt.written": 700 }])), null);
+});
+
+test("another job's end, or the first read of the runs, doesn't have TopDeck counted again", () => {
+  const quiet = look(true, HELD);
   assert.equal(rereadAfter({ ...quiet, live: false }, quiet), null);
-  assert.equal(rereadAfter({ live: false, topdeckRun: topdeckRunOf(undefined) }, quiet), null);
+  assert.equal(rereadAfter({ live: true, topdeck: topdeckRunsOf(undefined) }, look(true, HELD, [91, { "topdeck.written": 12 }])), null);
 });
