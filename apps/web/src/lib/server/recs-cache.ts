@@ -14,7 +14,7 @@ import {
   type CommanderIndexEntry,
   type PopularCommander,
 } from "./commander-index";
-import { loadCommanderCard, loadCommanderPage, type CommanderPage } from "./commander-page";
+import { loadCommanderCards, loadCommanderPage, type CommanderPage } from "./commander-page";
 import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
 import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
@@ -143,12 +143,12 @@ export async function getBuildPopular(): Promise<BuildPopular> {
   return { commanders: popular.slice(0, BUILD_POPULAR_TILES), pool: popularKeys(top), topdeck: credits.topdeck };
 }
 
-/** A commander's card by its slug (`loadCommanderCard`), for Build's picker. It changes with the catalog. */
-export async function getCommanderCard(slug: string): Promise<CardSummary | null> {
+/** The commanders a slug names (`loadCommanderCards`), for Build's picker. They change with the catalog and the corpus. */
+export async function getCommanderCards(slug: string): Promise<CardSummary[] | null> {
   "use cache";
   cacheLife("days");
-  cacheTag("catalog", `card:${slug}`);
-  return loadCommanderCard(createPublicClient(), slug);
+  cacheTag("catalog", "corpus", `commander:${slug}`, `card:${slug}`);
+  return loadCommanderCards(createPublicClient(), slug);
 }
 
 /** Public commander page data. It only changes when the deck corpus is rebuilt (tag "corpus"). */

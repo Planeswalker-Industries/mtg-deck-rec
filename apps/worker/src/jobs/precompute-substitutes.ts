@@ -36,7 +36,6 @@ const MAX_EMPTIED_SHARE = 0.5;
 /** Below this many cards that had substitutes, a first batch is too small to judge. */
 const MIN_JUDGED_TARGETS = 20;
 const SUBSTITUTES_URI = 'postgres:public.card_tags';
-const MS_PER_DAY = 86_400_000;
 /**
  * Decimals of each tag's idf that go into a card's hash. Every new card nudges every idf (the tag sync writes moves of
  * 0.0001), so at four decimals a set release made every list due: hours of database time for lists that barely move.
@@ -61,12 +60,23 @@ async function loadDepths(sql: Sql): Promise<{ depths: Depths; rebuildDays: numb
   };
 }
 
+/** A card whose list is due, and the hash it is rebuilt under; none for a card that left the catalog. */
+interface DueList {
+  card_id: number;
+  tags_hash: string | null;
+}
+
 /**
- * Every live card's hash of what its list rests on. The functional tag config goes in too, so changing the roots, the
- * deny list or the exclusive groups rebuilds every list.
+ * The lists to rebuild: new and changed cards first, then the oldest ones past `rebuildDays` (`full`: all of them), and
+ * the cards whose lists go. Each live card's hash of what its list rests on is compared with the stored one here, since
+ * most passes find nothing due. The functional tag config goes in too, so changing the roots, the deny list or the
+ * exclusive groups rebuilds every list.
  */
-async function currentHashes(sql: Sql, depths: Depths): Promise<Map<number, string>> {
-  const rows = await sql<{ card_id: number; tags_hash: string }[]>`
+export async function dueLists(
+  sql: Sql,
+  { depths, rebuildDays, full }: { depths: Depths; rebuildDays: number; full: boolean },
+): Promise<{ due: { id: number; hash: string }[]; gone: number[] }> {
+  const rows = await sql<DueList[]>`
     with config as (
       select md5(coalesce(string_agg(key || '=' || value::text, ';' order by key), '')) as hash
       from public.app_config
@@ -84,15 +94,26 @@ async function currentHashes(sql: Sql, depths: Depths): Promise<Map<number, stri
       join public.functional_tags f on f.tag_id = ct.tag_id
       join public.tags t on t.id = ct.tag_id
       group by ct.card_id
+    ),
+    fresh as (
+      select c.id as card_id,
+             md5(concat_ws('|', 'by-identity', ${depths.substitutesDepth}::int, (select hash from config), (select hash from pool_order),
+                           c.color_identity, c.mana_value, c.equivalence_base_id, coalesce(g.tags, ''))) as tags_hash
+      from public.cards c
+      left join tagged g on g.card_id = c.id
+      where c.deleted_at is null
     )
-    select c.id as card_id,
-           md5(concat_ws('|', 'by-identity', ${depths.substitutesDepth}::int, (select hash from config), (select hash from pool_order),
-                         c.color_identity, c.mana_value, c.equivalence_base_id, coalesce(g.tags, ''))) as tags_hash
-    from public.cards c
-    left join tagged g on g.card_id = c.id
-    where c.deleted_at is null
+    select coalesce(f.card_id, s.card_id) as card_id, f.tags_hash
+    from fresh f
+    full join public.substitute_targets s on s.card_id = f.card_id
+    where ${full} or f.card_id is null or s.card_id is null or s.tags_hash <> f.tags_hash
+       or s.built_at < now() - make_interval(days => ${rebuildDays}::int)
+    order by s.tags_hash is not distinct from f.tags_hash, case when s.tags_hash = f.tags_hash then s.built_at end, 1
   `;
-  return new Map(rows.map((r) => [r.card_id, r.tags_hash]));
+  return {
+    due: rows.flatMap((r) => (r.tags_hash === null ? [] : [{ id: r.card_id, hash: r.tags_hash }])),
+    gone: rows.flatMap((r) => (r.tags_hash === null ? [r.card_id] : [])),
+  };
 }
 
 /**
@@ -163,22 +184,7 @@ export async function precomputeSubstitutes(
   const started = Date.now();
   const { depths, rebuildDays } = await loadDepths(sql);
   const flipped = await markFlipped(sql);
-  const hashes = await currentHashes(sql, depths);
-  const stored = await sql<{ card_id: number; tags_hash: string; built_at: Date }[]>`
-    select card_id, tags_hash, built_at from public.substitute_targets
-  `;
-  const storedById = new Map(stored.map((s) => [s.card_id, s]));
-  const staleBefore = Date.now() - rebuildDays * MS_PER_DAY;
-
-  const changed: number[] = [];
-  const aged: { id: number; builtAt: number }[] = [];
-  for (const [id, hash] of hashes) {
-    const s = storedById.get(id);
-    if (full || !s || s.tags_hash !== hash) changed.push(id);
-    else if (s.built_at.getTime() < staleBefore) aged.push({ id, builtAt: s.built_at.getTime() });
-  }
-  const gone = stored.filter((s) => !hashes.has(s.card_id)).map((s) => s.card_id);
-  const due = [...changed, ...aged.sort((a, b) => a.builtAt - b.builtAt).map((a) => a.id)];
+  const { due, gone } = await dueLists(sql, { depths, rebuildDays, full });
   if (due.length === 0 && gone.length === 0) return { status: 'nothing_to_do', done: 0, remaining: 0 };
 
   const start = await startRun(sql, 'precompute_substitutes', { uri: SUBSTITUTES_URI, updatedAt: new Date().toISOString() }, true);
@@ -202,7 +208,7 @@ export async function precomputeSubstitutes(
       await Promise.all(
         Array.from({ length: PARALLEL_LISTS }, async () => {
           while (next < batch.length) {
-            const id = batch[next++] as number;
+            const { id } = batch[next++]!;
             const rows = await sql<{ card_id: number; tag_similarity: number; is_functional_twin: boolean }[]>`
               select card_id, tag_similarity, is_functional_twin
               from public.precompute_substitutes(${id}, ${depths.substitutesDepth})
@@ -214,7 +220,7 @@ export async function precomputeSubstitutes(
 
       if (i === 0 && !force && !full) {
         const had = await sql<{ card_id: number }[]>`
-          select distinct card_id from public.card_substitutes where card_id = any (${batch}::int[])
+          select distinct card_id from public.card_substitutes where card_id = any (${batch.map((b) => b.id)}::int[])
         `;
         const emptied = lists.filter((l) => l.rows.length === 0 && had.some((h) => h.card_id === l.id)).length;
         if (had.length >= MIN_JUDGED_TARGETS && emptied > had.length * MAX_EMPTIED_SHARE) {
@@ -245,7 +251,7 @@ export async function precomputeSubstitutes(
           db,
           'stg_targets',
           ['card_id', 'tags_hash'],
-          batch.map((id) => [id, hashes.get(id) ?? '']),
+          batch.map((b) => [b.id, b.hash]),
         );
         await db`begin`;
         try {

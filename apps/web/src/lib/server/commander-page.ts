@@ -65,7 +65,7 @@ export type CommanderPage = CommanderPageData & {
  * The card at `slug` when it can be the commander by itself (legal, and not a Background), for a commander with no decks
  * yet: it has no commander page, but a build can still start from it.
  */
-export async function loadCommanderCard(db: PublicClient, slug: string): Promise<CardSummary | null> {
+async function loadCommanderCard(db: PublicClient, slug: string): Promise<CardSummary | null> {
   const { data, error } = await db
     .from("cards")
     .select("id, partner_kind")
@@ -78,6 +78,30 @@ export async function loadCommanderCard(db: PublicClient, slug: string): Promise
   if (!data || data.partner_kind === "background") return null;
   const row = (await fetchCardsById(db, [data.id])).get(data.id);
   return row ? toCardSummary(row) : null;
+}
+
+/**
+ * The commanders a slug names, for a link that only shows them (Build's, the collection import's): both of a pair, or the
+ * card alone while no deck leads with it. Null for any other slug. Two small reads, where a commander page ranks 500 cards.
+ */
+export async function loadCommanderCards(db: PublicClient, slug: string): Promise<CardSummary[] | null> {
+  const { data: key, error } = await db
+    .from("commander_keys")
+    .select("commander_1, commander_2, commander_stats!inner(deck_count)")
+    .eq("slug", slug)
+    .gt("commander_stats.deck_count", 0)
+    .maybeSingle();
+  if (error) throw new Error(`Loading the commanders failed: ${error.message}`);
+  if (!key) {
+    const card = await loadCommanderCard(db, slug);
+    return card && [card];
+  }
+  const ids = key.commander_2 === null ? [key.commander_1] : [key.commander_1, key.commander_2];
+  const rows = await fetchCardsById(db, ids);
+  return ids.flatMap((id) => {
+    const row = rows.get(id);
+    return row ? [toCardSummary(row)] : [];
+  });
 }
 
 export async function loadCommanderPage(db: PublicClient, slug: string): Promise<CommanderPage | null> {

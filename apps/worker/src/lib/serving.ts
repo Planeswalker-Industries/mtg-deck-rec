@@ -260,7 +260,10 @@ export async function loadKeys(sql: Sql): Promise<KeyRow[]> {
   }));
 }
 
-/** commander_card_stats, grouped by key. */
+/**
+ * commander_card_stats, grouped by key here. Grouped into arrays by Postgres, a few keys come in half the bytes but take it
+ * 60% longer, and every key at once takes 2 to 4 times as long: declined (docs/data/findings.json, `refuted`).
+ */
 export async function loadKeyRows(sql: Sql | ReservedSql, keyIds?: readonly number[]): Promise<Map<number, KeyRows>> {
   type StatsRow = {
     commander_key_id: number;
