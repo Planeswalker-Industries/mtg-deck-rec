@@ -6,7 +6,7 @@ What the site stores, what it costs to keep true, and the rules that hold that c
 | --- | --- |
 | [`inventory.json`](inventory.json) | Every table: who writes it, who reads it, how it is rebuilt, how long rows are kept |
 | [`budgets.json`](budgets.json) | The limits hosted is held to |
-| [`findings.json`](findings.json) | What the audit measured and proposed, each with its status and its rollback; ideas the measurements refuted stay too. Costs, traffic and recovery are kept out of this public repo |
+| [`findings.json`](findings.json) | What the audit measured and proposed, each with its status and its rollback; ideas the measurements refuted stay too. Costs and traffic are kept out of this public repo |
 
 ## Standards
 
@@ -20,7 +20,6 @@ What the site stores, what it costs to keep true, and the rules that hold that c
 | S6 | A pass loads what it needs of a source, from one moment, and refuses a source that isn't whole | Budgets `edhrec-resend` and `edhrec-unverified`, the worker's tests |
 | S7 | Work leaves a queue once its result is written, never before | Review |
 | S8 | A source has a freshness limit that matches what the site says | Budgets ending in `-age-h`, the full rescore's and the queue's among them |
-| S9 | What can't be rebuilt has a second copy, and a restore that was tried in the last six months | Review |
 
 ## Checking hosted
 
