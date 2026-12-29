@@ -1,0 +1,124 @@
+{
+  "_about": "Limits for the hosted database, judged by scripts/data/check-budgets.mjs. `after` names the finding whose fix makes a limit reachable: until its status is done, a breach is known, not new.",
+  "limits": [
+    {
+      "id": "stats-batch-seconds",
+      "metric": "last_24h.stats_s_per_batch",
+      "max": 30,
+      "after": "F01",
+      "why": "Work for 50 commanders must not grow with the table"
+    },
+    {
+      "id": "swap-buffers",
+      "metric": "window.swap_buffers_per_call",
+      "max": 16000,
+      "after": "F02",
+      "why": "One card's substitutes, never a walk over the catalog"
+    },
+    {
+      "id": "tag-buffers",
+      "metric": "window.tag_buffers_per_call",
+      "max": 500,
+      "after": "F02",
+      "why": "One card's tags"
+    },
+    {
+      "id": "power-ms",
+      "metric": "window.power_rates_ms",
+      "max": 100,
+      "after": "F03",
+      "why": "An answer that changes nightly is stored, not worked out per request"
+    },
+    {
+      "id": "derived-rescoring",
+      "metric": "derived_rescoring",
+      "max": 1.2,
+      "after": "F04",
+      "why": "A derived pair is scored about once a day"
+    },
+    {
+      "id": "edhrec-resend",
+      "metric": "window.edhrec_rows_sent_per_day",
+      "max": 4000000,
+      "after": "F05",
+      "why": "Weekly data is not sent again on each pass"
+    },
+    {
+      "id": "queue-docs",
+      "metric": "window.search_queue_docs_per_day",
+      "max": 120000,
+      "after": "F06",
+      "why": "The index is told only of what a search reads"
+    },
+    {
+      "id": "db-size-gb",
+      "metric": "db_gb",
+      "max": 12,
+      "after": null,
+      "why": "Growth needs a decision"
+    },
+    {
+      "id": "rows-per-deck",
+      "metric": "window.serving_rows_per_corpus_deck",
+      "max": 250,
+      "after": "F07",
+      "why": "Rows rewritten for one deck that arrived"
+    },
+    {
+      "id": "catalog-age-h",
+      "metric": "age_h.jobs.scryfall_catalog",
+      "max": 42,
+      "after": null,
+      "why": "Freshness"
+    },
+    {
+      "id": "prices-age-h",
+      "metric": "age_h.jobs.manapool_prices",
+      "max": 3,
+      "after": null,
+      "why": "/privacy says store prices are read every hour"
+    },
+    {
+      "id": "scores-age-h",
+      "metric": "age_h.jobs.precompute_scores",
+      "max": 30,
+      "after": null,
+      "why": "Any scores pass: the worker is scoring"
+    },
+    {
+      "id": "full-scores-age-h",
+      "metric": "age_h.full_scores",
+      "max": 30,
+      "after": null,
+      "why": "The nightly pass over every commander, which partial passes can't stand in for"
+    },
+    {
+      "id": "dirty-queue-age-h",
+      "metric": "age_h.dirty_queue",
+      "max": 4,
+      "after": "F05",
+      "why": "The longest a commander has waited for its scores. A weekly EDHREC fetch takes about two hours to work through"
+    },
+    {
+      "id": "removals-age-h",
+      "metric": "age_h.removals_check",
+      "max": 26,
+      "after": "F05",
+      "why": "Decks gone from a source are looked for daily"
+    },
+    {
+      "id": "edhrec-unverified",
+      "metric": "edhrec_unverified",
+      "max": 0,
+      "after": "F05",
+      "why": "EDHREC's pages are what their collation recorded, or nothing is scored"
+    },
+    {
+      "id": "edhrec-age-h",
+      "metric": "age_h.jobs.edhrec_pages",
+      "max": 192,
+      "after": null,
+      "why": "Weekly source"
+    }
+  ]
+}
