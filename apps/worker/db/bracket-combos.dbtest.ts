@@ -1,5 +1,5 @@
 import { deckBracket, type BracketRules } from '@mtg/core/commander';
-import { afterAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { loadBracketData } from '../src/lib/bracket-data';
 import { connect } from '../src/lib/db';
 
@@ -7,7 +7,16 @@ import { connect } from '../src/lib/db';
 if (!process.env.DATABASE_URL?.endsWith('/worker_checks')) throw new Error('Run these with `yarn workspace @mtg/worker test:db`.');
 
 const sql = connect();
-afterAll(() => sql.end({ timeout: 5 }));
+/** The rules as the migrations seed them, for the files after this one. */
+let seeded: { value: { extraTurnLoopResults: string[] } } | undefined;
+beforeAll(async () => {
+  [seeded] = await sql`select value from public.app_config where key = 'brackets'`;
+});
+afterAll(async () => {
+  await sql`update public.app_config set value = ${sql.json(seeded!.value)} where key = 'brackets'`;
+  await sql`truncate corpus.spellbook_combos`;
+  await sql.end({ timeout: 5 });
+});
 
 const LOOP = 'Infinite turns';
 /** Every kind of combo there is to the rules: each label, one to three pieces, with a card to match by hand or not, and what it does. */
