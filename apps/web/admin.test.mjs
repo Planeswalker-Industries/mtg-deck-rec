@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { sinceWithin, utcDay } from "./src/components/admin/format.ts";
+import { rereadAfter, topdeckRunOf } from "./src/components/admin/pipeline.ts";
 import { isOwnRequest } from "./src/lib/server/own-traffic.ts";
 import { writeRecLatency } from "./src/lib/server/rec-latency.ts";
 import { MISSING_FUNCTION } from "./src/lib/server/steps.ts";
@@ -80,4 +81,30 @@ test("any other error is returned, not tried again", async () => {
   const without = database(MISSING);
   assert.equal(await writeRecLatency(without, "swap", 12.6, "retried"), MISSING);
   assert.equal(without.sent.length, 1);
+});
+
+test("TopDeck's counts are read again when its fetch starts, ends or fails, and with everything once nothing runs", () => {
+  const seen = (live, status, id = 7) => ({
+    live,
+    topdeckRun: topdeckRunOf([
+      { job: "corpus_collate", id: 9 },
+      { job: "topdeck_entries", id, status },
+    ]),
+  });
+  assert.equal(rereadAfter(seen(true, "succeeded"), seen(true, "running", 8)), "topdeck");
+  for (const end of ["succeeded", "failed", "abandoned"]) {
+    assert.equal(rereadAfter(seen(true, "running"), seen(true, end)), "topdeck", `${end}, while another job runs`);
+    assert.equal(rereadAfter(seen(true, "running"), seen(false, end)), "everything", `${end}, the last to settle`);
+  }
+  // A whole fetch went by in a hidden tab, which doesn't poll.
+  assert.equal(rereadAfter(seen(false, "succeeded"), seen(false, "failed", 8)), "topdeck");
+  // The first one there ever was.
+  assert.equal(rereadAfter({ live: true, topdeckRun: topdeckRunOf([]) }, seen(true, "running")), "topdeck");
+});
+
+test("another job's run, or the first read of the runs, doesn't have TopDeck counted again", () => {
+  const quiet = { live: true, topdeckRun: topdeckRunOf([{ job: "topdeck_entries", id: 7, status: "succeeded" }]) };
+  assert.equal(rereadAfter(quiet, { ...quiet }), null);
+  assert.equal(rereadAfter({ ...quiet, live: false }, quiet), null);
+  assert.equal(rereadAfter({ live: false, topdeckRun: topdeckRunOf(undefined) }, quiet), null);
 });

@@ -34,6 +34,8 @@ export const SYNC_RUNS_QUERY = ["admin", "sync-runs"] as const;
 
 /** How often the pipeline is read again while something is in flight: a Run now waiting, a job or crawl running. */
 const LIVE_POLL_MS = 10_000;
+/** How long TopDeck's counts serve every screen before opening one reads them again: they move once a week. */
+const TOPDECK_FRESH_MS = 5 * 60_000;
 /** The most runs one lane can draw (`admin_list_sync_runs` returns no more). */
 const LANE_RUNS = 200;
 
@@ -127,10 +129,32 @@ function offSourcesOf(
 export const refusedJobs = (off: OffSource[]): Set<AdminSyncJob> =>
   new Set(off.flatMap(({ source }) => (source === "archidekt" ? [] : [SOURCE_JOB[source]])));
 
+/** What a read of the runs said: whether anything was in flight, and TopDeck's newest fetch with how it stood. */
+interface Seen {
+  live: boolean;
+  /** Undefined until the runs are read. */
+  topdeckRun: string | undefined;
+}
+
+export const topdeckRunOf = (latest: AdminSyncRun[] | undefined): string | undefined => {
+  const run = latest?.find((r) => r.job === SOURCE_JOB.topdeck);
+  return latest && (run ? `${run.id} ${run.status}` : "none");
+};
+
+/**
+ * What to read once more, between two looks: everything when the last thing in flight settles, and TopDeck's counts when a
+ * fetch of its own started, ended or failed, a while ago in a hidden tab included.
+ */
+export function rereadAfter(before: Seen, now: Seen): "everything" | "topdeck" | null {
+  if (before.live && !now.live) return "everything";
+  return before.topdeckRun !== undefined && before.topdeckRun !== now.topdeckRun ? "topdeck" : null;
+}
+
 /**
  * The schedule, each job's newest run, the crawl sources and TopDeck. While anything is in flight they are read again
  * every few seconds; a run left "running" by a worker that died isn't in flight and doesn't keep that going. When the
- * last thing settles they are all read once more, so the finished run shows at once.
+ * last thing settles they are all read once more, so the finished run shows at once. TopDeck's counts take the database a
+ * second and barely move, so they follow the runs (`rereadAfter`) instead of the clock.
  */
 export function usePipeline() {
   const queries = useQueryClient();
@@ -138,18 +162,20 @@ export function usePipeline() {
   const schedule = useQuery({ queryKey: SCHEDULE_QUERY, queryFn: () => adminApi.getWorkerSchedule(), refetchInterval: poll });
   const latest = useQuery({ queryKey: LATEST_RUNS_QUERY, queryFn: () => adminApi.getLatestSyncRuns(), refetchInterval: poll });
   const sources = useQuery({ queryKey: SOURCES_QUERY, queryFn: () => adminApi.getCrawlSources(), refetchInterval: poll });
-  const topdeck = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => adminApi.getTopdeckOverview(), refetchInterval: poll });
+  const topdeck = useQuery({ queryKey: TOPDECK_QUERY, queryFn: () => adminApi.getTopdeckOverview(), staleTime: TOPDECK_FRESH_MS });
 
   const live = inFlight(queries);
-  const wasLive = useRef(live);
+  const topdeckRun = topdeckRunOf(latest.data);
+  const seen = useRef<Seen>({ live, topdeckRun });
   useEffect(() => {
-    if (wasLive.current && !live) {
+    const again = rereadAfter(seen.current, { live, topdeckRun });
+    if (again === "everything") {
       for (const queryKey of [...PIPELINE_QUERIES, LANES_QUERY, SYNC_RUNS_QUERY]) {
         void queries.invalidateQueries({ queryKey });
       }
-    }
-    wasLive.current = live;
-  }, [live, queries]);
+    } else if (again === "topdeck") void queries.invalidateQueries({ queryKey: TOPDECK_QUERY });
+    seen.current = { live, topdeckRun };
+  }, [live, topdeckRun, queries]);
 
   // As of the read, not the render: a refresh reads the schedule again and moves "now" with it.
   const now = schedule.dataUpdatedAt;
