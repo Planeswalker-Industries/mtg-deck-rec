@@ -16,7 +16,7 @@ import {
 } from "./commander-index";
 import { loadCommanderCards, loadCommanderPage, type CommanderPage } from "./commander-page";
 import { loadCorpusConfig, loadTopdeckCounted } from "./corpus";
-import { indexedByDecks, loadIndexedCards, loadIndexedDecks, type IndexedCard, type IndexedDeck } from "./indexing";
+import { indexedByDecks, loadIndexedCards, type IndexedCard } from "./indexing";
 import { type HomeShowcase, loadHomeShowcase } from "./home-showcase";
 import { loadCollectionPreview, type CollectionPreview } from "./collection-preview";
 import { availabilityFor } from "./collection-availability";
@@ -98,16 +98,11 @@ export async function getCorpusCredits(): Promise<CorpusCredits> {
 }
 
 /**
- * What the sitemaps list: the saved decks open to search, and the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
+ * What the sitemaps list: the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
  * follow) with when each last changed, and the full commander index, which the /commanders letter pages list whatever
- * their deck count.
+ * their deck count. Never the saved decks: those are read fresh (`loadIndexedDecks`).
  */
-export async function getSitemapData(): Promise<{
-  cards: IndexedCard[];
-  commanders: CommanderIndexEntry[];
-  decks: IndexedDeck[];
-  index: CommanderIndexEntry[];
-}> {
+export async function getSitemapData(): Promise<{ cards: IndexedCard[]; commanders: CommanderIndexEntry[]; index: CommanderIndexEntry[] }> {
   "use cache";
   cacheLife("days");
   cacheTag("catalog", "corpus");
@@ -115,7 +110,6 @@ export async function getSitemapData(): Promise<{
   const [{ settings }, index] = await Promise.all([loadCorpusConfig(db), getCommanderIndex()]);
   return {
     cards: await loadIndexedCards(db, settings),
-    decks: await loadIndexedDecks(db),
     commanders: index.filter((entry) => indexedByDecks(entry.deckCount, settings)),
     index,
   };

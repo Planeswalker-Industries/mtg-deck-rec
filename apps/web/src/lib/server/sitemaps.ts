@@ -31,8 +31,6 @@ export interface SitemapData {
   cards: readonly IndexedCard[];
   /** The indexed commander pages. */
   commanders: readonly CommanderIndexEntry[];
-  /** The saved decks listed in search. */
-  decks: readonly IndexedDeck[];
   /** Every commander page, for the letter pages (each lists its commanders whatever their deck count). */
   index: readonly CommanderIndexEntry[];
 }
@@ -82,10 +80,10 @@ function sectionFiles(section: string, entries: SitemapEntry[]): SitemapFile[] {
 }
 
 /**
- * The sitemap files, one section each (static pages, commanders, cards, saved decks), so Search Console reports how much of each
+ * The sitemap files, one section each (static pages, commanders, cards), so Search Console reports how much of each
  * is indexed. Only `lastmod` is given per URL: Google ignores `changefreq` and `priority`.
  */
-export function sitemapFiles({ cards, commanders, decks, index }: SitemapData): SitemapFile[] {
+export function sitemapFiles({ cards, commanders, index }: SitemapData): SitemapFile[] {
   return [
     ...sectionFiles("pages", pageEntries(index)),
     ...sectionFiles(
@@ -96,10 +94,15 @@ export function sitemapFiles({ cards, commanders, decks, index }: SitemapData): 
       "cards",
       cards.map((card) => ({ path: `/card/${card.slug}`, lastModified: card.lastModified })),
     ),
-    // An empty file is an error in Search Console, so the section waits for its first deck.
-    ...(decks.length > 0 ? sectionFiles("decks", [...decks]) : []),
   ];
 }
+
+/** The saved decks' section, apart from the others because it is read fresh and stored briefly (`DECK_SITEMAP_HEADERS`). */
+const DECK_SECTION = "decks";
+export const isDeckSitemap = (file: string) => file.startsWith(DECK_SECTION);
+/** The saved decks' files. None without a deck: Search Console counts an empty file as an error. */
+export const deckSitemapFiles = (decks: readonly IndexedDeck[]): SitemapFile[] =>
+  decks.length > 0 ? sectionFiles(DECK_SECTION, [...decks]) : [];
 
 const XML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => XML_ESCAPES[c] ?? c);
@@ -143,4 +146,17 @@ const SITEMAP_CDN_STALE_S = 86_400;
 export const SITEMAP_HEADERS = {
   "Content-Type": "application/xml",
   "Cache-Control": `public, max-age=0, s-maxage=${SITEMAP_CDN_FRESH_S}, stale-while-revalidate=${SITEMAP_CDN_STALE_S}`,
+};
+
+/** How long the CDN keeps the saved decks' file: enough that repeated requests don't each read every deck. */
+const DECK_SITEMAP_CDN_FRESH_S = 300;
+
+/**
+ * For the saved decks' file: a deck made private or deleted is off the list within `DECK_SITEMAP_CDN_FRESH_S`, with no
+ * stale copy after that. Short storage rather than a purge, which every path that hides, deletes, renames or edits a deck
+ * would have to remember. The deck's own page answers 404 from the first request after the change.
+ */
+export const DECK_SITEMAP_HEADERS = {
+  ...SITEMAP_HEADERS,
+  "Cache-Control": `public, max-age=0, s-maxage=${DECK_SITEMAP_CDN_FRESH_S}`,
 };

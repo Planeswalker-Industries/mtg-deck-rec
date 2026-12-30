@@ -64,7 +64,11 @@ export interface IndexedDeck {
   lastModified: string;
 }
 
-/** The saved decks in the sitemap (`deckListed`, the rule their own pages follow). Read in pages by id. */
+/**
+ * The saved decks in the sitemap (`deckListed`, the rule their own pages follow). Read in pages by id, and never put in
+ * a server cache: a deck that is hidden, deleted or renamed must leave the list by itself, whichever of the many ways
+ * that happened.
+ */
 export async function loadIndexedDecks(db: PublicClient): Promise<IndexedDeck[]> {
   const decks: IndexedDeck[] = [];
   let after: string | null = null;

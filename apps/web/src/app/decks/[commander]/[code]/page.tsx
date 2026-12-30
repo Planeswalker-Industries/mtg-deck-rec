@@ -86,7 +86,7 @@ async function DeckDetails({ params, searchParams }: PageProps<"/decks/[commande
   // The commander segment is decoration: the code alone resolves the deck, so a stale segment (the deck was
   // renamed to a different commander, or someone hand-edited the URL) still works. Deliberately not redirected to
   // the canonical path — redirect() inside this <Suspense> runs after the shell has streamed, which leaves the
-  // visitor on a loading page rather than moving them. The page is noindex, so duplicate paths cost nothing.
+  // visitor on a loading page rather than moving them. A listed deck names its canonical path in its head.
 
   const identity = [...WUBRG].filter((c) => deck.commanders.some((cmd) => cmd.colorIdentity.includes(c))).join("");
 
