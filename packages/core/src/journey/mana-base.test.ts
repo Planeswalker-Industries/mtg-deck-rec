@@ -252,12 +252,23 @@ describe('castOnCurve', () => {
     expect(castOnCurve(deck(28), [], 'BG').mean).toBeGreaterThan(castOnCurve(deck(14), [], 'BG').mean);
   });
   it("reads a commander against its own target, and is 1 once it's met", () => {
-    expect(castOnCurve(deck(14), black, 'BG').commander).toBe(1);
-    expect(castOnCurve(deck(34), black, 'BG').commander).toBeLessThan(1);
-    expect(castOnCurve(deck(38), black, 'BG').commander).toBe(0);
+    expect(castOnCurve(deck(14), black, 'BG').commanders).toEqual([1]);
+    expect(castOnCurve(deck(34), black, 'BG').commanders[0]).toBeLessThan(1);
+    expect(castOnCurve(deck(38), black, 'BG').commanders).toEqual([0]);
+  });
+  it('reads partners one by one, and a commander with no coloured cost as met', () => {
+    const green = card({ manaCost: '{1}{G}', manaValue: 2 });
+    const [blackShare, greenShare, colourless] = castOnCurve(
+      deck(34),
+      [...black, green, card({ manaCost: '{4}', manaValue: 4 })],
+      'BG',
+    ).commanders;
+    expect(blackShare).toBeLessThan(1);
+    expect(greenShare).toBe(1);
+    expect(colourless).toBe(1);
   });
   it('is 0 for a deck with nothing to cast', () => {
-    expect(castOnCurve([many(10, forest)], [], 'G')).toEqual({ mean: 0, commander: 1 });
+    expect(castOnCurve([many(10, forest)], [], 'G')).toEqual({ mean: 0, commanders: [] });
   });
 });
 

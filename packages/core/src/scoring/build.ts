@@ -1455,7 +1455,8 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
    * The split by targets, then, while a colour is still short, one basic at a time moves into a short colour as long
    * as that makes the deck's cards easier to cast on curve. Targets no split can meet are each set by one card, and
    * evening them out would give that card the lands of the many. A colour at its target takes no more, so Fix has no
-   * basic to trade back, and no move takes a commander under its own target: it is there to cast every game.
+   * basic to trade back, and no move takes a commander under its own target, or further under it: each is there to
+   * cast every game.
    */
   const placeBasics = (count: number): Map<BasicColour, number> => {
     let placed = placeByTargets(count);
@@ -1470,7 +1471,7 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
           if (to === from || held === 0) continue;
           const split = new Map(placed).set(from, held - 1).set(to, (placed.get(to) ?? 0) + 1);
           const moved = castBy(split);
-          if (moved.commander < 1 && moved.commander < cast.commander) continue;
+          if (moved.commanders.some((share, i) => share < cast.commanders[i]!)) continue;
           if (moved.mean > (better?.cast ?? cast).mean + CAST_MEAN_STEP) better = { split, cast: moved };
         }
       }

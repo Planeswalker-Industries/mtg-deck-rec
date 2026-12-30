@@ -954,6 +954,22 @@ describe('buildDeck', () => {
     expect(held('Island')).toBeGreaterThan(0);
   });
 
+  it("never pays for one partner's lands with the other's", () => {
+    // By the targets it's 12 Plains and 8 Islands, neither partner quite at its own. A 13th Plains would cast more of
+    // the deck and lift the white partner, the one further under, at the blue one's cost.
+    const [white, blue] = [1001 as CardId, 1002 as CardId];
+    const partners = new Map(cards)
+      .set(white, card(white, 'White Partner', 'Legendary Creature', { manaCost: '{W}{W}', manaValue: 2 }))
+      .set(blue, card(blue, 'Blue Partner', 'Legendary Creature', { manaCost: '{2}{U}{U}', manaValue: 4, identity: 2 }));
+    for (const [i, c] of spells.entries()) {
+      const cost = i % 2 === 0 ? { manaCost: '{W}{W}', manaValue: 2 } : { manaCost: '{U}', manaValue: 1 };
+      partners.set(c.summary.id, { ...c, summary: { ...c.summary, ...cost } });
+    }
+    for (const c of lands.slice(0, 10)) partners.set(c.summary.id, { ...c, summary: { ...c.summary, producedMana: 'WU' } });
+    const result = buildDeck(input({ cards: partners, context: context({ deck: { commanders: [white, blue], cards: [] } }) }));
+    expect(result.basics.map((b) => `${b.card.name}:${b.quantity}`)).toEqual(['Plains:12', 'Island:8']);
+  });
+
   it('caps the colour source targets: past the cap, basics follow the mana symbols', () => {
     // With a cap of 1, one basic of each colour meets both targets; the rest split by symbols as before.
     const scoring = { ...TEST_SCORING, build: { ...TEST_SCORING.build, colourSourceCaps: [1, 1, 1, 1, 1, 1] } };

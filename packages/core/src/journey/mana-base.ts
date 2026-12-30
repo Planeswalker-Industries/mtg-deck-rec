@@ -427,8 +427,11 @@ export interface CastOnCurve {
    * demanding card can't outweigh the many a colour casts.
    */
   mean: number;
-  /** The commander furthest from its consistency target, as a share of it: 1 once every commander meets its own. */
-  commander: number;
+  /**
+   * Each commander's chance as a share of its own consistency target, 1 once it is met, in the order given. One each,
+   * never one figure for the pair: a partner's gain must not hide the other's loss.
+   */
+  commanders: number[];
 }
 
 export function castOnCurve(main: readonly ManaEntry[], commanders: readonly ManaCard[], deckColours: string): CastOnCurve {
@@ -441,16 +444,16 @@ export function castOnCurve(main: readonly ManaEntry[], commanders: readonly Man
     sum += best.chance() * quantity;
     cards += quantity;
   }
-  let commander = 1;
-  for (const card of commanders) {
+  const shares = commanders.map((card) => {
     const best = deck.read(card);
-    if (!best) continue;
+    // No coloured cost: any lands cast it.
+    if (!best) return 1;
     const chance = best.chance();
     sum += chance;
     cards++;
-    commander = Math.min(commander, chance / consistencyTarget(best.half.manaValue));
-  }
-  return { mean: cards > 0 ? sum / cards : 0, commander };
+    return Math.min(1, chance / consistencyTarget(best.half.manaValue));
+  });
+  return { mean: cards > 0 ? sum / cards : 0, commanders: shares };
 }
 
 /**
