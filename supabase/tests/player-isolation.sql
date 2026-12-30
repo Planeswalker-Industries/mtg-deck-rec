@@ -36,7 +36,7 @@ insert into expected select unnest(array[
     'card_global_stats', 'card_names', 'card_roles', 'card_stats', 'card_substitutes', 'card_tags', 'cards',
     'commander_band_stats', 'commander_card_scores', 'commander_card_stats', 'commander_keys', 'commander_stats',
     'corpus_identity_stats', 'formats', 'game_changer_cards', 'game_changer_categories', 'grade_globals',
-    'job_stats', 'partner_card_totals', 'printings', 'sets', 'share_import_sources', 'slug_redirects', 'tag_closure',
+    'job_stats', 'mtgjson_precons', 'partner_card_totals', 'printings', 'sets', 'share_import_sources', 'slug_redirects', 'tag_closure',
     'tag_edges', 'tags', 'token_printings']), 'public';
 insert into expected select unnest(array[
     'collection_cards', 'collection_imports', 'collection_items', 'collection_tokens', 'deck_cards', 'deck_snapshots', 'decks',
