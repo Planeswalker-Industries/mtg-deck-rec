@@ -58,7 +58,7 @@ These are promises to other people. Breaking one isn't a bug we can fix afterwar
 - **What we may read:**
   - **Archidekt**: the Go crawl only. Written permission (email, 2026-11-14) for the crawl and commercial use of its aggregates.
   - **TopDeck.gg**: its documented API only. Written permission (2026-12-02) for aggregates. Credit and link it wherever its data shows, keep no player names or ids, remove what it removes, never sell or hand on its data. Its decks never affect recommendations unless `app_config.corpus.countTopdeckDecks` is on (`uncountedSources`).
-  - **EDHREC**: commander pages as JSON, never single decklists. **Commander Spellbook**: the daily export only.
+  - **EDHREC**: commander pages as JSON, never single decklists. **Commander Spellbook**: the daily export only. **MTGJSON** (MIT): the bulk deck archive, weekly; its robots.txt closes the single files.
   - **MTGGoldfish**: a crawl is allowed but not started; its deck downloads are not. **Moxfield**: never.
   - **A link a player pastes**: only the sites in `DECK_SITES` and an Archidekt collection, at an address built from the link's id, one request for each action (a large collection's paged export excepted).
   - **Store prices**: Card Kingdom's list at most once an hour (their terms), Mana Pool's public export. A visitor's request reads our table, never a store.

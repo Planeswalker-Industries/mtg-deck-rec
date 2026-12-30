@@ -16,6 +16,7 @@ import { serve } from './jobs/serve';
 import { syncCatalog } from './jobs/sync-catalog';
 import { syncEdhrec } from './jobs/sync-edhrec';
 import { syncSearchIndex } from './jobs/sync-search-index';
+import { syncPrecons } from './jobs/sync-precons';
 import { syncSpellbook } from './jobs/sync-spellbook';
 import { syncPrintings } from './jobs/sync-printings';
 import { syncTags } from './jobs/sync-tags';
@@ -33,6 +34,7 @@ Commands:
   sync:catalog [--force]    Oracle Cards → cards, name aliases, functional twins (skips if the file is unchanged)
   sync:printings [--force]  All Cards → printings, card stats (staple score), cheapest prices, flavor and printed names (after sync:catalog)
   sync:tags [--force]       Oracle Tags → tags, hierarchy, card taggings (after sync:catalog)
+  sync:precons [--force]    MTGJSON's bulk deck archive → mtgjson_precons, Wizards' Commander precons (about 265 MB; skips if unchanged)
   sync:spellbook [--force]  Commander Spellbook's combo export → spellbook.combos, spellbook.features, as published (skips if the export is unchanged)
   sync:edhrec [--limit N]   EDHREC's commander pages → edhrec.commanders, edhrec.commander_cards, as published (about 3.5 h;
                             --limit fetches only the first N pages, recorded as a trial run the collator ignores)
@@ -267,6 +269,9 @@ async function main(): Promise<void> {
       return syncTags({ force });
     case 'sync:spellbook':
       await syncSpellbook({ force });
+      return;
+    case 'sync:precons':
+      await syncPrecons({ force });
       return;
     case 'sync:store-prices': {
       const store = args.find((a) => !a.startsWith('--'));
