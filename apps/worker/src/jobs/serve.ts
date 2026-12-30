@@ -57,7 +57,7 @@ const SHUTDOWN_DEADLINE_MS = 45_000;
 const SHUTDOWN_REASON = 'stopped when the worker shut down';
 /** Exit code when the deadline ends a duty early, or a duty is stuck, so the stop shows as unclean. */
 const EXIT_INTERRUPTED = 1;
-/** How long the duty in hand may go without progress before the worker restarts. */
+/** How long the duty in hand may run before the worker restarts. */
 const STUCK_AFTER_MS = STUCK_DUTY_MINUTES * MS_PER_MINUTE;
 /**
  * How long closing the open runs may take before the process exits anyway, so a database that stopped answering can't
@@ -67,8 +67,8 @@ const CLOSE_RUNS_TIMEOUT_MS = 10_000;
 /** The worker's environment variable holding the owner's TopDeck key (as sync:topdeck reads it). */
 const TOPDECK_KEY_ENV = 'TOPDECK_API_KEY';
 
-/** The duty the loop is waiting on, and when it last got somewhere (its start, until it says so); null between duties. */
-let inHand: { name: string; progressAt: number } | null = null;
+/** The duty the loop is waiting on, and since when; null between duties. */
+let inHand: { name: string; since: number } | null = null;
 
 /** Closes this process's open runs as abandoned with `reason`, then exits as unclean; Docker restarts the worker. */
 function abandonAndExit(sql: Sql, reason: string): void {
@@ -259,22 +259,18 @@ function elapsed(since: number): string {
  * Runs one duty, logging a failure instead of letting it stop the others. An announced duty (the rebuilds, which take
  * seconds to hours) logs when it starts and how long it took; the ones every pass runs (check-in, lookups, the crawl
  * trigger) stay quiet unless they fail. A duty the loop waits on is recorded as the one in hand, so the heartbeat can
- * tell a stuck one; a background duty (EDHREC, the corpus's card pairs) is not. A duty that may outlast STUCK_AFTER_MS
- * calls `progress` as its parts end.
+ * tell a stuck one; a background duty (EDHREC, the corpus's card pairs) is not.
  */
 async function duty(
   name: string,
-  run: (progress: () => void) => Promise<unknown>,
+  run: () => Promise<unknown>,
   { announce = false, background = false }: { announce?: boolean; background?: boolean } = {},
 ): Promise<void> {
   const started = Date.now();
-  const hand = { name, progressAt: started };
-  if (!background) inHand = hand;
+  if (!background) inHand = { name, since: started };
   if (announce) console.log(`worker: ${name} started`);
   try {
-    await run(() => {
-      hand.progressAt = Date.now();
-    });
+    await run();
     if (announce) console.log(`worker: ${name} done in ${elapsed(started)}`);
   } catch (err) {
     console.error(`worker: ${name} failed after ${elapsed(started)}:`, err);
@@ -328,8 +324,7 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  *
  * When something last ran is read from sync_runs and crawl.runs, so a restart neither repeats nor skips work. A stop
  * signal ends the loop after the duty in hand; an EDHREC fetch or TopDeck sync stopped halfway keeps what it wrote and is
- * retried after `retryHours`. A duty in hand with no progress for STUCK_AFTER_MS ends the process the same way, so Docker
- * restarts it.
+ * retried after `retryHours`. A duty in hand past STUCK_AFTER_MS ends the process the same way, so Docker restarts it.
  */
 export async function serve({ once = false }: { once?: boolean } = {}): Promise<void> {
   const sql = connect();
@@ -353,10 +348,10 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   // Long duties (a rebuild takes minutes) must not make the collector look offline, but a stuck one must: past
   // STUCK_AFTER_MS the worker stops checking in, closes its runs and exits, and Docker starts it again.
   const heartbeat = setInterval(() => {
-    if (inHand && Date.now() - inHand.progressAt > STUCK_AFTER_MS) {
+    if (inHand && Date.now() - inHand.since > STUCK_AFTER_MS) {
       clearInterval(heartbeat);
-      console.error(`worker: ${inHand.name} is stuck: no progress for ${elapsed(inHand.progressAt)}; closing its runs and restarting`);
-      abandonAndExit(sql, `stuck: ${inHand.name} made no progress for ${STUCK_AFTER_MS / MS_PER_MINUTE} min`);
+      console.error(`worker: ${inHand.name} is stuck after ${elapsed(inHand.since)}; closing its runs and restarting`);
+      abandonAndExit(sql, `stuck: ${inHand.name} ran past ${STUCK_AFTER_MS / MS_PER_MINUTE} min`);
       return;
     }
     void checkIn(sql).catch(() => {});
@@ -395,13 +390,14 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('commander stats', () => precomputeCommanders(sql), { announce: true });
       }
       if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule)))) {
+        // Alone, and the scores after it alone: STUCK_AFTER_MS counts from each one's start.
         await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
       }
       if (
         asked.duties.has('scores') ||
         (await due('scores', async () => (await fullScoresDue(sql)) || (await scoreSettingsChanged(sql))))
       ) {
-        await duty('scores', (onProgress) => precomputeScores({ sql, onProgress }), { announce: true });
+        await duty('scores', () => precomputeScores({ sql }), { announce: true });
       }
       // After the scores, which write the commander sets it fills in.
       if (await due('card grade inputs', () => gradeDue(sql))) {

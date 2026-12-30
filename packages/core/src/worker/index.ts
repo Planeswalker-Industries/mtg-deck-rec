@@ -178,8 +178,7 @@ const MS_PER_HOUR = MINUTES_PER_HOUR * MS_PER_MINUTE;
 const MS_PER_DAY = 24 * MS_PER_HOUR;
 
 /**
- * How long a duty the worker's loop waits on may go without progress before the worker counts it stuck and restarts. Only
- * the full scores report progress (they passed 30 min on 2026-12-29); for the rest it is their whole run. On hosted, the
+ * How long a duty the worker's loop waits on may run before the worker counts it stuck and restarts. On hosted, the
  * longest that finished in the 30 days to 2026-11-20 was a card pairs pass at 11 min (commander stats 8 min 40 s, scores
  * 7 min 15 s), while a stuck card pairs pass held the loop for 7 h 38 min. Nearly three times the longest leaves room for
  * a bigger corpus. EDHREC and the corpus's card pairs run beside the loop and are not held to it.

@@ -645,15 +645,13 @@ export interface ScoresResult {
 /**
  * commander_card_scores and partner_card_totals from the per-key stats (T055). With `commanderIds`, only the commanders
  * and pairs involving them (the per-commander pass after their decks changed); without, every one, and rows of
- * commanders that no longer have decks go. Rows are written only where they moved. `onProgress` is called whenever a part
- * is done, so the worker can tell a long run from a stuck one.
+ * commanders that no longer have decks go. Rows are written only where they moved.
  */
 export async function precomputeScores({
   commanderIds,
   force = false,
   sql: given,
-  onProgress = () => {},
-}: { commanderIds?: readonly number[]; force?: boolean; sql?: Sql; onProgress?: () => void } = {}): Promise<ScoresResult> {
+}: { commanderIds?: readonly number[]; force?: boolean; sql?: Sql } = {}): Promise<ScoresResult> {
   const sql = given ?? connect();
   const full = commanderIds === undefined;
   const only = full ? null : new Set(commanderIds);
@@ -729,7 +727,6 @@ export async function precomputeScores({
         rowsByKey,
       };
     });
-    onProgress();
     const { settings, scoringConfig, baselines, facts, identityMonths, edhrec, pairPoolDepth, poolCards } = read;
     const { keysByCommander, sets, partners, pages, rolesByCard, shapes, rowsByKey } = read;
     const scoring = scoringConfig.corpus;
@@ -819,7 +816,6 @@ export async function precomputeScores({
         poolRows += result.poolRows;
         priorRows += result.priorRows;
         await heartbeat(sql, runId, staged);
-        onProgress();
       }
       metrics.derivedPairs = derived;
       metrics.pairPoolRows = poolRows;
@@ -834,7 +830,6 @@ export async function precomputeScores({
           sets.map((s) => [s.commander1, s.commander2]),
         );
         removed += await removeDroppedSets(db);
-        onProgress();
       }
       const totals = await mergePartnerTotals(db, partners, inputs, full);
       metrics.partnerRows = totals.staged;

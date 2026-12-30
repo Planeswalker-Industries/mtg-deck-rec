@@ -103,13 +103,11 @@ describe('a full run', () => {
     await precomputeCommanders(sql);
   });
 
-  it('follows the baseline, which leaves the scores to it, and says when it gets somewhere', async () => {
+  it('follows the baseline, which leaves the scores to it', async () => {
     await sql`truncate public.sync_runs`;
     expect(await precomputeBaseline(sql)).toBe('succeeded');
     expect(await fullScoresDue(sql)).toBe(true);
-    let progress = 0;
-    await precomputeScores({ sql, onProgress: () => progress++ });
-    expect(progress).toBeGreaterThan(1);
+    await precomputeScores({ sql });
     expect(await fullScoresDue(sql)).toBe(false);
   });
 
