@@ -100,7 +100,7 @@ export async function getCorpusCredits(): Promise<CorpusCredits> {
 /**
  * What the sitemaps list: the indexed card and commander pages (`indexedByDecks`, the same rule their pages' robots
  * follow) with when each last changed, and the full commander index, which the /commanders letter pages list whatever
- * their deck count.
+ * their deck count. Never the saved decks: those are read fresh (`loadIndexedDecks`).
  */
 export async function getSitemapData(): Promise<{ cards: IndexedCard[]; commanders: CommanderIndexEntry[]; index: CommanderIndexEntry[] }> {
   "use cache";

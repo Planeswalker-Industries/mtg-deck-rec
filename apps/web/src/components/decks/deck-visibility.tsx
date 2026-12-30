@@ -15,7 +15,7 @@ const LOCKED_FOR_OTHERS =
   "This is another user's deck. Make a copy to list a version of your own or build it yourself and add it to your collection!";
 
 const WHO_CAN_SEE = "Who can see this deck";
-const whoCanSee = (isPublic: boolean) => (isPublic ? "Anyone with the link can see this deck" : "Only you can see this deck");
+const whoCanSee = (isPublic: boolean) => (isPublic ? "Anyone can find and see this deck" : "Only you can see this deck");
 
 /** Hiding a deck does not take it out of the play rates. Both controls below say so, in these words. */
 const COUNTS_EITHER_WAY = (

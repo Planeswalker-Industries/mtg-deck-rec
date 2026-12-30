@@ -33,16 +33,6 @@ Deck journey · Owner, 2026-12-09: Combos stays when the deck is full; adding a 
 - [ ] **Full decks never reach Combos:** a deck that starts at 100 has no Add step, so Combos (inside Add) is never shown. Give full decks a way in (e.g. from Fix or Swap)
 - [ ] Add reaching 100 moves on to Combos by itself; check that hand-off once the above lands
 
-### T028: Index public deck pages
-
-Product / SEO · Decided (owner, 2026-10-20): public decks are indexed, behind a name filter
-
-Deck pages are `noindex` today (`robots` in `apps/web/src/app/decks/[commander]/[code]/page.tsx`) because deck names are user-written. Only public decks can be indexed: `loadDeckPage` returns null for missing and not-permitted decks alike, and `proxy.ts` 404s both.
-
-- [ ] A name filter: a deck whose name fails it stays `noindex` and out of the sitemap
-- [ ] Other public decks drop `noindex` and join the sitemaps (`apps/web/src/lib/server/sitemaps.ts`, a section of their own), at today's `/decks/[commander]/[code]` URLs
-- [ ] The sitemap's deck list stays off build-time queries that grow with the catalog
-
 ### T154: Search indexing of card and commander pages
 
 Product / SEO · From an audit of the live site, 2026-12-19
@@ -50,7 +40,7 @@ Product / SEO · From an audit of the live site, 2026-12-19
 - [ ] **Googlebot's metadata in `<head>`:** on Vercel, Googlebot gets each dynamic page's title, description and canonical streamed into the body (Google applies them only after rendering, and ignores a body canonical). Adding Googlebot to `htmlLimitedBots` is not the fix: Vercel then serves it the cached page shell with no metadata at all (it bypasses the cache only for Next's own bot list; checked on the #379 preview, 2026-12-20). Look for a way to get the tags into the shell, e.g. metadata that doesn't wait on request data
 - [ ] **Mobile LCP still about 6 s (lab, local build):** what is left is fixed cost, 380 KB of JS and 123 KB of fonts (all five preloaded on every page), and the home hero pile's 20 `normal` images (1.7 MB); commander pages still send 530 KB of HTML (card objects and markup classes); check the Search Console CWV report (field data) before more
 - [ ] **Structured data:** WebSite and Organization on home, BreadcrumbList on commander pages (matching their Commanders / letter trail); never Product or Offer for affiliate prices
-- [ ] Card image alt text (the card's name); saved deck pages `noindex, follow` until T028; the ticker's five copies of its text; mixed-case `/COMMANDER/...` paths answer 200 "not found"
+- [ ] Card image alt text (the card's name); the ticker's five copies of its text; mixed-case `/COMMANDER/...` paths answer 200 "not found"
 
 ### T152: Re-export the How it works videos
 

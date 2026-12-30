@@ -2,7 +2,7 @@ import { INDEX_LETTERS, indexLetterOf } from "@/lib/commander-letters";
 import { BUILD_DECK_HREF, DISCOVER_EXAMPLE_HREF, DISCOVER_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site";
 import type { CommanderIndexEntry } from "./commander-index";
-import type { IndexedCard } from "./indexing";
+import type { IndexedCard, IndexedDeck } from "./indexing";
 
 /** Google's cap on URLs in one sitemap file; a section past it splits into numbered files. */
 const MAX_SITEMAP_URLS = 50_000;
@@ -97,6 +97,13 @@ export function sitemapFiles({ cards, commanders, index }: SitemapData): Sitemap
   ];
 }
 
+/** The saved decks' section, apart from the others because it is read fresh and stored briefly (`DECK_SITEMAP_HEADERS`). */
+const DECK_SECTION = "decks";
+export const isDeckSitemap = (file: string) => file.startsWith(DECK_SECTION);
+/** The saved decks' files. None without a deck: Search Console counts an empty file as an error. */
+export const deckSitemapFiles = (decks: readonly IndexedDeck[]): SitemapFile[] =>
+  decks.length > 0 ? sectionFiles(DECK_SECTION, [...decks]) : [];
+
 const XML_ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
 const escapeXml = (text: string) => text.replace(/[&<>"']/g, (c) => XML_ESCAPES[c] ?? c);
 
@@ -139,4 +146,17 @@ const SITEMAP_CDN_STALE_S = 86_400;
 export const SITEMAP_HEADERS = {
   "Content-Type": "application/xml",
   "Cache-Control": `public, max-age=0, s-maxage=${SITEMAP_CDN_FRESH_S}, stale-while-revalidate=${SITEMAP_CDN_STALE_S}`,
+};
+
+/** How long the CDN keeps the saved decks' file: enough that repeated requests don't each read every deck. */
+const DECK_SITEMAP_CDN_FRESH_S = 300;
+
+/**
+ * For the saved decks' file: a deck made private or deleted is off the list within `DECK_SITEMAP_CDN_FRESH_S`, with no
+ * stale copy after that. Short storage rather than a purge, which every path that hides, deletes, renames or edits a deck
+ * would have to remember. The deck's own page answers 404 from the first request after the change.
+ */
+export const DECK_SITEMAP_HEADERS = {
+  ...SITEMAP_HEADERS,
+  "Cache-Control": `public, max-age=0, s-maxage=${DECK_SITEMAP_CDN_FRESH_S}`,
 };

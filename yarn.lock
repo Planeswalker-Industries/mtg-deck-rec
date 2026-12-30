@@ -1149,6 +1149,7 @@ __metadata:
     lucide-react: "npm:^1.45.0"
     motion: "npm:13.3.0"
     next: "npm:16.3.5"
+    obscenity: "npm:0.4.6"
     radix-ui: "npm:^1.6.7"
     react: "npm:19.2.8"
     react-dom: "npm:19.2.8"
@@ -1156,6 +1157,7 @@ __metadata:
     shadcn: "npm:^4.21.0"
     sharp: "npm:^0.35.4"
     tailwindcss: "npm:^4"
+    tldts: "npm:7.6.10"
     tsx: "npm:4.23.13"
     tw-animate-css: "npm:^1.4.0"
     typescript: "npm:~6.0.3"
@@ -7139,6 +7141,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"obscenity@npm:0.4.6":
+  version: 0.4.6
+  resolution: "obscenity@npm:0.4.6"
+  checksum: 10c0/f5f87023a6e8493ba2e4c8b55736087eda0421b2eef0032965aadc211a289654cd370443d5c70c97cf98c5c4de24e8f11fa8ca49e67954d259ec045bc6a3d211
+  languageName: node
+  linkType: hard
+
 "obug@npm:^2.1.4":
   version: 2.2.1
   resolution: "obug@npm:2.2.1"
@@ -8679,6 +8688,24 @@ __metadata:
     fdir: "npm:^6.5.0"
     picomatch: "npm:^4.0.4"
   checksum: 10c0/7f7bb0f197c88bc4b20c231e0deca4240ca3bf313a88f5a7fee93a872b84966a4d50220947c0455ad07a60b3b360961c5b7fd979222aeb716a9f99b412002e4c
+  languageName: node
+  linkType: hard
+
+"tldts-core@npm:^7.6.10":
+  version: 7.6.10
+  resolution: "tldts-core@npm:7.6.10"
+  checksum: 10c0/ec45a3ee5d6992747180a33ca732c545a348f0c5c9aea0bf6c87fc5f16e185173461cc4b1f377275d51eb9afa92028c7a90d927599bca0cdaf04c26211cc26d4
+  languageName: node
+  linkType: hard
+
+"tldts@npm:7.6.10":
+  version: 7.6.10
+  resolution: "tldts@npm:7.6.10"
+  dependencies:
+    tldts-core: "npm:^7.6.10"
+  bin:
+    tldts: bin/cli.js
+  checksum: 10c0/f1cb66944834c56ce3517f57136b6fbc92ac4bbfb35884dc2807dbca1ba9d2b1ee6bdc02750bfa1d85384df8c04f69412834aaf89e61234e8d921f5c4a241948
   languageName: node
   linkType: hard
 
