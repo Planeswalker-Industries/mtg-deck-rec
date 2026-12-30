@@ -47,10 +47,8 @@ import { BookCardsOutline, PageLoading } from "@/components/ui/page-loading";
 
 const WUBRG = "WUBRG";
 
-/**
- * Never indexed — a deck's page is for sharing a link, not for search results, and the names on it are user-written.
- */
-const ROBOTS: Metadata["robots"] = { index: false, follow: false };
+/** A deck search engines are asked to leave out: private, unfinished, a copy, or under a name nobody should meet there. */
+const NOT_LISTED: Metadata["robots"] = { index: false, follow: false };
 
 /**
  * A saved deck. The same route serves its owner and everyone else: a private deck 404s for a stranger, so its id
@@ -60,10 +58,10 @@ const ROBOTS: Metadata["robots"] = { index: false, follow: false };
 export async function generateMetadata({ params }: PageProps<"/decks/[commander]/[code]">): Promise<Metadata> {
   const { code } = await params;
   const deck = await loadDeckPage(createPublicClient(), code, null);
-  if (!deck) return { robots: ROBOTS };
+  if (!deck) return { robots: NOT_LISTED };
   const { title, description } = deckShareText(deck);
   return {
-    robots: ROBOTS,
+    ...(deck.isListed ? { alternates: { canonical: `/decks/${deck.commanderSlug}/${deck.code}` } } : { robots: NOT_LISTED }),
     title,
     description,
     // The plate comes from ./opengraph-image.tsx; a deck with no commander has no art and shares the hero.

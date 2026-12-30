@@ -58,7 +58,7 @@ test("bad lines are fixed or skipped, then Save goes through sign-in with the vi
   await expect(page.getByText(/^\d+ deck issues?$/)).toBeVisible();
 
   await expect(confirm.getByRole("button", { name: "Public" })).toHaveAttribute("aria-pressed", "true");
-  await expect(confirm.getByText("Anyone with the link can see this deck.")).toBeVisible();
+  await expect(confirm.getByText("Anyone can find and see this deck.")).toBeVisible();
   await page.getByRole("textbox", { name: "Deck name" }).fill("T160 private");
   await confirm.getByRole("button", { name: "Private" }).click();
   await expect(confirm.getByText("Only you can see this deck, but its cards still count toward play rates.")).toBeVisible();

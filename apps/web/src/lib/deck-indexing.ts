@@ -1,0 +1,45 @@
+import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
+import { englishDataset, englishRecommendedTransformers, RegExpMatcher } from "obscenity";
+
+/**
+ * Decks saved before this stay out of search engines: until then the page told players that a public deck was open to
+ * "anyone with the link", which is less than being listed. The new wording ships before this date.
+ */
+export const DECKS_LISTED_FROM = "2027-01-05T00:00:00Z";
+
+/** What decides whether a saved deck's page asks search engines to list it. */
+export interface ListedDeck {
+  name: string;
+  isPublic: boolean;
+  cardCount: number;
+  hasCommander: boolean;
+  /** Copied from another saved deck: its page repeats that one's list. */
+  isCopy: boolean;
+  createdAt: string;
+}
+
+const rude = new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
+/** An address or a handle in a name is there to advertise, or gives somebody's contact away. */
+const CONTACT = /https?:|www\.|\S@\S|\.(com|net|org|gg|io)\b/i;
+
+/** "s p a c e d" letters joined, so spacing a word out doesn't hide it. */
+const joinSpacedLetters = (name: string) => name.replace(/\b(\w)[\s._-]+(?=\w\b)/g, "$1");
+
+/** A deck name fit for a search result. Names are typed by players, and nobody reads them first. */
+export const nameFitsSearch = (name: string): boolean =>
+  name.trim() !== "" && !CONTACT.test(name) && !rude.hasMatch(name) && !rude.hasMatch(joinSpacedLetters(name));
+
+/**
+ * Only decks players saved have a page at all; the decklists behind the statistics never do. Of those, the ones listed
+ * are public, finished, not a copy and decently named. The sitemap and the page's robots both ask this.
+ */
+export function deckListed(deck: ListedDeck): boolean {
+  return (
+    deck.isPublic &&
+    deck.hasCommander &&
+    !deck.isCopy &&
+    deck.cardCount === COMMANDER_DECK_SIZE &&
+    Date.parse(deck.createdAt) >= Date.parse(DECKS_LISTED_FROM) &&
+    nameFitsSearch(deck.name)
+  );
+}

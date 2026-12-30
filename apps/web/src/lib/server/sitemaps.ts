@@ -2,7 +2,7 @@ import { INDEX_LETTERS, indexLetterOf } from "@/lib/commander-letters";
 import { BUILD_DECK_HREF, DISCOVER_EXAMPLE_HREF, DISCOVER_HREF, UPGRADE_DECK_HREF } from "@/lib/constants";
 import { SITE_URL } from "@/lib/site";
 import type { CommanderIndexEntry } from "./commander-index";
-import type { IndexedCard } from "./indexing";
+import type { IndexedCard, IndexedDeck } from "./indexing";
 
 /** Google's cap on URLs in one sitemap file; a section past it splits into numbered files. */
 const MAX_SITEMAP_URLS = 50_000;
@@ -31,6 +31,8 @@ export interface SitemapData {
   cards: readonly IndexedCard[];
   /** The indexed commander pages. */
   commanders: readonly CommanderIndexEntry[];
+  /** The saved decks listed in search. */
+  decks: readonly IndexedDeck[];
   /** Every commander page, for the letter pages (each lists its commanders whatever their deck count). */
   index: readonly CommanderIndexEntry[];
 }
@@ -80,10 +82,10 @@ function sectionFiles(section: string, entries: SitemapEntry[]): SitemapFile[] {
 }
 
 /**
- * The sitemap files, one section each (static pages, commanders, cards), so Search Console reports how much of each
+ * The sitemap files, one section each (static pages, commanders, cards, saved decks), so Search Console reports how much of each
  * is indexed. Only `lastmod` is given per URL: Google ignores `changefreq` and `priority`.
  */
-export function sitemapFiles({ cards, commanders, index }: SitemapData): SitemapFile[] {
+export function sitemapFiles({ cards, commanders, decks, index }: SitemapData): SitemapFile[] {
   return [
     ...sectionFiles("pages", pageEntries(index)),
     ...sectionFiles(
@@ -94,6 +96,8 @@ export function sitemapFiles({ cards, commanders, index }: SitemapData): Sitemap
       "cards",
       cards.map((card) => ({ path: `/card/${card.slug}`, lastModified: card.lastModified })),
     ),
+    // An empty file is an error in Search Console, so the section waits for its first deck.
+    ...(decks.length > 0 ? sectionFiles("decks", [...decks]) : []),
   ];
 }
 
