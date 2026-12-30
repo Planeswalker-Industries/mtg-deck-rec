@@ -90,8 +90,8 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 
 `cli serve` is one loop on the VPS, on the schedule in `app_config.worker` (defaults in `packages/core/src/worker`):
 deck lookups every pass, the daily crawl trigger, `collate` and the per-commander precompute every
-`collateEveryMinutes`, the nightly baseline, substitute rebuilds in slices, and in the background the EDHREC, TopDeck,
-global card-pair and EASE passes. Each job also runs alone as `yarn workspace @mtg/worker cli <job>`. The `eval:*` jobs
+`collateEveryMinutes`, the nightly baseline and every score after it, substitute rebuilds in slices, and in the
+background the EDHREC, TopDeck, global card-pair and EASE passes. Each job also runs alone as `yarn workspace @mtg/worker cli <job>`. The `eval:*` jobs
 are offline harnesses that gate scoring changes; they write reports (and `eval:ranker` the fitted row as SQL), never
 serving rows.
 

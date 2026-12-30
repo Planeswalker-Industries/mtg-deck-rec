@@ -226,8 +226,9 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
 /**
  * The nightly baseline: card_global_stats and corpus_identity_stats summed from the per-commander stats (every counted
  * deck belongs to exactly one commander key, so the sums are what a full rebuild counts), every commander's shrunk
- * inclusion against the new baseline, then every score. Refuses a corpus that shrank by more than a fifth. Band counts
- * are summed the same way; a card or identity with any key row the precompute hasn't filled yet gets none.
+ * inclusion against the new baseline. Every score is stale after it (`fullScoresDue`), and the caller runs them. Refuses a
+ * corpus that shrank by more than a fifth. Band counts are summed the same way; a card or identity with any key row the
+ * precompute hasn't filled yet gets none.
  */
 export async function precomputeBaseline(sql: Sql, { force = false }: { force?: boolean } = {}): Promise<'succeeded' | 'failed_sanity'> {
   const start = await startRun(sql, 'precompute_baseline', { uri: BASELINE_URI, updatedAt: new Date().toISOString() }, true);
@@ -329,6 +330,5 @@ export async function precomputeBaseline(sql: Sql, { force = false }: { force?: 
     await finishRun(sql, runId, 'failed', { rowsRead: 0, error: err instanceof Error ? err.message : String(err) }).catch(() => {});
     throw err;
   }
-  const scores = await precomputeScores({ sql, force });
-  return scores.status;
+  return 'succeeded';
 }
