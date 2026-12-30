@@ -1,5 +1,5 @@
 import { loadPowerCatalog } from "./brackets";
-import type { ComboFacts } from "@mtg/core/commander";
+import { forCommanders, type ComboFacts } from "@mtg/core/commander";
 import type { CardId, CardSummary, SwapMatch, TagId, TagMatch, TagRef } from "@mtg/core/contract";
 import {
   BASIC_LAND_NAMES,
@@ -200,23 +200,30 @@ type ComboRow = Database["public"]["Functions"]["serving_deck_combos"]["Returns"
 /** How many combo rows a read asks for: under PostgREST's row cap, complete combos first. */
 export const COMBO_ROW_LIMIT = 600;
 
-/** Combo rows as the bracket rules and the combo group read them. */
-const comboFactsOf = (rows: readonly Omit<ComboRow, "card">[]): ComboFacts[] =>
-  rows.map((r) => ({
-    variantId: r.variant_id,
-    pieces: r.pieces,
-    minBracket: r.min_bracket,
-    results: r.results,
-    contextualResults: r.contextual_results,
-    templateNames: r.template_names,
-    notableSetup: r.notable_setup,
-    missing: r.missing ?? null,
-  }));
+/** Combo rows as the bracket rules and the combo group read them, for the deck of these commanders. */
+function comboFactsOf(rows: readonly Omit<ComboRow, "card">[], commanderIds: readonly number[]): ComboFacts[] {
+  const commanders = new Set(commanderIds);
+  return rows.map((r) =>
+    forCommanders(
+      {
+        variantId: r.variant_id,
+        pieces: r.pieces,
+        minBracket: r.min_bracket,
+        results: r.results,
+        contextualResults: r.contextual_results,
+        templateNames: r.template_names,
+        notableSetup: r.notable_setup,
+        missing: r.missing ?? null,
+      },
+      commanders,
+    ),
+  );
+}
 
 /** The deck's combos as the bracket rules and the combo group read them, and the missing pieces' serving_cards. */
-function combosOf(rows: readonly ComboRow[]): { combos: ComboFacts[]; missingCards: ServingCard[] } {
+function combosOf(rows: readonly ComboRow[], commanderIds: readonly number[]): { combos: ComboFacts[]; missingCards: ServingCard[] } {
   return {
-    combos: comboFactsOf(rows),
+    combos: comboFactsOf(rows, commanderIds),
     missingCards: rows.flatMap((r) => (r.missing !== null && r.card?.card_id ? [r.card] : [])),
   };
 }
@@ -309,7 +316,7 @@ export async function loadDeckCombos(
 ): Promise<ComboFacts[]> {
   const { data, error } = await deckCombosRead(db, { cardIds, commanderIds, near });
   if (error) throw new Error(`Loading the deck's combos failed: ${error.message}`);
-  return combosOf(data ?? []).combos;
+  return combosOf(data ?? [], commanderIds).combos;
 }
 
 /**
@@ -409,7 +416,7 @@ export async function loadServedAdds(
   if (poolResult.error) throw new Error(`Loading the add pool failed: ${poolResult.error.message}`);
   if (openResult?.error) throw new Error(`Loading the add pool failed: ${openResult.error.message}`);
   if (combosResult.error) throw new Error(`Loading the deck's combos failed: ${combosResult.error.message}`);
-  const { combos, missingCards } = combosOf(combosResult.data ?? []);
+  const { combos, missingCards } = combosOf(combosResult.data ?? [], input.commanderIds);
   if (affinityResult.error) throw new Error(`Loading card pairs failed: ${affinityResult.error.message}`);
   const { affinity, neighbourCards, ease } = affinityOf(affinityResult.data);
   if (deckRolesResult.error) throw new Error(`Loading card roles failed: ${deckRolesResult.error.message}`);
@@ -737,7 +744,9 @@ export async function loadServedBuild(db: PublicClient, input: BuildReadInput): 
     poolIds: idsOf(ownCards),
     fillIds: idsOf(openCards),
     cards,
-    combos: [...new Map([...comboFactsOf(value.combos ?? []), ...(extras?.combos ?? [])].map((c) => [c.variantId, c])).values()],
+    combos: [
+      ...new Map([...comboFactsOf(value.combos ?? [], commanderIds), ...(extras?.combos ?? [])].map((c) => [c.variantId, c])).values(),
+    ],
     affinity: {
       lifts: { own: pmiIndex([...(value.own ?? []), ...(extras?.own ?? [])]), global: pmiIndex(value.global ?? []) },
       weights: new Map((value.cards ?? []).map(([card, rate, keyDecks]) => [card, { rate, keyDecks }])),
@@ -773,7 +782,7 @@ export async function loadServedCuts(
   if (affinityResult?.error) throw new Error(`Loading card pairs failed: ${affinityResult.error.message}`);
   return {
     corpus,
-    combos: combosOf(combosResult.data ?? []).combos,
+    combos: combosOf(combosResult.data ?? [], input.commanderIds).combos,
     affinity: affinityResult ? affinityOf(affinityResult.data).affinity : null,
     ...servedCards(asCards(cardsResult.data), corpus, identityMonths, checkedAt),
   };

@@ -7,6 +7,7 @@ import {
   bracketLimitsOf,
   COUNTED_BANDS,
   defaultIncludeGameChangers,
+  forCommanders,
   COMMANDER_DECK_SIZE,
   isTournament,
   maskToIdentity,
@@ -1392,7 +1393,8 @@ export function buildFor(
   const combos = new Map<string, ComboFacts>();
   for (const id of reachable) {
     for (const c of brackets.combosByCard.get(id) ?? []) {
-      if (c.pieces.every((p) => reachable.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) combos.set(c.variantId, c);
+      if (c.pieces.every((p) => reachable.has(p)) && c.commanderPieces.every((p) => commanders.has(p)))
+        combos.set(c.variantId, forCommanders(c, commanders));
     }
   }
   const { cards, basics: basicLands } = buildCards(new Set([...reachable, ...openLands]), data);
