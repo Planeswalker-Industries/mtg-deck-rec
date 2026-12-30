@@ -127,6 +127,13 @@ describe('syncPrecons', () => {
     expect(table.has(slugOf(1))).toBe(true);
   });
 
+  it('knows a deck by what its file says when the file has another name', async () => {
+    const changed = deck(1, { mainBoard: [card('only-1'), card('forest', 97), card('new')] });
+    await run(archive({ [fileOf(1)]: undefined, 'AllDeckFiles/renamed.json': changed, [fileOf(2)]: {} }));
+    expect(table.get(slugOf(1))?.card_ids).toContain(idOf('new'));
+    expect(metrics()).toMatchObject({ precons: DECKS - 1, kept: 1 });
+  });
+
   it('removes a precon whose file is gone from an archive that reads whole', async () => {
     await run(archive({ [fileOf(1)]: undefined }));
     expect(table.has(slugOf(1))).toBe(false);

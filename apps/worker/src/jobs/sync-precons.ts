@@ -79,7 +79,10 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
         continue;
       }
       readKeys.add(key);
-      if (result.kind === 'precon') found.push(result.precon);
+      if (result.kind === 'precon') {
+        readKeys.add(preconKey(result.precon.slug));
+        found.push(result.precon);
+      }
     }
     // The archive ends before the stream's padding does.
     gunzip.resume();
