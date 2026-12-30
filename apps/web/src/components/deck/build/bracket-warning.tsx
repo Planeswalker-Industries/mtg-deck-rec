@@ -178,7 +178,7 @@ export function BracketWarning({
     return () => {
       active = false;
     };
-    // `pricedKey` stands for `priceOf`, which is a new function whenever any price arrives.
+    // `pricedKey` stands for `priceOf`, which is a new function whenever one of the deck's prices arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, offerContext, analysisIds, limits, upgrade, tournament, awaitingPrices, pricedKey]);
   if (gone || dismissed === result) return null;
