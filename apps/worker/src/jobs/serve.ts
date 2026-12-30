@@ -27,7 +27,7 @@ import { precomputeBaseline, precomputeCommanders } from './precompute-commander
 import { precomputeEase, scheduledEase } from './precompute-ease';
 import { precomputeGrade } from './precompute-grade';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
-import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
+import { fullScoresDue, precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
 import { precomputeCombos, precomputeRoles } from './precompute-tables';
 import { syncEdhrec } from './sync-edhrec';
@@ -57,7 +57,7 @@ const SHUTDOWN_DEADLINE_MS = 45_000;
 const SHUTDOWN_REASON = 'stopped when the worker shut down';
 /** Exit code when the deadline ends a duty early, or a duty is stuck, so the stop shows as unclean. */
 const EXIT_INTERRUPTED = 1;
-/** How long the duty in hand may run before the worker restarts. */
+/** How long the duty in hand may go without progress before the worker restarts. */
 const STUCK_AFTER_MS = STUCK_DUTY_MINUTES * MS_PER_MINUTE;
 /**
  * How long closing the open runs may take before the process exits anyway, so a database that stopped answering can't
@@ -67,8 +67,8 @@ const CLOSE_RUNS_TIMEOUT_MS = 10_000;
 /** The worker's environment variable holding the owner's TopDeck key (as sync:topdeck reads it). */
 const TOPDECK_KEY_ENV = 'TOPDECK_API_KEY';
 
-/** The duty the loop is waiting on, and since when; null between duties. */
-let inHand: { name: string; since: number } | null = null;
+/** The duty the loop is waiting on, and when it last got somewhere (its start, until it says so); null between duties. */
+let inHand: { name: string; progressAt: number } | null = null;
 
 /** Closes this process's open runs as abandoned with `reason`, then exits as unclean; Docker restarts the worker. */
 function abandonAndExit(sql: Sql, reason: string): void {
@@ -259,24 +259,40 @@ function elapsed(since: number): string {
  * Runs one duty, logging a failure instead of letting it stop the others. An announced duty (the rebuilds, which take
  * seconds to hours) logs when it starts and how long it took; the ones every pass runs (check-in, lookups, the crawl
  * trigger) stay quiet unless they fail. A duty the loop waits on is recorded as the one in hand, so the heartbeat can
- * tell a stuck one; a background duty (EDHREC, the corpus's card pairs) is not.
+ * tell a stuck one; a background duty (EDHREC, the corpus's card pairs) is not. A duty that may outlast STUCK_AFTER_MS
+ * calls `progress` as its parts end.
  */
 async function duty(
   name: string,
-  run: () => Promise<unknown>,
+  run: (progress: () => void) => Promise<unknown>,
   { announce = false, background = false }: { announce?: boolean; background?: boolean } = {},
 ): Promise<void> {
   const started = Date.now();
-  if (!background) inHand = { name, since: started };
+  const hand = { name, progressAt: started };
+  if (!background) inHand = hand;
   if (announce) console.log(`worker: ${name} started`);
   try {
-    await run();
+    await run(() => {
+      hand.progressAt = Date.now();
+    });
     if (announce) console.log(`worker: ${name} done in ${elapsed(started)}`);
   } catch (err) {
     console.error(`worker: ${name} failed after ${elapsed(started)}:`, err);
   } finally {
     if (!background) inHand = null;
   }
+}
+
+/** Whether the card grade's inputs (T131) are due: none started since the newest baseline, whose colours weight each job. */
+export async function gradeDue(sql: Sql): Promise<boolean> {
+  const [row] = await sql<{ due: boolean }[]>`
+    select exists (
+      select 1 from public.sync_runs b
+      where b.job = 'precompute_baseline' and b.status = 'succeeded'
+        and not exists (select 1 from public.sync_runs g where g.job = 'precompute_grade' and g.started_at >= b.finished_at)
+    ) as due
+  `;
+  return row?.due ?? false;
 }
 
 /** Whether a duty is due; a check that fails (a setting or table this database lacks yet) counts as not due. */
@@ -299,7 +315,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - a collation every `collateEveryMinutes` (a pass with nothing new records nothing), then the precompute worker's
  *   checks (T055): the stats and scores of commanders whose decks changed, substitute lists that are due (a few
  *   minutes at a time, carried on in the next pass), card roles and combo pieces if their inputs moved;
- * - the nightly baseline at `baselineHourUtc`, which ends by re-scoring every commander, then the card grade's inputs;
+ * - the nightly baseline at `baselineHourUtc`, then every score (again if that run doesn't finish), then the card grade's
+ *   inputs;
  * - every score again whenever app_config.corpus changes;
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
@@ -311,7 +328,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  *
  * When something last ran is read from sync_runs and crawl.runs, so a restart neither repeats nor skips work. A stop
  * signal ends the loop after the duty in hand; an EDHREC fetch or TopDeck sync stopped halfway keeps what it wrote and is
- * retried after `retryHours`. A duty in hand past STUCK_AFTER_MS ends the process the same way, so Docker restarts it.
+ * retried after `retryHours`. A duty in hand with no progress for STUCK_AFTER_MS ends the process the same way, so Docker
+ * restarts it.
  */
 export async function serve({ once = false }: { once?: boolean } = {}): Promise<void> {
   const sql = connect();
@@ -335,10 +353,10 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
   // Long duties (a rebuild takes minutes) must not make the collector look offline, but a stuck one must: past
   // STUCK_AFTER_MS the worker stops checking in, closes its runs and exits, and Docker starts it again.
   const heartbeat = setInterval(() => {
-    if (inHand && Date.now() - inHand.since > STUCK_AFTER_MS) {
+    if (inHand && Date.now() - inHand.progressAt > STUCK_AFTER_MS) {
       clearInterval(heartbeat);
-      console.error(`worker: ${inHand.name} is stuck after ${elapsed(inHand.since)}; closing its runs and restarting`);
-      abandonAndExit(sql, `stuck: ${inHand.name} ran past ${STUCK_AFTER_MS / MS_PER_MINUTE} min`);
+      console.error(`worker: ${inHand.name} is stuck: no progress for ${elapsed(inHand.progressAt)}; closing its runs and restarting`);
+      abandonAndExit(sql, `stuck: ${inHand.name} made no progress for ${STUCK_AFTER_MS / MS_PER_MINUTE} min`);
       return;
     }
     void checkIn(sql).catch(() => {});
@@ -378,11 +396,17 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
       }
       if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule)))) {
         await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
-        // The card grade's inputs (T131) weight each job by the colour baselines just written.
+      }
+      if (
+        asked.duties.has('scores') ||
+        (await due('scores', async () => (await fullScoresDue(sql)) || (await scoreSettingsChanged(sql))))
+      ) {
+        await duty('scores', (onProgress) => precomputeScores({ sql, onProgress }), { announce: true });
+      }
+      // After the scores, which write the commander sets it fills in.
+      if (await due('card grade inputs', () => gradeDue(sql))) {
         await duty('card grade inputs', () => precomputeGrade(sql), { announce: true });
       }
-      if (asked.duties.has('scores') || (await due('scores', () => scoreSettingsChanged(sql))))
-        await duty('scores', () => precomputeScores({ sql }), { announce: true });
       if (collating || substitutesPending) {
         await duty(
           'substitutes',

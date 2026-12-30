@@ -46,7 +46,7 @@ import {
   type KeyRows,
   type PageRows,
 } from '../lib/serving';
-import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
+import { finishRun, heartbeat, startRun, SYNC_RUN_STALE_AFTER, type SyncMetrics } from '../lib/sync-runs';
 
 /** Commanders whose rows are merged per transaction: small enough that a merge holds its locks briefly. */
 const SETS_PER_CHUNK = 200;
@@ -56,8 +56,13 @@ const SCORE_TOLERANCE = 0.001;
 const COUNT_TOLERANCE = 1e-9;
 /** A full run that would leave fewer rows than this share of the last full run's refuses, as the aggregate does. */
 const MIN_ROW_SHARE = 0.8;
+/** Full runs one baseline may start: the first, and two more for one that failed, was cut off or met a deploy. */
+const MAX_FULL_TRIES = 3;
 /** Where the stats come from, as sync_runs records it. */
 const SCORES_URI = 'postgres:public.commander_card_stats';
+
+/** What a full run's record holds from its start. */
+const FULL_RUN: SyncMetrics = { full: 1 };
 
 /** A commander or pair the serving tables score. */
 interface CommanderSet {
@@ -607,6 +612,31 @@ async function mergePartnerTotals(
   }
 }
 
+/**
+ * Removes the rows of every set not in `stg_sets`, and returns how many. commander_sets names each set with rows, since a
+ * chunk writes both in one transaction: looking there spares reading all of commander_card_scores for the few that
+ * dropped out (6 min of a full run on hosted, 2026-12-29). Its own rows go last, so a cut-off removal is found again.
+ */
+async function removeDroppedSets(db: ReservedSql): Promise<number> {
+  await db`drop table if exists stg_dropped`;
+  await db`
+    create temp table stg_dropped as
+    select s.commander_1, s.commander_2 from public.commander_sets s
+    where not exists (select 1 from stg_sets t where t.commander_1 = s.commander_1 and t.commander_2 = s.commander_2)
+  `;
+  // Without its size the planner may read the whole table for a few sets.
+  await db`analyze stg_dropped`;
+  let removed = 0;
+  for (const table of ['commander_card_scores', 'commander_pair_pool', 'commander_card_priors']) {
+    const { count } = await db`
+      delete from public.${db(table)} s using stg_dropped d where s.commander_1 = d.commander_1 and s.commander_2 = d.commander_2
+    `;
+    removed += count;
+  }
+  await db`delete from public.commander_sets s using stg_dropped d where s.commander_1 = d.commander_1 and s.commander_2 = d.commander_2`;
+  return removed;
+}
+
 export interface ScoresResult {
   status: 'succeeded' | 'failed_sanity';
   rows: number;
@@ -615,13 +645,15 @@ export interface ScoresResult {
 /**
  * commander_card_scores and partner_card_totals from the per-key stats (T055). With `commanderIds`, only the commanders
  * and pairs involving them (the per-commander pass after their decks changed); without, every one, and rows of
- * commanders that no longer have decks go. Rows are written only where they moved.
+ * commanders that no longer have decks go. Rows are written only where they moved. `onProgress` is called whenever a part
+ * is done, so the worker can tell a long run from a stuck one.
  */
 export async function precomputeScores({
   commanderIds,
   force = false,
   sql: given,
-}: { commanderIds?: readonly number[]; force?: boolean; sql?: Sql } = {}): Promise<ScoresResult> {
+  onProgress = () => {},
+}: { commanderIds?: readonly number[]; force?: boolean; sql?: Sql; onProgress?: () => void } = {}): Promise<ScoresResult> {
   const sql = given ?? connect();
   const full = commanderIds === undefined;
   const only = full ? null : new Set(commanderIds);
@@ -636,6 +668,8 @@ export async function precomputeScores({
     );
     if (start.kind === 'skipped') return { status: 'succeeded', rows: 0 };
     runId = start.runId;
+    // Said at the start, so a run that never ends still counts as a try (`fullScoresDue`).
+    if (full) await sql`update public.sync_runs set metrics = ${sql.json(FULL_RUN)} where id = ${runId}`;
 
     // Every input from one moment, on one connection: a sync or a collation that commits meanwhile is the next pass's.
     const read = await fromOneMoment(sql, async (db) => {
@@ -695,6 +729,7 @@ export async function precomputeScores({
         rowsByKey,
       };
     });
+    onProgress();
     const { settings, scoringConfig, baselines, facts, identityMonths, edhrec, pairPoolDepth, poolCards } = read;
     const { keysByCommander, sets, partners, pages, rolesByCard, shapes, rowsByKey } = read;
     const scoring = scoringConfig.corpus;
@@ -784,6 +819,7 @@ export async function precomputeScores({
         poolRows += result.poolRows;
         priorRows += result.priorRows;
         await heartbeat(sql, runId, staged);
+        onProgress();
       }
       metrics.derivedPairs = derived;
       metrics.pairPoolRows = poolRows;
@@ -797,36 +833,8 @@ export async function precomputeScores({
           ['commander_1', 'commander_2'],
           sets.map((s) => [s.commander1, s.commander2]),
         );
-        const [gone] = await db<{ n: number }[]>`
-          with gone as (
-            delete from public.commander_card_scores s
-            where not exists (select 1 from stg_sets t where t.commander_1 = s.commander_1 and t.commander_2 = s.commander_2)
-            returning 1
-          )
-          select count(*)::int as n from gone
-        `;
-        removed += gone?.n ?? 0;
-        const [gonePool] = await db<{ n: number }[]>`
-          with gone as (
-            delete from public.commander_pair_pool s
-            where not exists (select 1 from stg_sets t where t.commander_1 = s.commander_1 and t.commander_2 = s.commander_2)
-            returning 1
-          )
-          select count(*)::int as n from gone
-        `;
-        const [gonePriors] = await db<{ n: number }[]>`
-          with gone as (
-            delete from public.commander_card_priors s
-            where not exists (select 1 from stg_sets t where t.commander_1 = s.commander_1 and t.commander_2 = s.commander_2)
-            returning 1
-          )
-          select count(*)::int as n from gone
-        `;
-        removed += (gonePool?.n ?? 0) + (gonePriors?.n ?? 0);
-        await db`
-          delete from public.commander_sets s
-          where not exists (select 1 from stg_sets t where t.commander_1 = s.commander_1 and t.commander_2 = s.commander_2)
-        `;
+        removed += await removeDroppedSets(db);
+        onProgress();
       }
       const totals = await mergePartnerTotals(db, partners, inputs, full);
       metrics.partnerRows = totals.staged;
@@ -856,12 +864,30 @@ export async function precomputeScores({
     return { status: 'succeeded', rows: staged };
   } catch (err) {
     if (runId !== null) {
-      await finishRun(sql, runId, 'failed', { rowsRead: 0, error: err instanceof Error ? err.message : String(err) }).catch(() => {});
+      const error = err instanceof Error ? err.message : String(err);
+      await finishRun(sql, runId, 'failed', { rowsRead: 0, error, ...(full ? { metrics: FULL_RUN } : {}) }).catch(() => {});
     }
     throw err;
   } finally {
     if (!given) await sql.end({ timeout: 5 });
   }
+}
+
+/**
+ * Whether every score is due again: no full run since the newest baseline has succeeded or is still going (one started by
+ * hand, say), and it has tries left. So the next worker takes up a run that a restart cut off.
+ */
+export async function fullScoresDue(sql: Sql): Promise<boolean> {
+  const [row] = await sql<{ due: boolean }[]>`
+    select count(r.id) < ${MAX_FULL_TRIES}
+       and count(*) filter (where r.status = 'succeeded'
+         or r.status = 'running' and r.heartbeat_at > now() - ${SYNC_RUN_STALE_AFTER}::interval) = 0 as due
+    from (select max(finished_at) as at from public.sync_runs where job = 'precompute_baseline' and status = 'succeeded') b
+    left join public.sync_runs r on r.job = 'precompute_scores' and (r.metrics ->> 'full')::int = 1 and r.started_at >= b.at
+    where b.at is not null
+    group by b.at
+  `;
+  return row?.due ?? false;
 }
 
 /**

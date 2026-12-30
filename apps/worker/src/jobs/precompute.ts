@@ -48,8 +48,9 @@ export async function precompute({
           while ((await precomputeCommanders(sql)).commanders > 0);
           break;
         case 'baseline':
-          // The baseline ends with every score, so a separate scores part would only repeat it.
+          // Every score follows its baseline, so a separate scores part would only repeat it.
           if ((await precomputeBaseline(sql, { force })) === 'failed_sanity') return;
+          if ((await precomputeScores({ sql, force })).status === 'failed_sanity') return;
           break;
         case 'grade':
           // The card grade's inputs (T131), weighted by the baseline just written.
