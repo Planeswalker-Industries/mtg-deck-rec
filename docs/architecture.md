@@ -8,7 +8,7 @@ things are. When it and the code disagree, the code wins and this file is fixed 
 
 | Piece | Where | Deploys from |
 | --- | --- | --- |
-| `apps/web` (Next.js) | Vercel, functions in `cle1` | `main` (production), any branch (preview) |
+| `apps/web` (Next.js) | Vercel, functions in `cle1` | `main` (production), `develop` (preview); other branches only by hand, as every build is billed (`vercel.json`) |
 | Postgres + auth (Supabase) | Supabase hosted, `us-east-2` | `main`'s migrations, through the Supabase GitHub integration; `db-push.yml` as the fallback |
 | `apps/worker` (`cli serve`) | VPS, Docker under Dokploy | `main`, through `worker-deploy.yml` |
 | `services/search-api` (Go) + Typesense | VPS, Docker under Dokploy | `main`, through `search-api-deploy.yml` |
