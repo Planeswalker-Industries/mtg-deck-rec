@@ -167,7 +167,7 @@ async function rebuildStats(sql: Sql, dirty: readonly Dirty[]): Promise<void> {
       loadCorpusConfig(sql),
       loadCatalog(sql),
       loadRoleCards(sql),
-      loadBracketData(sql),
+      loadBracketData(sql, { estimatesOnly: true }),
       sql<{ card_id: number; rate: number }[]>`select card_id, rate from public.card_global_stats`,
     ]);
     const baseline = new Map(baselineRows.map((r) => [r.card_id, r.rate]));

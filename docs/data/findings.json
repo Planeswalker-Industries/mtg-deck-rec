@@ -168,6 +168,10 @@
     {
       "claim": "A crawl day stages 56 M score rows",
       "result": "Wrong metric: 11.0 M"
+    },
+    {
+      "claim": "Sending a pass's play rates as one row a commander, its numbers in arrays, is cheaper than a row a card",
+      "result": "Declined. Hosted, 110,000 rows: 4.8 -> 2.2 MB sent, but 0.15 -> 0.24 s of Postgres's time; six other shapes were no better there. About 0.16 GB a day less for 6 s a day more, too little either way for a second way to read the table. Read whole each night, grouping took 3.4 to 7.5 s instead of 1.7"
     }
   ]
 }

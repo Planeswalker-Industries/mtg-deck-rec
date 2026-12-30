@@ -115,6 +115,15 @@ describe("verdicts", () => {
     assert.equal(verdict(limit("db_gb", 12)), "ok");
   });
 
+  it("say there was nothing to measure, where that is normal, whatever its finding", () => {
+    const quiet = snapshot(1, { last_24h: { stats_s_per_batch: null, derived_pairs_scored: 0 } });
+    const one = { ...limit("last_24h.stats_s_per_batch", 30, "F1"), idle: "no stats pass" };
+    for (const status of ["proposed", "done"]) {
+      assert.equal(verdict(one, { snap: quiet, status }), "not judged");
+      assert.equal(verdict({ ...one, max: 9 }, { status }), status === "done" ? "breach" : "known");
+    }
+  });
+
   it("say a rate isn't judged rather than pass it", () =>
     assert.equal(verdict(limit("window.search_queue_docs_per_day", 1)), "not judged"));
 

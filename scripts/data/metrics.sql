@@ -33,7 +33,7 @@ select jsonb_pretty(jsonb_build_object(
   'derived_pairs', (select count(*) from public.commander_sets where derived),
   'last_24h', jsonb_build_object(
     'stats_s_per_batch', (select round(avg(extract(epoch from finished_at - started_at) / ceil((metrics ->> 'commanders')::numeric / 50)))
-                          from last_day where job = 'precompute_commanders'),
+                          from last_day where job = 'precompute_commanders' and (metrics ->> 'commanders')::numeric > 0),
     'derived_pairs_scored', (select coalesce(sum((metrics ->> 'derivedPairs')::bigint), 0)
                              from last_day where job = 'precompute_scores' and (metrics ->> 'full')::int = 0)),
   'age_h', jsonb_build_object(
