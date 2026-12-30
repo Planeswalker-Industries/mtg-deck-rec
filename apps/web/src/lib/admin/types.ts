@@ -260,6 +260,7 @@ export const ADMIN_SYNC_JOBS = [
   "vote_aggregate",
   "edhrec_stats",
   "spellbook_combos",
+  "mtgjson_precons",
   "corpus_collate",
   "edhrec_pages",
   "precompute_commanders",

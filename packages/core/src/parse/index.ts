@@ -15,6 +15,7 @@ export * from './collection-link';
 export * from './edhrec';
 export * from './json-root-stream';
 export * from './commander-spellbook';
+export * from './mtgjson-deck';
 export * from './topdeck';
 export * from './collection-export';
 export * from './export-targets';

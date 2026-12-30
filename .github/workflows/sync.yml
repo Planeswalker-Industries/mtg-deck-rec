@@ -71,6 +71,17 @@ jobs:
         if: ${{ !cancelled() && vars.SPELLBOOK_SYNC_ENABLED == 'true' }}
         run: yarn workspace @mtg/worker cli sync:spellbook $FORCE
 
+      # MTGJSON's deck archive: about 265 MB, rebuilt daily though precons come out a few times a year, so Mondays only
+      # (or by hand). It resolves cards, so it follows the catalog.
+      - name: Precons
+        if: ${{ !cancelled() }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u +%u)" = 1 ]; then
+            yarn workspace @mtg/worker cli sync:precons $FORCE
+          else
+            echo "Mondays only"
+          fi
+
       # Each sync drains the queue itself when it finishes, so this is the sweep that catches anything left: a job
       # that skipped as unchanged, a write from somewhere else, or a drain that failed and left its rows in place.
       # It is a no-op when the secrets aren't set, which is how a fork or a run without an index behaves.

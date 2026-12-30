@@ -12,6 +12,7 @@ export type SyncJob =
   | 'edhrec_stats'
   | 'edhrec_pages'
   | 'spellbook_combos'
+  | 'mtgjson_precons'
   | 'precompute_commanders'
   | 'precompute_baseline'
   | 'precompute_scores'

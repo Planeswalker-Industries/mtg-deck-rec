@@ -12,6 +12,7 @@ const TAGS_BY_JOB: Record<SyncJob, CacheTag[]> = {
   edhrec_stats: [], // the retired import:edhrec; kept for its run history
   edhrec_pages: [], // raw: nothing the web app caches reads it
   spellbook_combos: [], // nor this
+  mtgjson_precons: [], // a new precon may wait for the lists' own cache to run out
   precompute_commanders: ['corpus', 'recs'],
   precompute_baseline: ['corpus', 'recs'],
   precompute_scores: ['corpus', 'recs'],
