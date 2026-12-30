@@ -1971,6 +1971,39 @@ export type Database = {
         }
         Relationships: []
       }
+      mtgjson_precons: {
+        Row: {
+          card_ids: number[]
+          commander_ids: number[]
+          name: string
+          quantities: number[]
+          released_on: string
+          set_code: string
+          slug: string
+          source_url: string | null
+        }
+        Insert: {
+          card_ids: number[]
+          commander_ids: number[]
+          name: string
+          quantities: number[]
+          released_on: string
+          set_code: string
+          slug: string
+          source_url?: string | null
+        }
+        Update: {
+          card_ids?: number[]
+          commander_ids?: number[]
+          name?: string
+          quantities?: number[]
+          released_on?: string
+          set_code?: string
+          slug?: string
+          source_url?: string | null
+        }
+        Relationships: []
+      }
       partner_card_totals: {
         Row: {
           card_id: number
@@ -3979,6 +4012,7 @@ export type Database = {
         | "precompute_grade"
         | "manapool_prices"
         | "cardkingdom_prices"
+        | "mtgjson_precons"
       sync_status:
         | "running"
         | "succeeded"
@@ -4196,6 +4230,7 @@ export const Constants = {
         "precompute_grade",
         "manapool_prices",
         "cardkingdom_prices",
+        "mtgjson_precons",
       ],
       sync_status: [
         "running",

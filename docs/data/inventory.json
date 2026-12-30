@@ -447,6 +447,13 @@
     "rebuild": "backup only",
     "keep": "kept: counts, no player"
   },
+  "public.mtgjson_precons": {
+    "kind": "catalog",
+    "writers": "sync-precons.ts",
+    "readers": "none yet: Paste a decklist and Build from a commander come next",
+    "rebuild": "cli sync:precons (weekly)",
+    "keep": "the current value"
+  },
   "public.partner_card_totals": {
     "kind": "derived",
     "writers": "precompute-scores.ts",

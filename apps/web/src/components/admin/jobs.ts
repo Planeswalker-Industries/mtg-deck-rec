@@ -23,6 +23,7 @@ export const JOB_LABEL: Record<AdminSyncJob, string> = {
   vote_aggregate: "Vote aggregate (retired)",
   edhrec_stats: "EDHREC stats (retired)",
   spellbook_combos: "Spellbook combos",
+  mtgjson_precons: "Precon lists",
   corpus_collate: "Corpus collation",
   edhrec_pages: "EDHREC import",
   precompute_commanders: "Commander stats",

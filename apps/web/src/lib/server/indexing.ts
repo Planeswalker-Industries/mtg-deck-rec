@@ -1,5 +1,6 @@
 import type { CorpusSettings } from "@mtg/core/scoring";
 import type { Metadata } from "next";
+import { deckListed, DECKS_LISTED_FROM } from "@/lib/deck-indexing";
 import type { PublicClient } from "./supabase";
 
 /**
@@ -54,5 +55,48 @@ export async function loadIndexedCards(db: PublicClient, settings: Pick<CorpusSe
     const last = data.at(-1);
     if (data.length < PAGE_ROWS || !last) return cards;
     after = last.slug;
+  }
+}
+
+/** A saved deck's page that search engines are asked to list, and when the deck last changed. */
+export interface IndexedDeck {
+  path: string;
+  lastModified: string;
+}
+
+/**
+ * The saved decks in the sitemap (`deckListed`, the rule their own pages follow). Read in pages by id, and never put in
+ * a server cache: a deck that is hidden, deleted or renamed must leave the list by itself, whichever of the many ways
+ * that happened.
+ */
+export async function loadIndexedDecks(db: PublicClient): Promise<IndexedDeck[]> {
+  const decks: IndexedDeck[] = [];
+  let after: string | null = null;
+  for (;;) {
+    let query = db
+      .from("decks")
+      .select("id, code, name, is_public, card_count, copied_from, created_at, updated_at, commander:cards!decks_commander_1_fkey(slug)")
+      .eq("is_public", true)
+      .is("copied_from", null)
+      .gte("created_at", DECKS_LISTED_FROM)
+      .order("id")
+      .limit(PAGE_ROWS);
+    if (after !== null) query = query.gt("id", after);
+    const { data, error } = await query;
+    if (error) throw new Error(`Loading the saved decks to list failed: ${error.message}`);
+    for (const row of data) {
+      const listed = deckListed({
+        name: row.name,
+        isPublic: row.is_public,
+        cardCount: row.card_count,
+        hasCommander: row.commander !== null,
+        isCopy: row.copied_from !== null,
+        createdAt: row.created_at,
+      });
+      if (listed && row.commander) decks.push({ path: `/decks/${row.commander.slug}/${row.code}`, lastModified: row.updated_at });
+    }
+    const last = data.at(-1);
+    if (data.length < PAGE_ROWS || !last) return decks;
+    after = last.id;
   }
 }

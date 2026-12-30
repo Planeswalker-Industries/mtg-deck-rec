@@ -27,7 +27,7 @@ import { precomputeBaseline, precomputeCommanders } from './precompute-commander
 import { precomputeEase, scheduledEase } from './precompute-ease';
 import { precomputeGrade } from './precompute-grade';
 import { precomputeGlobalPairs, precomputePairs } from './precompute-pairs';
-import { precomputeScores, scoreSettingsChanged } from './precompute-scores';
+import { fullScoresDue, precomputeScores, scoreSettingsChanged } from './precompute-scores';
 import { precomputeSubstitutes } from './precompute-substitutes';
 import { precomputeCombos, precomputeRoles } from './precompute-tables';
 import { syncEdhrec } from './sync-edhrec';
@@ -279,6 +279,18 @@ async function duty(
   }
 }
 
+/** Whether the card grade's inputs (T131) are due: none started since the newest baseline, whose colours weight each job. */
+export async function gradeDue(sql: Sql): Promise<boolean> {
+  const [row] = await sql<{ due: boolean }[]>`
+    select exists (
+      select 1 from public.sync_runs b
+      where b.job = 'precompute_baseline' and b.status = 'succeeded'
+        and not exists (select 1 from public.sync_runs g where g.job = 'precompute_grade' and g.started_at >= b.finished_at)
+    ) as due
+  `;
+  return row?.due ?? false;
+}
+
 /** Whether a duty is due; a check that fails (a setting or table this database lacks yet) counts as not due. */
 async function due(name: string, check: () => Promise<boolean>): Promise<boolean> {
   try {
@@ -299,7 +311,8 @@ async function due(name: string, check: () => Promise<boolean>): Promise<boolean
  * - a collation every `collateEveryMinutes` (a pass with nothing new records nothing), then the precompute worker's
  *   checks (T055): the stats and scores of commanders whose decks changed, substitute lists that are due (a few
  *   minutes at a time, carried on in the next pass), card roles and combo pieces if their inputs moved;
- * - the nightly baseline at `baselineHourUtc`, which ends by re-scoring every commander, then the card grade's inputs;
+ * - the nightly baseline at `baselineHourUtc`, then every score (again if that run doesn't finish), then the card grade's
+ *   inputs;
  * - every score again whenever app_config.corpus changes;
  * - the card pairs (T064) of keys whose stats moved, after each collation, and the corpus's every `globalPairsEveryDays`;
  * - an EDHREC fetch every `edhrecEveryDays`, in the background, since it takes hours and lookups must not wait on it;
@@ -377,12 +390,19 @@ export async function serve({ once = false }: { once?: boolean } = {}): Promise<
         await duty('commander stats', () => precomputeCommanders(sql), { announce: true });
       }
       if (asked.duties.has('baseline') || (await due('the nightly baseline', () => baselineDue(sql, schedule)))) {
+        // Alone, and the scores after it alone: STUCK_AFTER_MS counts from each one's start.
         await duty('nightly baseline', () => precomputeBaseline(sql), { announce: true });
-        // The card grade's inputs (T131) weight each job by the colour baselines just written.
+      }
+      if (
+        asked.duties.has('scores') ||
+        (await due('scores', async () => (await fullScoresDue(sql)) || (await scoreSettingsChanged(sql))))
+      ) {
+        await duty('scores', () => precomputeScores({ sql }), { announce: true });
+      }
+      // After the scores, which write the commander sets it fills in.
+      if (await due('card grade inputs', () => gradeDue(sql))) {
         await duty('card grade inputs', () => precomputeGrade(sql), { announce: true });
       }
-      if (asked.duties.has('scores') || (await due('scores', () => scoreSettingsChanged(sql))))
-        await duty('scores', () => precomputeScores({ sql }), { announce: true });
       if (collating || substitutesPending) {
         await duty(
           'substitutes',

@@ -420,6 +420,42 @@ export function colourNeedsOf(main: readonly ManaEntry[], commanders: readonly M
   return deck.rows();
 }
 
+/** How well a deck's lands cast it: what a land split is judged by. */
+export interface CastOnCurve {
+  /**
+   * The mean chance that a card is cast on curve, the commanders among them. Every card counts the same, so one
+   * demanding card can't outweigh the many a colour casts.
+   */
+  mean: number;
+  /**
+   * Each commander's chance as a share of its own consistency target, 1 once it is met, in the order given. One each,
+   * never one figure for the pair: a partner's gain must not hide the other's loss.
+   */
+  commanders: number[];
+}
+
+export function castOnCurve(main: readonly ManaEntry[], commanders: readonly ManaCard[], deckColours: string): CastOnCurve {
+  const deck = readDeck(main, deckColours);
+  let sum = 0;
+  let cards = 0;
+  for (const { card, quantity } of main) {
+    const best = deck.read(card);
+    if (!best) continue;
+    sum += best.chance() * quantity;
+    cards += quantity;
+  }
+  const shares = commanders.map((card) => {
+    const best = deck.read(card);
+    // No coloured cost: any lands cast it.
+    if (!best) return 1;
+    const chance = best.chance();
+    sum += chance;
+    cards++;
+    return Math.min(1, chance / consistencyTarget(best.half.manaValue));
+  });
+  return { mean: cards > 0 ? sum / cards : 0, commanders: shares };
+}
+
 /**
  * The mana base of a deck: per colour, its requirement and credited sources; cards under target, worst first; and
  * the chance of 3, 4 and 6 mana on time. Commanders are cast, never drawn: their needs count, their mana doesn't.
