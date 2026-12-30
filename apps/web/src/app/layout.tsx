@@ -33,6 +33,9 @@ export const viewport: Viewport = {
   themeColor: THEME_COLOR,
   // One light theme: keeps phone browsers' auto dark mode off the page from the first byte (globals.css says so too).
   colorScheme: "only light",
+  // The page shrinks to the room above the phone's keyboard. Left out, only the view onto it does, and scrolling the
+  // browser's bars away leaves a blank strip above the keys.
+  interactiveWidget: "resizes-content",
 };
 
 /**
