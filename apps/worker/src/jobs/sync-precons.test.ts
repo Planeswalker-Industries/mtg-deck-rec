@@ -148,10 +148,25 @@ describe('syncPrecons', () => {
     expect(table.has(slugOf(2))).toBe(true);
   });
 
-  it('removes a precon whose own file says it is another product, even from a partly broken archive', async () => {
-    await run(archive({ [fileOf(1)]: deck(1, { type: 'Theme Deck' }), [fileOf(2)]: {} }));
-    expect(table.has(slugOf(1))).toBe(false);
-    expect(table.has(slugOf(2))).toBe(true);
+  it.each(['Theme Deck', 'Commander Deck (Reprint)'])(
+    'keeps a precon whose file turns up typed "%s", and follows it once it reads again',
+    async (type) => {
+      const before = table.get(slugOf(1));
+      await run(archive({ [fileOf(1)]: deck(1, { type }) }));
+      expect(table.get(slugOf(1))).toEqual(before);
+      expect(table.size).toBe(DECKS);
+      expect(metrics()).toMatchObject({ precons: DECKS - 1, malformed: 1, kept: 1 });
+
+      await run(archive({ [fileOf(1)]: deck(1, { mainBoard: [card('only-1'), card('forest', 97), card('fixed')] }) }));
+      expect(table.get(slugOf(1))?.card_ids).toContain(idOf('fixed'));
+      expect(metrics()).toMatchObject({ precons: DECKS, malformed: 0, kept: 0 });
+    },
+  );
+
+  it('still passes over another product it never held', async () => {
+    await run(archive({ [fileOf(21)]: deck(21, { type: 'Theme Deck', name: 'Commander Deck' }) }));
+    expect(table.size).toBe(DECKS);
+    expect(metrics()).toMatchObject({ malformed: 0, kept: 0 });
   });
 
   it('takes the new list when a broken file reads again', async () => {

@@ -35,8 +35,9 @@ const listKey = (row: { set_code: string; card_ids: number[]; quantities: number
  * MTGJSON's deck archive → public.mtgjson_precons: Wizards' Commander precons, one row a deck, by our card ids. One
  * request a run, skipped when the archive is unchanged. A deck with a card the catalog lacks waits for the catalog
  * rather than being stored short. An archive with unreadable files proves nothing gone: in such a run a precon we hold
- * goes only when its own file was read and says so (another name, another type), and a missing file counts as a removal
- * only once every file reads. Same failure model as the other syncs: stage, sanity-check, write only what differs.
+ * goes only when its own file was read as a precon under another name, and a missing file counts as a removal only once
+ * every file reads. A file that is there but no longer typed as a Commander deck counts as unreadable. Same failure model
+ * as the other syncs: stage, sanity-check, write only what differs.
  */
 export async function syncPrecons({ force = false }: { force?: boolean } = {}): Promise<'succeeded' | 'skipped' | 'failed_sanity'> {
   const sql = connect();
@@ -71,11 +72,16 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
       filesRead++;
       if (filesRead % HEARTBEAT_EVERY === 0) await heartbeat(sql, runId, filesRead);
       const key = deckFileKey(file.name);
-      // The file of a precon we hold is read whatever it says: one that lost its type is broken, not gone.
+      // The file of a precon we hold is read whatever it says: one that lost or changed its type is broken, not gone.
       if (!file.body.includes(COMMANDER_MARK) && !storedKeys.has(key)) continue;
       const result = readDeck(file.body);
       if (result.kind === 'malformed') {
         malformed.push(`${file.name}: ${result.why}`);
+        continue;
+      }
+      // A printed precon doesn't become another product: a new type on one we hold is upstream's slip, so its row stays.
+      if (result.kind === 'other' && storedKeys.has(key)) {
+        malformed.push(`${file.name}: no longer typed as a Commander deck`);
         continue;
       }
       readKeys.add(key);
