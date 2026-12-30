@@ -60,7 +60,7 @@ import {
 import type { RoleTarget } from './cut';
 import { curveBucket, curveShortfall, deckCurve, isFrontLand, statCardType, type StatCardType } from './curve';
 import { CURVE_CARDS_OFF_MAX, CURVE_LINE, curveCardsOff } from '../journey/deck-tally';
-import { manaLetters, type ManaCard, type ManaEntry } from '../journey/mana-base';
+import { castOnCurve, manaLetters, type CastOnCurve, type ManaCard, type ManaEntry } from '../journey/mana-base';
 import {
   bandsBroken as cardBandsBroken,
   colourDeficits,
@@ -135,8 +135,9 @@ export { pairGateRate } from './pair-gate';
  *    capped by `colourSourceCaps`), leaving the basic land count. The best scoring goes in first. A land
  *    that always enters tapped competes only while it makes more of the short colours than the best land that can enter
  *    untapped, up to as many as the commander's decks run (`tappedCap`); otherwise it goes in only while no
- *    land that can enter untapped makes any short colour, and never with no colour short. Each basic goes to the colour
- *    furthest under its target, the rest split by the spells' mana symbols.
+ *    land that can enter untapped makes any short colour, and never with no colour short. Each basic goes to the
+ *    colour furthest under its target, the rest split by the spells' mana symbols; when no split meets every target,
+ *    basics then move into the short colours that cast more of the deck's cards on curve (`castOnCurve`), never at a commander's cost.
  * 7. From a collection, nonland picks go on while the collection has cards left (a weak owned card beats an empty slot),
  *    but nonbasic lands stop once the best one left scores under `qualityFloor`, leaving those slots to basics, unless
  *    basics can't finish the mana base: a land under the floor still goes in while a colour would stay short of its
@@ -218,6 +219,9 @@ export function splitBasics(count: number, identityMask: number, symbols: Readon
   }
   return new Map(colours.flatMap((c, i) => ((whole[i] ?? 0) > 0 ? [[c, whole[i] ?? 0] as const] : [])));
 }
+
+/** A move of one basic must raise the mean chance of casting a card on curve by more than this: rounding never decides. */
+const CAST_MEAN_STEP = 1e-9;
 
 /** Colours in an identity mask. */
 const colourCount = (mask: number) => COLOURS.filter((_, i) => (mask & (1 << i)) !== 0).length;
@@ -1415,8 +1419,8 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
     return card === null ? 0 : cardShortColoursMade(card, needs, short, deckColours);
   };
 
-  // Basic lands make up the land count: each to the colour furthest under its source target, the rest split by the
-  // mana symbols of the spells and the commanders (every nonland card is picked by now).
+  // Basic lands make up the land count, by the source targets and the mana symbols of the spells and the commanders
+  // (every nonland card is picked by now).
   const symbols = new Map<string, number>();
   for (const id of [...commanders, ...deck]) {
     if (isLand(id)) continue;
@@ -1428,7 +1432,8 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
       const card = input.basics.get(colour);
       return card && quantity > 0 ? [{ card: card.summary as ManaCard, quantity }] : [];
     });
-  const placeBasics = (count: number): Map<BasicColour, number> => {
+  /** Each basic to the colour furthest under its source target, the rest by the mana symbols. */
+  const placeByTargets = (count: number): Map<BasicColour, number> => {
     const toDeficit = new Map<BasicColour, number>();
     let unplaced = count;
     while (unplaced > 0) {
@@ -1444,6 +1449,36 @@ function build(input: BuildInput, chosen?: ChosenSpells, purse?: Purse): BuildRa
     const placed = new Map(toDeficit);
     for (const [colour, n] of splitBasics(unplaced, mask, symbols)) placed.set(colour, (placed.get(colour) ?? 0) + n);
     return placed;
+  };
+  const castBy = (split: ReadonlyMap<BasicColour, number>) => castOnCurve(mainEntries(basicEntries(split)), commanderMana, deckColours);
+  /**
+   * The split by targets, then, while a colour is still short, one basic at a time moves into a short colour as long
+   * as that makes the deck's cards easier to cast on curve. Targets no split can meet are each set by one card, and
+   * evening them out would give that card the lands of the many. A colour at its target takes no more, so Fix has no
+   * basic to trade back, and no move takes a commander under its own target, or further under it: each is there to
+   * cast every game.
+   */
+  const placeBasics = (count: number): Map<BasicColour, number> => {
+    let placed = placeByTargets(count);
+    if (placed.size === 0 || deckColours.length < 2) return placed;
+    let cast = castBy(placed);
+    for (;;) {
+      const short = deficits(basicEntries(placed));
+      const into = needs.map((n) => n.colour as BasicColour).filter((c) => input.basics.has(c) && (short.get(c) ?? 0) > 0);
+      let better: { split: Map<BasicColour, number>; cast: CastOnCurve } | null = null;
+      for (const to of into) {
+        for (const [from, held] of placed) {
+          if (to === from || held === 0) continue;
+          const split = new Map(placed).set(from, held - 1).set(to, (placed.get(to) ?? 0) + 1);
+          const moved = castBy(split);
+          if (moved.commanders.some((share, i) => share < cast.commanders[i]!)) continue;
+          if (moved.mean > (better?.cast ?? cast).mean + CAST_MEAN_STEP) better = { split, cast: moved };
+        }
+      }
+      if (better === null) return placed;
+      placed = better.split;
+      cast = better.cast;
+    }
   };
   /** The land slots basics would take if no more nonbasic land went in. */
   const basicSlots = () => Math.max(0, Math.min(landTarget - landCount(), slots - deck.length));
