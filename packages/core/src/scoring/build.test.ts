@@ -934,19 +934,24 @@ describe('buildDeck', () => {
     });
   });
 
-  it('gives each basic to the colour furthest under its source target', () => {
-    // A blue 1-drop needing {U}{U}{U} sets a blue target far above white's; symbols alone would favour white.
+  it("doesn't give one demanding card the basics of the many", () => {
+    // A blue 3-drop needing {U}{U}{U} sets a blue target no split can meet beside white's. Evening the two shortfalls
+    // out would favour blue, though most of the deck's cards need {W}{W}.
     const hungry = card(150, 'Blue Hunger', 'Sorcery', { manaCost: '{U}{U}{U}', manaValue: 3, identity: 2 });
-    const withHungry = new Map(cards).set(150, hungry);
+    const mostlyWhite = new Map(cards).set(150, hungry);
+    for (const c of spells.slice(0, 60)) {
+      mostlyWhite.set(c.summary.id, { ...c, colorIdentity: 1, summary: { ...c.summary, manaCost: '{W}{W}' } });
+    }
     const result = buildDeck(
       input({
-        cards: withHungry,
+        cards: mostlyWhite,
         context: context({ deck: { commanders: [COMMANDER as CardId], cards: [{ cardId: 150 as CardId, quantity: 1, section: 'main' }] } }),
       }),
     );
-    const plainsCount = result.basics.find((b) => b.card.name === 'Plains')?.quantity ?? 0;
-    const islandCount = result.basics.find((b) => b.card.name === 'Island')?.quantity ?? 0;
-    expect(islandCount).toBeGreaterThan(plainsCount);
+    const held = (name: string) => result.basics.find((b) => b.card.name === name)?.quantity ?? 0;
+    expect(held('Plains')).toBeGreaterThanOrEqual(held('Island'));
+    // Hanna costs {1}{W}{U}: however few the blue cards, the commander keeps its Islands.
+    expect(held('Island')).toBeGreaterThan(0);
   });
 
   it('caps the colour source targets: past the cap, basics follow the mana symbols', () => {
@@ -2234,10 +2239,10 @@ describe('win plans', () => {
         ].join(' | ');
       };
       expect(at(1)).toMatchInlineSnapshot(
-        `"5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,6,16,26,36,46,2,4,56,8,10,12,14,18,20,22,24,28,30,32,34,38,40,42,44,48,50,52,54,58,66,76,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215 | Plains:15,Island:5 | -"`,
+        `"5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,6,16,26,36,46,2,4,56,8,10,12,14,18,20,22,24,28,30,32,34,38,40,42,44,48,50,52,54,58,66,76,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215 | Plains:12,Island:8 | -"`,
       );
       expect(at(2)).toMatchInlineSnapshot(
-        `"5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,6,16,26,36,46,2,4,56,8,10,12,14,18,20,22,24,28,30,32,34,38,40,42,44,48,50,52,54,58,66,76,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215 | Plains:15,Island:5 | -"`,
+        `"5,7,9,11,13,15,17,19,21,23,25,27,29,31,33,35,37,39,41,43,45,47,49,51,53,55,57,59,61,63,65,67,6,16,26,36,46,2,4,56,8,10,12,14,18,20,22,24,28,30,32,34,38,40,42,44,48,50,52,54,58,66,76,200,201,202,203,204,205,206,207,208,209,210,211,212,213,214,215 | Plains:12,Island:8 | -"`,
       );
     });
 
