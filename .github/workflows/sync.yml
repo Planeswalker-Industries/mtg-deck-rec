@@ -72,11 +72,14 @@ jobs:
         run: yarn workspace @mtg/worker cli sync:spellbook $FORCE
 
       # MTGJSON's deck archive: about 265 MB, rebuilt daily though precons come out a few times a year, so Mondays only
-      # (or by hand). It resolves cards, so it follows the catalog.
+      # (or by hand). It resolves cards, so it follows the catalog. This file runs from develop and the job from main, so
+      # the step waits until the job has been released.
       - name: Precons
         if: ${{ !cancelled() }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u +%u)" = 1 ]; then
+          if [ ! -f apps/worker/src/jobs/sync-precons.ts ]; then
+            echo "Not on main yet"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u +%u)" = 1 ]; then
             yarn workspace @mtg/worker cli sync:precons $FORCE
           else
             echo "Mondays only"

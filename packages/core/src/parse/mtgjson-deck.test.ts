@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mtgjsonDeck, withoutRepeats, type MtgjsonPrecon } from './mtgjson-deck';
+import { deckFileKey, mtgjsonDeck, preconKey, withoutRepeats, type MtgjsonPrecon } from './mtgjson-deck';
 
 const card = (oracleId: string, count = 1, name = `Card ${oracleId}`) => ({ name, count, identifiers: { scryfallOracleId: oracleId } });
 const file = (over: Record<string, unknown> = {}) => ({
@@ -29,9 +29,12 @@ describe('mtgjsonDeck', () => {
     expect(deck.cards.find((c) => c.oracleId === 'forest')?.quantity).toBe(39);
     expect(deck.cards.some((c) => c.oracleId === 'c')).toBe(true);
   });
-  it('passes over every other product, and files of another shape', () => {
-    for (const other of [file({ type: 'Theme Deck' }), file({ type: 'MTGO Commander Deck' }), {}, null, 'x'])
-      expect(mtgjsonDeck(other)).toEqual({ kind: 'other' });
+  it('passes over every other product', () => {
+    for (const type of ['Theme Deck', 'MTGO Commander Deck']) expect(mtgjsonDeck(file({ type }))).toEqual({ kind: 'other' });
+  });
+  it("doesn't take a file that says no type for another product", () => {
+    for (const broken of [file({ type: undefined }), file({ type: null }), file({ type: '' }), {}, null, 'x'])
+      expect(mtgjsonDeck(broken)).toMatchObject({ kind: 'malformed' });
   });
   it('says what is wrong with a precon it cannot read, rather than storing part of it', () => {
     expect(mtgjsonDeck(file({ mainBoard: [card('a', 98)] }))).toEqual({ kind: 'malformed', why: "Assassin's Élan: 99 cards" });
@@ -41,6 +44,14 @@ describe('mtgjsonDeck', () => {
   });
   it('drops a source that is not a web address', () => {
     expect(precon({ source: 'javascript:alert(1)' }).sourceUrl).toBeNull();
+  });
+});
+
+describe('deckFileKey', () => {
+  it("matches a deck's slug, whatever its name holds", () => {
+    expect(deckFileKey('AllDeckFiles/WeAreTheBorg_TRC.json')).toBe(preconKey('we-are-the-borg-trc'));
+    expect(deckFileKey('AllDeckFiles/AssassinsElan_TRC.json')).toBe(preconKey(precon().slug));
+    expect(deckFileKey('20WaysToWin_SLD.json')).toBe(preconKey('20-ways-to-win-sld'));
   });
 });
 

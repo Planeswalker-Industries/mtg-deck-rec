@@ -1,7 +1,7 @@
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createGunzip } from 'node:zlib';
-import { mtgjsonDeck, withoutRepeats, type MtgjsonPrecon } from '@mtg/core/parse';
+import { deckFileKey, mtgjsonDeck, preconKey, withoutRepeats, type MtgjsonDeckResult, type MtgjsonPrecon } from '@mtg/core/parse';
 import { connect, reserve } from '../lib/db';
 import { politeFetch } from '../lib/http';
 import { finishRun, heartbeat, startRun, type SyncMetrics } from '../lib/sync-runs';
@@ -13,16 +13,30 @@ import { tarFiles } from '../lib/tar';
  */
 const ARCHIVE_URL = 'https://mtgjson.com/api/v5/AllDeckFiles.tar.gz';
 
-/** A run must keep at least this share of the last run's precons, so a changed archive can't empty the lists. */
+/** A run must read at least this share of the precons we hold, so a changed archive can't empty the lists. */
 const MIN_PRECON_SHARE = 0.9;
 const HEARTBEAT_EVERY = 500; // files read between heartbeats, out of about 2,900
 /** Only a file that says this is parsed: nine in ten are other products, up to several MB each. */
 const COMMANDER_MARK = Buffer.from('"Commander Deck"');
 
+const readDeck = (body: Buffer): MtgjsonDeckResult => {
+  try {
+    return mtgjsonDeck(JSON.parse(body.toString('utf8')));
+  } catch {
+    return { kind: 'malformed', why: 'not JSON' };
+  }
+};
+
+/** A row's set and list: what tells whether two decks are the same one. */
+const listKey = (row: { set_code: string; card_ids: number[]; quantities: number[] }) =>
+  `${row.set_code}|${row.card_ids.join()}|${row.quantities.join()}`;
+
 /**
  * MTGJSON's deck archive → public.mtgjson_precons: Wizards' Commander precons, one row a deck, by our card ids. One
  * request a run, skipped when the archive is unchanged. A deck with a card the catalog lacks waits for the catalog
- * rather than being stored short. Same failure model as the other syncs: stage, sanity-check, write only what differs.
+ * rather than being stored short. An archive with unreadable files proves nothing gone: in such a run a precon we hold
+ * goes only when its own file was read and says so (another name, another type), and a missing file counts as a removal
+ * only once every file reads. Same failure model as the other syncs: stage, sanity-check, write only what differs.
  */
 export async function syncPrecons({ force = false }: { force?: boolean } = {}): Promise<'succeeded' | 'skipped' | 'failed_sanity'> {
   const sql = connect();
@@ -42,8 +56,13 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
     }
     runId = start.runId;
 
+    const stored = await sql<{ slug: string; set_code: string; card_ids: number[]; quantities: number[] }[]>`
+      select slug, set_code, card_ids, quantities from public.mtgjson_precons
+    `;
+    const storedKeys = new Set(stored.map((row) => preconKey(row.slug)));
     const found: MtgjsonPrecon[] = [];
     const malformed: string[] = [];
+    const readKeys = new Set<string>();
     const gunzip = createGunzip();
     const download = pipeline(Readable.fromWeb(res.body), gunzip);
     // A failed download also ends the loop below; without this it would surface as an unhandled rejection first.
@@ -51,15 +70,23 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
     for await (const file of tarFiles(gunzip)) {
       filesRead++;
       if (filesRead % HEARTBEAT_EVERY === 0) await heartbeat(sql, runId, filesRead);
-      if (!file.body.includes(COMMANDER_MARK)) continue;
-      const result = mtgjsonDeck(JSON.parse(file.body.toString('utf8')));
+      const key = deckFileKey(file.name);
+      // The file of a precon we hold is read whatever it says: one that lost its type is broken, not gone.
+      if (!file.body.includes(COMMANDER_MARK) && !storedKeys.has(key)) continue;
+      const result = readDeck(file.body);
+      if (result.kind === 'malformed') {
+        malformed.push(`${file.name}: ${result.why}`);
+        continue;
+      }
+      readKeys.add(key);
       if (result.kind === 'precon') found.push(result.precon);
-      else if (result.kind === 'malformed') malformed.push(result.why);
     }
     // The archive ends before the stream's padding does.
     gunzip.resume();
     await download;
 
+    const kept = malformed.length > 0 ? stored.filter((row) => !readKeys.has(preconKey(row.slug))) : [];
+    const keptLists = new Set(kept.map(listKey));
     const decks = withoutRepeats(found);
     const oracleIds = [...new Set(decks.flatMap((deck) => deck.cards.map((card) => card.oracleId)))];
     const known = await sql<{ id: number; oracle_id: string }[]>`
@@ -67,7 +94,7 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
     `;
     const idOf = new Map(known.map((row) => [row.oracle_id, row.id]));
     const waiting: string[] = [];
-    const rows = decks.flatMap((deck) => {
+    const resolved = decks.flatMap((deck) => {
       const missing = deck.cards.find((card) => !idOf.has(card.oracleId));
       if (missing) {
         waiting.push(`${deck.name} (${missing.name})`);
@@ -88,12 +115,21 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
       ];
     });
 
-    const metrics: SyncMetrics = { files: filesRead, precons: rows.length, malformed: malformed.length, waiting: waiting.length };
-    const previous = start.previousMetrics?.precons;
+    // The same list under another name (a Collector's Edition) doesn't join the plain deck while that is kept.
+    const rows = resolved.filter((row) => !keptLists.has(listKey(row)));
+
+    const metrics: SyncMetrics = {
+      files: filesRead,
+      precons: rows.length,
+      malformed: malformed.length,
+      kept: kept.length,
+      waiting: waiting.length,
+    };
     if (malformed.length > 0) console.warn(`mtgjson_precons: could not read ${malformed.length}: ${malformed.slice(0, 5).join('; ')}`);
     if (waiting.length > 0) console.warn(`mtgjson_precons: ${waiting.length} wait for the catalog: ${waiting.slice(0, 5).join('; ')}`);
-    if (!force && (rows.length === 0 || (previous && rows.length < previous * MIN_PRECON_SHARE))) {
-      const error = `sanity gate: ${rows.length} precons (previous ${previous ?? 'none'})`;
+    // Against the table, not the last run: a few unreadable files a week would lower a run's own count bit by bit.
+    if (!force && (rows.length === 0 || rows.length < stored.length * MIN_PRECON_SHARE)) {
+      const error = `sanity gate: ${rows.length} precons read (${stored.length} held)`;
       await finishRun(sql, runId, 'failed_sanity', { rowsRead: filesRead, metrics, error });
       console.error(`mtgjson_precons: ${error}. The live table is unchanged; re-run with --force if this is expected.`);
       process.exitCode = 1;
@@ -123,11 +159,11 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
           )
           select count(*)::int as n from changed
         `;
-        // A deck waiting for the catalog keeps the row it has.
+        // A deck waiting for the catalog keeps the row it has, and so does one kept above.
         const [gone] = await db<{ n: number }[]>`
           with removed as (
             delete from public.mtgjson_precons p
-            where not exists (select 1 from stg_precons s where s.slug = p.slug) and not (p.slug = any(${decks.map((d) => d.slug)}::text[]))
+            where not exists (select 1 from stg_precons s where s.slug = p.slug) and not (p.slug = any(${[...decks, ...kept].map((d) => d.slug)}::text[]))
             returning 1
           )
           select count(*)::int as n from removed
@@ -144,7 +180,9 @@ export async function syncPrecons({ force = false }: { force?: boolean } = {}): 
     }
 
     await finishRun(sql, runId, 'succeeded', { rowsRead: filesRead, rowsChanged: written + removed, metrics });
-    console.log(`mtgjson_precons: ${filesRead} deck files → ${rows.length} precons (${written} written, ${removed} removed)`);
+    console.log(
+      `mtgjson_precons: ${filesRead} deck files → ${rows.length} precons (${written} written, ${removed} removed, ${kept.length} kept without a readable file)`,
+    );
     return 'succeeded';
   } catch (err) {
     if (runId !== null) {

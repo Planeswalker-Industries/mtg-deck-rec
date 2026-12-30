@@ -30,10 +30,22 @@ const slugOf = (name: string, setCode: string) =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-/** One deck file of MTGJSON's `AllDeckFiles`: a Commander precon, some other product, or a precon we can't read. */
+/** A precon's slug without its dashes: what its slug and its file's name have in common. */
+export const preconKey = (slug: string) => slug.replaceAll('-', '');
+/**
+ * The key of the deck a file of the archive holds ("AllDeckFiles/WeAreTheBorg_TRC.json"). The archive names each file by
+ * its deck and set, so a file that can't be read still says whose it is.
+ */
+export const deckFileKey = (fileName: string) => preconKey(slugOf(fileName.replace(/^.*\//, '').replace(/\.json$/i, ''), ''));
+
+/**
+ * One deck file of MTGJSON's `AllDeckFiles`: a Commander precon, some other product, or one we can't read. Only a file
+ * that names another type is another product: a missing type is a broken file, not a deck that stopped being a precon.
+ */
 export function mtgjsonDeck(file: unknown): MtgjsonDeckResult {
   const deck = record(record(file)?.data);
-  if (!deck || deck.type !== COMMANDER_DECK) return { kind: 'other' };
+  if (!deck || !filled(deck.type)) return { kind: 'malformed', why: 'no deck type' };
+  if (deck.type !== COMMANDER_DECK) return { kind: 'other' };
   const { name, code, releaseDate, source } = deck;
   if (!filled(name) || !filled(code)) return { kind: 'malformed', why: 'no name or set code' };
   if (!filled(releaseDate) || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) return { kind: 'malformed', why: `${name}: no release date` };
