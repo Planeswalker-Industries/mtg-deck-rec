@@ -265,7 +265,7 @@ export function ShuffleStack() {
     <div ref={stack} className="relative w-28">
       {Array.from({ length: CARDS }, (_, i) => (
         <div key={i} className={cn("animate-shuffle-split", i > 0 && "absolute inset-0")} style={cardPose(i)}>
-          <CardBack sizes="112px" eager />
+          <CardBack />
         </div>
       ))}
     </div>

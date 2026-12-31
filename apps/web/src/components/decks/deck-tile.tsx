@@ -20,6 +20,7 @@ import {
 import { COMMANDER_DECK_SIZE } from "@mtg/core/commander";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
+import { CardBack } from "@/components/deck/card-back";
 import { COLOR_NAMES, ColorIdentity } from "@/components/deck/color-identity";
 import { ExpandIcon } from "@/components/ui/expand-icon";
 import { displayName } from "@/lib/cards";
@@ -27,8 +28,6 @@ import { SECTION_TITLE, FOCUS_RING, CARD_CORNERS, savedRoundHref } from "@/lib/c
 
 /** The deck stack photo (public/decks/deck-stack.webp, resized from the owner's deck_preview.png) at its pixel size. */
 const STACK = { src: "/decks/deck-stack.webp", width: 720, height: 679 } as const;
-/** The card back stands in for a deck with no commander, so the stack never shows the photo's blank grey card. */
-export const CARD_BACK_SRC = "/card_back.webp";
 /** Scryfall's `normal` image size: the leaning card is at most about 125 px wide, and `normal` covers that at 2x. */
 const CARD_PX = { width: 488, height: 680 } as const;
 
@@ -136,22 +135,27 @@ export function DeckStack({
   companionSrc,
   className,
 }: {
-  cardSrc: string;
+  /** Left out for a deck with no commander: the card back leans there, never the photo's blank grey card. */
+  cardSrc?: string | undefined;
   companionSrc?: string | undefined;
   className?: string;
 }) {
   return (
     <span className={cn("@container relative block", STACK_SHADOW, className)} style={{ aspectRatio: STACK_ASPECT }}>
       <Image src={STACK.src} alt="" width={STACK.width} height={STACK.height} unoptimized className="absolute inset-0 size-full" />
-      <Image
-        src={cardSrc}
-        alt=""
-        width={CARD_PX.width}
-        height={CARD_PX.height}
-        unoptimized
-        style={LEAN_STYLE}
-        className={cn(`absolute ${CARD_CORNERS} bg-seam object-cover`, LEAN_SHADOW)}
-      />
+      {cardSrc ? (
+        <Image
+          src={cardSrc}
+          alt=""
+          width={CARD_PX.width}
+          height={CARD_PX.height}
+          unoptimized
+          style={LEAN_STYLE}
+          className={cn(`absolute ${CARD_CORNERS} bg-seam object-cover`, LEAN_SHADOW)}
+        />
+      ) : (
+        <CardBack style={LEAN_STYLE} className={cn("absolute", LEAN_SHADOW)} />
+      )}
       {companionSrc && (
         <Image
           src={companionSrc}
@@ -266,7 +270,7 @@ export function DeckTile({
         >
           <span className="relative mx-auto block w-full max-w-56">
             <DeckStack
-              cardSrc={commander?.images?.front.normal ?? CARD_BACK_SRC}
+              cardSrc={commander?.images?.front.normal}
               companionSrc={deck.companion?.images?.front.normal}
               className={cn(
                 "transition-[filter] duration-200",

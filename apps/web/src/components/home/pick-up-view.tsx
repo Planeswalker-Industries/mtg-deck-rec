@@ -14,7 +14,7 @@ import { useCollectionSource } from "@/components/collection/use-collection-sour
 import { ColorIdentity } from "@/components/deck/color-identity";
 import { buildCart } from "@/components/deck/build/use-deck-build";
 import { useDeckCoverage } from "@/components/deck/use-deck-coverage";
-import { CARD_BACK_SRC, DeckStack, deckHref, identityOf } from "@/components/decks/deck-tile";
+import { DeckStack, deckHref, identityOf } from "@/components/decks/deck-tile";
 import { DeckState } from "@/components/decks/deck-state";
 import { SavedDeckOwnershipProvider, useSavedDeckOwnership } from "@/components/decks/saved-deck-ownership";
 import { useShoppingCart } from "@/components/decks/use-shopping-cart";
@@ -190,7 +190,7 @@ function HomeDeckRow({ deck, cards, className }: HomeDeck & { className?: string
     <li className={cn(DECK_ITEM, className)}>
       <Link href={deckHref(deck)} className={cn(FOCUS_RING, DECK_ROW, "group rounded-md")}>
         <DeckStack
-          cardSrc={commanders[0]?.images?.front.normal ?? CARD_BACK_SRC}
+          cardSrc={commanders[0]?.images?.front.normal}
           companionSrc={deck.companion?.images?.front.normal}
           className={DECK_ROW_STACK}
         />

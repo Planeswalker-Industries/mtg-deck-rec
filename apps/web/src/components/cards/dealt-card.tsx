@@ -162,11 +162,7 @@ function FaceDown({
         />
       )}
       {state !== "up" && (
-        <CardBack
-          sizes={sizes}
-          eager
-          className={cn("shadow-none [grid-area:1/1]", turning && "backface-hidden [transform:rotateY(180deg)]")}
-        />
+        <CardBack className={cn("shadow-none [grid-area:1/1]", turning && "backface-hidden [transform:rotateY(180deg)]")} />
       )}
     </motion.div>
   );

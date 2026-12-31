@@ -3,7 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense, cache } from "react";
 import { DeckList } from "@/components/decks/deck-list";
-import { CARD_BACK_SRC, DeckStack } from "@/components/decks/deck-tile";
+import { DeckStack } from "@/components/decks/deck-tile";
 import { createAuthClient, getCurrentUser } from "@/lib/server/auth";
 import { listMyDecks } from "@/lib/server/saved-decks";
 import { BUILD_DECK_HREF, IMPORT_DECK_HREF, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, PAGE_TITLE, SECTION_TITLE } from "@/lib/constants";
@@ -71,7 +71,7 @@ async function SavedDecks() {
     return (
       <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:text-left">
         {/* An empty stack, the card back where a commander would lean: what a saved deck will look like here. */}
-        <DeckStack cardSrc={CARD_BACK_SRC} className="w-40 shrink-0 opacity-70 grayscale" />
+        <DeckStack className="w-40 shrink-0 opacity-70 grayscale" />
         <h2 className={SECTION_TITLE}>No decks saved yet.</h2>
       </div>
     );

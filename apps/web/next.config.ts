@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 // 31 days: public files keep their name only while their content stays the same; a changed image gets a new name.
 const IMAGE_CACHE_TTL_S = 2_678_400;
 
+/** The longest a browser keeps a file: a year. */
+const YEAR_S = 31_536_000;
+
 const nextConfig: NextConfig = {
   // Public pages must prerender a static shell and stay indexable; uncached reads go behind <Suspense>.
   cacheComponents: true,
@@ -29,6 +32,11 @@ const nextConfig: NextConfig = {
       fallback: [],
     };
   },
+  // The card back (`CardBack`) is on many screens and never changes. Vercel has browsers ask about a public file at every
+  // page load, and on a stalled connection the cards would wait on that answer. New art would need a new file name.
+  async headers() {
+    return [{ source: "/card_back.webp", headers: [{ key: "Cache-Control", value: `public, max-age=${YEAR_S}, immutable` }] }];
+  },
   images: {
     // Scryfall images are hotlinked `unoptimized` (browsers fetch them from Scryfall, so they cost no Vercel transfer).
     // The optimizer serves only the local files in `localPatterns`; a new optimized local image needs a pattern here
@@ -36,7 +44,6 @@ const nextConfig: NextConfig = {
     localPatterns: [
       { pathname: "/*_hi_res.jpg", search: "" },
       { pathname: "/*_high_res.jpg", search: "" },
-      { pathname: "/card_back.webp", search: "" },
       { pathname: "/logo-stacked.png", search: "" },
       { pathname: "/home/home_png_*.png", search: "" },
     ],

@@ -424,3 +424,14 @@ test("a card back whose art never comes is a plain one, not a broken picture", a
   await expect(shuffle.locator(".card-back-plain")).toHaveCount(5);
   await expect(shuffle.locator("img")).toHaveCount(0);
 });
+
+test("every screen draws the card back from one file the browser keeps", async ({ page }) => {
+  const asked = new Set<string>();
+  page.on("request", (request) => {
+    if (request.url().includes("card_back")) asked.add(request.url());
+  });
+  for (const path of ["/", "/upgrade", "/build", "/collection"]) await page.goto(path, { waitUntil: "load" });
+  expect([...asked]).toEqual([new URL("/card_back.webp", page.url()).href]);
+  const art = await page.request.get("/card_back.webp");
+  expect(art.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
+});

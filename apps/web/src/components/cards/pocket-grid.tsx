@@ -130,7 +130,7 @@ export function PocketGridLoading({ count, label }: { count: number; label: stri
       <ul aria-hidden className={GRID_COLUMNS}>
         {Array.from({ length: count }, (_, i) => (
           <li key={i} className="p-1">
-            <CardBack sizes={GRID_SIZES} eager />
+            <CardBack />
           </li>
         ))}
       </ul>

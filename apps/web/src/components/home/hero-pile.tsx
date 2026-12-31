@@ -279,7 +279,7 @@ function TableCard({ card, faceUp, still }: { card: CardSummary; faceUp: boolean
     >
       <div className="absolute inset-0 backface-hidden">{faceUp && <CardImage card={card} alt="" sizes={CARD_SIZES} eager />}</div>
       <div className="absolute inset-0 backface-hidden [transform:rotateY(180deg)]">
-        <CardBack sizes={CARD_SIZES} eager className="shadow-none" />
+        <CardBack className="shadow-none" />
       </div>
     </motion.div>
   );
