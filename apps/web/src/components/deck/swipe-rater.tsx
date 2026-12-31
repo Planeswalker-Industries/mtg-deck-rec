@@ -13,7 +13,6 @@ import { useBrowseSwipe } from "@/components/cards/use-browse-swipe";
 import { DecisionButtons } from "@/components/cards/card-panel";
 import {
   BrowseCount,
-  LARGE_CARD_SIZES,
   MOVE_CARD_LARGE,
   MOVE_PAIR_GRID,
   MOVE_PAIR_GRID_LARGE,
@@ -343,11 +342,7 @@ export function SwipeRater({
             {/* As tall as the word row (and the rater's count row) on the card going in, so both sides stay level. */}
             <div aria-hidden className="min-h-11" />
             {inRater && <div aria-hidden className="-my-1.5 min-h-11" />}
-            <CardBack
-              sizes={inRater ? "(min-width: 640px) 208px, 112px" : LARGE_CARD_SIZES}
-              eager
-              className={inRater ? "max-w-28 sm:max-w-52" : cn(MOVE_CARD_LARGE, "animate-card-float")}
-            />
+            <CardBack className={inRater ? "max-w-28 sm:max-w-52" : cn(MOVE_CARD_LARGE, "animate-card-float")} />
           </div>
         </div>
       ) : loaded.status === "error" || !candidate ? (

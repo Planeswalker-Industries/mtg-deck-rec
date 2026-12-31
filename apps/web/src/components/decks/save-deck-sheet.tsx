@@ -48,8 +48,9 @@ interface Confirm {
 /** The sheet's save: under way, or why the last one failed. */
 type Saving = { status: "idle" } | { status: "saving" } | { status: "failed"; message: string };
 
-/** Whether the visitor is signed in, as far as the collection source knows; while it loads, the save finds out. */
-const isSignedIn = (source: CollectionSource) => source.kind === "account" || source.kind === "loading" || source.signedIn;
+/** Whether the visitor is signed in, as far as the collection source knows; while it loads or couldn't ask, the save finds out. */
+const isSignedIn = (source: CollectionSource) =>
+  source.kind === "account" || source.kind === "loading" || source.signedIn || (source.kind === "none" && source.checkFailed === true);
 
 /**
  * The Save sheet, over the page the player asked from (a round's Save, a built deck's Save deck): the deck's name,

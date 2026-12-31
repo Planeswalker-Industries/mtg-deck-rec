@@ -126,7 +126,7 @@ export function SwapPairLoading() {
             "row-span-3 row-start-1 grid grid-rows-subgrid justify-items-center gap-y-1",
           )}
         >
-          <CardBack sizes={PAIR_CARD_SIZES} eager />
+          <CardBack />
           <Skeleton className="mt-6 mb-5 h-5 w-4/5" />
           <Skeleton className="my-1.5 h-4 w-3/5" />
         </span>

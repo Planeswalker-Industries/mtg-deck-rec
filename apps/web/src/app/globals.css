@@ -573,6 +573,12 @@ html[data-shuffling] [data-under-shroud] * {
     inset 0 -1px 0 color-mix(in oklch, var(--paper-raised) 70%, transparent);
 }
 
+/* Under a card back's art (`CardBack`), so a card is never an empty outline while the image is on its way: the art's black
+   border around its brown, both picked from the file (outside the palette, like the walnut's base). */
+@utility card-back-plain {
+  background: linear-gradient(#815733, #634a2c) center / 89% 92% no-repeat #121003;
+}
+
 @utility shade-on-art {
   /* Keeps text legible over commander art (plates, the deck bar, card plates): one shadow to tune for all of them. Never
      named `text-…`: `cn` would take it for a text colour and drop it beside one. */

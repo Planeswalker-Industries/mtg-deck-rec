@@ -73,6 +73,8 @@ test("Clear and Cancel let go of a list still being read", async ({ page }) => {
   await box(page).fill(list.replace(/^1 Sol Ring.*$/m, "1 Mind Stone"));
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect.poll(() => forCancel.seen.held).toBe(1);
+  // A list read again shuffles like the first one, with the way back on the shuffle.
+  await expect(page.getByRole("status", { name: "Reading your decklist" })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(box(page)).toBeHidden();
   forCancel.release();
@@ -85,7 +87,8 @@ test("Clear and Cancel let go of a list still being read", async ({ page }) => {
   const forClear = await holdBack(page, '"text"');
   await page.getByRole("button", { name: "Analyze deck" }).click();
   await expect.poll(() => forClear.seen.held).toBe(1);
-  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  // Under the shuffle, which takes the taps: Clear is still there for the keyboard.
+  await page.getByRole("button", { name: "Clear", exact: true }).press("Enter");
   await expect(box(page)).toHaveValue("");
   forClear.release();
   await page.waitForTimeout(SETTLE_MS);

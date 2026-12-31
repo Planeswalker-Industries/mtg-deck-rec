@@ -9,6 +9,8 @@ import { useDeckCoverage } from "@/components/deck/use-deck-coverage";
 /** What the viewer's collection says about a saved deck, read once for the header and the shopping list. */
 interface SavedDeckOwnership {
   source: CollectionSource;
+  /** The collection is being checked, for the first time or again. */
+  refreshing: boolean;
   /** The commanders, the companion and the 99, as shopping lines. */
   entries: readonly ShoppingLine[];
   /** Copies the collection doesn't supply: `undefined` while checking, `null` without a collection (or a failed read). */
@@ -41,7 +43,7 @@ export function SavedDeckOwnershipProvider({
   cards: readonly ShoppingLine[];
   children: ReactNode;
 }) {
-  const { source } = useCollectionSource();
+  const { source, refreshing } = useCollectionSource();
   const entries = useMemo<ShoppingLine[]>(
     () => [...commanders.map((card) => ({ card, quantity: 1 })), ...(companion ? [{ card: companion, quantity: 1 }] : []), ...cards],
     [commanders, companion, cards],
@@ -63,8 +65,8 @@ export function SavedDeckOwnershipProvider({
   const checking = source.kind === "loading" || coverage?.status === "loading";
   const missing = useMemo(() => (checking ? undefined : coverageData ? missingFromCoverage(coverageData) : null), [checking, coverageData]);
   const value = useMemo<SavedDeckOwnership>(
-    () => ({ source, entries, missing, complete: missing !== undefined && missing !== null && missing.size === 0 }),
-    [source, entries, missing],
+    () => ({ source, refreshing, entries, missing, complete: missing !== undefined && missing !== null && missing.size === 0 }),
+    [source, refreshing, entries, missing],
   );
   return <Ownership value={value}>{children}</Ownership>;
 }

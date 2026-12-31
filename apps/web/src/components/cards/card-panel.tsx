@@ -213,7 +213,7 @@ export function CardPanelLoading({ label }: { label: string }) {
   const phrase = useWarmingUpPhrase();
   return (
     <div role="status" aria-label={phrase ? WARMING_UP_LABEL : label} className={PANEL_COLUMNS}>
-      <CardBack sizes={PANEL_CARD_SIZES} eager />
+      <CardBack />
       <div className="flex flex-col gap-1.5 pt-0.5">
         {Array.from({ length: LOADING_LINES }, (_, i) => (
           <Skeleton aria-hidden key={i} className={cn("h-3.5 bg-seam", i === LOADING_LINES - 1 ? "w-2/3" : "w-full")} />

@@ -61,8 +61,8 @@ const HOW_RANKED = "Commanders ranked by the cards in your collection typically 
  * screen of a visitor with no collection.
  */
 export function Discover({ topdeck, example }: { topdeck: boolean; example: ReactNode }) {
-  const { source, setSource } = useCollectionSource();
-  const { state, retry } = useDiscover(source);
+  const { source, setSource, refreshing } = useCollectionSource();
+  const { state, retry } = useDiscover(source, refreshing);
   const [importing, setImporting] = useState(false);
   // A page left with the import open comes back to what the collection, perhaps imported elsewhere since, suits.
   useEffect(() => () => setImporting(false), []);

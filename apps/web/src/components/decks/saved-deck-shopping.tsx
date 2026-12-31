@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { usePathname } from "next/navigation";
 import type { CardId, DeckId } from "@mtg/core/contract";
 import { isBasicLand } from "@mtg/core/journey";
+import { CollectionUnchecked } from "@/components/collection/collection-unchecked";
 import { BASIC_LANDS_NOTE, PHONE_HIT_AREA, SEAL_BUTTON, SEAL_OUTLINE_BUTTON, TEXT_LINK } from "@/lib/constants";
 import { cn } from "cn";
 import { ShoppingList } from "./shopping-list";
@@ -103,7 +104,7 @@ export function SavedDeckShopping({
   alone: boolean;
 }) {
   const pathname = usePathname();
-  const { source, entries, missing, complete } = useSavedDeckOwnership();
+  const { source, refreshing, entries, missing, complete } = useSavedDeckOwnership();
   const cart = useSavedDeckCart();
   const pending = useOwnershipPending();
   if (pending) return <ShoppingPlace alone={alone} />;
@@ -128,7 +129,10 @@ export function SavedDeckShopping({
         part="lead"
         note={entries.some(({ card }) => isBasicLand(card)) ? BASIC_LANDS_NOTE : undefined}
         footnote={
-          source.kind === "none" && (
+          source.kind === "none" &&
+          (source.checkFailed ? (
+            <CollectionUnchecked retrying={refreshing} />
+          ) : (
             <p className="text-sm">
               <Link
                 href={`/collection/import?next=${encodeURIComponent(pathname)}` as Route}
@@ -137,7 +141,7 @@ export function SavedDeckShopping({
                 Import your collection
               </Link>
             </p>
-          )
+          ))
         }
         partnerAction={(alone) => (
           <Link href={assembleHref} className={alone ? SEAL_BUTTON : SEAL_OUTLINE_BUTTON}>

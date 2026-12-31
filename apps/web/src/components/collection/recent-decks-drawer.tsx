@@ -6,7 +6,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import type { SavedDeckSummary } from "@mtg/core/contract";
 import { cn } from "cn";
-import { CARD_BACK_SRC, DeckStack, deckHref } from "@/components/decks/deck-tile";
+import { DeckStack, deckHref } from "@/components/decks/deck-tile";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
 import { FOCUS_RING } from "@/lib/constants";
 import { pickRecentDecks, readRecentDeckCodes } from "@/lib/recent-decks";
@@ -161,11 +161,7 @@ function RecentDeck({ deck, onOpen }: { deck: SavedDeckSummary; onOpen: () => vo
   return (
     <Link href={deckHref(deck)} onClick={onOpen} className={cn("group flex items-center gap-3 rounded-md", FOCUS_RING)}>
       {/* The leaning card is about 45 px wide here, so Scryfall's small image covers it at 2x. */}
-      <DeckStack
-        cardSrc={commander?.images?.front.small ?? CARD_BACK_SRC}
-        companionSrc={deck.companion?.images?.front.small}
-        className="w-20 shrink-0"
-      />
+      <DeckStack cardSrc={commander?.images?.front.small} companionSrc={deck.companion?.images?.front.small} className="w-20 shrink-0" />
       <span className="line-clamp-2 min-w-0 font-semibold break-words text-primary group-hover:underline">{deck.name}</span>
     </Link>
   );

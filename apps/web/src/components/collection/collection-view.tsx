@@ -94,6 +94,11 @@ export function CollectionView({ top }: { top?: ReactNode }) {
         <Sheet as="div" className="flex flex-col gap-4">
           <Heading />
           <ErrorText>{view.message}</ErrorText>
+          {view.retry && (
+            <Button type="button" size="lg" variant="outline" className="self-start" onClick={view.retry}>
+              Try again
+            </Button>
+          )}
         </Sheet>
       )}
       {view.status === "none" && <EmptyView signedIn={view.signedIn} />}

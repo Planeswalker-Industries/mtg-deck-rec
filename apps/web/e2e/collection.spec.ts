@@ -9,6 +9,7 @@ import {
   toggleInWheel,
   test,
   pickSampleDeck,
+  type Route,
 } from "./fixtures";
 
 /** Collection parsing and catalog loading may take this long in the production mock build. */
@@ -394,4 +395,43 @@ test("edits a browser collection by hand, and the edits stay", async ({ page }) 
   await expect(page.getByRole("list", { name: "Legendary creatures" })).toBeHidden();
 
   await clearCollectionFromPage(page);
+});
+
+test("a collection check that fails offers another try, not an import", async ({ page }) => {
+  // The account is asked by a server action; on these pages nothing else a player waits for is one.
+  const dropActions = (route: Route) => (route.request().headers()["next-action"] ? route.abort() : route.fallback());
+  const importLink = page.getByRole("link", { name: "Import your collection" });
+  const problem = page.getByText("Couldn't check your collection.");
+  const again = page.getByRole("button", { name: "Try again" });
+
+  for (const path of ["/upgrade", "/collection", "/discover", "/build?collection=on"]) {
+    await page.route("**/*", dropActions);
+    await page.goto(path);
+    await expect(problem, path).toBeVisible({ timeout: COLLECTION_WAIT_MS });
+    await expect(importLink, path).toHaveCount(0);
+    await page.unroute("**/*", dropActions);
+    await again.click();
+    await expect(problem, path).toHaveCount(0);
+  }
+});
+
+test("a card back whose art never comes is a plain one, not a broken picture", async ({ page }) => {
+  await page.route(/card_back/, (route) => route.abort());
+  await page.goto("/upgrade");
+  await pickSampleDeck(page);
+  await page.getByRole("button", { name: "Analyze deck" }).click();
+  const shuffle = page.locator("[data-shuffle]").first();
+  await expect(shuffle.locator(".card-back-plain")).toHaveCount(5);
+  await expect(shuffle.locator("img")).toHaveCount(0);
+});
+
+test("every screen draws the card back from one file the browser keeps", async ({ page }) => {
+  const asked = new Set<string>();
+  page.on("request", (request) => {
+    if (request.url().includes("card_back")) asked.add(request.url());
+  });
+  for (const path of ["/", "/upgrade", "/build", "/collection"]) await page.goto(path, { waitUntil: "load" });
+  expect([...asked]).toEqual([new URL("/card_back.webp", page.url()).href]);
+  const art = await page.request.get("/card_back.webp");
+  expect(art.headers()["cache-control"]).toBe("public, max-age=31536000, immutable");
 });

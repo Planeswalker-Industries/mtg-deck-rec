@@ -19,7 +19,7 @@ import { getApis } from "@/lib/api/client";
 import { inBatches } from "@/lib/in-batches";
 import { browserCollectionArt, browserPrintingChoices } from "@/lib/collection-display-prefs";
 import type { StoredCollection } from "@/lib/collection-store";
-import { useCollectionSource, type CollectionSource } from "./use-collection-source";
+import { COLLECTION_UNCHECKED, notifyCollectionChanged, useCollectionSource, type CollectionSource } from "./use-collection-source";
 import { viewItem, type CollectionViewItem } from "./collection-item";
 import { reportClientError } from "@/lib/client-error-report";
 
@@ -58,7 +58,8 @@ function cachedAccountEntries(totals: CollectionTotals): CollectionEntry[] | nul
 export type CollectionViewState =
   | { status: "loading"; loaded: number; total: number }
   | { status: "none"; signedIn: boolean }
-  | { status: "error"; message: string }
+  /** `retry` where asking again on the spot can help. */
+  | { status: "error"; message: string; retry?: () => void }
   | {
       status: "ready";
       where: "browser" | "account";
@@ -288,6 +289,11 @@ export function useCollectionView(): CollectionViewState {
   }, [source, cached]);
 
   // Nothing to load: derived here rather than set from the effect.
+  if (source.kind === "none" && source.checkFailed) {
+    return refreshing
+      ? { status: "loading", loaded: 0, total: 0 }
+      : { status: "error", message: COLLECTION_UNCHECKED, retry: notifyCollectionChanged };
+  }
   if (source.kind === "none") return { status: "none", signedIn: source.signedIn };
   if (cached && (source.kind === "browser" || source.kind === "account"))
     return { ...cached, where: source.kind, art, tokens, tokensProblem };
