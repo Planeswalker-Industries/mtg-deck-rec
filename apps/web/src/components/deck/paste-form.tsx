@@ -9,6 +9,7 @@ import { needsCommanderPick } from "@mtg/core/commander";
 import type { LineFixes } from "@mtg/core/parse";
 import { capBlocksSpend, ownedModeFor } from "@mtg/core/scoring";
 import { cn } from "cn";
+import { CollectionUnchecked } from "@/components/collection/collection-unchecked";
 import { OpenDeckBar } from "@/components/decks/open-deck-bar";
 import { deckNameFor } from "@/components/decks/save-deck-sheet";
 import { PageTour } from "@/components/tour/page-tour";
@@ -62,6 +63,8 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
   /** An open saved deck comes back as itself, not as a list. */
   const returnHref = openDeck ? savedRoundHref(openDeck.code) : FORM_RETURN_HREF;
   const importHref = `/collection/import?next=${encodeURIComponent(returnHref)}` as Route;
+  /** The account couldn't be asked: they may have a collection, so nothing here offers to import one. */
+  const uncheckedCollection = source.kind === "none" && source.checkFailed === true;
   const decklist = useDecklistInput(tool.text, tool.setText);
   const form = useRef<HTMLFormElement>(null);
   const bracketSelect = useRef<HTMLButtonElement>(null);
@@ -197,7 +200,8 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
         <div className="flex flex-col gap-4">
           {/* The tour waits for the collection, which decides what its budget step lights, and for a list's lines to be settled. */}
           {collectionLoaded && !collectionRefreshing && tool.unresolvedLines.length === 0 && <PageTour id="deck-start" afterFirstDeck />}
-          {tool.collectionMode === null && source.kind === "none" && (
+          {uncheckedCollection && <CollectionUnchecked retrying={collectionRefreshing} />}
+          {tool.collectionMode === null && source.kind === "none" && !uncheckedCollection && (
             <p className="text-sm text-muted-foreground">
               <Link href={importHref} className={cn(TEXT_LINK, "font-semibold")}>
                 Import your collection
@@ -220,7 +224,7 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
                 competitive={{ on: tool.competitive, onChange: tool.changeCompetitive }}
                 budget={tool.budget}
                 onBudget={tool.changeBudget}
-                importHref={tool.collectionMode === null ? importHref : null}
+                importHref={tool.collectionMode === null && !uncheckedCollection ? importHref : null}
                 bracketRef={bracketSelect}
                 /*
                  * "Use my collection". Off sets the collection aside; on applies it (T091): owned cards only at a $0 budget,
@@ -255,14 +259,23 @@ export function PasteFormPage({ about }: { about: ReactNode }) {
                   Clear
                 </Button>
               )}
-              {analysis && (
+              {/* While a list is read, Cancel is on the shuffle, which covers this one. */}
+              {analysis && !isReading && (
                 <Button type="button" size="lg" variant="ghost" onClick={cancelEdit}>
                   Cancel
                 </Button>
               )}
             </div>
           </form>
-          {!analysis && isReading && <ShuffleDeck label="Reading your decklist" />}
+          {isReading && (
+            <ShuffleDeck label="Reading your decklist">
+              {analysis && (
+                <Button type="button" size="lg" variant="ghost" className="pointer-events-auto" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+              )}
+            </ShuffleDeck>
+          )}
         </div>
       </PageHero>
       {session.isFinishingSave && (

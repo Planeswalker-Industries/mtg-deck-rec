@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CollectionTotals } from "@mtg/core/contract";
 import { getAccountCollectionAction } from "@/app/collection/actions";
+import { callAction } from "@/lib/api/call-action";
 import { collectionTotals, loadCollection, type StoredCollection } from "@/lib/collection-store";
 
 /** A browser collection a signed-in visitor still has waiting to move to the account. */
@@ -19,10 +20,17 @@ export interface PendingMove {
  */
 export type CollectionSource =
   | { kind: "loading" }
-  | { kind: "none"; signedIn: boolean }
+  /**
+   * `checkFailed`: this browser holds none and the account couldn't be asked, so there may well be one, and an account
+   * too. Nothing may call the player's cards missing then; `CollectionUnchecked` says so and checks again.
+   */
+  | { kind: "none"; signedIn: boolean; checkFailed?: true }
   /** `signedIn` means it's about to move to the account; `moveFailed` that the last attempt didn't make it. */
   | { kind: "browser"; signedIn: boolean; collection: StoredCollection; moveFailed?: boolean }
   | { kind: "account"; totals: CollectionTotals; pending?: PendingMove };
+
+/** What a page says when the account couldn't be asked for its collection. */
+export const COLLECTION_UNCHECKED = "Couldn't check your collection.";
 
 const CHANGED_EVENT = "mtg-deck-rec:collection-changed";
 
@@ -40,16 +48,16 @@ export function setBrowserMoveFailed(failed: boolean) {
 }
 
 async function loadSource(): Promise<CollectionSource> {
-  const [collection, account] = await Promise.all([loadCollection(), getAccountCollectionAction().catch(() => null)]);
-  // When the account can't be checked, the visitor is treated as signed out.
-  const signedIn = account?.ok === true && account.data.signedIn;
-  const totals = account?.ok ? account.data.totals : null;
+  const [collection, account] = await Promise.all([loadCollection(), callAction(getAccountCollectionAction)]);
+  const signedIn = account.ok && account.data.signedIn;
+  const totals = account.ok ? account.data.totals : null;
   if (collection && signedIn && totals) {
     return { kind: "account", totals, pending: { totals: collectionTotals(collection), failed: browserMoveFailed } };
   }
   // With nothing in the account yet, a collection still in this browser wins until it has moved there.
   if (collection) return { kind: "browser", signedIn, collection, ...(signedIn && browserMoveFailed ? { moveFailed: true } : {}) };
   if (totals) return { kind: "account", totals };
+  if (!account.ok) return { kind: "none", signedIn: false, checkFailed: true };
   return { kind: "none", signedIn };
 }
 
@@ -91,7 +99,9 @@ export function useCollectionSource() {
   useEffect(() => {
     mounted.current = true;
     void load(true);
-    const onChange = () => { void refresh(); };
+    const onChange = () => {
+      void refresh();
+    };
     window.addEventListener(CHANGED_EVENT, onChange);
     return () => {
       mounted.current = false;

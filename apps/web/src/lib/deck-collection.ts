@@ -1,6 +1,6 @@
 import type { CardId, Result } from "@mtg/core/contract";
 import { ownedCounts, shortfallRows, withShortfallAdded, type CollectionShortfall } from "@mtg/core/collection";
-import { notifyCollectionChanged, type CollectionSource } from "@/components/collection/use-collection-source";
+import { COLLECTION_UNCHECKED, notifyCollectionChanged, type CollectionSource } from "@/components/collection/use-collection-source";
 import { getApis } from "@/lib/api/client";
 import { withCollectionWrite } from "@/lib/collection-lock";
 import { loadCollection, saveCollection, updateCollectionRows } from "@/lib/collection-store";
@@ -11,13 +11,16 @@ const STILL_LOADING: Result<never> = {
   error: { code: "UPSTREAM_UNAVAILABLE", message: "Your collection is still loading. Try again." },
 };
 
+/** Nor when the account couldn't be asked. */
+const UNCHECKED: Result<never> = { ok: false, error: { code: "UPSTREAM_UNAVAILABLE", message: COLLECTION_UNCHECKED } };
+
 /**
  * Copies per card in the visitor's collection, wherever it lives; empty when they have none. An error when the copies
  * aren't known (the read failed, or the collection is still loading): a caller must not take those cards for missing.
  */
 export async function collectionCounts(source: CollectionSource): Promise<Result<ReadonlyMap<CardId, number>>> {
   if (source.kind === "loading") return STILL_LOADING;
-  if (source.kind === "none") return { ok: true, data: new Map() };
+  if (source.kind === "none") return source.checkFailed ? UNCHECKED : { ok: true, data: new Map() };
   if (source.kind === "browser") return { ok: true, data: ownedCounts(source.collection.rows) };
   const r = await getApis().actions.getMyCollectionEntries();
   return r.ok ? { ok: true, data: new Map(r.data.map((entry) => [entry.cardId, entry.quantity])) } : r;
@@ -65,6 +68,11 @@ async function writeShortfall(
       rows: shortfall.map(({ cardId, missing }, i) => ({ rowNo: i + 1, name: names.get(cardId) ?? "", quantity: missing })),
     });
     if (!r.ok) throw new Error(r.error.message);
-    await saveCollection({ catalogEpoch: r.data.catalogEpoch, rows: r.data.resolved, unmatched: [], unmatchedCount: r.data.unresolved.length });
+    await saveCollection({
+      catalogEpoch: r.data.catalogEpoch,
+      rows: r.data.resolved,
+      unmatched: [],
+      unmatchedCount: r.data.unresolved.length,
+    });
   }
 }

@@ -112,6 +112,8 @@ function linger(layer: HTMLElement, ms: number) {
   ghost.removeAttribute("role");
   ghost.removeAttribute("aria-label");
   ghost.setAttribute("aria-hidden", "true");
+  // A button on it (Cancel) is only its picture now, and must not take the tap meant for the page.
+  ghost.inert = true;
   ghost.style.animation = "none";
   document.body.append(ghost);
   // The copy's cards start their loop over; the document's clock puts them back on the beat they had.
@@ -127,7 +129,8 @@ function linger(layer: HTMLElement, ms: number) {
  * a second. With reduced motion it's a still, fanned stack.
  *
  * `detail` is one sentence under the label on what is happening; `loader` adds a sweeping pill bar for work with no
- * steps to count; `children` sit under those (a count and a bar for a load that knows its length). `hold` is for a
+ * steps to count; `children` sit under those (a count and a bar for a load that knows its length, or Cancel where there
+ * is something to go back to: it needs `pointer-events-auto`). `hold` is for a
  * page loading (`PageLoading`): a quarter second's wait and a fade before it shows, so a quick load never shows it.
  * While a recommendation request is being retried (`warm-up.ts`) the label says a run of warming-up lines instead
  * ("Stacking the deck…"), so a slow first load reads as work in progress, not as a fault; its accessible name says

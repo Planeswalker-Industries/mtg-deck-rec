@@ -113,7 +113,7 @@ function useToBuy(unsaved: UnsavedDeck): number | null {
   const { source } = useCollectionSource();
   const pasted = unsaved.kind === "deck" ? unsaved.draft.deck : null;
   const coverage = useDeckCoverage(pasted, source, undefined, true);
-  const noCollection = source.kind === "none";
+  const noCollection = source.kind === "none" && !source.checkFailed;
   const fromBuild = useBuildToBuy(unsaved.kind === "build" || noCollection ? unsaved.build : null);
   if (unsaved.kind === "build") return fromBuild;
   if (coverage?.status === "ready") {

@@ -6,6 +6,7 @@ import type { CardSummary, DeckBudget } from "@mtg/core/contract";
 import { budgetForSetting, capBlocksSpend, ownedModeFor, ownedOnlyBudget } from "@mtg/core/scoring";
 import { cn } from "cn";
 import { CollectionImportInPlace } from "@/components/collection/collection-import";
+import { CollectionUnchecked } from "@/components/collection/collection-unchecked";
 import { CommanderPicker } from "@/components/rater/commander-picker";
 import { PageLoading } from "@/components/ui/page-loading";
 import { SHEET_STACK } from "@/components/ui/sheet";
@@ -100,7 +101,7 @@ function BuildForm({ prefill, popular, about, onOwnCommander }: BuildFormProps &
     competitive: params.get(BUILD_CEDH_PARAM) === BUILD_CEDH_ON,
     amounts: params.get(BUILD_AMOUNTS_PARAM) === BUILD_AMOUNTS_OPEN,
   }));
-  const { tool, deckBuild, source, setSource, collectionLoaded, collectionOn, copies, owns } = useDeckSession();
+  const { tool, deckBuild, source, setSource, collectionLoaded, collectionRefreshing, collectionOn, copies, owns } = useDeckSession();
   const form = useLiveReducer(changeStart, {
     bracket: asked.bracket ?? BUILD_DEFAULT_BRACKET,
     competitive: asked.competitive,
@@ -153,7 +154,8 @@ function BuildForm({ prefill, popular, about, onOwnCommander }: BuildFormProps &
   const buildFrom: BuildSource = (tool.collectionMode === null ? askedOwned : collectionOn) ? "owned" : "any";
   /** The import is open in the form: "Cards I own" with no collection. It stays to say what it left out. */
   const [importOpen, setImportOpen] = useState(false);
-  if (!importOpen && buildFrom === "owned" && source.kind === "none") setImportOpen(true);
+  const uncheckedCollection = source.kind === "none" && source.checkFailed === true;
+  if (!importOpen && buildFrom === "owned" && source.kind === "none" && !uncheckedCollection) setImportOpen(true);
   /** "Up to an amount" once the player chose a Spending or typed an amount; null follows the budget. */
   const [amountChosen, setAmountChosen] = useState<boolean | null>(asked.amounts ? true : null);
   const spendingAmount = amountChosen ?? (!ownedOnlyBudget(budget) || capBlocksSpend(budget));
@@ -363,6 +365,7 @@ function BuildForm({ prefill, popular, about, onOwnCommander }: BuildFormProps &
               />
             )}
             <BuildFrom value={collectionLoaded ? buildFrom : null} onChange={chooseBuildFrom} ownedCount={ownedCount}>
+              {buildFrom === "owned" && uncheckedCollection && !importOpen && <CollectionUnchecked retrying={collectionRefreshing} />}
               {importOpen && <CollectionImportInPlace source={source} setSource={setSource} onImported={importedInPlace} />}
             </BuildFrom>
             {buildFrom === "any" ? (

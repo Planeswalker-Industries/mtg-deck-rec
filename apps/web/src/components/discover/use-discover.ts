@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { DiscoverResult, OwnershipInput, Result } from "@mtg/core/contract";
-import type { CollectionSource } from "@/components/collection/use-collection-source";
+import { COLLECTION_UNCHECKED, notifyCollectionChanged, type CollectionSource } from "@/components/collection/use-collection-source";
 import { offline } from "@/lib/api/call-action";
 import { getApis } from "@/lib/api/client";
 import { reportClientError } from "@/lib/client-error-report";
@@ -42,9 +42,9 @@ function collectionVersion(source: CollectionSource): string {
 /**
  * The commanders the visitor's collection suits (`recs.discover`). Read once the collection is known, again whenever it
  * changes, and not while it stays the same. An answer is only ever shown for the collection it was read from, and one
- * that arrives after a newer read started is dropped.
+ * that arrives after a newer read started is dropped. `refreshing`: the collection is being checked again.
  */
-export function useDiscover(source: CollectionSource): { state: DiscoverState; retry: () => void } {
+export function useDiscover(source: CollectionSource, refreshing: boolean): { state: DiscoverState; retry: () => void } {
   const ownership = useMemo(() => ownershipOf(source), [source]);
   const moving = isMoving(source);
   const collection = useMemo(
@@ -80,6 +80,12 @@ export function useDiscover(source: CollectionSource): { state: DiscoverState; r
   }, [wanted, ownership]);
 
   const retry = () => setAttempt((n) => n + 1);
+  if (source.kind === "none" && source.checkFailed) {
+    return {
+      state: refreshing ? { status: "loading" } : { status: "error", message: COLLECTION_UNCHECKED },
+      retry: notifyCollectionChanged,
+    };
+  }
   if (source.kind === "none") return { state: { status: "none", signedIn: source.signedIn }, retry };
   if (moving) return { state: { status: "moving" }, retry };
   if (wanted === null || answer === null || answer.key !== wanted) return { state: { status: "loading" }, retry };
