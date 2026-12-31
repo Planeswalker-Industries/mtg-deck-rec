@@ -1,10 +1,10 @@
 /**
  * Commander Spellbook's combo export (https://json.commanderspellbook.com/variants.json.gz, refreshed daily) reduced to
- * what the raw `spellbook` tables keep: which cards a combo needs, what it produces and its bracket tag, in Spellbook's
+ * what the raw `spellbook` tables keep: which cards a combo needs, what it produces and its bracket, in Spellbook's
  * own terms. One "variant" is one exact set of cards; Spellbook's id for it is its card ids joined with dashes
  * (`2645-5640-7935`), and commanderspellbook.com/combo/<id>/ is its page.
  *
- * Values are kept as published. Interpreting a bracket tag or a result status is the collator's job, so a value
+ * Values are kept as published. Interpreting a bracket or a result status is the collator's job, so a value
  * Spellbook adds later lands in raw instead of dropping combos. Only a combo missing something structural (its id, a
  * card's oracle id or name, a result's id) is refused.
  *
@@ -13,8 +13,23 @@
  * setup a combo needs beyond its pieces (a life total, no basics in the library), which Build must not promise.
  */
 
-/** Spellbook's bracket tags (its syntax guide, "Bracket Tags"), with the WotC bracket each is searchable as. */
+/** The tag kept for a combo every bracket rules out (its `bracket` is null), usually because it contains a banned card. */
+export const NO_BRACKET_TAG = 'none';
+
+/**
+ * Spellbook's brackets as `spellbook.combos.bracket_tag` keeps them, with the WotC bracket each means. A number is the
+ * lowest bracket where the combo is allowed or left to the table's judgement, by the December 2026 rules; the export
+ * doesn't say which of the two.
+ */
 export const SPELLBOOK_BRACKET_TAGS = {
+  1: { name: 'Bracket 1', bracket: 1 },
+  2: { name: 'Bracket 2', bracket: 2 },
+  3: { name: 'Bracket 3', bracket: 3 },
+  4: { name: 'Bracket 4', bracket: 4 },
+  5: { name: 'Bracket 5', bracket: 5 },
+  [NO_BRACKET_TAG]: { name: 'Not legal', bracket: null },
+  // The letters exports before version 8 (2026-12-30) carried. Combos stored then keep theirs until the next sync
+  // replaces them, and a collate in between must still read them.
   R: { name: 'Ruthless', bracket: 4 },
   S: { name: 'Spicy', bracket: 3 },
   P: { name: 'Powerful', bracket: 3 },
@@ -53,7 +68,7 @@ export interface SpellbookCombo {
   /** Pieces described rather than named ("Legendary Elemental Creature"), which any card matching them fills. */
   templates: string[];
   features: SpellbookFeature[];
-  /** As published; `SPELLBOOK_BRACKET_TAGS` lists the known ones. */
+  /** The published `bracket` as text, `NO_BRACKET_TAG` for null; `SPELLBOOK_BRACKET_TAGS` lists the known ones. */
   bracketTag: string;
   /** Mana needed to run the loop once its pieces are in place, beyond casting them. */
   manaValueNeeded: number;
@@ -85,7 +100,9 @@ const MALFORMED: SpellbookVariant = { ok: false, reason: 'malformed' };
 export function spellbookVariant(body: unknown): SpellbookVariant {
   if (!isObject(body)) return MALFORMED;
   if (body.status !== 'OK') return { ok: false, reason: 'not_published' };
-  if (!isText(body.id) || !Array.isArray(body.uses) || !Array.isArray(body.produces) || !isText(body.bracketTag)) return MALFORMED;
+  if (!isText(body.id) || !Array.isArray(body.uses) || !Array.isArray(body.produces)) return MALFORMED;
+  // Null is an answer (no bracket allows the combo); a missing one means the export changed shape.
+  if (body.bracket !== null && !isCount(body.bracket)) return MALFORMED;
 
   const cards = new Map<string, SpellbookComboCard>();
   for (const use of body.uses) {
@@ -126,7 +143,7 @@ export function spellbookVariant(body: unknown): SpellbookVariant {
       cards: [...cards.values()].sort((a, b) => (a.oracleId < b.oracleId ? -1 : 1)),
       templates,
       features: [...features.values()],
-      bracketTag: body.bracketTag,
+      bracketTag: body.bracket === null ? NO_BRACKET_TAG : String(body.bracket),
       manaValueNeeded: isCount(body.manaValueNeeded) ? body.manaValueNeeded : 0,
       edhrecDeckCount: isCount(body.popularity) ? body.popularity : null,
       comboIds: [...new Set(comboIds)].sort((a, b) => a - b),

@@ -2,6 +2,7 @@ import {
   bracketLimitUse,
   bracketLimitsOf,
   comboMinBracket,
+  forCommanders,
   isCheckedComplete,
   limitOver,
   type BracketCards,
@@ -124,7 +125,8 @@ export function completeComboList(ids: ReadonlySet<number>, commanders: Readonly
   for (const id of ids) {
     for (const c of index.get(id) ?? []) {
       if (found.has(c.variantId) || !isCheckedComplete(c)) continue;
-      if (c.pieces.every((p) => ids.has(p)) && c.commanderPieces.every((p) => commanders.has(p))) found.set(c.variantId, c);
+      if (c.pieces.every((p) => ids.has(p)) && c.commanderPieces.every((p) => commanders.has(p)))
+        found.set(c.variantId, forCommanders(c, commanders));
     }
   }
   return [...found.values()];
