@@ -24,10 +24,13 @@ const pending = new Set<CardId>();
 /** Cards whose last read failed; asked for again on the next request. */
 const failed = new Set<CardId>();
 const listeners = new Set<() => void>();
-let version = 0;
+/** Counts the reads that have come back, and the one each card last came back in. */
+let reads = 0;
+const readIn = new Map<CardId, number>();
 
-function notify() {
-  version++;
+function notify(ids: readonly CardId[]) {
+  reads++;
+  for (const id of ids) readIn.set(id, reads);
   for (const listener of listeners) listener();
 }
 
@@ -35,7 +38,27 @@ const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
-const snapshot = () => version;
+
+/**
+ * Changes when a read of any of `ids` comes back, and only then: a price arriving for some other card on the page must
+ * not rebuild what is made from these (Review starts its browse over on a rebuilt deck).
+ */
+function useLatestRead(ids: readonly CardId[]): number {
+  const latest = () => ids.reduce((last, id) => Math.max(last, readIn.get(id) ?? 0), 0);
+  return useSyncExternalStore(subscribe, latest, latest);
+}
+
+const NO_IDS: readonly CardId[] = [];
+
+/** The cards asked for, once each and in order: the same array while they are the same cards. Asks for none when off. */
+function useRequested(ids: readonly CardId[], enabled: boolean): readonly CardId[] {
+  const key = enabled ? [...new Set(ids)].sort((a, b) => a - b).join(",") : "";
+  const cardIds = useMemo(() => (key ? key.split(",").map((id) => Number(id) as CardId) : NO_IDS), [key]);
+  useEffect(() => {
+    if (cardIds.length > 0) request(cardIds);
+  }, [cardIds]);
+  return cardIds;
+}
 
 /** Cards asked for since the last read went out, gathered so a page of grid buttons makes one request, not one each. */
 const queued = new Set<CardId>();
@@ -70,7 +93,7 @@ function flush() {
         for (const id of batch) pending.delete(id);
         if (!result.ok) {
           for (const id of batch) failed.add(id);
-          notify();
+          notify(batch);
           return;
         }
         for (const id of batch) cache.set(id, new Map());
@@ -78,7 +101,7 @@ function flush() {
           asOf.set(store.store, store.asOf);
           for (const { cardId, usd, url } of store.prices) cache.get(cardId)?.set(store.store, { usd, url });
         }
-        notify();
+        notify(batch);
       });
   }
 }
@@ -95,14 +118,10 @@ export interface StorePricesState {
  * it is on its way. `enabled` false asks for nothing: no store but TCGplayer is on.
  */
 export function useStorePrices(ids: readonly CardId[], enabled: boolean): StorePricesState {
-  const seen = useSyncExternalStore(subscribe, snapshot, snapshot);
-  const key = enabled ? [...new Set(ids)].sort((a, b) => a - b).join(",") : "";
-  useEffect(() => {
-    if (key) request(key.split(",").map((id) => Number(id) as CardId));
-  }, [key]);
-  // Rebuilt only when the cards or the cache change, so the totals built on it hold between renders.
+  const cardIds = useRequested(ids, enabled);
+  const read = useLatestRead(cardIds);
+  // Rebuilt only when the cards or their prices change, so the totals built on it hold between renders.
   return useMemo(() => {
-    const cardIds = key ? key.split(",").map((id) => Number(id) as CardId) : [];
     if (cardIds.length === 0) return { prices: null, loading: false };
     if (cardIds.some((id) => !cache.has(id))) {
       return { prices: null, loading: cardIds.some((id) => pending.has(id) || !failed.has(id)) };
@@ -116,9 +135,9 @@ export function useStorePrices(ids: readonly CardId[], enabled: boolean): StoreP
       }),
     }));
     return { prices, loading: false };
-    // `seen` is the cache's version: a change to it is what makes the cached prices worth reading again.
+    // A change to `read` is what makes the cached prices worth reading again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, seen]);
+  }, [cardIds, read]);
 }
 
 const NO_STORE_PRICES: ListedPrices = new Map();
@@ -155,20 +174,15 @@ export function loadStorePrices(ids: readonly CardId[]): Promise<(id: CardId) =>
 /**
  * Each card's prices at the other stores, for showing a price per card (owner, 2026-12-20): asks for `ids` like
  * `useStorePrices`, and returns a lookup that has nothing for a card until its prices arrive (it shows TCGplayer's
- * meanwhile). `enabled` false asks for nothing.
+ * meanwhile). It is a new lookup only when one of `ids` is priced, so ask it for no other card. `enabled` false asks for
+ * nothing.
  */
 export function useStorePriceLookup(ids: readonly CardId[], enabled: boolean): (id: CardId) => ListedPrices {
-  const seen = useSyncExternalStore(subscribe, snapshot, snapshot);
-  const key = enabled ? [...new Set(ids)].sort((a, b) => a - b).join(",") : "";
-  useEffect(() => {
-    if (key) request(key.split(",").map((id) => Number(id) as CardId));
-  }, [key]);
-  // A lookup that reads nothing stays the same one, so whatever is built on it isn't rebuilt as other prices arrive.
-  const version = enabled ? seen : 0;
+  const read = useLatestRead(useRequested(ids, enabled));
   return useMemo(() => {
     if (!enabled) return () => NO_STORE_PRICES;
     return (id: CardId) => heldPrices(id);
-    // `version` is the cache's: a change to it is what makes the cached prices worth reading again.
+    // A change to `read` is what makes the cached prices worth reading again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, version]);
+  }, [enabled, read]);
 }

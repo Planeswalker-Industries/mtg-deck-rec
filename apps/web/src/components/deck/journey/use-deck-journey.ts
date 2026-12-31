@@ -252,8 +252,11 @@ export function useDeckJourney({
   };
   /** The round's starting deck the same way: Deck stats draws its round-start ticks from it. */
   const before = useMemo(() => [...commanders, ...entriesFor(analysis?.deck ?? null, cards)], [commanders, analysis, cards]);
-  /** The deck as it stands, counted for Deck stats' lines: what Fix pairs its moves on and Add checks its cards against. */
-  const tally = useMemo(() => (analysis ? tallyOf(analysis, after) : null), [analysis, after]);
+  /**
+   * The deck as it stands, counted for Deck stats' lines: what Fix pairs its moves on and Add checks its cards against.
+   * Counted from the cards without the store's prices, which no count reads: a new tally starts Fix's browse over.
+   */
+  const tally = useMemo(() => (analysis ? tallyOf(analysis, entriesFor(deck, seenCards)) : null), [analysis, deck, seenCards]);
 
   /**
    * Whether one more copy of a card would leave a Deck stats line above its band in the deck `counts` holds: Add deals

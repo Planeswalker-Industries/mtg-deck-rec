@@ -46,6 +46,9 @@ const LAST_DAMAGE_SWEEPER = "This removes your last damage-based sweeper.";
 /** A collection far too small for a deck: the commander, two rocks and a land. */
 const SMALL_COLLECTION = ["1 Chulane, Teller of Tales", "1 Sol Ring", "1 Arcane Signet", "1 Command Tower"].join("\n");
 
+/** Past the mocks' delay on a store's prices, so a browse that was going to lose its place has. */
+const STORE_PRICE_SETTLE_MS = 1_000;
+
 /** Past the card's hover delay (HOVER_DELAY_MS, 450), so a preview that was going to open has. */
 const HOVER_SETTLE_MS = 900;
 
@@ -365,6 +368,24 @@ test("Find opens the pair at its line, Swap moves the count, and one Undo takes 
   await undoButton(recs).click();
   await expect(issue(page, "Creatures: 0")).toBeVisible();
   await expect(undoButton(recs)).toBeDisabled();
+});
+
+test("a browse keeps its place when a store's price for the card arrives", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("mtg-deck-rec:pref-store", "cardkingdom"));
+  const recs = await reviewAt100(page);
+  await openOptional(page);
+  await openCorrection(page, "Find creatures");
+  const move = recs.getByRole("region", FIX_MOVE);
+  const swap = move.getByRole("button", { name: SWAP_CARDS });
+  // Each card browsed to is priced for the first time, a moment after it is shown.
+  for (let step = 0; step < 2; step++) {
+    const before = (await swap.getAttribute("aria-label"))!;
+    await page.keyboard.press("ArrowRight");
+    await expect(swap).not.toHaveAccessibleName(before);
+    const browsed = (await swap.getAttribute("aria-label"))!;
+    await page.waitForTimeout(STORE_PRICE_SETTLE_MS);
+    await expect(swap).toHaveAccessibleName(browsed);
+  }
 });
 
 test("a correction returns to the overview by itself when its line has no pair left", async ({ page }) => {
