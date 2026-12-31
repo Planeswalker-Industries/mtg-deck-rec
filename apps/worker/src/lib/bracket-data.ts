@@ -6,6 +6,7 @@ import {
   type BracketCards,
   type BracketRules,
   type ComboIndex,
+  COMMANDER_COMBO_PIECES,
   TWO_CARD_COMBO_PIECES,
 } from '@mtg/core/commander';
 import type { Sql } from './db';
@@ -89,12 +90,15 @@ const bracketCardsInline = (sql: Sql) => sql<{ value: BracketCardsRow }[]>`
 
 /**
  * The combos that can move `estimateBracket`: without a card to match by hand, and labelled above 2 (the lowest bracket
- * it gives), of two pieces (`twoCardComboFromBracket` decides those), or looping extra turns. A fifth of them all. By the
- * rules the estimates will use, never a second read of them: an admin may save new ones in between.
+ * it gives), of two pieces (`twoCardComboFromBracket` decides those), looping extra turns, or of a card that leads decks
+ * and two more (`commanderComboFromBracket`). A fifth of them all. By the rules the estimates will use, never a second
+ * read of them: an admin may save new ones in between.
  */
 const canMoveAnEstimate = (sql: Sql, rules: BracketRules) => sql`
   where cardinality(template_names) = 0
-    and (min_bracket > 2 or cardinality(card_ids) = ${TWO_CARD_COMBO_PIECES} or (results || contextual_results) && ${rules.extraTurnLoopResults}::text[])
+    and (min_bracket > 2 or cardinality(card_ids) = ${TWO_CARD_COMBO_PIECES} or (results || contextual_results) && ${rules.extraTurnLoopResults}::text[]
+      or (cardinality(card_ids) = ${COMMANDER_COMBO_PIECES} and cardinality(results) > 0 and not notable_setup
+          and card_ids && (select array_agg(commander_1) || array_agg(commander_2) filter (where commander_2 is not null) from public.commander_keys)))
 `;
 
 /**

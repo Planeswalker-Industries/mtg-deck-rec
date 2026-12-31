@@ -20,6 +20,8 @@ const RULES_BRACKETS: readonly Bracket[] = [2, 3, 4];
 const HIGHEST_RULES_ESTIMATE: Bracket = 5;
 /** A combo of this many pieces (cards, commanders and template slots) is a two-card combo (Brackets, Dec 2026). */
 export const TWO_CARD_COMBO_PIECES = 2;
+/** Pieces in a combo of the commander and two more cards. */
+export const COMMANDER_COMBO_PIECES = 3;
 /** Lift cards a deck's signals carry, and the most a power offer reserves: enough to choose from, few enough to price. */
 export const MAX_LIFT_CARDS = 10;
 
@@ -69,7 +71,8 @@ const winRoutesSchema = z.object({
  * `app_config.brackets` (T060; owner answers 2026-10-05; Wizards' Dec 2026 update, T141): the Tagger tags that mark mass
  * land denial and extra turns, the bracket mass land denial is allowed from, the extra-turn cards, Game Changers and
  * Game Changers of each category each bracket allows (a bracket not listed has no limit), the combo results that mean
- * an extra-turn loop with the bracket that allows one, and the bracket two-card combos are allowed from.
+ * an extra-turn loop with the bracket that allows one, and the brackets two-card combos, and combos of the commander and
+ * two more cards, are allowed from.
  */
 export const bracketRulesSchema = z.object({
   powerCuts: z
@@ -88,6 +91,8 @@ export const bracketRulesSchema = z.object({
   /** By `game_changer_categories.key`; a category not listed has no limit of its own. */
   categoryLimits: z.record(z.string(), perBracketLimits).default({}),
   twoCardComboFromBracket: bracketNumber.optional(),
+  /** From which bracket the commander and two more cards may make a combo (`comboMinBracket`); absent: Spellbook's label. */
+  commanderComboFromBracket: bracketNumber.optional(),
   winRoutes: winRoutesSchema.optional(),
 });
 
@@ -208,14 +213,23 @@ export function bracketLimitUse(
  * A combo's minimum bracket under our rules: Spellbook's label, raised to `twoCardComboFromBracket` when it has two
  * pieces (cards, commanders and template slots all count; without the setting, the label alone). Collate stores the
  * same value; reading it here again keeps the rule while stored combos still carry the label alone.
+ *
+ * The deck's commander and two more cards are raised to `commanderComboFromBracket` (owner, 2026-12-30): the commander
+ * is always at hand, so two cards make the combo. Spellbook leaves these to the table at brackets 1 to 3 and labels them
+ * 1. As in its rule, only with a result that stands alone and no setup to arrange first. Collate raises the ones that
+ * work with that commander alone, setup or not.
  */
 export const comboMinBracket = (
-  combo: Pick<ComboFacts, 'minBracket' | 'pieces' | 'templateNames'>,
-  rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
-): number =>
-  rules.twoCardComboFromBracket !== undefined && combo.pieces.length + combo.templateNames.length === TWO_CARD_COMBO_PIECES
-    ? Math.max(combo.minBracket, rules.twoCardComboFromBracket)
-    : combo.minBracket;
+  combo: Pick<ComboFacts, 'minBracket' | 'pieces' | 'templateNames'> &
+    Partial<Pick<ComboFacts, 'withCommander' | 'results' | 'notableSetup'>>,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket' | 'commanderComboFromBracket'>,
+): number => {
+  const pieces = combo.pieces.length + combo.templateNames.length;
+  if (pieces === TWO_CARD_COMBO_PIECES) return Math.max(combo.minBracket, rules.twoCardComboFromBracket ?? 1);
+  const nearlyTwoCards =
+    combo.withCommander && pieces === COMMANDER_COMBO_PIECES && (combo.results?.length ?? 0) > 0 && !combo.notableSetup;
+  return nearlyTwoCards ? Math.max(combo.minBracket, rules.commanderComboFromBracket ?? 1) : combo.minBracket;
+};
 
 /** The cards the bracket rules watch (`bracket_cards()`). */
 export interface BracketCards {
@@ -277,9 +291,15 @@ export interface ComboFacts {
   templateNames: readonly string[];
   /** Spellbook lists setup beyond the pieces and an ordinary board (`winRoutes.setupFreeLines`); absent: none known. */
   notableSetup?: boolean;
+  /** One of its pieces is a commander of the deck it was read for (`forCommanders`); absent: not known to be. */
+  withCommander?: boolean;
   /** The one named piece the deck lacks; null when it holds every one. */
   missing: number | null;
 }
+
+/** A combo as a deck with these commanders holds it, for `comboMinBracket`. */
+export const forCommanders = <C extends ComboFacts>(combo: C, commanders: ReadonlySet<number>): C =>
+  combo.pieces.some((id) => commanders.has(id)) ? { ...combo, withCommander: true } : combo;
 
 /** Complete and checkable: the deck holds every named piece and there is no template piece to match by hand. */
 export const isCheckedComplete = (combo: ComboFacts): boolean => combo.missing === null && combo.templateNames.length === 0;
@@ -294,7 +314,7 @@ const asBracket = (n: number): Bracket => Math.min(5, Math.max(1, Math.round(n))
  */
 export function comboRef(
   combo: ComboFacts,
-  rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket' | 'commanderComboFromBracket'>,
   weigh?: (result: string) => number,
 ): ComboRef {
   const standalone = weigh ? [...combo.results].sort((a, b) => weigh(b) - weigh(a)) : [...combo.results];
@@ -308,7 +328,7 @@ export function comboRef(
 
 export function deckCombo(
   combo: ComboFacts,
-  rules: Pick<BracketRules, 'twoCardComboFromBracket'>,
+  rules: Pick<BracketRules, 'twoCardComboFromBracket' | 'commanderComboFromBracket'>,
   weigh?: (result: string) => number,
 ): DeckCombo {
   return { ...comboRef(combo, rules, weigh), pieceIds: combo.pieces.map((id) => id as CardId), alsoNeeded: [...combo.templateNames] };
@@ -426,7 +446,7 @@ export function deckBracket(
   for (const id of ids) {
     for (const c of index.get(id) ?? []) {
       if (!combos.has(c.variantId) && c.pieces.every((p) => ids.has(p)) && c.commanderPieces.every((p) => commanders.has(p)))
-        combos.set(c.variantId, c);
+        combos.set(c.variantId, forCommanders(c, commanders));
     }
   }
   return estimateBracket(bracketSignals([...ids], isGameChanger, cards, [...combos.values()], rules), rules);

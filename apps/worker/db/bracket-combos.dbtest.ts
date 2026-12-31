@@ -73,6 +73,28 @@ it.each([[[LOOP]], [[]], [['Infinite mana', LOOP]]])('no estimate turns on a com
   expect([...seen].sort()).toEqual([2, 3, 4, 5]);
 });
 
+it('a combo of a card that leads decks and two more is read, since its commander can raise it', async () => {
+  await loopsAre([LOOP]);
+  const [commander] = await sql<{ id: number }[]>`select id from public.cards where can_be_commander order by id limit 1`;
+  const combo = (id: string, cards: number[], setup = false) => sql`
+    insert into corpus.spellbook_combos (variant_id, card_ids, results, min_bracket, color_identity, mana_value_needed, notable_setup)
+    values (${id}, ${cards}, ${['Infinite mana']}, 1, 0, 0, ${setup})
+  `;
+  await sql`delete from public.commander_keys`;
+  await sql`insert into public.commander_keys (commander_1, color_identity, slug) values (${commander!.id}, 0, 'leads-decks')`;
+  await combo('led', [commander!.id, 9001, 9002]);
+  await combo('led-with-setup', [commander!.id, 9003, 9004], true);
+  await combo('not-led', [9005, 9006, 9007]);
+  const some = await loadBracketData(sql, { estimatesOnly: true });
+  const read = (card: number) => (some.combosByCard.get(card) ?? []).map((c) => c.variantId);
+  expect([read(9001), read(9003), read(9005)]).toEqual([['led'], [], []]);
+  const rules = { ...some.rules, commanderComboFromBracket: 3 };
+  const led = (by: number) => deckBracket([commander!.id, 9001, 9002], [by], some.combosByCard, () => false, some.cards, rules);
+  expect([led(commander!.id), led(9009)]).toEqual([3, 2]);
+  await sql`delete from public.commander_keys`;
+  await sql`delete from corpus.spellbook_combos where variant_id in ('led', 'led-with-setup', 'not-led')`;
+});
+
 it('rules an admin saves as the combos are read wait for the next pass, whole', async () => {
   await loopsAre([LOOP]);
   const before = await loadBracketData(sql);

@@ -7,10 +7,13 @@ import {
   categoryLimit,
   changeGuard,
   cedhRates,
+  comboIndex,
   comboMinBracket,
   competitiveShare,
+  deckBracket,
   estimateBracket,
   fitsBracket,
+  forCommanders,
   gameChangerLimit,
   liftCards,
   limitUseText,
@@ -18,6 +21,7 @@ import {
   powerBracket,
   powerCutsFrom,
   underBracket,
+  type BracketRules,
   type ComboFacts,
   type PowerCuts,
 } from './bracket';
@@ -301,6 +305,38 @@ describe('the December 2026 limits', () => {
     expect(estimate([1, 2], [combo([1, 2], 2)])).toBe(4);
     expect(estimate([1, 2, 3], [combo([1, 2, 3], 4)])).toBe(4);
     expect(estimate([1, 2, 3], [combo([1, 2, 3], 2)])).toBe(2);
+  });
+
+  describe('the commander and two more cards', () => {
+    const FROM_3 = { ...RULES, commanderComboFromBracket: 3 };
+    const min = (c: ComboFacts, commanders: number[], rules: BracketRules = FROM_3) =>
+      comboMinBracket(forCommanders(c, new Set(commanders)), rules);
+    const krenko = combo([1, 2, 3], 1);
+
+    it('need the bracket the rules set, whatever lower label the combo has', () => {
+      expect(min(krenko, [1])).toBe(3);
+      expect(min(combo([1, 2, 3], 4), [1])).toBe(4);
+      expect(min(krenko, [1], RULES)).toBe(1);
+    });
+
+    it("keep Spellbook's label with another commander, a fourth piece, setup to arrange or no result that stands alone", () => {
+      expect(min(krenko, [9])).toBe(1);
+      expect(min(combo([1, 2, 3, 4], 1), [1])).toBe(1);
+      expect(min({ ...krenko, templateNames: ['a creature'] }, [1])).toBe(1);
+      expect(min({ ...krenko, notableSetup: true }, [1])).toBe(1);
+      expect(min({ ...krenko, results: [], contextualResults: ['Infinite magecraft triggers'] }, [1])).toBe(1);
+    });
+
+    it('stay under the two-card rule when they are two pieces', () => {
+      expect(min(combo([1, 2], 1), [1])).toBe(4);
+    });
+
+    it("count in a deck's estimate only when it is led by that commander", () => {
+      const index = comboIndex([{ ...krenko, commanderPieces: [] }]);
+      const bracket = (commander: number) => deckBracket([1, 2, 3], [commander], index, () => false, cards, FROM_3);
+      expect(bracket(1)).toBe(3);
+      expect(bracket(9)).toBe(2);
+    });
   });
 
   it('counts template pieces toward the two pieces of a combo', () => {

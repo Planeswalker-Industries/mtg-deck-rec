@@ -28,7 +28,7 @@ const variant = (extra: Record<string, unknown> = {}) => ({
   description: 'Activate Staff of Domination...',
   popularity: 812,
   salt: 1.4,
-  bracketTag: 'S',
+  bracket: 3,
   legalities: { commander: true },
   prices: { tcgplayer: '10.85' },
   variantCount: 4,
@@ -53,7 +53,7 @@ describe('spellbookVariant', () => {
     );
     expect(parse(variant({ notablePrerequisites: undefined })).notablePrerequisites).toBe('');
   });
-  it('keeps the cards, results, bracket tag, EDHREC deck count and combo ids', () => {
+  it('keeps the cards, results, bracket, EDHREC deck count and combo ids', () => {
     const combo = parse(variant());
     expect(combo).toEqual({
       id: '2645-5640',
@@ -66,7 +66,7 @@ describe('spellbookVariant', () => {
         { id: 24, name: 'Infinite card draw', status: 'S' },
         { id: 3, name: 'Infinite creature ETB', status: 'H' },
       ],
-      bracketTag: 'S',
+      bracketTag: '3',
       manaValueNeeded: 3,
       edhrecDeckCount: 812,
       comboIds: [34222],
@@ -114,9 +114,9 @@ describe('spellbookVariant', () => {
     expect(combo.manaValueNeeded).toBe(0);
   });
 
-  it('keeps tags and statuses as published, known or not, for the collator to interpret', () => {
-    expect(parse(variant({ bracketTag: 'B', legalities: { commander: false } })).bracketTag).toBe('B');
-    expect(parse(variant({ bracketTag: 'X' })).bracketTag).toBe('X');
+  it('keeps brackets and statuses as published, known or not, for the collator to interpret', () => {
+    expect(parse(variant({ bracket: null, legalities: { commander: false } })).bracketTag).toBe('none');
+    expect(parse(variant({ bracket: 9 })).bracketTag).toBe('9');
     expect(parse(variant({ produces: [feature(24, 'Infinite card draw', 'Z')] })).features).toEqual([
       { id: 24, name: 'Infinite card draw', status: 'Z' },
     ]);
@@ -132,8 +132,9 @@ describe('spellbookVariant', () => {
     expect(refusal([])).toBe('malformed');
     expect(refusal(variant({ id: '' }))).toBe('malformed');
     expect(refusal(variant({ uses: [] }))).toBe('malformed');
-    expect(refusal(variant({ bracketTag: '' }))).toBe('malformed');
-    expect(refusal(variant({ bracketTag: null }))).toBe('malformed');
+    // As in an export from before version 8: a letter, and no number.
+    expect(refusal(variant({ bracket: undefined, bracketTag: 'S' }))).toBe('malformed');
+    expect(refusal(variant({ bracket: '3' }))).toBe('malformed');
   });
 
   it('refuses a combo with a malformed piece rather than keep it a card short', () => {

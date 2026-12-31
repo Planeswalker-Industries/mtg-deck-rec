@@ -1,5 +1,12 @@
 import { createHash } from 'node:crypto';
-import { checkCorpusDeck, CORPUS_EXCLUSIONS, parseBracketRules, TWO_CARD_COMBO_PIECES, type CorpusExclusion } from '@mtg/core/commander';
+import {
+  checkCorpusDeck,
+  CORPUS_EXCLUSIONS,
+  COMMANDER_COMBO_PIECES,
+  parseBracketRules,
+  TWO_CARD_COMBO_PIECES,
+  type CorpusExclusion,
+} from '@mtg/core/commander';
 import { nameResolver, SPELLBOOK_BRACKET_TAGS } from '@mtg/core/parse';
 import { commanderFacts, loadCatalog, type CatalogCard } from '../lib/corpus';
 import { connect, reserve, type ReservedSql, type Sql } from '../lib/db';
@@ -696,15 +703,17 @@ const RESULT_STATUSES = { standalone: 'S', contextual: 'C', hidden: 'H' } as con
 /**
  * Spellbook's raw combos → corpus.spellbook_combos. Resolution is a join on oracle ids, so it all runs in SQL. A combo's
  * minimum bracket is Spellbook's label, raised to `twoCardComboFromBracket` (app_config.brackets) when it has two
- * pieces, the commander and template slots counted (`comboMinBracket`). It needs notable setup when one of its
+ * pieces, the commander and template slots counted (`comboMinBracket`), and to `commanderComboFromBracket` when it is two
+ * cards beside a commander it can't work without, whatever setup it needs: such a deck is led by it to do this. It needs notable setup when one of its
  * prerequisite lines asks for more than the pieces and an ordinary board (`winRoutes.setupFreeLines`).
  */
 async function collateSpellbook(ctx: Context, fetchRunId: number) {
   const { sql } = ctx;
   const [rulesRow] = await sql<{ value: unknown }[]>`select value from public.app_config where key = 'brackets'`;
-  // Without the setting, null: greatest() skips it and the combo keeps Spellbook's label.
+  // Without a setting, null: greatest() skips it and the combo keeps Spellbook's label.
   const rules = parseBracketRules(rulesRow?.value);
   const twoCardFrom = rules.twoCardComboFromBracket ?? null;
+  const commanderFrom = rules.commanderComboFromBracket ?? null;
   const setupFree = rules.winRoutes?.setupFreeLines ?? [];
   const db = await reserve(sql);
   try {
@@ -714,9 +723,8 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         create temp table stg_combos on commit drop as
         select s.variant_id, r.card_ids, coalesce(r.commander_card_ids, '{}') as commander_card_ids, s.template_names,
                coalesce(f.results, '{}') as results, coalesce(f.contextual_results, '{}') as contextual_results,
-               case when b.bracket is not null and cardinality(r.card_ids) + cardinality(s.template_names) = ${TWO_CARD_COMBO_PIECES}
-                    then greatest(b.bracket, ${twoCardFrom}::smallint) else b.bracket end as min_bracket,
-               coalesce(cardinality(r.card_ids) + cardinality(s.template_names) = ${TWO_CARD_COMBO_PIECES} and b.bracket < ${twoCardFrom}, false) as raised,
+               case when b.bracket is not null then greatest(b.bracket, ours.bracket) end as min_bracket,
+               coalesce(b.bracket < ours.bracket, false) as raised,
                coalesce(r.identity, 0)::smallint as color_identity, s.mana_value_needed,
                exists (
                  select 1 from regexp_split_to_table(s.notable_prerequisites, E'\\n') as l (line)
@@ -743,6 +751,13 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
         ) f
         left join unnest(${BRACKET_TAGS.map((b) => b.tag)}::text[], ${BRACKET_TAGS.map((b) => b.bracket)}::smallint[]) as b (tag, bracket)
           on b.tag = s.bracket_tag
+        cross join lateral (
+          select case
+            when cardinality(r.card_ids) + cardinality(s.template_names) = ${TWO_CARD_COMBO_PIECES} then ${twoCardFrom}::smallint
+            when cardinality(r.card_ids) + cardinality(s.template_names) = ${COMMANDER_COMBO_PIECES}
+              and cardinality(s.commander_oracle_ids) > 0 and cardinality(f.results) > 0 then ${commanderFrom}::smallint
+          end as bracket
+        ) ours
       `;
       const [counts] = await db<
         { combos: number; unresolved: number; unknown_tag: number; unknown_status: number; banned: number; raised: number }[]
@@ -807,7 +822,7 @@ async function collateSpellbook(ctx: Context, fetchRunId: number) {
       } = counts ?? {};
       record(ctx, 'spellbook', { combos, kept, written, removed, unresolved, unknownTag, unknownStatus, banned, raised });
       console.log(
-        `corpus_collate: spellbook: ${combos} combos → ${kept} kept (${raised} two-card combos raised to bracket ${twoCardFrom ?? '(no setting)'}); ` +
+        `corpus_collate: spellbook: ${combos} combos → ${kept} kept (${raised} raised by our two-card and commander rules); ` +
           `${written} written, ${removed} removed ` +
           `(left out: ${unresolved} naming a card the catalog lacks, ${banned} banned, ${unknownTag} unknown tags, ${unknownStatus} unknown results)`,
       );

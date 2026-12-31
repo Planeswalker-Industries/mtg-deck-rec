@@ -4,7 +4,7 @@
     "unlock": "Filler cards with commander stats, scores, substitutes and combos in supabase/tests/fixtures.",
     "tests": {
       "bracket-bands": ["line 48: ERROR: syntax error at or near \":\""],
-      "bracket-rules": ["line 60: error: no rows returned for \\gset"],
+      "bracket-rules": ["line 67: error: no rows returned for \\gset"],
       "build-parts": ["line 130: ERROR: cannot extract elements from a scalar"],
       "build": ["line 14: error: no rows returned for \\gset"],
       "card-grade": ["line 128: error: no rows returned for \\gset"],
